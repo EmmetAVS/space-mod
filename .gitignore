@@ -5,3 +5,4 @@ build/
 tools/reference/.venv/
 *.class
 .gradle-home/
+__pycache__/
