@@ -1,5 +1,7 @@
 # Build a headless, deterministic two-body orbit propagator (Task 001)
 
+Roadmap node: CORE-01 (status in `docs/roadmap.md`).
+
 This ExecPlan is a living document. The sections `Progress`, `Surprises & Discoveries`, `Decision Log`, and `Outcomes & Retrospective` must be kept up to date as work proceeds. It is maintained in accordance with `PLANS.md` at the repository root. Read `PLANS.md` before you change this file.
 
 
@@ -20,13 +22,14 @@ This is the first engineering deliverable named in `docs/vision.md`. Later work,
 
 - [x] (2026-12-13) Research and planning: read the task, vision, architecture and PLANS.md; surveyed methods; measured the rounding floor near the minimum distance; recorded decisions D1–D14.
 - [x] (2026-12-13) Plan saved to `docs/exec-plans/active/001-orbital-simulator.md` for review; implementation not started.
-- [ ] Milestone 0: generate the Gradle wrapper; create an empty `core` project with one passing smoke test.
-- [ ] Milestone 1: high-precision reference generator (`tools/reference/`), with fixtures committed and the generator self-checked against the task document's tables.
-- [ ] Milestone 2: comparison spike for numerical integrators (RK4, velocity Verlet), with the evidence recorded in Surprises & Discoveries.
-- [ ] Milestone 3: production universal-variable propagator, input validation and the near-radial rule.
-- [ ] Milestone 4: full verification suite (reference cases, conservation, near-1, 3-D, negative durations, invalid inputs, near-radial boundary, chained small steps, solver convergence, determinism).
-- [ ] Milestone 5: JMH performance baseline; set the throughput threshold; produce the accuracy report on the same workload.
-- [ ] Milestone 6: command-line interface, engine documentation, decision record, architecture and task-status updates, final full validation.
+- [x] (2026-12-13) Milestone 0: Gradle 9.9.4 wrapper (SHA-256 pinned), `core` project, smoke test passing. Committed.
+- [x] (2026-12-13) Milestone 1: reference generator (`tools/reference/`, mpmath 1.4.1 pinned) with seven fixtures (spec, rotated, near-one, long, envelope, near-radial, chained), κ columns (D16), and self-checks against the task tables and `odefun` (D17).
+- [x] (2026-12-13) Milestone 2: RK4 and velocity Verlet spike (`core/src/test/java/spacemod/orbit/baseline/`); evidence in Surprises & Discoveries; D1 confirmed.
+- [x] (2026-12-13) Milestone 3: production propagator with validation, near-radial rule and the numerical refinements D18, D20, D21, D23 and D24 (D19 tried and reverted). SmokeTest removed.
+- [x] (2026-12-13) Milestone 4: full verification suite: 304 fast tests in 12 classes, all passing. The slow reports (±1 year, 30-day chained) and the comparison test also pass. Determinism fingerprint recorded.
+- [x] (2026-12-13) Milestone 5: JMH baseline (`envelope` 390 ns mean), D14 threshold set to 585 ns, and `AccuracyReport` on the same workloads. Figures are in `docs/orbit-engine.md`, Performance.
+- [x] (2026-12-13) Milestone 6: CLI (`./gradlew :core:run`); `docs/orbit-engine.md`; decision record `docs/decisions/CORE-01-orbital-propagation-method.md`; architecture §4 sentence. Per D26 the task spec was not edited.
+- [ ] Independent acceptance suite (`acceptance/`, not seen by the implementer) to be run by the requester.
 - [ ] After acceptance: move this file to `docs/exec-plans/completed/`.
 
 
@@ -36,6 +39,32 @@ This is the first engineering deliverable named in `docs/vision.md`. Later work,
   Evidence: a planning-time Python experiment. It took 3000 random directions at r = f·7e6 m with near-escape speed and perturbed the state by one rounding. It computed the energy difference exactly with `fractions.Fraction` and printed `1e-06 worst=4.88e-10 mean=1.41e-10`. Resolved by D6.
 - Observation: the circular-orbit inputs in the task document are self-consistent in double precision: sqrt(μ/7e6) = 7546.053290107542 and 2π·sqrt(7e6³/μ) = 5828.516637686015.
   Evidence: the same experiment printed `7546.053290107542 5828.516637686015`.
+- Observation: the first envelope sweep failed 27 cases on position or velocity and 134 on angular-momentum drift. The angular-momentum failures are a rounding floor: even the exactly rounded 80-digit reference state fails, by up to 5e-3, because far out on a hyperbola |r_f||v_f|/|h| reaches 1e12. The position/velocity failures are ill-conditioned problems: 18 ellipses with 1e4 to 3e11 revolutions in the span (|r₀| of tens of metres around heavy bodies) and 9 far-out or near-parabolic hyperbolas. For all 27, moving one input by one ulp moves the exact answer by about the limit or more.
+  Evidence: `rounded REFERENCE states exceeding h-drift 1e-10: 134 worst 5.09e-03`; `env0001 N=1.25e+06 1-ulp input sensitivity: pos 2.587e-03 m, vel 4.003e-02 m/s` (engine 2.7e-2 m/s); `env1464 HYPERBOLIC 1-ulp input sensitivity: pos 5.503e+01 m` (engine 12.7 m). Resolved by the user's decisions D15 and D16.
+- Observation: three far-out hyperbolas (env0132, env0926, env1444) were 40–100× worse than their one-ulp sensitivity, about 135 ulps of |r_f|. Two causes. First, the Stumpff functions were evaluated at a rounded z = αχ² and s = √|z|; cosh and sinh multiply the relative rounding of s by s ≈ ln(|r_f|/|r₀|) ≈ 26. Second, g = (r₀U1 + σ₀U2)/√μ cancels for these trajectories. D18 and D19 fixed most of it. env0132 went from 3.38 m to within limits and env1444 from 0.064 m to within limits. env0926 went from 3.70 m to 2.83 m. D19 was then reverted (see D19) and replaced by D21, which brought env0926 to 0.36 m, about 6κ.
+  Evidence: EnvelopeSweepTest output before and after (`env0926 ... position error 3.6952464317561082 m` → `2.8296892255654593 m` → `0.36 m`).
+- Observation (Milestone 2): fixed-step integrators are far from competitive. Rounding makes RK4's error rise again past about 1e4 steps per orbit, and near e = 1 both integrators fail by kilometres or more.
+  Evidence: `./gradlew :core:comparisonTest` (`NumericalBaselineComparison`), position error against the analytical result:
+
+  | Case | Method | Steps per orbit | Position error | Force evaluations (time) |
+  | --- | --- | --- | --- | --- |
+  | circular, 1 period | RK4 | 1,000 | 1.6e-3 m | 4,000 |
+  | circular, 1 period | RK4 | 10,000 | 2.5e-7 m | 40,000 |
+  | circular, 100 periods | RK4 | 10,000 | 9.0e-5 m | 4,000,000 (43–51 ms) |
+  | circular, 100 periods | RK4 | 100,000 | 2.4e-4 m | 40,000,000 |
+  | circular, 100 periods | Verlet | 100,000 | 5.8 m | 10,000,001 (147 ms) |
+  | e = 0.5, 100 periods | RK4 | 100,000 | 1.3e-3 m | 40,000,000 (240 ms) |
+  | e = 0.97, 1 period | RK4 | 100,000 | 228 m | 400,000 |
+  | e = 0.97, 1 period | Verlet | 100,000 | 1.7e7 m | 100,001 |
+
+  A single Kepler call took 0.014–0.7 ms cold in the same run (about 0.2–0.4 µs warmed up; see Milestone 5). This confirms D1.
+- Observation: chained 1/20 s steps first drifted quadratically: 0.17 m after one day in the circular case, against D13's limit of 0.148 m. A drift that systematic is a bias, not a random walk. The cause was f and ġ rounding to doubles next to 1 in the same direction on every call. Fixed by D23: 2.2e-5 m after one day, 2.8e-3 m after 30 days.
+  Evidence: `ChainedStepTest` before (`circular_1d: position error 0.17402360865787306 m > 0.148238852804534`) and after (`1728000 steps … 2.189e-05`); `ChainedStepSlowTest` for 7 and 30 days.
+- Observation: at the near-radial boundary (periapsis 7.07 m from a start 7e6 m out) the energy drift was 3.9e-10, above D6's 1e-10 even under the closer-endpoint normalisation. The cause is r = f·r₀ + g·v₀ cancelling by 1e6 at periapsis, which leaves a 1e-9 m error that is not along the orbit. Fixed by D24: 2.0e-16.
+  Evidence: `NearRadialBoundaryTest` output (`nr_f1.01e-6_at: energy drift 3.8951270549779076E-10 > 1.0E-10` before; `energy drift D6 2.019e-16` after).
+- Observation: mpmath's `odefun` agrees with the analytic reference to about 1e-42, but costs about 85 s per 600 s of low-Earth-orbit flight at 40 digits (514 s for 3600 s). Thirty rows with spans up to 1 day would take hours. Resolved by D17.
+  Evidence: `600.0 s span: 85.5 s wall, rel diff 6.68e-42`.
+- Observation: the sandbox in which this plan was implemented blocks local socket binding (Gradle's file-lock service needs it) and does not pass `HTTPS_PROXY` to Java. The user enabled local binding; Gradle was then run with JVM proxy flags and `--no-daemon`. Neither affects the repository. Gradle distributions now redirect from services.gradle.org to github.com. The JMH plugin resolves from repo.maven.apache.org, and the JVM's default temporary directory is not writable in the sandbox (so `-Djava.io.tmpdir=$TMPDIR` was added to the JVM flags). Python's `ProcessPoolExecutor` cannot create semaphores there, so the generator falls back to running the `odefun` checks sequentially.
 - Observation: no JDK is on `PATH`, and `/usr/libexec/java_home` fails, but Temurin 21.0.13.1 is installed at `/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home`. The environment sets `JAVA_TOOL_OPTIONS=-Djava.net.preferIPv4Stack=true`. No Gradle is installed. Python 3.15.2 is available, without mpmath.
 
 
@@ -76,9 +105,64 @@ This is the first engineering deliverable named in `docs/vision.md`. Later work,
 - D14. Decision: performance threshold, set after measurement. The product ceiling is a mean of at most 2.5 µs per propagation, single-threaded, on the envelope workload on the reference machine. This comes from the budget: at 20 ticks per second, 5% of a 50 ms tick spent propagating 1000 craft allows 2.5 µs each. After Milestone 5 measures the baseline mean B, the recorded regression threshold becomes 1.5 × B, provided that is under the ceiling. If B exceeds the ceiling, stop and report.
 
 
+- D15. Decision (made by the user after the first envelope sweep): the angular-momentum drift limit becomes |h_f − h₀|/|h₀| ≤ 1e-10 + 1e-14·|r_ref|·|v_ref|/|h₀|.
+  Rationale: rounding the output state alone changes h by about u·|r_f||v_f|, which for far-out hyperbolas exceeds 1e-10·|h₀| by up to 7 orders of magnitude (see Surprises). The added term mirrors D7's existing 1e-14·R relative term (about 90 unit roundoffs). For the task's reference cases |r||v|/|h| ≤ about 2, so the change is immaterial there.
+  Date/Author: 2026-12-13, user decision; implemented in `AccuracyLimits`.
+- D16. Decision (made by the user after the first envelope sweep): the position and velocity limits gain a conditioning allowance of 8κ. The reference generator computes κ_pos and κ_vel for every fixture row: the largest change in the exact answer when any single one of the eight inputs (μ, the six state components, the duration) moves up by one ulp. The limits become P_lim + 1e-14·R + 8·κ_pos and V_lim + 1e-14·V + 8·κ_vel. Tests with literal expected values and no κ (SpecReferenceCasesTest) use κ = 0.
+  Rationale: no double-precision engine can guarantee an answer more accurate than the problem's own sensitivity to its inputs' rounding. κ is negligible wherever the absolute D7 targets are meaningful, including every task reference case, so those targets are unchanged there. The alternative of shrinking the envelope (at most 100 revolutions, |r_f| ≤ 1.5e13 m) was rejected because near-parabolic hyperbolas such as env0522 (κ = 0.74 m against a 0.014 m limit) would still fail.
+  Date/Author: 2026-12-13, user decision.
+- D17. Decision: the `odefun` cross-check keeps 30 rows chosen across all files. Each row is integrated from its own initial state for min(|Δt|, 0.1·|r₀|/|v₀|) and compared at that same time with the 80-digit analytic reference. The rows run in parallel in a process pool when the system allows one, otherwise sequentially (about 5 minutes).
+  Rationale: the full spans take hours (Surprises). The cross-check exists to validate the classical formulation (frames, signs, anomaly conventions), which a short arc from the same states validates equally. The task-table self-check covers long arcs against published values. Tolerance stays 1e-20 relative.
+  Date/Author: 2026-12-13, implementation.
+- D18. Decision: evaluate z = αχ² with its rounding error tracked by fma (z + zErr). For |z| ≥ 1, correct the closed-form Stumpff values to first order for the rounding of s = √|z| and for zErr, using dc0/ds = ∓s·c1 and dc_k/ds = (c_{k−1} − k·c_k)/s.
+  Rationale: see Surprises. It costs a few flops and no extended-precision arithmetic.
+  Date/Author: 2026-12-13, implementation.
+- D19. (Superseded and reverted the same day; kept for the record.) Decision: compute g by whichever of two algebraically equal forms cancels less: (r₀U1 + σ₀U2)/√μ (D2), or (√μΔt′ − U3 + F)/√μ, where F is the solved residual. Compare their condition numbers (|a|+|b|)/|a+b| without dividing.
+  Rationale: D2's form cancels for inbound starts whose span passes periapsis; the textbook form cancels only for short spans. Including F keeps the second form exactly consistent with the first.
+  Date/Author: 2026-12-13, implementation.
+  Why reverted: F is computed from the same terms, so the second form is never better conditioned. It only exchanges consistency between g and χ for timing accuracy, and that broke the Lagrange identity: env0805's angular-momentum drift was 1.2e-9 against a limit of 6.9e-10. D21 replaces it.
+- D20. Decision: the solver accepts a Laguerre–Conway step only if it lies inside the bracket and is at most half the step taken two iterations earlier; otherwise it bisects. The hyperbolic initial guess uses the standard starter H ≈ sign(M)·ln(2|M|/e + 1.8), used only when it is smaller than the linear guess √μΔt′/|r₀|. When the stopping test |δ| ≤ tol·|χ| passes, the final sub-ulp correction δ is applied to U0…U3 by first-order updates rather than to χ, which keeps precision below one ulp of χ.
+  A correction δ larger than 4 ulps of χ (possible only with a loose tolerance) is applied by re-evaluating at χ − δ, not to first order.
+  Rationale: far out on a hyperbola F grows exponentially, so a Laguerre step from an overshoot advances only about 1.7/√(−α) per iteration (measured worst case before the guard: dozens of iterations). With the guard the envelope's worst case is 27 iterations.
+  Date/Author: 2026-12-13, implementation.
+
+
+- D21. Decision: for hyperbolas, after the main solve, compare the cancellation of the universal sums with that of the anomaly form. If the anomaly form is at least 4× better conditioned at the solution, switch to it and refine χ with up to 4 Newton steps. The anomaly form computes G1 = r₀U1 + σ₀U2 = (e·sinh H₁ − σ₀√−α − √−α·U1)/(√−α)³ and r = (e·cosh H₁ − 1)/(−α), with H₀ = asinh(σ₀√−α/e) and H₁ = H₀ + ΔH carried as a two-term sum. F, g and r then all come from the same form.
+  Rationale: when a hyperbolic span starts far out on one leg and swings through periapsis onto the other, r₀U1 and σ₀U2 cancel by orders of magnitude; env0805 measured 170×. That inflates the noise in F (hence χ) and in g, and breaks f·ġ − ḟ·g = 1. In absolute anomalies sinh H₀ and sinh H₁ have opposite signs, so the same quantity cancels only about 3×. Measured: env0805's h drift fell from 1.4e-9 to 3.2e-11; env0926's position error fell from 3.46 m to 0.36 m, about 6κ instead of 60κ. The switch happens only when it helps, because the anomaly form itself cancels for short spans and for near-parabolic orbits.
+  Date/Author: 2026-12-13, implementation.
+- D22. Decision: the 3-D rotation check (rotated result against R × planar expected) allows the case's limits plus 1e-8 m and 1e-11 m/s for the rotation's own rounding, plus κ (D16) for the rounding of the rotated inputs. The plan's original text allowed only "plus 1e-8 m".
+  Rationale: the rotated inputs are rounded to doubles, which changes the orbit by up to half an ulp per component. At 100 periods that moves the result by about 1e-6 m, more than 1e-8 m. κ measures exactly this sensitivity.
+  Date/Author: 2026-12-13, implementation.
+- D23. Decision: when |f − 1| < 0.5, form the final position as r₀ + ((f − 1)·r₀ + g·v₀), with f − 1 = −U2/r₀ computed directly; likewise the velocity when |ġ − 1| < 0.5. Otherwise use the classic form.
+  Rationale: for short steps f and ġ are within 1e-8 of 1, and rounding them to doubles commits the same error on every call. Chained 1/20 s steps therefore drifted quadratically: 0.17 m after one day in a circular orbit, failing D13's 0.148 m limit. With the increment form the drift is 2.2e-5 m. Using it unconditionally made two near-parabolic hyperbolas cancel in v₀ + Δv (h drift 1.6× its limit), hence the switch at 0.5.
+  Date/Author: 2026-12-13, implementation.
+- D24. Decision: if |r_f| < 1e-3·|r₀| after the solve, restart from the periapsis state nearest the end of the span. That state is (r_p·P̂, (|h|/r_p)·Q̂), with r_p = p/(1+e), P̂ along the eccentricity vector and Q̂ = ĥ × P̂. Propagate it by Δt′ − t_p (reduced modulo the period for ellipses), and report the combined iteration count.
+  Rationale: r = f·r₀ + g·v₀ cancels by |r₀|/|r_f| and leaves an absolute error of about u·|r₀| that is not along the orbit. At the near-radial boundary (periapsis 7.07 m from a start at 7e6 m) the energy drift was 3.9e-10 even under D6. From periapsis there is no such cancellation. The remaining error is the timing of t_p, which moves the state along the orbit and so leaves energy consistent. Measured: energy drift 2.0e-16; position error 4.8e-6 m; velocity error 3.6 m/s at 1.06e7 m/s, within the velocity κ of that case (a one-ulp change of the duration moves the answer by metres per second there).
+  Date/Author: 2026-12-13, implementation.
+- D26. Decision: do not edit `docs/tasks/001-orbital-simulator.md`, and name the decision record `docs/decisions/CORE-01-orbital-propagation-method.md`, not `0001-…`. Milestone 6 originally said to update the task's status line and to create `0001-…`.
+  Rationale: `CLAUDE.md` changed during implementation. It now introduces `docs/roadmap.md` as the only record of status, forbids status lines in task specs, design documents and decision records, and forbids the implementation agent from editing the task spec. It also asks that new artifacts carry their node ID. CORE-01 is already `in-progress` in the roadmap with this plan linked; the decision record is now linked there too.
+  Date/Author: 2026-12-13, implementation.
+- D25. Decision: Milestone 5's JMH source set reads the fixtures from the test resources (`includeTests = true`) through its own small loader, so the benchmark and `AccuracyReport` use byte-identical workloads.
+  Date/Author: 2026-12-13, implementation.
+
+
 ## Outcomes & Retrospective
 
-(To be written at the end of each milestone.)
+Achieved: the analytical universal-variable propagator meets every D6/D7/D13/D15/D16 limit on all 154 generated reference cases, all 2000 envelope cases, the near-radial boundary and the chained-step checkpoints. Margins:
+
+- worst fraction of limit used across the envelope: 0.21 (state) and 0.61 (drifts);
+- task reference cases: position errors at most 1.8e-6 m;
+- ±1 year in low Earth orbit: at most 1e-4 m.
+
+It is about 0.2–0.4 µs per call on the reference machine, roughly 6× under the 2.5 µs product ceiling.
+
+Lessons:
+
+- Most of the work after the first passing build went into cases where a correct formula cancels. Measuring each case against its own conditioning (κ) separated real defects from inherent limits. The three such defects found (D18, D21, D24) and the chained-step bias (D23) were invisible in the task's reference cases.
+- D19 shows the value of checking the Lagrange identity: a change that improved one error metric broke consistency elsewhere.
+- Not done:
+  - Cross-platform bit-identity is designed for but has not been verified on a second platform.
+  - The independent acceptance suite has not been run by the implementer (by design).
 
 
 ## Context and Orientation
@@ -148,7 +232,7 @@ Create the following files:
 
 Create `tools/reference/requirements.txt`, pinning `mpmath==<latest 1.x>`, and `tools/reference/generate_reference.py`. The script sets `mp.dps = 80`. It reads every input as an exact binary double (`mpf(float_value)`), so the reference describes exactly the double inputs the engine sees. It writes `core/src/test/resources/reference/*.csv`.
 
-Each CSV row holds: `id, mu, rx, ry, rz, vx, vy, vz, dt, ex_rx, ex_ry, ex_rz, ex_vx, ex_vy, ex_vz, conic, period_or_nan, note`. All numbers are written with 17 significant digits, so they round-trip exactly to doubles.
+Each CSV row holds: `id, mu, rx, ry, rz, vx, vy, vz, dt, ex_rx, ex_ry, ex_rz, ex_vx, ex_vy, ex_vz, conic, period_or_nan, kappa_pos, kappa_vel, note` (κ columns per D16; `NaN` is written in Java's spelling). All numbers are written with 17 significant digits, so they round-trip exactly to doubles.
 
 The propagation method in the script is classical (D10):
 
@@ -273,7 +357,7 @@ Numbers are printed with `Double.toString`, which round-trips exactly. The JSON 
 Write the documentation:
 
 - `docs/orbit-engine.md`: purpose, the API by example, the CLI, the D6 and D7 targets with their justification, the D8 envelope, the near-radial rule, the determinism guarantees, the benchmark procedure and results, limitations (see below), and the advice to anchor game propagation to saved epoch states.
-- `docs/decisions/0001-orbital-propagation-method.md`: a short decision record with the candidates, the evidence (literature plus Milestone 2 tables), the choice and the consequences.
+- `docs/decisions/CORE-01-orbital-propagation-method.md`: a short decision record with the candidates, the evidence (literature plus Milestone 2 tables), the choice and the consequences.
 
 Update `docs/tasks/001-orbital-simulator.md`. Change its status line to point to this ExecPlan and to `docs/orbit-engine.md`, and record that the provisional targets were resolved by D6 and D7. Keep the provisional table itself for history.
 
@@ -431,3 +515,5 @@ All the knowledge needed to implement this plan is written out above. The source
 
 
 Revision note (2026-12-13): initial version written during planning. It incorporates the user's decision D6, made in response to the measured rounding floor.
+
+Revision note (2026-12-13, implementation): Milestones 1–6 implemented. Added D15–D26: D15 and D16 are the user's decisions on the envelope failures; D19 was reverted; D26 adapts to the roadmap conventions that `CLAUDE.md` introduced during implementation. Added the Milestone 2 table and the chained-step and near-radial findings to Surprises, and wrote Outcomes.
