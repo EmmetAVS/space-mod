@@ -26,6 +26,9 @@ application {
 
 jmh {
     jmhVersion = libs.versions.jmh.get()
+    // The benchmark reads the reference fixtures from the test resources, so it measures the
+    // same workloads as the accuracy report.
+    includeTests = true
 }
 
 tasks.withType<JavaCompile>().configureEach {
