@@ -26,6 +26,9 @@ implementation and validation.
 Read PLANS.md before creating or executing an ExecPlan.
 Maintain the ExecPlan throughout development.
 
+Every task spec and ExecPlan names the roadmap node it implements
+(see Roadmap below).
+
 Store active ExecPlans in docs/exec-plans/active/.
 Move ExecPlans to docs/exec-plans/completed/ after acceptance.
 
@@ -33,6 +36,69 @@ When asked to prepare an ExecPlan without implementing it,
 persist the completed ExecPlan in the designated repository
 directory and stop. Approval to save an ExecPlan does not
 constitute approval to implement it.
+
+## Roadmap
+
+`docs/roadmap.md` is the dependency graph (DAG) of milestones and the
+only record of each node's status.
+
+- Start planning or implementing a node only when all its dependencies
+  are `done`. If that seems wrong, fix the graph first.
+- Never plan or implement a node flagged `coarse`. It must first be
+  detailed by its `RMAP-n` roadmap-detailing node; if you reach one,
+  stop and report that the roadmap needs detailing.
+- Update the node's status in the same change as the work: `planning`
+  when writing its task spec or ExecPlan, `in-progress` when
+  implementation starts, `blocked` (with the reason) when waiting on
+  something else, `done` once accepted. Link its artifacts and refresh
+  the "Ready and active" list.
+- Do not put status lines in task specs, design documents or decision
+  records; name the node ID and point to the roadmap instead.
+- Keep the node tables and the Mermaid graph in sync and acyclic.
+
+Which artifacts a node needs depends on its type; see "Artifacts by
+node type" in the roadmap. In short:
+
+- Task specs (`docs/tasks/`) hold requirements and acceptance criteria.
+  They are required for `impl` nodes with independent acceptance tests
+  or binding numerical targets, and optional otherwise. Write them when
+  the node becomes ready. The requester approves them.
+- ExecPlans hold the design, decisions and progress.
+- `design` nodes produce design documents or decision records in
+  `docs/decisions/`; `research` nodes produce reports there.
+- Name new artifacts with their node ID, e.g.
+  `docs/tasks/CORE-02-frames-and-time.md`.
+
+Each node follows "Workflow per node" in the roadmap:
+
+1. A planning agent drafts the task spec (if needed) and the first
+   ExecPlan, may prototype, writes no production code, then stops.
+2. The requester approves both and explicitly hands the ExecPlan to
+   an implementation agent.
+3. Independent acceptance tests are written by the requester or by an
+   agent that has not seen the ExecPlan, never by the planning or
+   implementation agent.
+4. The implementation agent owns and updates the ExecPlan as it works.
+   It never edits the task spec or the acceptance tests.
+5. If the task spec cannot be met, the implementation agent records the
+   evidence, marks the node `blocked` and asks the requester.
+
+## Version control
+
+Follow "Version control" in the roadmap. In short:
+
+- Commit roadmap status changes (claiming a node, `blocked`, `done`)
+  straight to `main` as small commits touching only `docs/roadmap.md`.
+  Do not start a node whose claim you could not commit.
+- Do node work on branch `node/<ID>-<slug>` in its own git worktree,
+  never directly on `main` and never in another agent's working tree.
+- Commit at every checkpoint: drafts of the task spec and ExecPlan,
+  each ExecPlan milestone, and whenever you stop work. Start messages
+  with the node ID.
+- A node is `done` only once its branch is accepted and merged.
+- Stage only your own changes; never commit another agent's work,
+  acceptance tests you did not write, secrets, build output or
+  `.claude/settings.local.json`.
 
 ## Build and verification
 
@@ -47,6 +113,8 @@ Consult these documents when relevant to the task:
 
 - `docs/vision.md`: Product goals and long-term direction.
 - `docs/architecture.md`: System boundaries and design decisions.
+- `docs/roadmap.md`: Milestone dependency graph and node status.
 - `docs/tasks/`: Task-specific specifications.
+- `docs/decisions/`: Design documents, decision records and research reports.
 
 If documentation appears stale or out of date relative to the source code, tests, or task, mention that explicitly.
