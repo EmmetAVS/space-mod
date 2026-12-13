@@ -1,0 +1,60 @@
+plugins {
+    `java-library`
+    application
+    alias(libs.plugins.jmh)
+}
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    testImplementation(platform(libs.junit.bom))
+    testImplementation(libs.junit.jupiter)
+    testRuntimeOnly(libs.junit.platform.launcher)
+}
+
+application {
+    mainClass = "spacemod.orbit.cli.PropagateCli"
+}
+
+jmh {
+    jmhVersion = libs.versions.jmh.get()
+}
+
+tasks.withType<JavaCompile>().configureEach {
+    options.encoding = "UTF-8"
+    options.compilerArgs.addAll(listOf("-Xlint:all", "-Werror"))
+}
+
+tasks.test {
+    useJUnitPlatform {
+        excludeTags("slow", "comparison")
+    }
+    maxHeapSize = "1g"
+}
+
+tasks.register<Test>("slowTest") {
+    description = "Runs long-running report tests (tag: slow)."
+    group = "verification"
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    useJUnitPlatform { includeTags("slow") }
+    maxHeapSize = "1g"
+    testLogging { showStandardStreams = true }
+}
+
+tasks.register<Test>("comparisonTest") {
+    description = "Runs the numerical-integrator comparison spike (tag: comparison)."
+    group = "verification"
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    useJUnitPlatform { includeTags("comparison") }
+    testLogging { showStandardStreams = true }
+}

@@ -1,0 +1,7 @@
+.claude/settings.local.json
+.gradle/
+build/
+**/build/
+tools/reference/.venv/
+*.class
+.gradle-home/
