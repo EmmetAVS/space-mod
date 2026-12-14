@@ -30,7 +30,7 @@ One analytical call costs about a microsecond regardless of duration (see `docs/
 
 ## Decision
 
-Use the universal-variable Kepler formulation with a bracketed Laguerre–Conway solver, `StrictMath` transcendental functions and no step-by-step integration (`core/src/main/java/spacemod/orbit/KeplerPropagator.java`). Several numerically careful evaluation choices make it accurate to near the conditioning of the problem everywhere in the documented envelope. They are recorded in the ExecPlan as D2, D4, D18, D20, D21, D23 and D24.
+Use the universal-variable Kepler formulation with a bracketed Laguerre–Conway solver, `StrictMath` transcendental functions and no step-by-step integration (`core/src/main/java/spacemod/orbit/KeplerPropagator.java`). Several numerically careful evaluation choices keep its error close to the conditioning of the problem on every fixture of the supported range. They are recorded in the ExecPlan as D2, D4, D18, D20, D21, D23, D24, D31 and D34. (The earlier wording claimed this everywhere in the envelope; the requirements audit, finding C4, showed near-radial flybys inside the range that did not meet the drift limits. D31 and D34 fixed them, and the claim is now limited to what the fixtures verify.)
 
 ## Consequences
 

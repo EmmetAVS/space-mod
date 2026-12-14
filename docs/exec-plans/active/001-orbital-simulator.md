@@ -46,7 +46,10 @@ This is the first engineering deliverable named in `docs/vision.md`. Later work,
   - New fixture `near_parabolic_long.csv` (120 rows): all meet the spec targets; on the M9 engine 45 fail, with angular-momentum drift up to 134× its limit.
   - Measured check ratios (anomaly checks raw, i.e. before the margin of 1024): fixtures worst 9.0 for radius, 2.6 for radial velocity, 2.2 for Kepler residual. Random populations (192,872 general, 100,144 near-radial, 200,000 near-parabolic in-range spans): worst 6.3, 2.9 and 30.3; no check fires. The margin over the worst measurement is 34×, and `SuccessChecksTest` requires every fixture to stay 16× inside every check.
   - 330 tests pass. The determinism fingerprint was re-recorded (D34).
-- [ ] Milestone 11: reference-based test allowances (P2, F1), documentation corrections (C4), determinism fingerprint, provisional benchmark; full suites re-run.
+- [x] (2026-12-14) Milestone 11: reference-based test allowances (P2, F1; done in Milestone 9), the D33 conditioning report (`ConditioningReport`, slow tag), documentation corrections (C4) in `docs/orbit-engine.md` and the method decision record, determinism fingerprint (re-recorded in Milestone 10, D34), provisional benchmark, and full suites.
+  - `:core:test` (330), `:core:slowTest` (4 reports) and `:core:comparisonTest` all pass.
+  - Provisional JMH (busy machine): `envelope` 710 ± 24 ns. In a same-conditions comparison the work since M7 costs about 20%.
+  - The full reference regeneration (2026-12-14) reproduces every committed fixture byte for byte. Its self-checks (task tables and `mpmath.odefun`) were still running at this commit; their result is recorded below when they finish.
 - [ ] Requester: review the acceptance suite against the updated spec (it predates P2–P7 and F1), record the idle-machine JMH baseline (P9), and run the acceptance suite.
 - [ ] After acceptance: move this file to `docs/exec-plans/completed/`.
 
@@ -244,22 +247,43 @@ This is the first engineering deliverable named in `docs/vision.md`. Later work,
 
 ## Outcomes & Retrospective
 
-Achieved: the analytical universal-variable propagator meets every D6/D7/D13/D15/D16 limit on all 154 generated reference cases, all 2000 envelope cases, the near-radial boundary and the chained-step checkpoints. Margins:
+(Rewritten after Milestone 11, 2026-12-14. The first version claimed that the engine "meets every limit" on the strength of its own fixtures; the requirements audit, finding C4, showed that claim was about the fixtures rather than the range.)
 
-- worst fraction of limit used across the envelope: 0.21 (state) and 0.61 (drifts);
-- task reference cases: position errors at most 1.8e-6 m;
-- ±1 year in low Earth orbit: at most 1e-4 m.
+Achieved, measured against the approved task spec (P1–P9, F1):
 
-It is about 0.2–0.4 µs per call on the reference machine, roughly 6× under the 2.5 µs product ceiling.
+- Every row of every reference fixture meets its limits, with allowances computed from the reference (P2):
+  - 154 generated reference cases;
+  - 2000 envelope cases;
+  - 360 near-radial flybys;
+  - 120 long near-parabolic spans;
+  - the near-radial boundary set;
+  - the chained-step checkpoints.
+- Worst fraction of the limit used:
+  - envelope: 0.20 for state and 0.013 for drifts;
+  - flybys: 0.15 and 0.08;
+  - long near-parabolic spans: 0.15 and 0.008.
+  - Task reference cases: position errors at most 1.8e-6 m.
+- Near-radial classification is exact for the represented inputs (P3), and decided before the solve: 0 mismatches against the 80-digit reference on 8,500 spans at the boundary. All 13,565 deep crossings of the audit's C1 probe report `UNSUPPORTED_MIN_DISTANCE`.
+- Failure semantics follow P4–P8. Successes are guarded by the P7 checks; across 500,000 random in-range spans no check fires.
+- The conditioning report shows no pass needing more than half of its 8κ allowance beyond the algorithmic budget.
+- Tests: 330 fast tests, the slow reports and the comparison test all pass.
+
+Performance (provisional, not B):
+- A JMH run on a busy machine (load average 4.5–5.7, with the reference generator running) measured 710 ± 24 ns on `envelope`, 437 ns on `referenceMix` and 341 ns on `chainedStep`. That is 3.5× under the 2.5 µs ceiling.
+- In a same-conditions comparison, the work of Milestones 7–10 costs about 20% over the pre-M7 engine (765 → 915 ns in a simple harness). The rest of the gap to the earlier 344 ns is the machine's load.
+- B and the 1.5 × B threshold await the requester's idle-machine runs (P9).
 
 Lessons:
 
-- Most of the work after the first passing build went into cases where a correct formula cancels. Measuring each case against its own conditioning (κ) separated real defects from inherent limits. The three such defects found (D18, D21, D24) and the chained-step bias (D23) were invisible in the task's reference cases.
-- D19 shows the value of checking the Lagrange identity: a change that improved one error metric broke consistency elsewhere.
+- Most of the work went into cases where a correct formula cancels. Measuring each case against its own conditioning (κ) separated real defects from inherent limits.
+  - The defects: D18, D21, D24, the chained-step bias D23, the near-radial flybys D31, and the near-parabolic ġ and Cartesian angular-momentum drift D34.
+  - None was visible in the task's reference cases. D34 was found only because the runtime checks of P7 were measured on broad random populations before their bounds were fixed. A check whose bound is tuned only on the implementer's own fixtures would have hidden it.
+- Twice a check bound looked wrong (a 0/0 at χ = 0, and radial-velocity false alarms). Both times, evaluating the quantity exactly at the engine's own inputs showed which side carried the error before anything was changed. In the second case the check was right and the state was wrong.
+- The implementer's fixtures share its blind spots (audit S4). Each new fixture here (flybys, long near-parabolic spans) was added after a defect, and fails on the engine before the fix.
 - Not done:
-  - Cross-platform bit-identity is designed for but has not been verified on a second platform.
-  - The independent acceptance suite has not been run by the implementer (by design).
-
+  - Cross-platform bit-identity is designed for, but not verified on a second platform.
+  - The independent acceptance suite predates P2–P7 and F1. It needs the requester's review against the updated spec, then a run by the requester.
+  - The idle-machine baseline B (P9) is for the requester to measure.
 
 ## Context and Orientation
 
