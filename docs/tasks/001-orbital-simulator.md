@@ -145,8 +145,8 @@ The checks below apply in this order. The first condition that holds determines 
    - PENDING decision P5: `|r₀|²` or `|v₀|²` overflows, or `|v₀|²/μ` or `2/|r₀|` overflows.
 
    The message names the offending input.
-2. `UNSUPPORTED_RADIAL`, if `r₀ × v₀` is exactly the zero vector for the double inputs. Zero velocity is included. PENDING decision P4: states that are parallel only to within rounding are not radial; they are subject to the near-radial rule.
-3. `Success` returning the initial state, if `Δt` is `±0.0`. The returned values equal the inputs bit for bit, `elapsedTime` equals `Δt` bit for bit, and the drifts are 0. PENDING decision P8: this precedence means a radial state with zero duration returns `UNSUPPORTED_RADIAL`.
+2. `UNSUPPORTED_RADIAL`, if `r₀ × v₀` is exactly the zero vector for the double inputs. Zero velocity is included. Approved (P4): radial means mathematically zero angular momentum for the represented doubles, not a cross product that merely rounds to zero; states that are parallel only to within rounding are subject to the near-radial rule.
+3. `Success` returning the initial state, if `Δt` is `±0.0`. The returned values equal the inputs bit for bit, `elapsedTime` equals `Δt` bit for bit, and the drifts are 0. Approved (P8): a radial state with zero duration returns `UNSUPPORTED_RADIAL`; this precedence is part of the contract.
 4. `UNSUPPORTED_MIN_DISTANCE`, under the [near-radial rule](#near-radial-rule). This reason takes precedence over `SOLVER_NOT_CONVERGED` and `NUMERICAL_FAILURE`. A span that meets the rule must fail with this reason, never with a numerical reason, and never succeed.
 5. `SOLVER_NOT_CONVERGED` or `NUMERICAL_FAILURE`. These are allowed only outside the [supported operating range](#supported-operating-range), or when the engine detects that it cannot meet [Result validity](#result-validity). Inside the supported range, every input not covered by 1–4 must succeed.
 
@@ -295,7 +295,7 @@ Specific orbital energy `v²/2 - μ/|r|` and specific angular momentum `r × v` 
 
 ## Pending decisions
 
-The evidence and recommended resolution for each are in `docs/decisions/CORE-01-requirements-audit.md`.
+The evidence is in `docs/decisions/CORE-01-requirements-audit.md`. The proposed resolutions, the consolidated target table (P1) and the new finding F1 (energy rounding floor) are in `docs/decisions/CORE-01-requirements-decisions.md`. The PENDING markers above are replaced by the approved wording once the requester approves those proposals.
 
 - **P1.** Confirm targets that were approved only through the whole-plan hand-off:
   - the clamp between 1 and 100 periods;
@@ -307,12 +307,12 @@ The evidence and recommended resolution for each are in `docs/decisions/CORE-01-
   - the performance ceiling.
 - **P2.** Angular-momentum rounding term: reference state or returned state.
 - **P3.** Boundary tolerance for the near-radial rule.
-- **P4.** "Purely radial" means `r₀ × v₀ = 0` exactly for the double inputs.
+- **P4.** Approved 2026-12-13.
 - **P5.** `INVALID_INPUT` for finite inputs whose magnitudes overflow intermediate quantities.
 - **P6.** Guarantees under non-default `SolverSettings`, and the allowed range of `minimumDistanceFraction`.
 - **P7.** A testable definition of "silently invalid".
-- **P8.** A radial state with zero duration fails rather than returning the initial state.
-- **P9.** Re-measure the performance baseline on an idle machine before fixing the threshold.
+- **P8.** Approved 2026-12-13.
+- **P9.** Approved 2026-12-13; results in the proposals document.
 
 ## History: original provisional targets
 
