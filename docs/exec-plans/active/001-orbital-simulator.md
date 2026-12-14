@@ -29,7 +29,14 @@ This is the first engineering deliverable named in `docs/vision.md`. Later work,
 - [x] (2026-12-13) Milestone 4: full verification suite: 304 fast tests in 12 classes, all passing. The slow reports (±1 year, 30-day chained) and the comparison test also pass. Determinism fingerprint recorded.
 - [x] (2026-12-13) Milestone 5: JMH baseline (`envelope` 390 ns mean), D14 threshold set to 585 ns, and `AccuracyReport` on the same workloads. Figures are in `docs/orbit-engine.md`, Performance.
 - [x] (2026-12-13) Milestone 6: CLI (`./gradlew :core:run`); `docs/orbit-engine.md`; decision record `docs/decisions/CORE-01-orbital-propagation-method.md`; architecture §4 sentence. Per D26 the task spec was not edited.
-- [ ] Independent acceptance suite (`acceptance/`, not seen by the implementer) to be run by the requester.
+- [x] (2026-12-13) Independent acceptance suite run by the implementer without reading it: test 3711/3713 (failing: `InvalidInputTest.nearRadialCrossingRegression`, `nearRadialCrossingFuzz`), performanceTest 1/1.
+- [x] (2026-12-13) Requirements-drift audit (`docs/decisions/CORE-01-requirements-audit.md`): corrections C1–C4 required. Requester approved P1–P9 and F1 (`docs/decisions/CORE-01-requirements-decisions.md`); the task spec now has no pending items.
+- [ ] Milestone 7: contract and API corrections (P4, P5, P6, P8): settings validation, `accuracyGuaranteed`, overflow taxonomy, exact radial test, check order.
+- [ ] Milestone 8: exact near-radial classification before the solve (P3, P8; fixes C1 and C2).
+- [ ] Milestone 9: near-radial flyby accuracy (C3), with new reference fixtures for near-radial hyperbolas and near-parabolic orbits.
+- [ ] Milestone 10: success postconditions and runtime checks (P7).
+- [ ] Milestone 11: reference-based test allowances (P2, F1), documentation corrections (C4), determinism fingerprint, provisional benchmark; full suites re-run.
+- [ ] Requester: review the acceptance suite against the updated spec (it predates P2–P7 and F1), record the idle-machine JMH baseline (P9), and run the acceptance suite.
 - [ ] After acceptance: move this file to `docs/exec-plans/completed/`.
 
 
@@ -143,6 +150,41 @@ This is the first engineering deliverable named in `docs/vision.md`. Later work,
   Date/Author: 2026-12-13, implementation.
 - D26. Decision: do not edit `docs/tasks/001-orbital-simulator.md`, and name the decision record `docs/decisions/CORE-01-orbital-propagation-method.md`, not `0001-…`. Milestone 6 originally said to update the task's status line and to create `0001-…`.
   Rationale: `CLAUDE.md` changed during implementation. It now introduces `docs/roadmap.md` as the only record of status, forbids status lines in task specs, design documents and decision records, and forbids the implementation agent from editing the task spec. It also asks that new artifacts carry their node ID. CORE-01 is already `in-progress` in the roadmap with this plan linked; the decision record is now linked there too.
+  Date/Author: 2026-12-13, implementation.
+- D27. Decision: add `boolean accuracyGuaranteed` as the last component of `Diagnostics`, and print it in the CLI JSON. `SolverSettings` rejects `minimumDistanceFraction < 1e-6` (the double literal) with `IllegalArgumentException`.
+  Rationale: requester decision P6. This changes the public API and the CLI contract, which the Interfaces section says requires a Decision Log entry.
+  Date/Author: 2026-12-13, implementation (after requester approval of P1–P9).
+- D28. Decision: `INVALID_INPUT` only for non-finite values, `μ ≤ 0` and a zero position. Norms use scaling, so no intermediate overflows or underflows inside the supported range. Any derived quantity that is still not representable (outside the range) gives `NUMERICAL_FAILURE` naming it.
+  Rationale: requester decision P5; SPICE `PROP2B` likewise separates invalid input from run-time range problems.
+  Date/Author: 2026-12-13, implementation.
+- D29. Decision: decide `r₀ × v₀ = 0` exactly. A component is exactly zero when both products have a zero factor. Kahan's difference of products is non-zero whenever the exact value is non-zero, and exactly zero when the exact value is zero (the two roundings are of opposite values). It can be zero for a non-zero exact value only through underflow, so a computed zero with non-trivial operands is confirmed with exact `BigDecimal` products.
+  Rationale: requester decision P4 (mathematically zero for the represented doubles). The exact check runs only when Kahan returns zero for non-trivial operands, which planar inputs never trigger.
+  Date/Author: 2026-12-13, implementation.
+- D30. Decision: decide the near-radial rule exactly, from the inputs alone, before the Kepler solve. Two stages:
+  1. **Does any point of the orbit lie inside `c = f·|r₀|`?** The radius satisfies `q(r) = α r² − 2r + p ≥ 0` exactly on the orbit, with roots `(1 ± e)/α`, so `r_p < c ⟺ q(c) < 0`. Multiplying by `μ` and writing `s = |r₀|`: `q(c)·μ = (H² − f²S²V²) − 2f(1 − f)·μ·s`, where `H² = |r₀ × v₀|²`, `S² = |r₀|²`, `V² = |v₀|²`. With `A = H² − f²S²V²`: `r_p < c ⟺ A < 0 or A² < 4f²(1 − f)²μ²S²`. This is a sign of polynomials in the exact rational inputs. Evaluate it with double interval arithmetic (each correctly rounded operation widened outward by one ulp with `Math.nextDown`/`nextUp`). If the interval does not decide the sign, use exact `BigDecimal` arithmetic (no division, so exact). If `r_p ≥ c`, the span succeeds, because `d_min ≥ r_p`.
+  2. **If `r_p < c`, does the span meet the open time window around a periapsis passage in which `|r| < c`?** Let `t_p` be the time to the nearest periapsis, `τ_c` the time from periapsis to radius `c`, and `P` the period (ellipses). The span `[lo, hi]` fails if and only if, for some passage `t_k = t_p + kP`, both `t_k − τ_c < hi` and `t_k + τ_c > lo` hold. Quantities: `χ_p` is the root of `σ(χ) = σ₀U0 + (1 − αr₀)U1` near the closed-form estimate; `χ_c` comes from `U2(χ_c) = (c − r_p)/e` measured from periapsis; and `t(χ) = (r₀U1 + σ₀U2 + U3)/√μ`. Evaluate first in double interval arithmetic. The Stumpff functions use enclosures: a series with a remainder bound for `|z| < 1`, otherwise `StrictMath` widened by 2 ulps (fdlibm guarantees < 1 ulp). Roots are enclosed by certified sign changes. If a comparison is undecided, repeat it in `BigDecimal` interval arithmetic with directed rounding at 50, 100, 200, … digits: Stumpff series with explicit tail bounds and bisection-certified roots, up to 3200 digits. An exact tie (`|r(Δt)| = c` exactly) is a transcendental coincidence that this cannot settle. If 3200 digits do not decide, the span succeeds (`d_min ≥ c` is the "equality succeeds" side). This is reported in `Diagnostics` through the message-free success path and documented as the only undecided case.
+  Rationale: requester decisions P3 and P8, and Shewchuk's adaptive predicates: a cheap filter whose result is certified, and exact or higher-precision evaluation only when the filter cannot decide. Stage 1 runs on every call and costs about 30 flops. Stage 2 runs only when `r_p < c`, which is rare in normal use. Deciding before the solve fixes C1 (deep crossings failing inside the solver) and C2 (a missed passage leading to a bogus success). This replaces the post-solve D9 test.
+  Date/Author: 2026-12-13, implementation.
+- D31. Decision (to be confirmed by measurement in Milestone 9): generalise D24. Restart from the periapsis state whenever the span contains a periapsis passage and `r_p` is much smaller than the span's endpoints. Starting threshold: `r_p < 1e-2·min(|r₀|, |r_f|)`, tuned on the C3 probe population.
+  Rationale: from periapsis, `r = f·r_p·P̂ + g·v_p·Q̂` adds orthogonal components and cannot cancel. The only remaining error is the timing of `t_p`, which moves the state along the orbit and leaves the invariants consistent. C3 shows that the current trigger (`|r_f| < 1e-3·|r₀|`) misses flybys that start and end far out.
+  Date/Author: 2026-12-13, implementation.
+- D32. Decision: success postconditions (P7), with `k = 16` and thresholds computed from the returned state:
+  - a finite state;
+  - `minimumDistanceInSpan ≥ f·|r₀|`; the reported value is clamped up to `c` when its double estimate is below `c` but D30 decided `d_min ≥ c`;
+  - energy drift `≤ k·(1e-10 + 1e-14·(|v_f|²·min(|r₀|, |r_f|)/μ + 1))`;
+  - angular-momentum drift `≤ k·(1e-10 + 1e-14·|r_f||v_f|/|h₀|)`;
+  - anomaly consistency: `|r_f|` agrees with the solved `r(χ)`, `r_f·v_f/√μ` with `σ(χ)`, and the Kepler residual satisfies `|F(χ)|/√μ ≤ c_K·u·(|Δt′| + |χ|·r_max/√μ)`. The bounds `c_K` and the radius and radial-velocity tolerances are set in Milestone 10 from measured maxima on all fixtures, with at least a 16× margin.
+
+  Any failed check returns `Failure(NUMERICAL_FAILURE)` naming the check. The existing Lagrange guard (`1e-6`) stays.
+  Rationale: requester decision P7. Measured before implementation: 0 of 299,993 correct in-range results exceed the energy and angular-momentum checks even at `k = 1` (worst ratio 0.69).
+  Date/Author: 2026-12-13, implementation.
+- D33. Decision: the implementation's own tests compute every allowance from the reference (P2):
+  - `AccuracyLimits` uses `r_ref` and `v_ref` in the angular-momentum term;
+  - it adds the F1 energy term `1e-14·(|v_ref|²·min(|r₀|, |r_ref|)/μ + 1)`;
+  - its energy normalisation uses `min(|r₀|, |r_ref|)`.
+
+  The reports list the error, the algorithmic budget and `8κ` separately, and flag passes that use more than half of `8κ`.
+  Rationale: requester decisions P2 and F1. No limit is loosened except by the approved F1 term.
   Date/Author: 2026-12-13, implementation.
 - D25. Decision: Milestone 5's JMH source set reads the fixtures from the test resources (`includeTests = true`) through its own small loader, so the benchmark and `AccuracyReport` use byte-identical workloads.
   Date/Author: 2026-12-13, implementation.
@@ -366,6 +408,99 @@ Update `docs/tasks/001-orbital-simulator.md`. Change its status line to point to
 Add one sentence to `docs/architecture.md` §4 "First increment", saying that the universal-variable propagator was chosen and linking the decision record.
 
 
+### Milestone 7 — contract and API corrections
+
+Scope: requester decisions P4, P5, P6 and P8; Decision Log D27–D29. Changes:
+
+- `SolverSettings`: the compact constructor rejects `minimumDistanceFraction < 1e-6`. Update its Javadoc and the CLI usage text.
+- `Diagnostics`: add `accuracyGuaranteed`.
+  - It is true only if the settings are full-guarantee (`relativeTolerance ≤ 2⁻⁵¹`; `minimumDistanceFraction ≥ 1e-6`, which is always the case now) and the inputs lie inside the supported range.
+  - The range: `μ ∈ [1e-2, 2e20]`, `|r₀| ∈ [10, 1.5e13]`, `e ≤ 10` and `|Δt| ≤ 2 592 000 s`.
+  - `|r₀|` and `e` are tested with a relative margin of `1e-12` on the inside, so uncertain cases near the edges report false.
+  - Failures report false.
+- `KeplerPropagator.validate`: keep only the non-finite, `μ ≤ 0` and zero-position checks.
+- The radial test uses D29. Precedence follows the spec: invalid → radial → zero duration → near-radial (Milestone 8) → solve and checks.
+- Norms are computed with scaling when the plain sum of squares is outside `[2⁻⁹⁶⁰, 2⁹⁶⁰]`. A derived quantity that is not finite (`|v₀|²/μ`, `α`, `p`, the energy) gives `NUMERICAL_FAILURE` naming it.
+- `Invariants` of an overflowing input are still reported, possibly infinite, for the zero-duration and radial results.
+- The CLI prints `accuracyGuaranteed` in `diagnostics`.
+
+Tests (in `core/src/test`), each failing before and passing after:
+
+- settings rejection at `0`, `1e-7` and `Math.nextDown(1e-6)`; acceptance of `1e-6`;
+- `accuracyGuaranteed` true for the spec cases, and false for each range edge exceeded and for loose tolerances;
+- finite out-of-range inputs that previously returned `INVALID_INPUT` now return `NUMERICAL_FAILURE` or succeed;
+- radial detection with subnormal components, for example `r = (1e-200, 0, 0)` and `v = (1e-200, 0, 0)`, where a naïve product underflows;
+- a parallel-but-not-exactly state that is not radial.
+
+Commit: `CORE-01: contract and API corrections (M7)`.
+
+### Milestone 8 — exact near-radial classification before the solve
+
+Scope: D30; fixes C1 and C2.
+
+- Add package-private `spacemod.orbit.NearRadialClassifier` with one entry point. It takes the inputs, `f` and the duration, and returns `INSIDE`, `OUTSIDE`, or `OUTSIDE_UNDECIDED` (the transcendental-tie case).
+- Supporting package-private classes:
+  - `Interval` (double, outward rounding);
+  - `BigInterval` (`BigDecimal` with `RoundingMode.FLOOR` and `CEILING`);
+  - Stumpff enclosures for both.
+- `propagate` calls the classifier after the zero-duration check and before the solve, and removes the post-solve D9 failure path. The post-solve `minimumDistanceInSpan` is still computed for the diagnostics (D32 clamp).
+
+Tests:
+
+- Exact-boundary cases built so that `q(c) = 0` exactly, or is off by one ulp of an input. Example: a periapsis state with `|r₀|` and `f` chosen so that `H²`, `S²` and `V²` are exact. Equality succeeds and one ulp inside fails.
+- Spans whose end lies within a few ulps of the window edge in time, classified by the reference generator at 80+ digits. The generator gains a `near_radial_boundary` fixture with these decisions.
+- Every C1 and C2 probe case now returns `UNSUPPORTED_MIN_DISTANCE`. The probes are re-run from the scratchpad and the counts recorded in Surprises & Discoveries.
+- A counter test (package-private hook) shows that the `BigInterval` path runs only for constructed near-tie cases, and never across the envelope fixture.
+
+Commit: `CORE-01: exact near-radial classification before the solve (M8)`.
+
+### Milestone 9 — near-radial flyby accuracy
+
+Scope: C3; D31.
+
+Steps:
+
+1. Extend `tools/reference/generate_reference.py` with fixtures `near_radial_hyperbolic` and `near_parabolic_radial`. They cover `r_p/|r₀| ∈ (1e-6, 1e-2]`, `e ∈ (1, 10]`, near-parabolic ellipses and hyperbolas, and spans that start inbound, pass periapsis and end outbound at 1.2–3× `t_p`. Each row carries κ. Rerun the self-checks.
+2. Run them and the C3 probe against the current engine and record the failures.
+3. Implement D31 and tune the threshold on these populations. Accept when:
+   - every new fixture row meets the spec limits (position and velocity against the reference, energy with F1, angular momentum);
+   - the C3 probe has no case over the limits;
+   - no existing fixture regresses.
+4. If some cases cannot meet the limits after this, record the evidence and ask the requester. Never loosen a limit.
+
+Commit: `CORE-01: near-radial flyby accuracy (M9)`.
+
+### Milestone 10 — success postconditions
+
+Scope: D32 and P7.
+
+- Add the checks at the end of `propagate`.
+- Measure the anomaly-consistency maxima on every fixture and on 300,000 random in-range cases. Set the bounds with a 16× margin and log them in the Decision Log.
+
+Tests:
+
+- no in-range fixture trips a check;
+- a package-private fault-injection hook (corrupting the returned state by a relative `1e-6`) produces `NUMERICAL_FAILURE` naming the check;
+- the C2 state, fed through the checks directly, is refused.
+
+Commit: `CORE-01: success postconditions (M10)`.
+
+### Milestone 11 — test allowances, documentation and re-validation
+
+Scope: D33 and C4.
+
+- Update `AccuracyLimits` and the reports.
+- Re-record the determinism fingerprint, with a Decision Log entry, because the diagnostics and the near-radial paths change.
+- Update the documentation:
+  - `docs/orbit-engine.md`: supported range and the guarantees per setting, `accuracyGuaranteed`, failure taxonomy, exact classification, postconditions, and limitations stated from evidence, not from fixtures alone (C4);
+  - the decision record's consequences.
+- Run `:core:test`, `:core:slowTest` and `:core:comparisonTest`, and a provisional JMH run.
+- Report the results, labelled provisional because the idle-machine baseline is the requester's (P9).
+
+Commit: `CORE-01: allowances, documentation and re-validation (M11)`.
+
+Acceptance tests are not read, edited or committed by the implementer. Once Milestone 11 is done, the requester reviews the acceptance suite against the updated spec and runs it.
+
 ## Concrete Steps
 
 All commands run from `/Users/aarush/dev/space-mod` (the repository root) in zsh on macOS. Set the JDK first, in every new shell:
@@ -412,9 +547,10 @@ Commit at the end of each milestone, with a message such as `core: universal-var
 The task is accepted when all of the following can be observed:
 
 - `./gradlew :core:test` passes headlessly on a machine with only JDK 21 and network access for the Gradle distribution. No Minecraft, NeoForge or mod artifact appears on any classpath; check with `./gradlew :core:dependencies`, which lists only JUnit and JMH, in test and jmh configurations.
-- Every row of every reference fixture meets the D7 limits. That covers all analytical reference cases, both signs of duration, the 3-D rotations, e in {0.97, 1±1e-3, 1±1e-6, 1}, 30-day spans and the 2000-case envelope. Energy drift (D6) and angular-momentum drift are at most 1e-10 everywhere.
+- (Amended after the audit; the task spec's behavioral contract is authoritative.) Every row of every reference fixture meets the spec's accuracy targets, with allowances computed from the reference (D33). That covers all analytical reference cases, both signs of duration, the 3-D rotations, e in {0.97, 1±1e-3, 1±1e-6, 1}, 30-day spans and the 2000-case envelope. Energy and angular-momentum drift meet the spec limits, including the approved rounding terms (D15, F1).
 - Parabolic trajectories are supported. The task's parabolic row at t = 1749.1695426339586 s returns (0, 1.4e7, 0) within 0.01 m.
-- Invalid inputs, radial starts and spans that pass inside 1e-6·|r₀| produce the specified `Failure` reasons, with no state.
+- Invalid inputs, radial starts and spans that pass inside 1e-6·|r₀| produce the specified `Failure` reasons, in the specified precedence, with no state. The near-radial decision is exact for the represented inputs (D30). Out-of-range finite inputs are never `INVALID_INPUT` (D28).
+- Every `Success` satisfies the P7 postconditions; `accuracyGuaranteed` is reported per D27.
 - Chained 1/20 s steps meet D7 at 1 s, 1 min, 1 h and 1 day, and the growth table is printed.
 - Determinism: repeated and parallel runs are bit-identical, and the fingerprint matches.
 - Solver convergence: the printed error sequence decreases and plateaus.
@@ -520,3 +656,4 @@ Revision note (2026-12-13): initial version written during planning. It incorpor
 
 Revision note (2026-12-13, implementation): Milestones 1–6 implemented. Added D15–D26: D15 and D16 are the user's decisions on the envelope failures; D19 was reverted; D26 adapts to the roadmap conventions that `CLAUDE.md` introduced during implementation. Added the Milestone 2 table and the chained-step and near-radial findings to Surprises, and wrote Outcomes.
 Revision note (2026-12-13, implementation): recorded the result of the reference generator's self-check run.
+Revision note (2026-12-13, implementation, after the requirements audit): added Milestones 7–11 and D27–D33 to implement the requester's decisions P1–P9 and F1 and corrections C1–C4; updated Progress and Validation. Outcomes written before the audit overstate envelope accuracy (C4) and will be rewritten in Milestone 11.
