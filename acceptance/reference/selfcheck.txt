@@ -1,0 +1,139 @@
+Self-check of generate_fixtures.py (independent acceptance reference)
+
+1. Published task tables (docs/tasks/001-orbital-simulator.md), generator vs table:
+   circ t=     5828.516637686015  |dr|=7.718e-09 m  |dv|=8.321e-12 m/s  (ELLIPTIC, e=7.3233615731884501e-17)
+   circ t=    1457.1291594215038  |dr|=1.298e-09 m  |dv|=1.778e-12 m/s  (ELLIPTIC, e=7.3233615731884501e-17)
+   ell  t=    2809.5064817909283  |dr|=2.083e-09 m  |dv|=1.551e-12 m/s  (ELLIPTIC, e=0.49999999999999989)
+   ell  t=     8242.767277532794  |dr|=1.132e-08 m  |dv|=2.848e-12 m/s  (ELLIPTIC, e=0.49999999999999989)
+   ell  t=    16485.534555065587  |dr|=5.114e-08 m  |dv|=4.501e-11 m/s  (ELLIPTIC, e=0.49999999999999989)
+   hyp  t=    2001.4044884238851  |dr|=9.313e-10 m  |dv|=1.286e-12 m/s  (HYPERBOLIC, e=1.5000000000000002)
+   par  t=    1749.1695426339586  |dr|=2.090e-10 m  |dv|=0.000e+00 m/s  (HYPERBOLIC, e=1)
+   worst: 5.114e-08 m, 4.501e-11 m/s (table values carry ~16-17 significant digits)
+
+2. Taylor-series integration of the equations of motion (order 36, 50 digits) vs Kepler solution:
+   spec-circ-1457.1291594215038                  steps=   40  rel|dr|=1.52e-49  rel|dv|=7.88e-50
+   spec3d-circ-1457.1291594215038                steps=   40  rel|dr|=8.00e-50  rel|dv|=7.24e-50
+   spec-circ--1457.1291594215038                 steps=   40  rel|dr|=1.52e-49  rel|dv|=7.88e-50
+   spec3d-circ--1457.1291594215038               steps=   40  rel|dr|=2.53e-50  rel|dv|=4.08e-50
+   spec-circ-5828.516637686015                   steps=  158  rel|dr|=1.55e-48  rel|dv|=1.53e-48
+   spec3d-circ-5828.516637686015                 steps=  158  rel|dr|=3.29e-48  rel|dv|=3.03e-48
+   spec-circ--5828.516637686015                  steps=  158  rel|dr|=1.55e-48  rel|dv|=1.53e-48
+   spec3d-circ--5828.516637686015                steps=  158  rel|dr|=2.34e-49  rel|dv|=7.25e-50
+   spec-ell-2809.5064817909283                   steps=   57  rel|dr|=1.11e-49  rel|dv|=7.11e-50
+   spec3d-ell-2809.5064817909283                 steps=   57  rel|dr|=1.37e-49  rel|dv|=9.20e-50
+   spec-ell--2809.5064817909283                  steps=   57  rel|dr|=1.11e-49  rel|dv|=7.11e-50
+   spec3d-ell--2809.5064817909283                steps=   57  rel|dr|=5.81e-50  rel|dv|=1.15e-49
+   spec-ell-8242.767277532794                    steps=   92  rel|dr|=3.85e-49  rel|dv|=5.33e-49
+   spec3d-ell-8242.767277532794                  steps=   92  rel|dr|=4.74e-50  rel|dv|=6.01e-50
+   spec-ell--8242.767277532794                   steps=   92  rel|dr|=3.85e-49  rel|dv|=5.33e-49
+   spec3d-ell--8242.767277532794                 steps=   92  rel|dr|=5.66e-49  rel|dv|=1.10e-48
+   spec-ell-16485.534555065587                   steps=  181  rel|dr|=7.66e-48  rel|dv|=5.10e-48
+   spec3d-ell-16485.534555065587                 steps=  181  rel|dr|=5.58e-48  rel|dv|=3.69e-48
+   spec-ell--16485.534555065587                  steps=  181  rel|dr|=7.66e-48  rel|dv|=5.10e-48
+   spec3d-ell--16485.534555065587                steps=  181  rel|dr|=1.21e-47  rel|dv|=7.87e-48
+   spec-hyp-2001.4044884238851                   steps=   50  rel|dr|=2.51e-49  rel|dv|=3.12e-49
+   spec3d-hyp-2001.4044884238851                 steps=   50  rel|dr|=1.02e-49  rel|dv|=2.87e-50
+   spec-hyp--2001.4044884238851                  steps=   50  rel|dr|=2.51e-49  rel|dv|=3.12e-49
+   spec3d-hyp--2001.4044884238851                steps=   50  rel|dr|=9.08e-50  rel|dv|=4.94e-50
+   spec-par-1749.1695426339586                   steps=   45  rel|dr|=2.27e-50  rel|dv|=4.61e-50
+   spec3d-par-1749.1695426339586                 steps=   45  rel|dr|=8.98e-50  rel|dv|=2.63e-50
+   spec-par--1749.1695426339586                  steps=   45  rel|dr|=2.27e-50  rel|dv|=4.61e-50
+   spec3d-par--1749.1695426339586                steps=   45  rel|dr|=1.53e-49  rel|dv|=9.34e-50
+   near1-e0.97-peri3d-600.0                      steps=   21  rel|dr|=5.63e-50  rel|dv|=4.41e-50
+   near1-e0.97-peri3d--600.0                     steps=   21  rel|dr|=2.53e-50  rel|dv|=2.23e-50
+   near1-e0.97-peri3d-3000.0                     steps=   58  rel|dr|=1.63e-49  rel|dv|=1.28e-49
+   near1-e0.97-peri3d--3000.0                    steps=   58  rel|dr|=1.24e-49  rel|dv|=4.12e-50
+   near1-e0.97-pre-through-6000.0                steps=  114  rel|dr|=4.66e-49  rel|dv|=6.67e-49
+   near1-e0.97-pre3d-through-6000.0              steps=  114  rel|dr|=4.13e-49  rel|dv|=1.93e-49
+   near1-e1-1e-3-peri3d-600.0                    steps=   22  rel|dr|=1.41e-50  rel|dv|=1.41e-50
+   near1-e1-1e-3-peri3d--600.0                   steps=   22  rel|dr|=3.72e-50  rel|dv|=8.66e-51
+   near1-e1-1e-3-peri3d-3000.0                   steps=   58  rel|dr|=5.30e-50  rel|dv|=6.09e-50
+   near1-e1-1e-3-peri3d--3000.0                  steps=   58  rel|dr|=1.25e-49  rel|dv|=5.07e-50
+   near1-e1-1e-3-pre-through-6000.0              steps=  114  rel|dr|=9.45e-49  rel|dv|=1.37e-48
+   near1-e1-1e-3-pre3d-through-6000.0            steps=  114  rel|dr|=1.41e-49  rel|dv|=1.48e-49
+   near1-e1+1e-3-peri3d-600.0                    steps=   22  rel|dr|=2.28e-50  rel|dv|=6.60e-51
+   near1-e1+1e-3-peri3d--600.0                   steps=   22  rel|dr|=7.43e-50  rel|dv|=2.62e-50
+   near1-e1+1e-3-peri3d-3000.0                   steps=   58  rel|dr|=8.31e-50  rel|dv|=6.63e-50
+   near1-e1+1e-3-peri3d--3000.0                  steps=   58  rel|dr|=8.84e-50  rel|dv|=2.48e-50
+   near1-e1+1e-3-pre-through-6000.0              steps=  114  rel|dr|=3.52e-49  rel|dv|=4.00e-49
+   near1-e1+1e-3-pre3d-through-6000.0            steps=  114  rel|dr|=1.74e-49  rel|dv|=1.65e-49
+   near1-e1-1e-6-peri3d-600.0                    steps=   22  rel|dr|=3.08e-50  rel|dv|=2.01e-50
+   near1-e1-1e-6-peri3d--600.0                   steps=   22  rel|dr|=2.75e-50  rel|dv|=4.13e-50
+   near1-e1-1e-6-peri3d-3000.0                   steps=   58  rel|dr|=7.03e-50  rel|dv|=9.20e-51
+   near1-e1-1e-6-peri3d--3000.0                  steps=   58  rel|dr|=1.10e-49  rel|dv|=9.36e-50
+   near1-e1-1e-6-pre-through-6000.0              steps=  114  rel|dr|=4.01e-49  rel|dv|=5.43e-49
+   near1-e1-1e-6-pre3d-through-6000.0            steps=  114  rel|dr|=1.72e-49  rel|dv|=1.84e-49
+   near1-e1+1e-6-peri3d-600.0                    steps=   22  rel|dr|=2.77e-50  rel|dv|=1.88e-50
+   near1-e1+1e-6-peri3d--600.0                   steps=   22  rel|dr|=2.77e-50  rel|dv|=1.66e-50
+   near1-e1+1e-6-peri3d-3000.0                   steps=   58  rel|dr|=1.31e-49  rel|dv|=8.71e-50
+   near1-e1+1e-6-peri3d--3000.0                  steps=   58  rel|dr|=4.13e-50  rel|dv|=4.74e-50
+   near1-e1+1e-6-pre-through-6000.0              steps=  114  rel|dr|=6.38e-49  rel|dv|=6.48e-49
+   near1-e1+1e-6-pre3d-through-6000.0            steps=  114  rel|dr|=1.01e-49  rel|dv|=1.36e-49
+   parabola-planar-1.0                           steps=    1  rel|dr|=2.79e-51  rel|dv|=1.81e-51
+   parabola-planar--1.0                          steps=    1  rel|dr|=2.79e-51  rel|dv|=1.81e-51
+   parabola-planar-600.0                         steps=   18  rel|dr|=2.10e-50  rel|dv|=4.17e-50
+   parabola-planar--600.0                        steps=   18  rel|dr|=2.10e-50  rel|dv|=4.17e-50
+   parabola-planar-5000.0                        steps=   65  rel|dr|=5.40e-50  rel|dv|=8.29e-50
+   parabola-planar--5000.0                       steps=   65  rel|dr|=5.40e-50  rel|dv|=8.29e-50
+   parabola-3d-1.0                               steps=    1  rel|dr|=3.83e-51  rel|dv|=4.65e-51
+   parabola-3d--1.0                              steps=    1  rel|dr|=2.96e-51  rel|dv|=6.49e-51
+   parabola-3d-600.0                             steps=   14  rel|dr|=2.08e-47  rel|dv|=1.20e-46
+   parabola-3d--600.0                            steps=  199  rel|dr|=7.22e-46  rel|dv|=4.33e-46
+   parabola-3d-5000.0                            steps=   41  rel|dr|=2.81e-46  rel|dv|=7.24e-46
+   parabola-3d--5000.0                           steps=  279  rel|dr|=4.81e-46  rel|dv|=8.15e-46
+   radial-ell-q0.5-half                          steps=   11  rel|dr|=4.62e-46  rel|dv|=4.51e-45
+   radial-ell-q0.5-back                          steps=   21  rel|dr|=1.51e-47  rel|dv|=2.71e-46
+   radial-ell-q0.5-to2e-6                        steps=  324  rel|dr|=3.55e-36  rel|dv|=1.78e-36
+   radial-ell-q0.5-back-short                    steps=   75  rel|dr|=8.51e-44  rel|dv|=6.48e-44
+   radial-ell-q0.9-half                          steps=   11  rel|dr|=4.62e-46  rel|dv|=4.51e-45
+   radial-ell-q0.9-back                          steps=   21  rel|dr|=1.51e-47  rel|dv|=2.71e-46
+   radial-ell-q0.9-to2e-6                        steps=  327  rel|dr|=3.55e-36  rel|dv|=1.78e-36
+   radial-ell-q0.9-back-short                    steps=   75  rel|dr|=8.51e-44  rel|dv|=6.48e-44
+   radial-ell-q1.1-half                          steps=   11  rel|dr|=4.62e-46  rel|dv|=4.51e-45
+   radial-ell-q1.1-back                          steps=   21  rel|dr|=1.50e-47  rel|dv|=2.70e-46
+   radial-ell-q1.1-to2e-6                        steps=  329  rel|dr|=3.55e-36  rel|dv|=1.78e-36
+   radial-ell-q1.1-to-peri                       steps=  370  rel|dr|=8.70e-36  rel|dv|=4.35e-36
+   radial-ell-q1.1-through                       steps=  760  rel|dr|=4.98e-43  rel|dv|=1.60e-42
+   radial-ell-q1.1-through-3d                    steps=  760  rel|dr|=6.35e-43  rel|dv|=2.05e-42
+   radial-ell-q1.1-back-short                    steps=   75  rel|dr|=8.51e-44  rel|dv|=6.48e-44
+   radial-ell-q1.1-back-through                  steps=  754  rel|dr|=1.58e-43  rel|dv|=8.71e-44
+   radial-ell-q2-half                            steps=   11  rel|dr|=4.62e-46  rel|dv|=4.51e-45
+   radial-ell-q2-back                            steps=   21  rel|dr|=1.51e-47  rel|dv|=2.71e-46
+   radial-ell-q2-to-peri                         steps=  355  rel|dr|=3.55e-36  rel|dv|=1.77e-36
+   radial-ell-q2-through                         steps=  730  rel|dr|=3.43e-43  rel|dv|=1.08e-42
+   radial-ell-q2-through-3d                      steps=  730  rel|dr|=3.52e-43  rel|dv|=1.11e-42
+   radial-ell-q2-back-short                      steps=   75  rel|dr|=8.51e-44  rel|dv|=6.48e-44
+   radial-ell-q2-back-through                    steps=  724  rel|dr|=1.32e-43  rel|dv|=3.20e-44
+   radial-hyp-q0.5-half                          steps=   13  rel|dr|=1.12e-48  rel|dv|=4.45e-48
+   radial-hyp-q0.5-back                          steps=   28  rel|dr|=7.40e-49  rel|dv|=1.63e-48
+   radial-hyp-q0.5-to2e-6                        steps=  322  rel|dr|=4.14e-39  rel|dv|=2.07e-39
+   radial-hyp-q2-half                            steps=   13  rel|dr|=1.05e-48  rel|dv|=4.51e-48
+   radial-hyp-q2-back                            steps=   28  rel|dr|=7.47e-49  rel|dv|=1.70e-48
+   radial-hyp-q2-to-peri                         steps=  353  rel|dr|=4.12e-39  rel|dv|=2.06e-39
+   radial-hyp-q2-through                         steps=  726  rel|dr|=1.13e-43  rel|dv|=1.89e-43
+   radial-hyp-q2-through-3d                      steps=  726  rel|dr|=1.02e-43  rel|dv|=1.70e-43
+   chained-circ-1                                steps=    1  rel|dr|=4.53e-51  rel|dv|=3.82e-51
+   chained-circ-20                               steps=    1  rel|dr|=2.02e-51  rel|dv|=2.61e-51
+   chained-circ-1200                             steps=    2  rel|dr|=4.35e-51  rel|dv|=4.09e-51
+   chained-ell-1                                 steps=    1  rel|dr|=3.10e-51  rel|dv|=2.27e-51
+   chained-ell-20                                steps=    1  rel|dr|=4.65e-51  rel|dv|=3.55e-52
+   chained-ell-1200                              steps=    2  rel|dr|=5.10e-51  rel|dv|=2.29e-51
+   chained-hyp-1                                 steps=    1  rel|dr|=2.76e-51  rel|dv|=2.92e-50
+   chained-hyp-20                                steps=    1  rel|dr|=6.30e-52  rel|dv|=4.12e-50
+   chained-hyp-1200                              steps=    3  rel|dr|=4.52e-52  rel|dv|=2.41e-50
+   bnd-leo-hyp1-q1e-17-before                    steps=  339  rel|dr|=3.51e-44  rel|dv|=2.01e-49
+   bnd-leo-hyp1-q1e-12-before                    steps=  339  rel|dr|=6.21e-44  rel|dv|=1.16e-47
+   bnd-leo-hyp1-qlim-1e-9-before                 steps=  259  rel|dr|=6.18e-44  rel|dv|=3.10e-44
+   bnd-leo-hyp1-qlim-1e-12-through               steps=  760  rel|dr|=8.51e-46  rel|dv|=8.52e-46
+   bnd-leo-hyp1-qlim-1e-12-before                steps=  277  rel|dr|=7.45e-44  rel|dv|=3.67e-44
+   bnd-leo-hyp1-qlim+1e-12-before                steps=  284  rel|dr|=3.87e-44  rel|dv|=1.91e-44
+   bnd-leo-hyp1-qlim+1e-9-through                steps=  760  rel|dr|=3.81e-46  rel|dv|=3.81e-46
+   bnd-leo-hyp1-qlim+1e-9-before                 steps=  286  rel|dr|=8.76e-45  rel|dv|=4.34e-45
+   worst relative disagreement: 8.70e-36 (118 cases)
+
+3. Invariants of every reference state (80 digits) and precision check vs 110 digits:
+   max relative energy violation       7.40e-65
+   max relative |h| violation          2.95e-64
+   max Laplace-Runge-Lenz violation    3.20e-59
+   max |f gdot - fdot g - 1|           4.37e-59
+   max relative change 80->110 digits  7.29e-64

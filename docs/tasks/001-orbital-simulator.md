@@ -2,6 +2,8 @@
 
 Roadmap node: CORE-01. Status is recorded only in `docs/roadmap.md`.
 
+Verification level: V2
+
 All requirements in this document are **binding**. Decisions P1–P9 and finding F1 were approved by the requester on 2026-12-13; see [Decisions](#decisions).
 
 ## Reconciliation record (2026-12-13)
@@ -330,6 +332,26 @@ All approved by the requester on 2026-12-13. Evidence: `docs/decisions/CORE-01-r
 - **P8.** Validation precedence as in [Failure behaviour](#failure-behaviour-and-precedence).
 - **P9.** Performance baseline re-measured with JMH on an idle machine.
 - **F1.** Energy limit gains an output-rounding term.
+
+## Contract documents
+
+None. Implementer documentation such as `docs/orbit-engine.md` must conform to this spec but is not part of the contract.
+
+## Change history
+
+| CR | Date | Sections | Summary | Decision |
+| --- | --- | --- | --- | --- |
+| P1 | 2026-12-13 | Functional requirements; Accuracy targets; Supported operating range; Repeated small steps; Performance | Targets between 1 and 100 periods and for orbits without a period, `1e-14·R`/`1e-14·V` terms, supported range, parabolic support, chained-step limits, performance ceiling and threshold rule | Approved |
+| P2 | 2026-12-13 | Accuracy targets; Result validity | Acceptance allowances come from the reference; runtime thresholds are separate; `8κ` covers input conditioning | Approved |
+| P3 | 2026-12-13 | Near-radial rule | Exact boundary classification for the represented inputs, no tolerance band | Approved |
+| P4 | 2026-12-13 | Failure behaviour and precedence | Radial means exactly zero angular momentum for the represented doubles | Approved |
+| P5 | 2026-12-13 | Failure behaviour and precedence | Out-of-range, invalid input and internal numerical failure are distinguished | Approved |
+| P6 | 2026-12-13 | Programming interface | Guarantees per setting; `minimumDistanceFraction < 1e-6` rejected; `accuracyGuaranteed` added | Approved |
+| P7 | 2026-12-13 | Result validity | Success postconditions with runtime checks; failure is `NUMERICAL_FAILURE` | Approved |
+| P8 | 2026-12-13 | Failure behaviour and precedence | Validation precedence | Approved |
+| P9 | 2026-12-13 | Performance | Baseline re-measured with JMH on an idle machine | Approved |
+| F1 | 2026-12-13 | Accuracy targets | Energy limit gains an output-rounding term | Approved |
+| — | 2026-12-13 | Header | Approved text moved from the node branch to `main`; verification level V2 and this table added | Requester instruction |
 
 ## History: original provisional targets
 

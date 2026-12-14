@@ -1,0 +1,554 @@
+#!/usr/bin/env python3
+"""Start a Claude Code session for one role on one roadmap node, and record node lifecycle transitions.
+
+    space-agent NODE-ID planner      [--slug SLUG]   # claims a ready node (not-started -> planning)
+    space-agent NODE-ID implementer                  # starts execution (planned -> in-progress)
+    space-agent NODE-ID verifier
+    space-agent NODE-ID approve                      # requester only: planning -> planned
+    space-agent roadmap
+    space-agent usage [NODE-ID]
+
+options: --branch BRANCH  --tier TIER  --model MODEL  --effort LEVEL  --resume SESSION  --dry-run
+
+Before starting Claude, the launcher checks, from the roadmap on main, that:
+  - the node exists and is not coarse;
+  - its dependencies are done;
+  - its status allows the role;
+  - its type has that role.
+
+It then:
+  - resolves the node's single branch node/<ID>-<slug>;
+  - creates or reuses its worktree (a sparse checkout without acceptance/);
+  - commits the status transition the session begins, after every check has passed;
+  - starts Claude in the right directory, with the role's permission profile, memory off,
+    the model of the node's recommended tier (tiers.json) and a session name.
+
+A failed launch never leaves a transition recorded. Sessions are fresh unless --resume is given.
+The launcher never deletes, resets or moves work. --dry-run prints what would happen and changes nothing.
+Policy: docs/verification/README.md. Lifecycle: docs/roadmap.md. Usage: tools/harness/README.md.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime
+import json
+import os
+import re
+import shlex
+import shutil
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from harness_lib import (LEVELS, MAIN, ROADMAP_PATH, TIERS, HarnessError, Node, contract_documents,  # noqa: E402
+                         field_value, get_node, git, load_roadmap, ls_dir, main_checkout, node_branches,
+                         resolve, set_row, show, unmet_deps, worktree_paths, worktrees)
+
+NODE_ROLES = ("planner", "implementer", "verifier")
+# Statuses each role may start in. The first transition listed is recorded by the launcher.
+ALLOWED_STATUS = {
+    "planner": ("not-started", "planning", "blocked"),
+    "implementer": ("planned", "in-progress", "blocked"),
+    "verifier": ("planned", "in-progress", "blocked"),
+}
+TRANSITIONS = {("planner", "not-started"): "planning", ("implementer", "planned"): "in-progress"}
+ALLOWED_TYPES = {
+    "planner": ("impl", "design", "research"),
+    "implementer": ("impl", "design", "research"),
+    "verifier": ("impl", "research"),
+}
+SPARSE_PATTERNS = ["/*", "!/acceptance/"]
+# The verifier's evaluation worktree omits what the verifier must not read.
+VERIFY_SPARSE_PATTERNS = ["/*", "!/docs/exec-plans/", "!/core/src/test/", "!/tools/reference/"]
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
+
+
+@dataclass
+class Plan:
+    role: str
+    cwd: Path
+    session_name: str
+    node: Node | None = None
+    branch: str | None = None
+    actions: list[list[str]] = field(default_factory=list)  # git commands, run in order
+    notes: list[str] = field(default_factory=list)
+    transition: tuple[str, str] | None = None  # (from, to) status recorded on main before Claude starts
+
+
+# ------------------------------------------------------------------ authorization
+
+def authorize(role: str, node: Node, rm) -> None:
+    if node.coarse:
+        raise HarnessError(
+            f"{node.id} is coarse: it has not been planned in detail. Its RMAP node must detail it "
+            "first (CLAUDE.md, Roadmap). Start a roadmap session with: space-agent roadmap")
+    if node.type not in ALLOWED_TYPES[role]:
+        raise HarnessError(
+            f"{node.id} is a {node.type} node, which has no {role} role. "
+            + ("Gate and roadmap nodes are handled in a roadmap session: space-agent roadmap"
+               if node.type in ("gate", "roadmap") else
+               f"Roles for {node.type} nodes: {', '.join(r for r in NODE_ROLES if node.type in ALLOWED_TYPES[r])}."))
+    if role == "verifier" and node.level in ("V0", "review"):
+        raise HarnessError(f"{node.id} is verified at level {node.level} (roadmap Level column): it has no "
+                           "independent verifier. The requester reviews it at acceptance (docs/verification/README.md §5).")
+    unmet = unmet_deps(rm, node)
+    if unmet:
+        raise HarnessError(f"{node.id} has dependencies that are not done: {', '.join(unmet)}. "
+                           "A node starts only when every dependency is done (docs/roadmap.md, Rules).")
+    if node.status not in ALLOWED_STATUS[role]:
+        need = " or ".join(ALLOWED_STATUS[role])
+        hint = {
+            "planning": f"Planning is not approved yet. When the requester approves it: space-agent {node.id} approve",
+            "planned": f"Planning is approved; start execution with: space-agent {node.id} implementer",
+            "done": "The node is done; reopening it is a roadmap change made by the requester.",
+            "not-started": f"Plan it first: space-agent {node.id} planner --slug <short-slug>",
+        }.get(node.status, "")
+        raise HarnessError(f"{node.id} is '{node.status}' on {MAIN}; the {role} role needs {need}. {hint}".strip())
+
+
+# ------------------------------------------------------------- branch / worktree
+
+def resolve_branch(repo: Path, node: Node, role: str, branch: str | None, slug: str | None) -> tuple[str, bool]:
+    """Return (branch, needs_creation)."""
+    if branch:
+        if not branch.startswith(f"node/{node.id}-"):
+            raise HarnessError(f"--branch {branch} is not a branch of {node.id} (expected node/{node.id}-<slug>).")
+        if resolve(repo, branch) is None:
+            raise HarnessError(f"Branch {branch} does not exist.")
+        return branch, False
+    found = node_branches(repo, node.id)
+    if len(found) > 1:
+        raise HarnessError(f"{node.id} has several branches: {', '.join(found)}. Choose one with --branch; "
+                           f"a node should have a single node/{node.id}-<slug> branch (docs/roadmap.md, Version control).")
+    if found:
+        if slug and found[0] != f"node/{node.id}-{slug}":
+            raise HarnessError(f"{node.id} already has branch {found[0]}; drop --slug or use that slug.")
+        return found[0], False
+    if role != "planner":
+        raise HarnessError(f"{node.id} has no node/{node.id}-<slug> branch yet. The planner creates it: "
+                           f"space-agent {node.id} planner --slug <short-slug>")
+    if not slug:
+        raise HarnessError(f"{node.id} has no branch yet. Name it: space-agent {node.id} planner --slug <short-slug> "
+                           "(lowercase letters, digits and hyphens, e.g. frames-and-time).")
+    if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", slug):
+        raise HarnessError(f"Invalid slug {slug!r}: use lowercase letters, digits and single hyphens.")
+    return f"node/{node.id}-{slug}", True
+
+
+def plan_worktree(repo: Path, plan: Plan, create_branch: bool) -> None:
+    branch = plan.branch
+    expected = repo / ".claude" / "worktrees" / branch[len("node/"):]
+    existing = worktrees(repo).get(branch)
+    if existing is not None:
+        if existing.resolve() != expected.resolve():
+            raise HarnessError(
+                f"{branch} is checked out at {existing}, not at {expected}. The launcher does not move work. "
+                f"If that is intended, move it yourself (git worktree move {existing} {expected}), "
+                "or finish the work there.")
+        plan.notes.append(f"Reusing worktree {expected}.")
+    else:
+        if expected.exists():
+            raise HarnessError(f"{expected} exists but is not the worktree of {branch}. "
+                               "Inspect it; the launcher will not overwrite it.")
+        if create_branch:
+            plan.actions.append(["worktree", "add", "-b", branch, str(expected), MAIN])
+            plan.notes.append(f"Creating branch {branch} from {MAIN} and worktree {expected}.")
+        else:
+            plan.actions.append(["worktree", "add", str(expected), branch])
+            plan.notes.append(f"Creating worktree {expected} for existing branch {branch}.")
+    current = git(repo, "-C", str(expected), "sparse-checkout", "list", check=False) if existing else ""
+    if current.splitlines() != SPARSE_PATTERNS:
+        plan.actions.append(["-C", str(expected), "sparse-checkout", "set", "--no-cone", *SPARSE_PATTERNS])
+        plan.notes.append("Excluding acceptance/ from the worktree (sparse checkout; history is unchanged).")
+    plan.cwd = expected
+
+
+def plan_verify_worktree(repo: Path, plan: Plan) -> None:
+    """Create or reuse the verifier's detached evaluation worktree, before the sandbox starts."""
+    path = repo / ".claude" / "worktrees" / f"verify-{plan.node.id}"
+    if path.resolve() in worktree_paths(repo):
+        if git(repo, "-C", str(path), "symbolic-ref", "--quiet", "HEAD", check=False):
+            raise HarnessError(f"{path} has a branch checked out; the evaluation worktree must be detached. "
+                               "Inspect it; the launcher will not change it.")
+        plan.notes.append(f"Reusing evaluation worktree {path} (detached).")
+        current = git(repo, "-C", str(path), "sparse-checkout", "list", check=False)
+    else:
+        if path.exists():
+            raise HarnessError(f"{path} exists but is not a registered worktree. "
+                               "Inspect it; the launcher will not overwrite it.")
+        plan.actions.append(["worktree", "add", "--detach", str(path), MAIN])
+        plan.notes.append(f"Creating evaluation worktree {path}, detached at {MAIN}.")
+        current = ""
+    if current.splitlines() != VERIFY_SPARSE_PATTERNS:
+        plan.actions.append(["-C", str(path), "sparse-checkout", "set", "--no-cone", *VERIFY_SPARSE_PATTERNS])
+        plan.notes.append("Evaluation worktree omits docs/exec-plans/, core/src/test/ and tools/reference/.")
+
+
+def require_main_checkout(repo: Path) -> None:
+    head = git(repo, "symbolic-ref", "--quiet", "--short", "HEAD", check=False)
+    if head != MAIN:
+        raise HarnessError(f"The main checkout {repo} is on {head or 'a detached HEAD'}, not {MAIN}. "
+                           f"Verifier and roadmap sessions commit records to {MAIN} from there; switch it back first.")
+
+
+# ------------------------------------------------------------------- settings
+
+def heldout_root() -> Path:
+    return Path(os.environ.get("SPACE_MOD_HELDOUT", "~/.local/share/space-mod/heldout")).expanduser().resolve()
+
+
+def merge(base: dict, extra: dict) -> dict:
+    """Deep merge: dicts recursively, lists concatenated without duplicates, scalars from extra."""
+    out = dict(base)
+    for key, value in extra.items():
+        if isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = merge(out[key], value)
+        elif isinstance(value, list) and isinstance(out.get(key), list):
+            out[key] = out[key] + [v for v in value if v not in out[key]]
+        else:
+            out[key] = value
+    return out
+
+
+def build_settings(repo: Path, role: str) -> dict:
+    """Project settings from main (sandbox etc.) merged with the role profile from main.
+
+    Both come from main, not a working tree, so a session cannot loosen its own
+    profile by editing files, and worktrees whose branch predates the project
+    settings still get the sandbox.
+    """
+    def load(path: str, required: bool) -> dict:
+        text = show(repo, MAIN, path)
+        if text is None:
+            if required:
+                raise HarnessError(f"{path} is not committed on {MAIN}; the launcher only uses committed profiles.")
+            return {}
+        text = text.replace("${REPO}", str(repo.resolve())).replace("${HELDOUT}", str(heldout_root()))
+        try:
+            return json.loads(text)
+        except json.JSONDecodeError as e:
+            raise HarnessError(f"{path} on {MAIN} is not valid JSON: {e}") from e
+
+    settings = merge(load(".claude/settings.json", False), load(f".claude/profiles/{role}.json", True))
+    settings.pop("$schema", None)
+    settings["autoMemoryEnabled"] = False
+    return settings
+
+
+# ------------------------------------------------------------- main-branch commits
+
+def commit_to_main(repo: Path, message: str, files: dict[str, str]) -> str:
+    """Commit exactly these files' new contents to main from the main checkout; nothing else is staged or touched."""
+    require_main_checkout(repo)
+    for path in files:
+        dirty = git(repo, "status", "--porcelain", "--", path)
+        if dirty:
+            raise HarnessError(f"{path} has uncommitted changes in {repo} ({dirty.strip()}). Commit or move them "
+                               "first; the launcher records status only on a clean copy.")
+    for path, content in files.items():
+        (repo / path).parent.mkdir(parents=True, exist_ok=True)
+        (repo / path).write_text(content)
+    git(repo, "add", "--", *files)
+    git(repo, "commit", "-q", "-m", message, "--", *files)
+    return git(repo, "rev-parse", "--short", "HEAD")
+
+
+def record_status(repo: Path, node: Node, new: str, reason: str) -> str:
+    text = show(repo, MAIN, ROADMAP_PATH)
+    current = get_node(load_roadmap(repo), node.id).status
+    if current != node.status:
+        raise HarnessError(f"{node.id} changed on {MAIN} to '{current}' while launching; start again.")
+    msg = f"roadmap: {node.id} {new}\n\n{reason}\n"
+    return commit_to_main(repo, msg, {ROADMAP_PATH: set_row(text, node.id, status=new)})
+
+
+# ------------------------------------------------------------------------ approve
+
+def links(cell: str) -> list[tuple[str, str]]:
+    return re.findall(r"\[([^\]]+)\]\(([^)]+)\)", cell)
+
+
+def find_artifact(repo: Path, rev: str, node: Node, prefix: str, directory: str) -> str | None:
+    linked = node.artifact(prefix)
+    if linked and show(repo, rev, linked) is not None:
+        return linked
+    named = sorted(n for n in ls_dir(repo, rev, directory) if n.startswith(f"{node.id}-") and n.endswith(".md"))
+    return f"{directory}/{named[0]}" if named else None
+
+
+def approve(repo: Path, node: Node, rm, args) -> int:
+    """Record the requester's approval of a node's planning: publish its contract to main and set it planned."""
+    if os.environ.get("SPACE_AGENT_ROLE"):
+        raise HarnessError("approve records the requester's decision; it cannot be run from an agent session.")
+    if node.type not in ("impl", "design", "research") or node.coarse:
+        raise HarnessError(f"{node.id} ({node.type}{', coarse' if node.coarse else ''}) has no planning to approve.")
+    if node.status != "planning":
+        raise HarnessError(f"{node.id} is '{node.status}' on {MAIN}; only a node in 'planning' can be approved.")
+    unmet = unmet_deps(rm, node)
+    if unmet:
+        raise HarnessError(f"{node.id} has dependencies that are not done: {', '.join(unmet)}.")
+    branch, _ = resolve_branch(repo, node, "implementer", args.branch, None)
+    head = git(repo, "rev-parse", "--short", branch)
+    spec = find_artifact(repo, branch, node, "tasks/", "docs/tasks") or find_artifact(repo, MAIN, node, "tasks/", "docs/tasks")
+    plan = find_artifact(repo, branch, node, "exec-plans/", "docs/exec-plans/active")
+    problems = []
+    if node.level in ("V1", "V2") and not spec:
+        problems.append(f"level {node.level} needs a task spec (docs/tasks/{node.id}-<slug>.md) on {branch}")
+    if node.type in ("impl", "research") and not (spec or plan):
+        problems.append(f"no task spec or ExecPlan for {node.id} on {branch}")
+    publish: dict[str, str] = {}
+    if spec:
+        spec_text = show(repo, branch, spec) or show(repo, MAIN, spec)
+        level = (field_value(spec_text, "Verification level") or "").upper()[:2]
+        if node.level in ("V0", "V1", "V2") and level != node.level:
+            problems.append(f"{spec} states verification level '{level or 'none'}', the roadmap says {node.level}")
+        for path in [spec, *contract_documents(spec_text)]:
+            on_branch, on_main = show(repo, branch, path), show(repo, MAIN, path)
+            if on_branch is None and on_main is None:
+                problems.append(f"contract document {path} exists on neither {branch} nor {MAIN}")
+            elif on_main is not None and on_branch is not None and on_main != on_branch:
+                problems.append(f"{path} on {branch} differs from {MAIN}; an approved contract changes only "
+                                "through a change request (docs/verification/README.md §2)")
+            elif on_main is None:
+                publish[path] = on_branch
+    if problems:
+        raise HarnessError(f"Cannot approve {node.id}:\n  - " + "\n  - ".join(problems))
+
+    cell = [l for l in links(node.artifacts)]
+    for label, path in (("task", spec), ("ExecPlan", plan)):
+        rel = path[len("docs/"):] if path else None
+        if rel and all(p.split("#")[0] != rel for _, p in cell):
+            cell.append((label, rel))
+    artifacts = ", ".join(f"[{l}]({p})" for l, p in cell)
+    text = set_row(show(repo, MAIN, ROADMAP_PATH), node.id, status="planned", artifacts=artifacts)
+    message = (f"roadmap: approve {node.id} (planned)\n\n"
+               f"The requester approved the planning of {node.id} at {branch} {head}.\n"
+               + (f"Published the approved contract: {', '.join(publish)}.\n" if publish else "")
+               + f"\nApproved-at: {git(repo, 'rev-parse', branch)}")
+    print(f"space-agent: approving {node.id} as planned at {branch} {head}.")
+    for path in publish:
+        print(f"space-agent: publishing {path} from {branch} to {MAIN}.")
+    if plan:
+        print(f"space-agent: ExecPlan {plan} stays on {branch} until acceptance.")
+    if args.dry_run:
+        print("space-agent: dry run; nothing was changed.")
+        return 0
+    sha = commit_to_main(repo, message, {**publish, ROADMAP_PATH: text})
+    print(f"space-agent: committed {sha} on {MAIN}. Start execution with: space-agent {node.id} implementer")
+    return 0
+
+
+# ------------------------------------------------------------------- tiers / usage
+
+def load_tiers() -> dict:
+    return json.loads((HERE / "tiers.json").read_text())
+
+
+def choose_model(plan: Plan, args) -> tuple[str, str, str | None, str]:
+    """Return (tier, model, effort, source)."""
+    config = load_tiers()
+    if args.tier:
+        tier, source = args.tier, "--tier"
+    elif plan.node and plan.node.tier(plan.role):
+        tier, source = plan.node.tier(plan.role), "roadmap"
+    else:
+        tier, source = config["role_defaults"][plan.role], "role default"
+    model, effort = config["tiers"][tier]["model"], config["tiers"][tier]["effort"]
+    return tier, args.model or model, args.effort or effort, source
+
+
+def usage_log(repo: Path) -> Path:
+    return Path(git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir")) / "space-agent" / "sessions.jsonl"
+
+
+def show_usage(repo: Path, node_id: str | None) -> int:
+    path = usage_log(repo)
+    rows = [json.loads(l) for l in path.read_text().splitlines()] if path.exists() else []
+    rows = [r for r in rows if not node_id or r["node"] == node_id]
+    if not rows:
+        print("No sessions recorded" + (f" for {node_id}." if node_id else "."))
+        return 0
+    counts: dict[tuple, int] = {}
+    for r in rows:
+        key = (r["node"] or "roadmap", r["role"], r["tier"], r["model"], r.get("effort") or "-")
+        counts[key] = counts.get(key, 0) + 1
+    print(f"{'node':10} {'role':12} {'tier':9} {'model':8} {'effort':7} sessions")
+    for (n, role, tier, model, effort), c in sorted(counts.items()):
+        print(f"{n:10} {role:12} {tier:9} {model:8} {effort:7} {c}")
+    return 0
+
+
+def system_prompt(plan: Plan, tier: str) -> str:
+    escalate = (f" You are running at the '{tier}' capability tier. If the work proves beyond it (for example the "
+                "same problem resists repeated attempts), stop and recommend escalating the tier instead of guessing.")
+    if plan.role == "roadmap":
+        return ("space-agent role: roadmap manager, working in the main checkout on main. You maintain "
+                "docs/roadmap.md (claims, status, detailing, dependencies) under CLAUDE.md; you do not "
+                "plan or implement nodes. Run tools/harness/check-invariants roadmap before committing." + escalate)
+    n = plan.node
+    return (f"space-agent role: {plan.role} for roadmap node {n.id} ({n.title}); status on main "
+            f"{plan.transition[1] if plan.transition else n.status}; verification level {n.level or 'see spec'}; "
+            f"branch {plan.branch}; working directory {plan.cwd}. Act only as the {plan.role}, following "
+            "CLAUDE.md and docs/verification/README.md. Read the node's row in docs/roadmap.md first." + escalate)
+
+
+# ------------------------------------------------------------------------ main
+
+def build_plan(args) -> tuple[Path, Plan]:
+    repo = main_checkout(Path.cwd())
+    if args.target == "roadmap":
+        if args.role or args.slug or args.branch:
+            raise HarnessError("Usage: space-agent roadmap [--tier T] [--model M] [--effort E] [--resume S] [--dry-run]")
+        require_main_checkout(repo)
+        return repo, Plan("roadmap", repo, "roadmap")
+    if args.role not in NODE_ROLES:
+        raise HarnessError(f"Usage: space-agent NODE-ID {{{','.join(NODE_ROLES)},approve}} — got role {args.role!r}.")
+    rm = load_roadmap(repo)
+    node = get_node(rm, args.target)
+    authorize(args.role, node, rm)
+    if args.slug and args.role != "planner":
+        raise HarnessError("--slug is only used by the planner, which creates the node branch.")
+    branch, create = resolve_branch(repo, node, args.role, args.branch, args.slug)
+    plan = Plan(args.role, repo, f"{node.id} {args.role}", node=node, branch=branch)
+    if (args.role, node.status) in TRANSITIONS:
+        if args.resume:
+            raise HarnessError(f"{node.id} is '{node.status}': there is no {args.role} session to resume yet. "
+                               "Drop --resume to start one.")
+        require_main_checkout(repo)  # the transition is committed from there
+        plan.transition = (node.status, TRANSITIONS[(args.role, node.status)])
+        plan.notes.append(f"Will record {node.id} as '{plan.transition[1]}' on {MAIN} once every check has passed.")
+    if args.role == "verifier":
+        require_main_checkout(repo)
+        plan.notes.append(f"Verifier works in the main checkout {repo} and evaluates candidates of {branch} "
+                          f"in .claude/worktrees/verify-{node.id} (docs/verification/README.md §6).")
+        plan_verify_worktree(repo, plan)
+    else:
+        plan_worktree(repo, plan, create)
+    if plan.transition == ("planned", "in-progress"):
+        preflight_execution(repo, plan)
+    return repo, plan
+
+
+def preflight_execution(repo: Path, plan: Plan) -> None:
+    """Before recording execution as started: the approved contract must be on main and untouched by the branch."""
+    from invariants import check_node
+    results = check_node(repo, plan.node.id, "handoff", plan.branch)
+    blocking = [r for r in results if r.status == "FAIL" and r.check in ("M0", "M1")]
+    if blocking:
+        raise HarnessError("Execution cannot start; the handoff checks fail:\n" + "\n".join(
+            f"  {r.check} {r.title}: {r.detail}\n    Fix: {r.fix}" for r in blocking))
+    for r in results:
+        if r.status == "FAIL":
+            plan.notes.append(f"First task for the session — {r.check} {r.title}: {r.fix}")
+
+
+def claude_command(plan: Plan, args, settings_path: Path, model: str, effort: str | None, tier: str) -> list[str]:
+    cmd = [os.environ.get("SPACE_AGENT_CLAUDE", "claude"), "--settings", str(settings_path), "--model", model]
+    cmd += ["--effort", effort] if effort else []
+    cmd += ["--append-system-prompt", system_prompt(plan, tier)]
+    cmd += ["--resume", args.resume] if args.resume else ["--name", plan.session_name]
+    return cmd
+
+
+def main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(prog="space-agent", description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("target", help="node ID (e.g. CORE-02), 'roadmap' or 'usage'")
+    ap.add_argument("role", nargs="?", help="planner, implementer, verifier or approve")
+    ap.add_argument("--slug", help="planner only: slug for a new node branch")
+    ap.add_argument("--branch", help="use this node branch when several exist")
+    ap.add_argument("--tier", choices=TIERS, help="override the node's recommended capability tier")
+    ap.add_argument("--model", help="override the tier's model")
+    ap.add_argument("--effort", choices=EFFORTS, help="override the tier's effort")
+    ap.add_argument("--resume", metavar="SESSION", help="resume this session ID or name instead of starting fresh")
+    ap.add_argument("--dry-run", action="store_true", help="print the plan and command; change nothing")
+    args = ap.parse_args(argv)
+    transition_sha = None
+    try:
+        if args.target == "usage":
+            return show_usage(main_checkout(Path.cwd()), args.role)
+        if args.role == "approve":
+            repo = main_checkout(Path.cwd())
+            rm = load_roadmap(repo)
+            return approve(repo, get_node(rm, args.target), rm, args)
+        repo, plan = build_plan(args)
+        tier, model, effort, source = choose_model(plan, args)
+        settings = build_settings(repo, plan.role)
+        key = f"{plan.node.id}-{plan.role}" if plan.node else "roadmap"
+        settings_path = usage_log(repo).parent / f"{key}.json"
+        cmd = claude_command(plan, args, settings_path, model, effort, tier)
+        env = {"SPACE_AGENT_ROLE": plan.role, "SPACE_AGENT_NODE": plan.node.id if plan.node else "",
+               "SPACE_AGENT_BRANCH": plan.branch or ""}
+
+        plan.notes.append(f"Tier {tier} ({source}): {model}" + (f", effort {effort}" if effort else "") + ".")
+        for note in plan.notes:
+            print(f"space-agent: {note}")
+        if args.dry_run:
+            print("space-agent: dry run; nothing was changed.")
+            for action in plan.actions:
+                print("  would run: " + shlex.join(["git", *(action if action[0] == "-C" else ["-C", str(repo), *action])]))
+            if plan.transition:
+                print(f"  would commit on {MAIN}: roadmap: {plan.node.id} {plan.transition[1]}")
+            print(f"  would write {settings_path}:\n" + json.dumps(settings, indent=2))
+            print(f"  would start in {plan.cwd}:\n  " + " ".join(f"{k}={shlex.quote(v)}" for k, v in env.items())
+                  + " " + shlex.join(cmd))
+            return 0
+
+        if shutil.which(cmd[0]) is None:
+            raise HarnessError(f"cannot find {cmd[0]!r}; is Claude Code installed (or SPACE_AGENT_CLAUDE set)?")
+        for action in plan.actions:
+            git(repo, *action)
+        settings_path.parent.mkdir(parents=True, exist_ok=True)
+        settings_path.write_text(json.dumps(settings, indent=2) + "\n")
+        if plan.role == "implementer" and not plan.transition:
+            advisory(repo, plan)
+        if plan.transition:
+            transition_sha = record_status(repo, plan.node, plan.transition[1],
+                                           f"Recorded by space-agent when starting the {plan.role} session.")
+            print(f"space-agent: recorded {plan.node.id} as '{plan.transition[1]}' on {MAIN} ({transition_sha}).")
+        with usage_log(repo).open("a") as log:
+            log.write(json.dumps({"time": datetime.datetime.now().isoformat(timespec="seconds"),
+                                  "node": plan.node.id if plan.node else "", "role": plan.role, "tier": tier,
+                                  "model": model, "effort": effort, "resumed": bool(args.resume),
+                                  "transition": "->".join(plan.transition) if plan.transition else None}) + "\n")
+        os.chdir(plan.cwd)
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os.execvpe(cmd[0], cmd, {**os.environ, **env})
+    except HarnessError as e:
+        print(f"space-agent: error: {e}", file=sys.stderr)
+        return 2
+    except OSError as e:
+        print(f"space-agent: error: could not start {e.filename or 'claude'!r}: {e.strerror}", file=sys.stderr)
+        if transition_sha:  # the session never started: take the recorded transition back
+            try:
+                os.chdir(repo)
+                undo = record_status(repo, get_node(load_roadmap(repo), plan.node.id), plan.transition[0],
+                                     f"The {plan.role} session failed to start; reverting {transition_sha}.")
+                print(f"space-agent: reverted the status to '{plan.transition[0]}' ({undo}).", file=sys.stderr)
+            except HarnessError as e2:
+                print(f"space-agent: error: could not revert the status: {e2}. Set {plan.node.id} back to "
+                      f"'{plan.transition[0]}' in docs/roadmap.md on {MAIN} by hand.", file=sys.stderr)
+        return 2
+
+
+def advisory(repo: Path, plan: Plan) -> None:
+    """Show handoff-stage invariant failures when resuming; advisory, because the implementer may be the one to fix them."""
+    from invariants import check_node
+    try:
+        failed = [r for r in check_node(repo, plan.node.id, "handoff", plan.branch) if r.status == "FAIL"]
+    except HarnessError as e:
+        print(f"space-agent: note: handoff checks could not run: {e}")
+        return
+    for r in failed:
+        print(f"space-agent: note: {r.check} {r.title}: {r.detail.splitlines()[0] if r.detail else ''}")
+    if failed:
+        print(f"space-agent: note: details: tools/harness/check-invariants {plan.node.id} --stage handoff "
+              f"--branch {plan.branch}")
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
