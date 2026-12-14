@@ -177,3 +177,52 @@ Differences in meaning, from the Javadoc in those jars:
 | Capabilities | `Capabilities.ItemHandler`, `FluidHandler`, `EnergyStorage` | `Capabilities.Item`, `Fluid`, `Energy` |
 
 **Inferred:** the transaction model can express the 1.21.1 operations (a simulation is a transaction that is not committed), but the reverse is not true. An internal resource operation that separates "propose" from "apply", and does not assume a simulated result still holds later, translates to both.
+
+## 4. Toolchain smoke prototype (M4)
+
+Run on 2026-12-14 on the provisional primary target, 1.21.1. The prototype's files and the commands are in the appendix of [the decision record](PLAT-01-platform-target.md).
+
+| Item | Version |
+| --- | --- |
+| Operating system | macOS 26.6.2 (25G83), arm64 |
+| JDK | Eclipse Temurin 21.0.13.1+2 |
+| Gradle | 9.9.4 (the repository wrapper) |
+| ModDevGradle | 2.0.150 |
+| NeoForge | 21.1.268 (FML 4.0.45) |
+
+### Observed
+
+Run from removed `build/` and `run/` directories of the prototype; the Gradle and NeoForm Runtime caches in `.gradle-home/` were kept.
+
+1. `build`: exit 0 (dependencies resolved, mod class compiled).
+2. `runServer -x downloadAssets`: exit 0. The server loaded, the marker line was logged, and the server stopped and saved:
+
+        [main/INFO] ModLauncher running: args [--launchTarget, forgeserverdev, ..., --fml.mcVersion, 1.21.1, --fml.neoForgeVersion, 21.1.268, ...]
+        [Server thread/INFO] Starting minecraft server version 1.21.1
+        [Server thread/INFO] Starting Minecraft server on *:25565
+        [Server thread/INFO] Done (2.661s)! For help, type "help"
+        [Server thread/INFO] PLAT-01 smoke: server started
+        [Server thread/INFO] Stopping server
+        [Server thread/INFO] ThreadedAnvilChunkStorage: All dimensions are saved
+
+No `eula.txt` was needed or written: the development run started without one.
+
+Gradle 9.9.4 worked although the NeoForge MDK templates ship 9.2.1.
+
+### Workarounds
+
+All of these come from the restricted environment the test ran in (outgoing traffic through an authenticating proxy; writes and some system calls blocked). **Assumed, not tested:** none is needed on an unrestricted machine.
+
+| Symptom | Workaround |
+| --- | --- |
+| `java` on `PATH` is a macOS stub | Set `JAVA_HOME`. |
+| `~/.gradle` is not writable | `GRADLE_USER_HOME=<worktree>/.gradle-home`. |
+| The JVM ignores `HTTPS_PROXY` | Proxy host, port and credentials in `JAVA_TOOL_OPTIONS`, derived from the environment at run time. |
+| Java temporary directory not writable (`transformSources`: `FileSystemException: Operation not permitted`) | `-Djava.io.tmpdir=$TMPDIR`. |
+| NeoForm Runtime 2.0.31 downloads with a Java `HttpClient` that has no proxy authenticator (`HTTP Status Code 407`) | Download the Minecraft version manifests, jars and mappings with `curl` into its cache, verifying SHA-1. |
+| `downloadAssets`, a dependency of `runServer`, fails the same way | `-x downloadAssets`, and a placeholder `build/moddev/minecraft_assets.properties`, which `prepareServerRun` requires. A dedicated server does not use client assets. |
+| Gradle daemon logs record `JAVA_TOOL_OPTIONS`, proxy password included | Stop the daemon and delete the logs after each run. |
+
+Harmless messages seen: Gradle could not start file watching (FSEvents), the LAN broadcast was refused, and the request for Mojang's public keys failed (`UnknownHostException`).
+
+The smoke test was not run on the secondary port candidate. It needs JDK 25, which is not installed here.
