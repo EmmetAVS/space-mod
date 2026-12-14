@@ -56,7 +56,7 @@ Spec sections → case groups. Details are in `acceptance/README.md` (Coverage).
   document and v1 does not rely on it.
 - Public signatures of the engine's API classes via `javap -public` on the build output of
   the node branch head `32192db` (no sources).
-- Commit subjects and messages on `node/CORE-01-orbital-simulator`.
+- Commit subjects and messages on `node/CORE-01-two-body-propagator`.
 - `CLAUDE.md`, `docs/roadmap.md`, `docs/verification/README.md`, `tools/harness/README.md`.
 
 Not read: the ExecPlan, engine sources, development tests, decision records, the engine's
