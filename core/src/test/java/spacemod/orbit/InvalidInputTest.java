@@ -11,7 +11,10 @@ import java.util.stream.Stream;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
-/** Non-finite values, μ ≤ 0, zero position and overflowing magnitudes fail explicitly. */
+/**
+ * Non-finite values, μ ≤ 0 and a zero position fail with INVALID_INPUT. Finite magnitudes never do
+ * (decision P5); see {@link ContractTest}.
+ */
 class InvalidInputTest {
 
     private static final double MU = 3.986004418e14;
@@ -43,10 +46,6 @@ class InvalidInputTest {
         in.add(new Input("mu<0", -MU, GOOD, 60, "mu"));
         in.add(new Input("zero position", MU, new double[] {0, 0, 0, 0, 7546, 0}, 60,
                 "position"));
-        in.add(new Input("position overflow", MU, new double[] {1e200, 1e200, 0, 0, 1, 0}, 60,
-                "range"));
-        in.add(new Input("velocity overflow", MU, new double[] {7e6, 0, 0, 0, 1e300, 0}, 60,
-                "range"));
         return in.stream();
     }
 

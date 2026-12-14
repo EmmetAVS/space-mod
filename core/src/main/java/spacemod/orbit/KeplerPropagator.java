@@ -1,5 +1,6 @@
 package spacemod.orbit;
 
+import java.math.BigDecimal;
 import java.util.Objects;
 
 /**
@@ -31,6 +32,16 @@ public final class KeplerPropagator {
     /** Restart from periapsis when |r_f| is below this fraction of |r₀| (D24). */
     private static final double RESTART_RATIO = 1e-3;
 
+    /** Supported operating range (task spec, P1 row I). */
+    private static final double MU_MIN = 1e-2;
+    private static final double MU_MAX = 2e20;
+    private static final double R_MIN = 10.0;
+    private static final double R_MAX = 1.5e13;
+    private static final double ECC_MAX = 10.0;
+    private static final double DT_MAX = 30.0 * 86400.0;
+    /** Inside margin for computed range quantities, so uncertain edge cases report false. */
+    private static final double RANGE_MARGIN = 1e-12;
+
     private final SolverSettings settings;
 
     public KeplerPropagator() {
@@ -60,29 +71,56 @@ public final class KeplerPropagator {
         }
         Vector3 r0v = initial.position();
         Vector3 v0v = initial.velocity();
-        double r0 = r0v.norm();
-        double v2 = v0v.dot(v0v);
+        // D28: scaled norms, so no intermediate overflows or underflows inside the range. Outside
+        // it, quantities that are still not representable are reported as numerical failures,
+        // never as invalid input.
+        double r0 = scaledNorm(r0v);
+        double vNorm = scaledNorm(v0v);
+        // Same value as before D28 inside the scaling window, so results there are unchanged.
+        double v2 = vNorm >= 0x1p-480 && vNorm <= 0x1p480 ? v0v.dot(v0v) : vNorm * vNorm;
         Vector3 h0 = r0v.cross(v0v);
         Invariants init = new Invariants(0.5 * v2 - mu / r0, h0);
         double alpha = 2.0 / r0 - v2 / mu;
-        Conic conic = Conic.ofAlpha(alpha);
+        Conic conic = conicOf(alpha, r0v, v0v, mu);
 
-        if (h0.x() == 0.0 && h0.y() == 0.0 && h0.z() == 0.0) {
+        if (isExactlyRadial(r0v, v0v)) {
             return failure(FailureReason.UNSUPPORTED_RADIAL,
                     "initial state is purely radial (r x v = 0)", conic, init, 0, 0, 0L);
         }
-        if (duration == 0.0) {
-            Diagnostics d = new Diagnostics(ALGORITHM, settings, 0, 0, 0L, conic, 0.0, 0.0, init,
-                    init, 0.0, 0.0, r0);
-            return new PropagationResult.Success(initial, duration, d);
+        String unrepresentable = !(r0 > 0.0 && r0 < Double.POSITIVE_INFINITY) ? "|r0|"
+                : !Double.isFinite(v2) ? "|v0|^2"
+                : !Double.isFinite(alpha) ? "alpha = 2/|r0| - |v0|^2/mu" : null;
+        double hNorm = scaledNorm(h0);
+        if (unrepresentable == null && !(hNorm > 0.0 && hNorm < Double.POSITIVE_INFINITY)) {
+            unrepresentable = "|r0 x v0|";
         }
-
         double sqrtMu = Math.sqrt(mu);
-        double sigma0 = r0v.dot(v0v) / sqrtMu;
-        double hNorm = safeNorm(h0);
         double sqrtP = hNorm / sqrtMu;
         double p = sqrtP * sqrtP;
+        if (unrepresentable == null && !(p > 0.0 && p < Double.POSITIVE_INFINITY)) {
+            unrepresentable = "semi-latus rectum p = |h|^2/mu";
+        }
         double ecc = Math.sqrt(Math.max(0.0, 1.0 - alpha * p));
+        if (unrepresentable == null && !Double.isFinite(ecc)) {
+            unrepresentable = "eccentricity";
+        }
+        if (unrepresentable == null && !Double.isFinite(init.specificEnergy())) {
+            unrepresentable = "specific energy";
+        }
+        boolean guaranteed = unrepresentable == null && inRange(mu, r0, ecc, duration)
+                && settings.fullGuarantees();
+        if (duration == 0.0) {
+            Diagnostics d = new Diagnostics(ALGORITHM, settings, 0, 0, 0L, conic, 0.0, 0.0, init,
+                    init, 0.0, 0.0, r0, guaranteed);
+            return new PropagationResult.Success(initial, duration, d);
+        }
+        if (unrepresentable != null) {
+            return failure(FailureReason.NUMERICAL_FAILURE,
+                    unrepresentable + " is not representable in double precision", conic, init,
+                    0, 0, 0L);
+        }
+
+        double sigma0 = r0v.dot(v0v) / sqrtMu;
         double period = alpha > 0.0 ? TWO_PI / (sqrtMu * alpha * Math.sqrt(alpha)) : Double.NaN;
 
         // D4: for ellipses, remove whole periods so χ and z stay small.
@@ -187,7 +225,7 @@ public final class KeplerPropagator {
         double hDrift = safeNorm(finalInv.angularMomentum().minus(h0)) / hNorm;
         Diagnostics d = new Diagnostics(ALGORITHM, settings, iterations, bisections, revolutions,
                 conic, keplerResidual, lagrange, init, finalInv, energyDrift, hDrift,
-                minDistance);
+                minDistance, guaranteed);
         return new PropagationResult.Success(fin, duration, d);
     }
 
@@ -416,15 +454,64 @@ public final class KeplerPropagator {
         if (r.x() == 0.0 && r.y() == 0.0 && r.z() == 0.0) {
             return "position must be non-zero";
         }
-        double r2 = r.dot(r);
-        double v2 = s.velocity().dot(s.velocity());
-        if (!Double.isFinite(r2) || !Double.isFinite(v2) || r2 == 0.0) {
-            return "position or velocity magnitude out of range";
-        }
-        if (!Double.isFinite(v2 / mu) || !Double.isFinite(2.0 / Math.sqrt(r2))) {
-            return "magnitude out of range relative to mu";
-        }
         return null;
+    }
+
+    /** True when the inputs lie inside the supported operating range, decided conservatively. */
+    private static boolean inRange(double mu, double r0, double ecc, double duration) {
+        return mu >= MU_MIN && mu <= MU_MAX && Math.abs(duration) <= DT_MAX
+                && r0 >= R_MIN * (1.0 + RANGE_MARGIN) && r0 <= R_MAX * (1.0 - RANGE_MARGIN)
+                && ecc <= ECC_MAX * (1.0 - RANGE_MARGIN);
+    }
+
+    /**
+     * D29: true when r × v is exactly the zero vector for the represented doubles. A component
+     * a·b − c·d is trivially zero when both products have a zero factor. Otherwise Kahan's
+     * difference of products is non-zero whenever the exact value is (its two roundings are of
+     * opposite values when the exact value is zero); a computed zero, or an overflow, is
+     * confirmed with exact products, because underflow can round a non-zero value to zero.
+     */
+    static boolean isExactlyRadial(Vector3 r, Vector3 v) {
+        return exactlyZero(r.y(), v.z(), r.z(), v.y()) && exactlyZero(r.z(), v.x(), r.x(), v.z())
+                && exactlyZero(r.x(), v.y(), r.y(), v.x());
+    }
+
+    private static boolean exactlyZero(double a, double b, double c, double d) {
+        boolean first = a == 0.0 || b == 0.0;
+        boolean second = c == 0.0 || d == 0.0;
+        if (first && second) {
+            return true;
+        }
+        if (first != second) {
+            return false;
+        }
+        double k = Vector3.differenceOfProducts(a, b, c, d);
+        if (Double.isFinite(k) && k != 0.0) {
+            return false;
+        }
+        return new BigDecimal(a).multiply(new BigDecimal(b))
+                .compareTo(new BigDecimal(c).multiply(new BigDecimal(d))) == 0;
+    }
+
+    /**
+     * The conic type from the sign of α. When α itself is not representable, the sign of
+     * 2μ − |r₀|·|v₀|² is decided exactly from 4μ² versus |r₀|²·|v₀|⁴.
+     */
+    private static Conic conicOf(double alpha, Vector3 r, Vector3 v, double mu) {
+        if (!Double.isNaN(alpha)) {
+            return Conic.ofAlpha(alpha);
+        }
+        BigDecimal r2 = exactDot(r, r);
+        BigDecimal v2 = exactDot(v, v);
+        BigDecimal m = new BigDecimal(mu);
+        int c = m.multiply(m).multiply(BigDecimal.valueOf(4)).compareTo(r2.multiply(v2).multiply(v2));
+        return Conic.ofAlpha(c);
+    }
+
+    static BigDecimal exactDot(Vector3 a, Vector3 b) {
+        return new BigDecimal(a.x()).multiply(new BigDecimal(b.x()))
+                .add(new BigDecimal(a.y()).multiply(new BigDecimal(b.y())))
+                .add(new BigDecimal(a.z()).multiply(new BigDecimal(b.z())));
     }
 
     private static String nonFinite(String name, Vector3 v) {
@@ -443,17 +530,33 @@ public final class KeplerPropagator {
     private PropagationResult failure(FailureReason reason, String message, Conic conic,
             Invariants init, int iterations, int bisections, long revolutions) {
         Diagnostics d = new Diagnostics(ALGORITHM, settings, iterations, bisections, revolutions,
-                conic, Double.NaN, Double.NaN, init, null, Double.NaN, Double.NaN, Double.NaN);
+                conic, Double.NaN, Double.NaN, init, null, Double.NaN, Double.NaN, Double.NaN,
+                false);
         return new PropagationResult.Failure(reason, message, d);
     }
 
     /** Euclidean norm that does not overflow when the squared norm would. */
     private static double safeNorm(Vector3 v) {
-        double n = v.norm();
-        if (Double.isFinite(n)) {
-            return n;
+        return scaledNorm(v);
+    }
+
+    /**
+     * Euclidean norm without overflow or underflow of the squares (D28). Inside
+     * [2⁻⁴⁸⁰, 2⁴⁸⁰] it is exactly {@link Vector3#norm()}; outside, the vector is scaled by a
+     * power of two first, which is exact.
+     */
+    static double scaledNorm(Vector3 v) {
+        double m = Math.max(Math.abs(v.x()), Math.max(Math.abs(v.y()), Math.abs(v.z())));
+        if (m >= 0x1p-480 && m <= 0x1p480) {
+            return v.norm();
         }
-        return StrictMath.hypot(StrictMath.hypot(v.x(), v.y()), v.z());
+        if (m == 0.0 || !Double.isFinite(m)) {
+            return m;
+        }
+        int e = Math.getExponent(m);
+        Vector3 w = new Vector3(Math.scalb(v.x(), -e), Math.scalb(v.y(), -e),
+                Math.scalb(v.z(), -e));
+        return Math.scalb(w.norm(), e);
     }
 
     /**

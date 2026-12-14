@@ -31,7 +31,7 @@ This is the first engineering deliverable named in `docs/vision.md`. Later work,
 - [x] (2026-12-13) Milestone 6: CLI (`./gradlew :core:run`); `docs/orbit-engine.md`; decision record `docs/decisions/CORE-01-orbital-propagation-method.md`; architecture §4 sentence. Per D26 the task spec was not edited.
 - [x] (2026-12-13) Independent acceptance suite run by the implementer without reading it: test 3711/3713 (failing: `InvalidInputTest.nearRadialCrossingRegression`, `nearRadialCrossingFuzz`), performanceTest 1/1.
 - [x] (2026-12-13) Requirements-drift audit (`docs/decisions/CORE-01-requirements-audit.md`): corrections C1–C4 required. Requester approved P1–P9 and F1 (`docs/decisions/CORE-01-requirements-decisions.md`); the task spec now has no pending items.
-- [ ] Milestone 7: contract and API corrections (P4, P5, P6, P8): settings validation, `accuracyGuaranteed`, overflow taxonomy, exact radial test, check order.
+- [x] (2026-12-13) Milestone 7: contract and API corrections (P4, P5, P6, P8). Settings floor, `accuracyGuaranteed` (also in the CLI JSON), scaled norms, `NUMERICAL_FAILURE` for unrepresentable quantities, exact radial test. New `ContractTest`; the two overflow rows moved out of `InvalidInputTest`. 320 tests pass; determinism fingerprint unchanged.
 - [ ] Milestone 8: exact near-radial classification before the solve (P3, P8; fixes C1 and C2).
 - [ ] Milestone 9: near-radial flyby accuracy (C3), with new reference fixtures for near-radial hyperbolas and near-parabolic orbits.
 - [ ] Milestone 10: success postconditions and runtime checks (P7).

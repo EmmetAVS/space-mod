@@ -21,10 +21,15 @@ package spacemod.orbit;
  * @param angularMomentumDrift |h_f − h₀| / |h₀|; NaN on failure
  * @param minimumDistanceInSpan the smallest distance from the centre over the closed span: the
  *     smaller endpoint distance, or the periapsis distance if a periapsis passage falls inside
- *     the span (m); NaN on failure
+ *     the span (m); never below {@code minimumDistanceFraction × |r₀|} on success; NaN on failure
+ * @param accuracyGuaranteed true if and only if the inputs lie inside the supported operating
+ *     range and the settings carry full guarantees ({@link SolverSettings#fullGuarantees()}), so
+ *     the documented accuracy targets apply. Decided conservatively near the edges of the range.
+ *     Always false on failure.
  */
 public record Diagnostics(String algorithm, SolverSettings settings, int iterations,
         int bisections, long revolutionsSkipped, Conic conic, double keplerResidualSeconds,
         double lagrangeIdentityResidual, Invariants initial, Invariants finalInvariants,
-        double energyDrift, double angularMomentumDrift, double minimumDistanceInSpan) {
+        double energyDrift, double angularMomentumDrift, double minimumDistanceInSpan,
+        boolean accuracyGuaranteed) {
 }

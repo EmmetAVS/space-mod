@@ -128,7 +128,8 @@ public final class PropagateCli {
         field(b, "final").append(inv(d.finalInvariants())).append(',');
         field(b, "energyDrift").append(num(d.energyDrift())).append(',');
         field(b, "angularMomentumDrift").append(num(d.angularMomentumDrift())).append(',');
-        field(b, "minimumDistanceInSpan").append(num(d.minimumDistanceInSpan()));
+        field(b, "minimumDistanceInSpan").append(num(d.minimumDistanceInSpan())).append(',');
+        field(b, "accuracyGuaranteed").append(d.accuracyGuaranteed());
         return b.append("}}").toString();
     }
 
