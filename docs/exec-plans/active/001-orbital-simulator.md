@@ -54,7 +54,7 @@ This propagator is the orbital core of the mod (`docs/vision.md`; CORE-01 in `do
   - `:core:test` (330), `:core:slowTest` (4 reports) and `:core:comparisonTest` all pass.
   - Provisional JMH (busy machine): `envelope` 710 ± 24 ns. In a same-conditions comparison the work since M7 costs about 20%.
   - The full reference regeneration (2026-12-14, 99 minutes on a busy machine) reproduces every committed fixture byte for byte, and its self-checks pass: `self-check: spec tables OK (8 rows, worst 1.13e-08 m, 2.79e-12 m/s), odefun cross-check OK (30 rows, worst relative 8.13e-42)`.
-- [ ] Merge `main` into the node branch and submit candidate C1. Blocked on 2026-12-14: the implementer session cannot write `docs/tasks/`, `docs/verification/` or `.claude/settings.json`, which the merge must change (D35).
+- [x] (2026-12-14) Merged `main` into the node branch (D35) and submitted candidate C1.
 - [ ] Verifier: run the final evaluation of the candidate (`docs/verification/README.md` §6). Requester: record the idle-machine JMH baseline (P9) and accept.
 - [ ] After acceptance: move this file to `docs/exec-plans/completed/`.
 
@@ -249,8 +249,8 @@ This propagator is the orbital core of the mod (`docs/vision.md`; CORE-01 in `do
 - D25. Decision: Milestone 5's JMH source set reads the fixtures from the test resources (`includeTests = true`) through its own small loader, so the benchmark and `AccuracyReport` use byte-identical workloads.
   Date/Author: 2026-12-13, implementation.
 
-- D35. Decision: do not complete the merge of `main` from the implementer session.
-  Rationale: `git merge main` (2026-12-14) stopped with `unable to create file .claude/settings.json: Operation not permitted`, `unable to unlink old 'docs/tasks/001-orbital-simulator.md': Operation not permitted` and `cannot create directory at 'docs/verification': Operation not permitted`. The implementer role is denied edits to the task spec and the verification records, so writing them through git plumbing or by changing the sparse checkout would bypass that rule. The partial merge was undone. A trial merge (`git merge-tree`) conflicts only in the four files the roadmap lists. `main` changes nothing under `core/`, so development test results on the branch before the merge cover the same sources.
+- D35. Decision: the requester starts the merge of `main` outside the implementer sandbox; the implementer then resolves the remaining conflicts and commits it.
+  Rationale: `git merge main` (2026-12-14) stopped with `unable to create file .claude/settings.json: Operation not permitted`, `unable to unlink old 'docs/tasks/001-orbital-simulator.md': Operation not permitted` and `cannot create directory at 'docs/verification': Operation not permitted`. The implementer role is denied edits to the task spec and the verification records, so writing them through git plumbing or by changing the sparse checkout would have bypassed that rule. The partial merge was undone. The requester then ran `git merge main` and took `main`'s task spec and roadmap. Resolutions, as the roadmap prescribes: `docs/architecture.md` from `main` with the method-decision link added to §4's coasting and powered-flight bullet, and `.gitignore` with the lines of both sides. No other file conflicted.
   Date/Author: 2026-12-14, implementation.
 
 
@@ -743,3 +743,4 @@ Revision note (2026-12-13, implementation): Milestones 1–6 implemented. Added 
 Revision note (2026-12-13, implementation): recorded the result of the reference generator's self-check run.
 Revision note (2026-12-13, implementation, after the requirements audit): added Milestones 7–11 and D27–D33 to implement the requester's decisions P1–P9 and F1 and corrections C1–C4; updated Progress and Validation. Outcomes written before the audit overstate envelope accuracy (C4) and will be rewritten in Milestone 11.
 Revision note (2026-12-14, implementation, candidate preparation): recorded the contract revision; replaced the superseded "first engineering deliverable" wording, the architecture section number for multiplayer, and the requester-runs-acceptance step (the verification agent does this now); added D35 on the blocked merge.
+Revision note (2026-12-14, implementation): `main` merged; D35 and Progress updated.
