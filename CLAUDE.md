@@ -75,13 +75,15 @@ Each node follows "Workflow per node" in the roadmap:
    ExecPlan, may prototype, writes no production code, then stops.
 2. The requester approves both and explicitly hands the ExecPlan to
    an implementation agent.
-3. Independent acceptance tests are written by the requester or by an
-   agent that has not seen the ExecPlan, never by the planning or
-   implementation agent.
-4. The implementation agent owns and updates the ExecPlan as it works.
-   It never edits the task spec or the acceptance tests.
-5. If the task spec cannot be met, the implementation agent records the
-   evidence, marks the node `blocked` and asks the requester.
+3. A verification agent designs, freezes and runs the acceptance
+   suite from the approved contract and reports failures directly to
+   the implementation agent (see Verification below).
+4. The implementation agent owns and updates the ExecPlan as it works
+   and makes internal design decisions on its own. It never reads or
+   edits the acceptance suite and never edits the task spec.
+5. If a requirement proves incorrect, ambiguous, infeasible or
+   unnecessarily restrictive, any agent records a change request with
+   evidence and marks the node `blocked`; never diverge silently.
 
 ## Version control
 
@@ -131,15 +133,32 @@ report the exact failing command and error.
 - Do not rewrite commits that are already on `main` or that another
   branch has merged; add a new commit instead.
 
-### Acceptance tests
+### Requirements and verification
 
-- Acceptance tests are written and committed outside the node worktree,
-  by the requester or by an agent that never opens the node's worktree
-  or branch, so their author cannot see the ExecPlan.
-- Planning and implementation agents never read acceptance test
-  sources, failure messages or reports. When asked to run them, report
-  only the pass/fail counts and the names of failing tests, and never
-  commit them. The requester decides what details to pass on.
+`docs/verification/README.md` is the canonical policy for requirement
+changes and verification; follow it rather than this summary when they
+differ.
+
+- The approved task spec on `main` (with the contract documents it
+  lists) is authoritative over ExecPlans, documentation and code. All
+  externally observable requirements, the public API, tolerances,
+  ranges and metric definitions live there, never only in an ExecPlan.
+  A decision recorded elsewhere, even the requester's, has no force
+  until it is in the spec.
+- Every ExecPlan, freeze record and verification report names the
+  contract revision it is based on. After an approved change, affected
+  work resumes only once its artifacts name the new revision.
+- Implementation and planning agents never read or modify the
+  acceptance suite. They read reports from `docs/verification/<ID>/`
+  on `main` (`git show main:<path>`), fix the underlying defect, add a
+  development regression test and commit `<ID>: candidate C<n>`.
+- Verification agents work from the current contract only, never open
+  the node worktree, ExecPlan or development tests, freeze the suite
+  before evaluating, and commit reports without waiting for approval.
+- Run the consistency checks before handoff and before acceptance.
+- Only the requester approves requirement changes, changes to a frozen
+  suite and final acceptance. Skipped, missing or incomplete
+  verification is never a pass.
 
 ## Build and verification
 
@@ -157,5 +176,6 @@ Consult these documents when relevant to the task:
 - `docs/roadmap.md`: Milestone dependency graph and node status.
 - `docs/tasks/`: Task-specific specifications.
 - `docs/decisions/`: Design documents, decision records and research reports.
+- `docs/verification/`: Requirement change control and verification policy, and per-node verification records.
 
 If documentation appears stale or out of date relative to the source code, tests, or task, mention that explicitly.

@@ -9,6 +9,7 @@ Status: initial roadmap (2026-12-13). This is the dependency graph of work from 
 | **roadmap.md** (this file) | Which units of work exist, what each depends on and what state it is in. |
 | `docs/tasks/` | The requirements and acceptance criteria of one node, where the node needs them (see [Artifacts by node type](#artifacts-by-node-type)). |
 | `docs/decisions/` | Design documents and decision records produced by `design` nodes and some `research` nodes. |
+| [`docs/verification/`](verification/README.md) | The requirements change-control and verification policy (canonical), and each node's verification records. |
 | `docs/exec-plans/` | How one node is being implemented (see [PLANS.md](../PLANS.md)). |
 
 Detail is graded: nodes up to the first lunar mission (GATE-4) are fine-grained; later phases are deliberately **coarse** and must be detailed (see `RMAP` nodes) before any work starts on them. Interstellar nodes are placeholders.
@@ -43,7 +44,7 @@ This roadmap is the **only** place node status is recorded. Task specs, design d
 
 ### Artifacts by node type
 
-Each layer has one job. The roadmap holds identity, dependencies and status. A task spec holds requirements and acceptance criteria written by the requester, which the implementer may not change and against which independent acceptance tests are written. An ExecPlan holds the implementer's design, decisions and progress. The ExecPlan restates the requirements it needs (PLANS.md requires it to be self-contained) but names the task spec as the binding authority.
+Each layer has one job. The roadmap holds identity, dependencies and status. A task spec holds requirements and acceptance criteria written by the requester, which the implementer may not change and against which independent acceptance tests are written. An ExecPlan holds the implementer's design, decisions and progress. The ExecPlan restates the requirements it needs (PLANS.md requires it to be self-contained) but names the task spec as the binding authority and records the contract revision it restates ([policy §2](verification/README.md#2-authority-and-requirement-changes)).
 
 | Node type | Task spec in `docs/tasks/` | ExecPlan | Output |
 | --- | --- | --- | --- |
@@ -59,6 +60,7 @@ Rules for task specs:
 - Write a task spec just in time, when its node becomes ready, not ahead of time. Phases further out are expected to change.
 - The requester writes or approves the task spec. Normally the planning agent drafts it (see [Workflow per node](#workflow-per-node)). The implementation agent never writes, approves or edits it. The node stays in `planning` until it is approved.
 - A node with a task spec may tighten its "Done when"; it may not loosen it.
+- The task spec states the node's verification level and contains the complete contract: externally observable requirements, public API, tolerances, operating ranges and metric definitions, plus a "Contract documents" list and a "Change history" table. These may not live only in the ExecPlan ([policy](verification/README.md)).
 
 ### Workflow per node
 
@@ -67,11 +69,11 @@ Each node passes through separate roles. The planning agent and the implementati
 | Step | Who | Does | Node status |
 | --- | --- | --- | --- |
 | 1. Plan | Planning agent | Once the node is ready: researches, may build throw-away prototypes, drafts the task spec (if the node needs one) and the first ExecPlan, then stops. Writes no production code. | `planning` |
-| 2. Approve | Requester | Approves or revises the task spec and the ExecPlan. The task spec is frozen once approved. Approving the plan does not start implementation; the requester explicitly hands it to an implementation agent. | `planning` |
-| 3. Acceptance tests | Requester, or an agent that has not seen the ExecPlan | Writes the independent acceptance tests against the approved task spec, where the node has them. This may run alongside step 4. Neither the planning nor the implementation agent writes them. | `planning` / `in-progress` |
-| 4. Implement | Implementation agent | Owns the ExecPlan from now on. Carries it out and keeps Progress, Surprises & Discoveries and the Decision Log current. May change the design, logging the reason. May not change the task spec or the acceptance tests. | `in-progress` |
-| 5. Conflict | Implementation agent → requester | If the task spec cannot be met as written, records the evidence in the ExecPlan, marks the node `blocked` with the reason and returns the question to the requester. Resumes only after the requester revises the task spec or confirms how to proceed. | `blocked` |
-| 6. Accept | Requester | Accepts when the acceptance tests and the ExecPlan's validation pass. The ExecPlan moves to `docs/exec-plans/completed/`. | `done` |
+| 2. Approve | Requester | After the handoff consistency check ([policy §3](verification/README.md#3-consistency-checks)), approves or revises the task spec and the ExecPlan. The task spec is frozen once approved and committed to `main`. Approving the plan does not start implementation; the requester explicitly hands it to an implementation agent. | `planning` |
+| 3. Verify | Verification agent | For V1 and V2 nodes: designs, validates and freezes the acceptance suite from the approved contract, evaluates each candidate, and commits failure reports for the implementation agent to read directly. Never sees the ExecPlan or implementation internals. See the [verification policy](verification/README.md). Runs alongside step 4. | `planning` / `in-progress` |
+| 4. Implement | Implementation agent | Owns the ExecPlan from now on. Carries it out and keeps Progress, Surprises & Discoveries and the Decision Log current. Makes internal design decisions autonomously, logging them. Submits candidates, fixes reported defects and adds development regression tests. May not read or change the acceptance suite, and may not change the task spec. | `in-progress` |
+| 5. Change request | Any agent → requester | If a requirement proves incorrect, ambiguous, infeasible or unnecessarily restrictive, records a change request with evidence and marks the node `blocked` with it as the reason. Never diverges silently. The requester decides; an approved change is written into the spec and propagated to every affected artifact before the affected work resumes ([policy §2](verification/README.md#2-authority-and-requirement-changes)). | `blocked` |
+| 6. Accept | Requester | Accepts on a passing final verification report for the exact revision to be merged (at V0: development tests passing on that revision), the ExecPlan's validation and a final consistency check with no open findings. The ExecPlan moves to `docs/exec-plans/completed/`. | `done` |
 
 Nodes without a task spec skip the task-spec parts of steps 1–3. `roadmap` and `gate` nodes need no ExecPlan.
 
@@ -79,11 +81,10 @@ Nodes without a task spec skip the task-spec parts of steps 1–3. `roadmap` and
 
 - **Status changes go straight to `main`.** Claiming a node (`planning` or `in-progress`), `blocked`, unblocking and `done` are each a small commit to `main` that touches only this file, made before the work starts or as soon as the status changes. This way every agent sees which nodes are taken. If the commit cannot be made cleanly (for example, another agent claimed the node first), do not start the node.
 - **Work happens on a node branch in its own worktree.** Each node gets a branch `node/<ID>-<slug>` (e.g. `node/CORE-02-frames-and-time`) checked out in a git worktree at `.claude/worktrees/<ID>-<slug>` inside the repository, never in a separate folder outside it. Create it from local `main` after the claim commit, either through Claude Code's worktree support (then rename its branch to `node/<ID>-<slug>`) or with `git worktree add .claude/worktrees/<ID>-<slug> -b node/<ID>-<slug> main`. One node has one worktree for its whole life: the planning agent and the implementation agent work in it in turn, each in its own session, never two at once.
-- **Acceptance tests are written outside the node worktree.** Their author works in the main checkout (or another worktree) and never opens the node's worktree or branch, so it cannot see the ExecPlan. The planning and implementation agents never read the acceptance tests, their failure messages or their reports. When asked to run them they report only pass/fail counts and failing test names; the requester decides what details to pass on.
+- **Acceptance suites are kept out of this repository**, because linked worktrees share every committed object. Verification records (freeze records and reports) are committed to `main` under `docs/verification/<ID>/`. See the [verification policy](verification/README.md).
 - **Commit at every checkpoint.** The planning agent commits the draft task spec and ExecPlan. The requester's approval is a commit on the branch, or a merge of the approved planning documents into `main`. The implementation agent commits at the end of each ExecPlan milestone and whenever it stops work. Never leave finished work uncommitted.
 - **Commit messages start with the node ID**, e.g. `CORE-01: universal-variable propagator (M3)` or `roadmap: claim CORE-02 (planning)`.
-- **Acceptance tests are committed only by the requester or the agent that wrote them**, never by the planning or implementation agent.
-- **A node is `done` only after its branch has been accepted and merged into `main`.** Rebase or merge `main` into the node branch before acceptance, and rerun the tests.
+- **A node is `done` only after its branch has been accepted and merged into `main`.** Merge `main` into the node branch before the final evaluation; any later commit needs a new final evaluation.
 - **Commit only your own changes.** Stage specific files or hunks; never sweep up another agent's uncommitted work.
 - **Never commit** secrets, build output, virtual environments or `.claude/settings.local.json`.
 
@@ -705,3 +706,5 @@ Examples of the parallelism the graph allows: after PLAT-01, PLAT-02 and MOVE-01
 - 2026-12-13: Version control: node worktrees live in `.claude/worktrees/<ID>-<slug>`, one per node, shared by the planning and implementation sessions in turn; acceptance tests are written outside the node worktree.
 - 2026-12-13: Added workflow per node (planning agent, requester approval, independent acceptance tests, implementation agent, conflict handling).
 - 2026-12-13: Renamed node type `spec` to `design` to avoid confusion with task specs. Added artifacts by node type, the task-spec authorship rule, ID-based naming, `docs/decisions/`, and made this file the only record of node status.
+- 2026-12-13: Replaced the relay-based acceptance workflow with the generator–evaluator workflow in `docs/verification/README.md`: contract in the approved task spec, frozen suite outside this repository, reports committed to `main` for implementers to read directly, verification levels V0–V2.
+- 2026-12-13: Added requirements change control to the policy (spec authority, change requests, propagation, consistency checks). Step 5 "Conflict" became "Change request"; steps 2 and 6 include consistency checks.
