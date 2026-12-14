@@ -693,7 +693,14 @@ CORE-01's implementation (latest candidate work `40fb9ad` and later on `node/COR
 1. Reconciles the acceptance suite with the approved P2–P7 and F1 decisions (verifier, under policy §6; a frozen suite changes only with requester approval).
 2. Establishes the idle-machine performance baseline B and records the resulting threshold 1.5 × B as the spec requires.
 3. Confirms the suite is committed under `acceptance/` on `main` and tagged, and that `suite.md` names the current contract revision (b8754ed or later).
-4. Has the implementer merge `main` into the node branch, keeping `main`'s version of `docs/tasks/001-orbital-simulator.md` (the branch still carries the pre-publication text, so M1 fails today), set `Contract revision:` in the ExecPlan (M2), and commit the final candidate; the verifier runs the final evaluation of that exact commit.
+4. Has the implementer merge `main` into the node branch, set `Contract revision:` in the ExecPlan (M2), run the development tests and commit `CORE-01: candidate C1` (no candidate commit exists yet); the verifier runs the final evaluation of that exact commit. The merge conflicts in four files (trial merge, 2026-12-14):
+
+   | File | Resolution |
+   | --- | --- |
+   | `docs/tasks/001-orbital-simulator.md` | Take `main`'s version: it is the approved contract, and the branch's pre-publication text is what fails M1. |
+   | `docs/architecture.md` | Take `main`'s version, then add the link to `decisions/CORE-01-orbital-propagation-method.md` to §4's coasting/powered-flight bullet (the branch's sentence was in the removed "First increment" subsection). |
+   | `docs/roadmap.md` | Take `main`'s version. |
+   | `.gitignore` | Keep the lines from both sides. |
 5. Runs `tools/harness/check-invariants CORE-01 --stage acceptance` and reviews S1–S3.
 6. Accepts, merges the exact verified candidate, moves the ExecPlan to `completed/` and sets CORE-01 `done`.
 
