@@ -509,7 +509,7 @@ Columns: **Type** and **Coarse** as above; **Depends on** lists every direct dep
 | ID | Node | Type | Coarse | Depends on | Status | Level | Tiers (plan / exec / verify) | Done when | Artifacts |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | CORE-01 | Headless restricted two-body propagator | impl | no | — | in-progress | V2 | advanced / advanced / advanced | Task 001 accepted, including the independent acceptance suite. | [task](tasks/001-orbital-simulator.md), [ExecPlan](exec-plans/active/001-orbital-simulator.md), [engine docs](orbit-engine.md), [decision](decisions/CORE-01-orbital-propagation-method.md) |
-| PLAT-01 | Revalidate the platform target (Minecraft 1.21.1 / NeoForge, toolchain, current releases of representative tech mods) | research | no | — | planning | review | standard / standard / — | Decision record confirms or changes the target with evidence (its task spec tightens this). | [task](tasks/PLAT-01-platform-target.md) (draft on `node/PLAT-01-platform-target`) |
+| PLAT-01 | Revalidate the platform target (Minecraft 1.21.1 / NeoForge, toolchain, current releases of representative tech mods) | research | no | — | planned | review | standard / standard / — | Decision record confirms or changes the target with evidence (its task spec tightens this). | [task](tasks/PLAT-01-platform-target.md), [ExecPlan](exec-plans/active/PLAT-01-platform-target.md) |
 | PLAT-02 | Mod skeleton and build boundaries: Gradle multi-project with `core` and one NeoForge mod project; the build stops `core` from seeing game classes | impl | no | PLAT-01 | not-started | V0 | standard / standard / — | The mod starts in a development client and a dedicated server; one GameTest runs headlessly from Gradle; a build check fails if `core` imports game classes. |  |
 | CORE-02 | Coordinate, time and identity conventions | design | no | — | not-started | review | advanced / advanced / — | Short decision record naming the frames (astronomical inertial, body-fixed, local-region, ship-local, native Minecraft), units, the authoritative astronomical clock and stable object identities, and marking which parts are hypotheses for REGION-01 and REGION-02 to test. Builds on CORE-01's approved contract; does not change it. |  |
 
@@ -712,8 +712,8 @@ Generated from the tables by the launcher; `check-invariants roadmap` (R8) check
 
 <!-- ready:start -->
 - Ready to plan: CORE-02.
-- Planning: PLAT-01.
-- Planned (approved, awaiting execution): none.
+- Planning: none.
+- Planned (approved, awaiting execution): PLAT-01.
 - In progress: CORE-01.
 - Blocked: none.
 - Gates ready to check: none.
