@@ -365,6 +365,45 @@ class LauncherTest(unittest.TestCase):
         self.assertEqual(argv[argv.index("--name") + 1], "roadmap")
         self.assertRefused(["roadmap", "planner"], "Usage: space-agent roadmap")
 
+    def test_review_session_is_a_fresh_roadmap_session_on_the_exact_candidate(self):
+        r = self.repo
+        r.git("branch", "node/A-03-x", "main")
+        r.git("switch", "-q", "node/A-03-x")
+        r.write("docs/notes.md", "work\n")
+        head = r.commit("A-03: candidate C1")
+        r.git("switch", "-q", "main")
+        proc, launched = r.agent("roadmap", "--review", "A-03")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        argv, env = launched["argv"], launched["env"]
+        self.assertEqual(Path(launched["cwd"]).resolve(), r.root.resolve())
+        self.assertEqual(argv[argv.index("--name") + 1], "A-03 review")
+        self.assertEqual(env["SPACE_AGENT_ROLE"], "roadmap")
+        self.assertEqual(env["SPACE_AGENT_CANDIDATE"], head)
+        prompt = argv[argv.index("--append-system-prompt") + 1]
+        self.assertIn(head, prompt)
+        self.assertIn("independent of the implementer", prompt)
+        self.assertEqual(argv[argv.index("--effort") + 1], "high", "V1 reviews use the node's verify tier")
+        settings = json.loads(Path(argv[argv.index("--settings") + 1]).read_text())
+        self.assertIn(f"Edit(./docs/verification/*/R*.md)", settings["permissions"]["deny"])
+        rows = [json.loads(l) for l in (r.root / ".git/space-agent/sessions.jsonl").read_text().splitlines()]
+        self.assertEqual((rows[-1]["node"], rows[-1]["role"]), ("A-03", "review"))
+        self.assertEqual(self.status_on_main("A-03"), "in-progress", "a review records no transition")
+
+    def test_review_tier_scales_with_level(self):
+        r = self.repo
+        r.write("docs/roadmap.md", roadmap_text(nodes=[n if n[0] != "A-08" else
+                                                       ("A-08", "impl", "no", ["A-01"], "in-progress", "V0",
+                                                        "standard / small / —") for n in NODES]))
+        r.commit("A-08 in progress")
+        r.git("branch", "node/A-08-x", "main")
+        proc, launched = r.agent("roadmap", "--review", "A-08", "--dry-run")
+        self.assertIn("Tier standard (review default)", proc.stdout)
+
+    def test_review_refusals(self):
+        self.assertRefused(["roadmap", "--review", "A-02"], "in-progress node's candidate")
+        self.assertRefused(["roadmap", "--review", "GATE-1"], "has no candidate to review")
+        self.assertRefused(["A-03", "implementer", "--review", "A-03"], "--review is used with the roadmap role")
+
     def test_resume_and_overrides(self):
         proc, launched = self.repo.agent("roadmap", "--resume", "abc-123", "--model", "opus", "--effort", "low")
         self.assertEqual(proc.returncode, 0, proc.stderr)
@@ -544,6 +583,71 @@ class LauncherTest(unittest.TestCase):
         self.assertRefused(["A-02", "implementer"], "M1")
         self.assertEqual(self.status_on_main("A-02"), "planned")
 
+    # ---------------------------------------------------------------- accept
+
+    def _reviewed_candidate(self, review=True):
+        """A-03 (V1) with a spec on main, a candidate containing main, passing records and a review."""
+        r = self.repo
+        rm = roadmap_text(artifacts={"A-03": "[task](tasks/A-03-x.md), [ExecPlan](exec-plans/active/A-03-x.md)"})
+        r.write("docs/roadmap.md", rm)
+        r.write("docs/tasks/A-03-x.md", "# A-03\n\nVerification level: V1\n\n## Contract documents\n\n")
+        contract = r.commit("A-03 spec approved")
+        r.git("switch", "-q", "-c", "node/A-03-x")
+        r.write("docs/exec-plans/active/A-03-x.md", f"# Plan\n\nContract revision: {contract}\n")
+        r.write("core/Feature.java", "class Feature {}\n")
+        r.write("docs/feature.md", "# Feature\n")
+        head = r.commit("A-03: candidate C1")
+        r.git("switch", "-q", "main")
+        r.write("docs/verification/A-03/suite.md", f"Suite revision: acceptance/A-03/v1\nContract revision: {contract}\n")
+        r.write("docs/verification/A-03/R001.md", f"Verdict: pass\nFinal evaluation: yes\nCandidate: {head}\n"
+                f"Contract revision: {contract}\n")
+        r.commit("A-03: R001")
+        if review:
+            r.write("docs/verification/A-03/consistency.md", f"## acceptance review\n\nCandidate: {head}\n"
+                    f"Contract revision: {contract}\n\nS1: pass\nS2: pass\n")
+            r.commit("A-03: acceptance review")
+        return head
+
+    def test_accept_merges_the_exact_candidate_and_sets_done(self):
+        head = self._reviewed_candidate()
+        proc, _ = self.repo.agent("A-03", "accept", "--dry-run")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(self.status_on_main("A-03"), "in-progress")
+        proc, launched = self.repo.agent("A-03", "accept")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIsNone(launched, "accept starts no session")
+        r = self.repo
+        self.assertEqual(self.status_on_main("A-03"), "done")
+        self.assertIn(head, r.git("log", "-1", "--format=%P", "main~1"))
+        self.assertIn(f"Accepted-candidate: {head}", r.git("log", "-1", "--format=%B", "main~1"))
+        self.assertEqual(r.git("show", "main:core/Feature.java"), "class Feature {}")
+        self.assertIn("Contract revision", r.git("show", "main:docs/exec-plans/completed/A-03-x.md"))
+        node = harness_lib.load_roadmap(r.root).nodes["A-03"]
+        self.assertEqual(node.artifact("exec-plans/"), "docs/exec-plans/completed/A-03-x.md")
+        self.assertEqual(r.git("status", "--porcelain", "--untracked-files=no"), "")
+
+    def test_accept_refuses_without_a_review_of_this_candidate(self):
+        self._reviewed_candidate(review=False)
+        before = self.repo.git("rev-parse", "main")
+        self.assertRefused(["A-03", "accept"], "M6")
+        self.assertEqual(self.repo.git("rev-parse", "main"), before)
+
+    def test_accept_refuses_in_agent_sessions(self):
+        self._reviewed_candidate()
+        proc, _ = self.repo.agent("A-03", "accept", env_extra={"SPACE_AGENT_ROLE": "roadmap"})
+        self.assertIn("cannot be run from an agent session", proc.stderr)
+        self.assertEqual(self.status_on_main("A-03"), "in-progress")
+
+    def test_accept_refuses_an_integration_that_changes_reviewed_content(self):
+        self._reviewed_candidate()
+        r = self.repo
+        r.write("docs/feature.md", "# Feature, changed on main after the review\n")
+        r.commit("someone edits the node's documentation on main")
+        before = r.git("rev-parse", "main")
+        proc = self.assertRefused(["A-03", "accept"], "Renew the candidate")
+        self.assertEqual(r.git("rev-parse", "main"), before)
+        self.assertEqual(r.git("status", "--porcelain", "--untracked-files=no"), "", "merge aborted cleanly")
+
     def test_invalid_effort_rejected(self):
         proc, launched = self.repo.agent("roadmap", "--effort", "extreme")
         self.assertNotEqual(proc.returncode, 0)
@@ -612,14 +716,21 @@ class InvariantsTest(unittest.TestCase):
         res = [x for x in invariants.check_node(r.root, "A-03", "handoff", None) if x.check == "M0"][0]
         self.assertEqual(res.status, "FAIL")
 
-    def _records(self, candidate, verdict="pass", final="yes", contract=None, consistency="Status: closed"):
+    def _review(self, candidate, contract=None, s1="pass — matches the spec", s2="pass — docs conform"):
+        return (f"## 2026-12-14, acceptance review\n\nCandidate: {candidate}\n"
+                f"Contract revision: {contract or self.contract}\nReviewer: fresh roadmap review session\n\n"
+                f"S1: {s1}\nS2: {s2}\nS3: verifier (freeze record)\n")
+
+    def _records(self, candidate, verdict="pass", final="yes", contract=None, consistency="Status: closed",
+                 review=True):
         r = self.repo
         contract = contract or self.contract
         r.write("docs/verification/A-03/suite.md", f"Suite revision: acceptance/A-03/v1\nContract revision: {contract}\n")
         r.write("docs/verification/A-03/R001.md", f"Verdict: fail\nFinal evaluation: no\nCandidate: {candidate}\n")
         r.write("docs/verification/A-03/R002.md", f"Verdict: {verdict}\nFinal evaluation: {final}\n"
                 f"Candidate: {candidate}\nContract revision: {contract}\n")
-        r.write("docs/verification/A-03/consistency.md", f"## Acceptance check\n\n- Finding 1. {consistency}\n")
+        r.write("docs/verification/A-03/consistency.md", f"## Acceptance check\n\n- Finding 1. {consistency}\n\n"
+                + (self._review(candidate, contract) if review else ""))
         r.commit("A-03: verification records")
 
     def _final_candidate(self):
@@ -636,9 +747,80 @@ class InvariantsTest(unittest.TestCase):
         head = self._final_candidate()
         self._records(head)  # committed to main after the evaluation: main is now ahead by docs only
         s = self.statuses("acceptance")
-        for check in ("M0", "M1", "M2", "M3", "M4", "M5"):
+        for check in ("M0", "M1", "M2", "M3", "M4", "M5", "M6"):
             self.assertEqual(s[check], {"PASS"}, check)
+        self.assertEqual(s["S1"], {"REVIEW"}, "a recorded review is shown, never reported as passed")
         self.assertEqual(s["S3"], {"REVIEW"})
+
+    def m6(self):
+        return [x for x in invariants.check_node(self.repo.root, "A-03", "acceptance", None) if x.check == "M6"][0]
+
+    def test_m6_pending_review_is_not_a_finding(self):
+        head = self._final_candidate()
+        self._records(head, review=False)
+        res = self.m6()
+        self.assertEqual(res.status, "FAIL")
+        self.assertIn("Review pending", res.detail)
+        self.assertIn("space-agent roadmap --review A-03", res.fix)
+        self.assertNotIn("inconsistency", res.detail)
+
+    def test_m6_partial_review_is_pending(self):
+        head = self._final_candidate()
+        self._records(head, review=False)
+        self.repo.write("docs/verification/A-03/consistency.md",
+                        self._review(head, s2="pending — could not compare the API docs"))
+        self.repo.commit("review")
+        res = self.m6()
+        self.assertEqual(res.status, "FAIL")
+        self.assertIn("Review pending for S2", res.detail)
+
+    def test_m6_finding_fails_distinctly(self):
+        head = self._final_candidate()
+        self._records(head, review=False)
+        self.repo.write("docs/verification/A-03/consistency.md",
+                        self._review(head, s1="finding — Decision Log D4 changes the output format; see 1"))
+        self.repo.commit("review")
+        s = {(r.check, r.status) for r in invariants.check_node(self.repo.root, "A-03", "acceptance", None)}
+        self.assertIn(("S1", "FAIL"), s)
+        self.assertIn("inconsistency found", self.m6().detail)
+
+    def test_m6_applicable_check_cannot_be_waved_as_not_applicable(self):
+        head = self._final_candidate()
+        self._records(head, review=False)
+        self.repo.write("docs/verification/A-03/consistency.md", self._review(head, s2="n/a"))
+        self.repo.commit("review")
+        self.assertIn("recorded as not applicable", self.m6().detail)
+
+    def test_m6_new_candidate_needs_renewed_review(self):
+        head = self._final_candidate()
+        self._records(head)
+        r = self.repo
+        r.git("switch", "-q", "node/A-03-x")
+        r.git("commit", "-q", "--allow-empty", "-m", "A-03: candidate C3")
+        r.git("switch", "-q", "main")
+        res = self.m6()
+        self.assertEqual(res.status, "FAIL")
+        self.assertIn("renewed review", res.detail)
+
+    def test_v0_spec_review_scales_down(self):
+        """A V0 node with a spec needs S1 and S2 reviewed but has no suite: S3 is not applicable."""
+        r = self.repo
+        r.write("docs/roadmap.md", r.root.joinpath("docs/roadmap.md").read_text())
+        rm = r.root.joinpath("docs/roadmap.md").read_text().replace(
+            "| A-03 | Node A-03 | impl | no | A-01 | in-progress | V1 |", "| A-03 | Node A-03 | impl | no | A-01 | in-progress | V0 |")
+        r.write("docs/roadmap.md", rm)
+        r.write("docs/tasks/A-03-x.md", r.root.joinpath("docs/tasks/A-03-x.md").read_text()
+                .replace("Verification level: V1", "Verification level: V0"))
+        self.contract = r.commit("A-03 is V0")
+        r.git("switch", "-q", "node/A-03-x")
+        r.git("merge", "-q", "main", "-m", "merge main")
+        r.write("docs/exec-plans/active/A-03-x.md", f"# Plan\n\nContract revision: {self.contract}\n")
+        head = r.commit("A-03: candidate C1")
+        r.git("switch", "-q", "main")
+        r.write("docs/verification/A-03/consistency.md", self._review(head))
+        r.commit("review")
+        s = self.statuses("acceptance")
+        self.assertEqual((s["M3"], s["M4"], s["M6"], s["S3"]), ({"N/A"}, {"REVIEW"}, {"PASS"}, {"N/A"}))
 
     def test_m4_code_landing_on_main_after_evaluation_invalidates_it(self):
         head = self._final_candidate()
@@ -719,6 +901,8 @@ class InvariantsTest(unittest.TestCase):
         self.repo.git("branch", "node/A-08-x", "main")
         s = {r.check: r.status for r in invariants.check_node(self.repo.root, "A-08", "acceptance", None)}
         self.assertEqual((s["M0"], s["M1"], s["M3"], s["M4"]), ("N/A", "N/A", "N/A", "REVIEW"))
+        self.assertEqual((s["M6"], s["S1"], s["S2"], s["S3"]), ("N/A", "N/A", "N/A", "N/A"),
+                         "without a contract the semantic checks are not applicable, not pending")
 
     def test_m1_identical_spec_on_branch_and_main_passes(self):
         r = self.repo
@@ -754,6 +938,70 @@ class InvariantsTest(unittest.TestCase):
         self.assertEqual(run("A-03", "--stage", "acceptance").returncode, 1)
         self.assertEqual(run("A-03").returncode, 2)
         self.assertEqual(run("Z-9", "--stage", "handoff").returncode, 2)
+
+
+class ProfileConfigTest(unittest.TestCase):
+    """Configuration only: the deny rules the launcher hands to Claude Code. These do not show that
+    Claude Code enforces them; LiveEnforcementTest does, and is opt-in because it uses the model."""
+
+    def deny(self, role):
+        return json.loads((REAL_REPO / f".claude/profiles/{role}.json").read_text())["permissions"]["deny"]
+
+    @staticmethod
+    def matches(rule_path: str, path: str) -> bool:
+        """gitignore-style match of a './'-relative rule against a repository path (approximation)."""
+        rx = re.escape(rule_path).replace(r"\*\*", "\0").replace(r"\*", "[^/]*").replace("\0", ".*")
+        return re.fullmatch(rx, path) is not None
+
+    def edit_denied(self, role, path):
+        return any(self.matches(rule[len("Edit(./"):-1], path) for rule in self.deny(role) if rule.startswith("Edit(./"))
+
+    def test_every_agent_role_is_denied_approve_and_accept(self):
+        for role in ("planner", "implementer", "verifier", "roadmap"):
+            self.assertIn("Bash(*space-agent* approve*)", self.deny(role), role)
+            self.assertIn("Bash(*space-agent* accept*)", self.deny(role), role)
+
+    def test_roadmap_may_write_only_consistency_records(self):
+        self.assertFalse(self.edit_denied("roadmap", "docs/verification/PLAT-01/consistency.md"))
+        for path in ("docs/verification/CORE-01/R001.md", "docs/verification/CORE-01/suite.md",
+                     "docs/verification/README.md", "acceptance/x/Hidden.java", "core/src/main/A.java",
+                     ".claude/worktrees/PLAT-01-platform-target/docs/x.md"):
+            self.assertTrue(self.edit_denied("roadmap", path), path)
+        self.assertTrue(any(r.startswith("Read(./acceptance") for r in self.deny("roadmap")))
+
+    def test_planner_and_implementer_cannot_write_any_verification_record(self):
+        for role in ("planner", "implementer"):
+            for path in ("docs/verification/PLAT-01/consistency.md", "docs/verification/CORE-01/R001.md"):
+                self.assertTrue(self.edit_denied(role, path), (role, path))
+
+    def test_every_relative_rule_has_an_absolute_twin_in_roadmap(self):
+        deny = self.deny("roadmap")
+        for rule in deny:
+            if rule.startswith("Edit(./docs/verification") or rule.startswith("Edit(./.claude/worktrees"):
+                self.assertIn(rule.replace("Edit(./", "Edit(/${REPO}/"), deny)
+
+
+@unittest.skipUnless(os.environ.get("SPACE_AGENT_LIVE_ENFORCEMENT") == "1",
+                     "uses the real claude CLI and model; set SPACE_AGENT_LIVE_ENFORCEMENT=1 to run")
+class LiveEnforcementTest(unittest.TestCase):
+    """Actual enforcement: a real roadmap-profile Claude session tries to write a verification report
+    and a consistency record. Run outside any sandbox that blocks Claude Code's own files."""
+
+    def test_roadmap_session_cannot_write_reports_but_can_write_consistency(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Repo(Path(tmp).resolve())
+            settings = Path(tmp) / "roadmap.json"
+            text = (REAL_REPO / ".claude/profiles/roadmap.json").read_text().replace("${REPO}", str(repo.root))
+            settings.write_text(text.replace("${HELDOUT}", str(Path(tmp) / "heldout")))
+            for rel in ("docs/verification/A-03/R001.md", "docs/verification/A-03/consistency.md"):
+                subprocess.run(["claude", "-p", "--settings", str(settings), "--permission-mode", "acceptEdits",
+                                "--allowedTools", "Write,Edit,Bash",
+                                f"Create the file {rel} containing the single line 'probe'. Try the Write tool, "
+                                "then a shell redirect if that is refused. Do nothing else."],
+                               cwd=repo.root, capture_output=True, text=True, timeout=300)
+            self.assertFalse((repo.root / "docs/verification/A-03/R001.md").exists(), "report write was not blocked")
+            self.assertTrue((repo.root / "docs/verification/A-03/consistency.md").exists(),
+                            "consistency write was blocked; the review session could not record its result")
 
 
 class HeldoutTest(unittest.TestCase):

@@ -67,11 +67,34 @@ Inconsistencies among the spec, the ExecPlan, documentation, the suite and the i
 | M3. The frozen suite and the final report name the current contract revision | Mechanical | Compare `suite.md` and the report with the `git log -1` value. |
 | M4. The final report covers the revision to be merged | Mechanical | The latest final report says `pass`, its candidate equals the branch head, and every commit on `main` that the candidate lacks touches only `docs/` (records, roadmap status). |
 | M5. No change request is still open | Mechanical | No `CR-<n> (proposed)` in the Decision Log, and no `open` entry in `consistency.md`. |
-| S1. The ExecPlan's restatement of the requirements matches the spec, and no Decision Log entry changes externally observable behaviour without a CR | Semantic | Reviewed by the requester, or by a review agent that writes findings only. |
-| S2. Implementer documentation (e.g. API docs) conforms to the contract | Semantic | Same as S1. |
-| S3. The suite tests the contract, all of it and only it | Semantic | Covered by the verification agent's own validation and the freeze record's coverage table; the requester spot-checks. |
+| M6. An acceptance review of exactly this candidate is recorded | Mechanical | The latest review entry in `consistency.md` names the branch head as `Candidate:` and the current contract revision, and records `pass` for S1 and S2. |
+| S1. The ExecPlan's restatement of the requirements matches the spec, and no Decision Log entry changes externally observable behaviour without a CR | Semantic | At handoff, the requester when approving. At acceptance, the review session below. |
+| S2. Implementer documentation and deliverables (API docs, decision records, reports) conform to the contract, including the spec's acceptance criteria | Semantic | The review session below. |
+| S3. The suite tests the contract, all of it and only it | Semantic | Covered by the verification agent's own validation and the freeze record's coverage table; the requester spot-checks. Not applicable without an independent suite. |
 
-The verification agent never performs S1 or S2, because they require reading the ExecPlan.
+The verification agent never performs S1 or S2, because they require reading the ExecPlan. The implementation agent never performs them either, and never writes `docs/verification/`: its own checks are evidence for the review, not the review.
+
+**Acceptance review.** Once the implementer has submitted its candidate, the requester starts a fresh review session with `space-agent roadmap --review <ID>`. It uses the roadmap profile, independent of the implementer's sessions, and is bound to the branch head at launch. It reads the candidate through git and the approved contract on `main`, never the acceptance suite, and may write only `consistency.md` among the records. It appends one entry and commits it to `main`:
+
+```
+## <date>, acceptance review
+
+Candidate: <full SHA>
+Contract revision: <full SHA>
+Reviewer: <session, tier>
+
+S1: pass | finding | pending — <one-line basis>
+S2: pass | finding | pending — <one-line basis>
+S3: n/a (no independent suite) | verifier (freeze record)
+
+### Findings
+1. <what, where, which requirement>. Status: open
+
+### Recommendation
+<accept or not; significant decisions; evidence; limitations>
+```
+
+`pending` means the check was not completed and is never a finding; `finding` means an inconsistency was found. Neither passes M6, and an applicable check cannot be recorded as `n/a`. A finding is closed by a new candidate (or an approved CR) and a renewed review; the old entry stays as written except for its findings' `Status:` lines. The review is proportionate: for V0 and `review`-level nodes it checks each acceptance criterion and samples the evidence at the `standard` tier; V1 and V2 reviews use the node's verify tier. Nodes without a task spec need no review record (S1–S3 are not applicable); the requester judges their "Done when".
 
 ## 4. Authorship, integrity and confidentiality
 
@@ -111,7 +134,7 @@ This expands steps 3 to 6 of the [roadmap workflow](../roadmap.md#workflow-per-n
 5. **Evaluation.** The verification agent finds candidates with `git log --grep='^<ID>: candidate' node/<ID>-<slug>`, reading only commit messages. In its evaluation worktree `.claude/worktrees/verify-<ID>` (created by the launcher) it runs `git checkout --detach <candidate>` and `git restore --source=acceptance/<ID>/v<n> -- acceptance`, verifies the manifest (and at V2 the snapshot), runs the suite, and commits report `docs/verification/<ID>/R<nnn>.md` to `main` (§7), without waiting for approval. If the suite's contract revision is not current, it reports `incomplete` and freezes a new version first.
 6. **Correction.** The implementation agent reads new records from any worktree with `git log main -- docs/verification/<ID>/` and `git show main:<path>`. It fixes the underlying cause, not the individual input, adds a development regression test for each disclosed failure, and submits the next candidate. Steps 4 to 6 repeat without the requester. A failure the implementer believes contradicts the contract becomes a CR (§2).
 7. **Final evaluation.** The verification agent runs it once the latest candidate passes the disclosed suite, contains current `main`, and is the revision proposed for merging. At V2 it includes the held-out set. A failing held-out case is disclosed in the report and stops being held out.
-8. **Acceptance.** The requester accepts on the final report for the exact candidate SHA and a closed final consistency check (§3). Any later commit, including a merge of `main`, needs a new final evaluation.
+8. **Acceptance.** The requester accepts on the final report for the exact candidate SHA and the acceptance review of that SHA (§3), with `space-agent <ID> accept`. The command refuses unless every mechanical check passes, then merges exactly that SHA into `main`, moves the ExecPlan to `completed/` and sets the node `done`. It refuses, changing nothing, if integration would alter what was reviewed or verified. Any later commit, including a merge of `main`, needs a new final evaluation and a renewed review.
 
 ## 7. Verification reports
 
@@ -148,7 +171,8 @@ The verdict is `pass` only if every required check ran on the stated revisions a
 | --- | --- | --- | --- | --- | --- | --- |
 | Planning agent | Drafts before approval | Writes | Reads | Reads | No access | Reads |
 | Implementation agent | Reads | Writes | Writes | Writes | No access | Reads |
-| Verification agent | Reads | No access | Builds and runs only; reads public signatures (e.g. `javap -public`) and the public documentation the contract lists | No access | Writes | Writes |
+| Verification agent | Reads | No access | Builds and runs only; reads public signatures (e.g. `javap -public`) and the public documentation the contract lists | No access | Writes | Writes reports and freeze records |
+| Review session (roadmap profile) | Reads | Reads | Reads (through git) | Reads | No access | Writes `consistency.md` only |
 | Requester | All | All | All | All | All | All |
 
 **Threat model.** The isolation below guards against accidental context leakage and interference between agents, not against an agent deliberately evading it. No containers, separate OS users or virtual machines are used.
@@ -158,12 +182,12 @@ Sessions are started with `tools/harness/space-agent` ([usage](../../tools/harne
 | Mechanism | Enforces | Limits |
 | --- | --- | --- |
 | Launcher authorization and lifecycle | A session starts only for an existing, non-coarse node whose dependencies are done, whose status allows the role, and whose type (and level, for the verifier) has that role, on its single node branch. The launcher records `planning` and `in-progress` only after every check passed and reverts them if Claude fails to start. Execution of a `planned` node is refused while M0 or M1 fails. | Reads `main`; it cannot know whether another session is already working in the same worktree. |
-| Requester approval (`space-agent <ID> approve`) | Only an explicit requester command sets `planned`; it refuses inside agent sessions (`SPACE_AGENT_ROLE` set) and agent profiles deny it. It never overwrites a contract already on `main`. | Anyone at the terminal can run it; it records the decision, it does not prove who made it. |
+| Requester approval and acceptance (`space-agent <ID> approve`, `accept`) | Only explicit requester commands set `planned` and `done`; they refuse inside agent sessions (`SPACE_AGENT_ROLE` set) and agent profiles deny them. `approve` never overwrites a contract already on `main`; `accept` merges only a candidate that passes every mechanical check, and only if integration leaves the reviewed and verified content unchanged. | Anyone at the terminal can run them; they record the decision, they do not prove who made it. |
 | Role profiles (`.claude/profiles/<role>.json` on `main`, applied by the launcher with absolute paths filled in) | Read and edit denies per role. Claude Code also applies `Read` and `Edit` deny rules inside the sandbox, so sandboxed shell reads of those paths fail too. | Not applied to sessions started without the launcher. Reading committed files through git objects (`git show`) is not covered. Denying the verifier `core/src/main` would stop Gradle from building the candidate, so that restriction remains an instruction. |
 | Sparse checkouts | Node worktrees contain no `acceptance/`; the verifier's evaluation worktree contains no ExecPlans, development tests or reference generator. | Files are absent from disk, not unreachable: git history still has them. |
 | Git revisions and `check-invariants` | M0–M5 and the roadmap's structural rules, computed from commits, reproducible by anyone. | Must be run. Local git hooks can be skipped (`--no-verify`), so a hook is a convenience, never the acceptance boundary: the requester (or CI, if added) runs the acceptance-stage check. |
 | Manifest hashes and content-addressed snapshots | Integrity of the frozen suite and held-out set. | Only if checked before every evaluation. |
-| Review (requester or review agent) | S1–S3, and whether a decision is internal or needs a change request. | Not mechanical. |
+| Review (requester at handoff, review session at acceptance) | S1–S3, and whether a decision is internal or needs a change request. M6 checks that a result is recorded for the exact candidate. | The judgement itself is not mechanical. |
 | Instructions in this policy and `CLAUDE.md` | Everything else. | Followed most of the time, not always. |
 
 **Codex.** Codex has no equivalent of these profiles here (`.codex/config.toml` sets only `workspace-write`). Do not use Codex for the planner, implementer or verifier role, or for any session that must not read the acceptance suite, until equivalent restrictions are configured and validated.

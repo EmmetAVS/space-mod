@@ -8,8 +8,17 @@
       "Read(/${HELDOUT}/**)",
       "Edit(/${HELDOUT}/**)",
       "Edit(./core/**)",
-      "Edit(./docs/verification/**)",
-      "Bash(*space-agent* approve*)"
+      "Edit(./docs/verification/README.md)",
+      "Edit(/${REPO}/docs/verification/README.md)",
+      "Edit(./docs/verification/*/suite.md)",
+      "Edit(/${REPO}/docs/verification/*/suite.md)",
+      "Edit(./docs/verification/*/R*.md)",
+      "Edit(/${REPO}/docs/verification/*/R*.md)",
+      "Edit(./.claude/worktrees/**)",
+      "Edit(/${REPO}/.claude/worktrees/**)",
+      "Bash(git tag*)",
+      "Bash(*space-agent* approve*)",
+      "Bash(*space-agent* accept*)"
     ]
   }
 }

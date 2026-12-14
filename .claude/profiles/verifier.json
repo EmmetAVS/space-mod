@@ -13,7 +13,8 @@
       "Read(/${REPO}/**/core/src/test/**)",
       "Read(/${REPO}/**/tools/reference/**)",
       "Edit(./core/**)",
-      "Bash(*space-agent* approve*)"
+      "Bash(*space-agent* approve*)",
+      "Bash(*space-agent* accept*)"
     ]
   },
   "sandbox": {

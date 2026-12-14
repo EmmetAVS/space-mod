@@ -7,7 +7,8 @@ Reads only git revisions (main and the node branch), never a working tree,
 so the result is tied to commits and safe to run from any worktree, a hook
 or CI. Exit status: 0 all checks pass, 1 a check failed, 2 usage or
 environment error. Passing does not cover the semantic checks (S1-S3),
-which this tool lists for review but never marks as passed.
+which this tool lists for review but never marks as passed; M6 checks only
+that a review of the exact candidate recorded a result for each applicable one.
 """
 
 from __future__ import annotations
@@ -151,7 +152,12 @@ def check_without_contract(repo: Path, node, stage: str, branch: str, head: str)
         out += [Result("N/A", "M3", "Suite (no independent suite)"),
                 Result("REVIEW", "M4", f"Development tests (if any) pass on {branch} at {head[:12]} with {MAIN} merged; "
                        "the roadmap's 'Done when' is met", "Run them on that revision and record the result."),
-                Result("N/A", "M5", "Change requests (no contract)")]
+                Result("N/A", "M5", "Change requests (no contract)"),
+                Result("N/A", "M6", "Acceptance review record (optional without a contract; the requester "
+                       "reviews 'Done when')"),
+                Result("N/A", "S1", "ExecPlan restates the spec (no spec)"),
+                Result("N/A", "S2", "Deliverables conform to the contract (no contract)"),
+                Result("N/A", "S3", "Suite covers the contract (no independent suite)")]
     return out
 
 
@@ -239,9 +245,10 @@ def check_node(repo: Path, node_id: str, stage: str, branch: str | None) -> list
     # M3/M4: suite freeze record and final report are current and cover the head.
     rec_dir = f"docs/verification/{node_id}"
     if level == "V0" or (node.level == "review" and level not in ("V1", "V2")):
-        out.append(Result("N/A", "M3", "Suite and final report name the current contract revision (V0: no suite)"))
-        out.append(Result("REVIEW", "M4", f"V0: development tests pass on {branch} at {head[:12]} with {MAIN} merged",
-                          "Run the development tests on that revision and record the result."))
+        out.append(Result("N/A", "M3", f"Suite and final report name the current contract revision ({node.level or 'V0'}: no suite)"))
+        out.append(Result("REVIEW", "M4", f"{node.level or 'V0'}: development tests (if any) pass on {branch} at "
+                          f"{head[:12]} with {MAIN} merged",
+                          "The acceptance review records the result for that revision (consistency.md)."))
     else:
         suite = show(repo, MAIN, f"{rec_dir}/suite.md")
         reports = sorted((n for n in ls_dir(repo, MAIN, rec_dir) if re.fullmatch(r"R\d+\.md", n)),
@@ -300,15 +307,79 @@ def check_node(repo: Path, node_id: str, stage: str, branch: str | None) -> list
                       "The requester decides each change request; close each finding by fixing the wrong "
                       f"artifact or by an approved change request ({POLICY} §2-3).")
                if open_items else Result("PASS", "M5", "No change request or consistency finding is open"))
-    if consistency is None:
-        out.append(Result("FAIL", "M5", "Final consistency check is recorded",
-                          f"{rec_dir}/consistency.md is missing on {MAIN}.",
-                          f"Record the acceptance-stage consistency check ({POLICY} §3)."))
+    has_suite = level in ("V1", "V2") and node.level != "review"
+    out += check_review(repo, node_id, consistency, head, current, branch, has_suite)
+    return out
 
-    out += [Result("REVIEW", "S1", "ExecPlan restates the spec faithfully; no Decision Log entry changes "
-                   "observable behaviour without a change request"),
-            Result("REVIEW", "S2", "Implementer documentation conforms to the contract"),
-            Result("REVIEW", "S3", "The suite tests the contract, all of it and only it")]
+
+# Semantic checks a review session records in consistency.md, by whether the node has an independent suite.
+# S3 needs the suite, which the reviewer may not read: the verifier's freeze record covers it (policy §3).
+REVIEWED = ("S1", "S2")
+REVIEW_TITLES = {
+    "S1": "ExecPlan restates the spec faithfully; no Decision Log entry changes observable behaviour without a CR",
+    "S2": "Implementer documentation and deliverables conform to the contract",
+    "S3": "The suite tests the contract, all of it and only it",
+}
+
+
+def latest_review(consistency: str | None) -> tuple[str | None, str]:
+    """The last '## ' section of consistency.md that names a candidate: (section text, heading)."""
+    sections = re.split(r"^(?=## )", consistency or "", flags=re.M)
+    for sec in reversed(sections):
+        if field_value(sec, "Candidate"):
+            return sec, sec.splitlines()[0].lstrip("# ").strip()
+    return None, ""
+
+
+def check_review(repo: Path, node_id: str, consistency: str | None, head: str, current: str, branch: str,
+                 has_suite: bool) -> list[Result]:
+    """M6: an acceptance review of exactly this candidate and contract revision, with a result for each
+    applicable semantic check. Pending and failed reviews are reported differently; neither passes."""
+    rec = f"docs/verification/{node_id}/consistency.md"
+    launch = f"tools/harness/space-agent roadmap --review {node_id}"
+    section, heading = latest_review(consistency)
+    title = "Acceptance review is recorded for this candidate and contract revision"
+    if section is None:
+        return [Result("FAIL", "M6", title, f"Review pending: {rec} on {MAIN} has no review entry naming a "
+                       "'Candidate:'." if consistency is not None else f"Review pending: {rec} is missing on {MAIN}.",
+                       f"Start a fresh review session: {launch}")] + \
+               [Result("REVIEW", c, REVIEW_TITLES[c] + " (not yet reviewed)") for c in REVIEWED] + \
+               [Result("REVIEW" if has_suite else "N/A", "S3", REVIEW_TITLES["S3"]
+                       + ("" if has_suite else " (no independent suite)"))]
+    problems, pending, results = [], [], []
+    cand = field_value(section, "Candidate")
+    if resolve(repo, cand.split()[0]) != head:
+        problems.append(f"'{heading}' reviewed {cand}, but the head of {branch} is {head}: the candidate changed "
+                        "after the review, so it needs a renewed review.")
+    rev = field_value(section, "Contract revision")
+    if current and (not rev or resolve(repo, rev.split()[0]) != current):
+        problems.append(f"'{heading}' names contract revision {rev!r}; current is {current}.")
+    for c in REVIEWED:
+        value = (field_value(section, c) or "").strip()
+        word = value.split()[0].strip(".,:;—-").lower() if value else ""
+        if word == "pass":
+            results.append(Result("REVIEW", c, REVIEW_TITLES[c], f"Recorded by the review as: {value}"))
+        elif word in ("finding", "fail", "findings"):
+            problems.append(f"{c}: inconsistency found — {value}")
+            results.append(Result("FAIL", c, REVIEW_TITLES[c], f"Review found an inconsistency: {value}"))
+        elif word in ("n/a", "na"):
+            problems.append(f"{c} is applicable to {node_id} but recorded as not applicable: {value}")
+            results.append(Result("FAIL", c, REVIEW_TITLES[c], f"Wrongly recorded as not applicable: {value}"))
+        else:
+            pending.append(c)
+            results.append(Result("REVIEW", c, REVIEW_TITLES[c] + " (review pending)",
+                                  f"No result recorded in '{heading}'" + (f": {value}" if value else ".")))
+    results.append(Result("REVIEW" if has_suite else "N/A", "S3", REVIEW_TITLES["S3"]
+                          + ("" if has_suite else " (no independent suite)"),
+                          "Covered by the verifier's freeze record; the requester spot-checks." if has_suite else ""))
+    if pending:
+        problems.append(f"Review pending for {', '.join(pending)} in '{heading}' (no 'pass' or 'finding' recorded).")
+    head_result = (Result("FAIL", "M6", title, "\n".join(problems),
+                          "Fix the artifact a finding names (new candidate), then renew the review: " + launch)
+                   if problems else Result("PASS", "M6", f"{title} ({heading}, {head[:12]})"))
+    return [head_result] + results
+
+
     return out
 
 

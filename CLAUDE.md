@@ -51,8 +51,10 @@ only record of each node's status.
   `done`, with `blocked` (reason in the Status cell) when work cannot
   proceed. The launcher records `planning` and `in-progress` when the
   planner or first implementer session starts; only the requester's
-  `space-agent <ID> approve` sets `planned`. Never treat an artifact or
-  an agent's statement as approval, and never run `approve` yourself.
+  `space-agent <ID> approve` sets `planned`, and only the requester's
+  `space-agent <ID> accept` merges a node and sets `done`. Never treat an
+  artifact or an agent's statement as approval or acceptance, and never
+  run `approve` or `accept` yourself.
   Record other changes (`blocked`, edits, links) in the same change as
   the work, and run `tools/harness/check-invariants roadmap` before
   committing a roadmap edit (it also checks the generated "Ready and
@@ -91,7 +93,11 @@ Each node follows "Workflow per node" in the roadmap:
 4. The implementation agent owns and updates the ExecPlan as it works
    and makes internal design decisions on its own. It never reads or
    edits the acceptance suite and never edits the task spec.
-5. If a requirement proves incorrect, ambiguous, infeasible or
+5. Once a candidate is ready, a fresh review session
+   (`space-agent roadmap --review <ID>`) runs the semantic checks and
+   records them in `docs/verification/<ID>/consistency.md`; the
+   requester then accepts with `space-agent <ID> accept`.
+6. If a requirement proves incorrect, ambiguous, infeasible or
    unnecessarily restrictive, any agent records a change request with
    evidence and marks the node `blocked`; never diverge silently.
 
@@ -168,7 +174,9 @@ differ.
   before evaluating, and commit reports without waiting for approval.
 - Run `tools/harness/check-invariants <ID> --stage handoff|acceptance`
   before handoff and before acceptance; its REVIEW items still need a
-  semantic review.
+  semantic review. Record a review result honestly: `pending` for what
+  was not checked, `finding` for an inconsistency, never `pass` to
+  unblock acceptance.
 - Only the requester approves requirement changes, changes to a frozen
   suite and final acceptance. Skipped, missing or incomplete
   verification is never a pass.

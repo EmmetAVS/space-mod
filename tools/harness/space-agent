@@ -6,6 +6,8 @@
     space-agent NODE-ID verifier
     space-agent NODE-ID approve                      # requester only: planning -> planned
     space-agent roadmap
+    space-agent roadmap --review NODE-ID             # fresh acceptance review of the node's current candidate
+    space-agent NODE-ID accept                       # requester only: merge the reviewed candidate, in-progress -> done
     space-agent usage [NODE-ID]
 
 options: --branch BRANCH  --tier TIER  --model MODEL  --effort LEVEL  --resume SESSION  --dry-run
@@ -80,6 +82,7 @@ class Plan:
     actions: list[list[str]] = field(default_factory=list)  # git commands, run in order
     notes: list[str] = field(default_factory=list)
     transition: tuple[str, str] | None = None  # (from, to) status recorded on main before Claude starts
+    review: str | None = None  # roadmap session reviewing this candidate SHA of plan.node
 
 
 # ------------------------------------------------------------------ authorization
@@ -374,6 +377,93 @@ def approve(repo: Path, node: Node, rm, args) -> int:
     return 0
 
 
+# ------------------------------------------------------------------------- accept
+
+def accept(repo: Path, node: Node, args) -> int:
+    """Record the requester's acceptance: merge the exact reviewed candidate into main and set the node done.
+
+    Refuses unless every mechanical acceptance check passes (including M6, a review of this exact
+    candidate), and refuses an integration that would change what was reviewed or verified.
+    """
+    if os.environ.get("SPACE_AGENT_ROLE"):
+        raise HarnessError("accept records the requester's decision; it cannot be run from an agent session.")
+    if node.type not in ("impl", "design", "research") or node.coarse:
+        raise HarnessError(f"{node.id} ({node.type}) is not accepted this way; gates and roadmap nodes are "
+                           "closed in a roadmap session.")
+    if node.status != "in-progress":
+        raise HarnessError(f"{node.id} is '{node.status}' on {MAIN}; only an in-progress node can be accepted.")
+    require_main_checkout(repo)
+    if git(repo, "status", "--porcelain", "--untracked-files=no"):
+        raise HarnessError(f"The main checkout {repo} has uncommitted changes to tracked files; commit or move "
+                           "them first, so the merge contains only the accepted candidate.")
+    branch, _ = resolve_branch(repo, node, "accept", args.branch, None)
+    head = resolve(repo, branch)
+    from invariants import check_node
+    results = check_node(repo, node.id, "acceptance", branch)
+    failed = [r for r in results if r.status == "FAIL"]
+    if failed:
+        raise HarnessError(f"Cannot accept {node.id} at {head[:12]}; acceptance checks fail:\n" + "\n".join(
+            f"  {r.check} {r.title}: {r.detail}\n    Fix: {r.fix}" for r in failed))
+    print(f"space-agent: accepting {node.id}: candidate {head} on {branch}.")
+    for r in results:
+        if r.status == "REVIEW":
+            print(f"space-agent: on your review: {r.check} {r.title}"
+                  + (f" — {r.detail.splitlines()[0]}" if r.detail else ""))
+    plan_path = node.artifact("exec-plans/active/")
+    done_path = plan_path.replace("/active/", "/completed/") if plan_path else None
+    if args.dry_run:
+        print(f"space-agent: dry run; nothing was changed. Would merge {head[:12]} into {MAIN} (--no-ff), "
+              + (f"move {plan_path} to {done_path}, " if plan_path else "") + f"and set {node.id} done.")
+        return 0
+
+    base = git(repo, "merge-base", MAIN, head)
+    proc = subprocess.run(["git", "-C", str(repo), "merge", "--no-ff", "--no-commit", head],
+                          capture_output=True, text=True)
+    merging = git_ok(repo, "rev-parse", "--verify", "--quiet", "MERGE_HEAD")
+    abort = lambda: git(repo, "merge", "--abort") if merging else None
+    renew = (f"Renew the candidate: space-agent {node.id} implementer (merges {MAIN}), commit "
+             f"'{node.id}: candidate C<n>', then a new review (space-agent roadmap --review {node.id})"
+             + (" and a new final evaluation by the verifier" if node.level in ("V1", "V2") else "") + ".")
+    if proc.returncode != 0:
+        abort()
+        raise HarnessError(f"Merging {head[:12]} into {MAIN} conflicts; nothing was changed.\n"
+                           f"{(proc.stdout + proc.stderr).strip()}\n{renew}")
+    # The merged tree may differ from the candidate only in documentation the node did not touch
+    # (records, roadmap status); anything else was never reviewed or verified with this candidate.
+    touched = set(git(repo, "diff", "--name-only", base, head).splitlines())
+    differs = git(repo, "diff", "--cached", "--name-only", head).splitlines()
+    changed = [p for p in differs if p in touched or not p.startswith("docs/")]
+    if changed:
+        abort()
+        raise HarnessError(f"Integrating {head[:12]} would change what was reviewed or verified: "
+                           f"{', '.join(changed[:8])}; nothing was changed.\n{renew}")
+    git(repo, "commit", "-q", "-m", f"{node.id}: accept candidate {head[:12]}\n\n"
+        f"Merges {branch} at the candidate the requester accepted with space-agent {node.id} accept.\n\n"
+        f"Accepted-candidate: {head}")
+    merge_sha = git(repo, "rev-parse", "--short", "HEAD")
+
+    paths = [ROADMAP_PATH]
+    artifacts = node.artifacts
+    if plan_path and (repo / plan_path).exists():
+        (repo / done_path).parent.mkdir(parents=True, exist_ok=True)
+        git(repo, "mv", plan_path, done_path)
+        paths += [plan_path, done_path]
+        artifacts = artifacts.replace(plan_path[len("docs/"):], done_path[len("docs/"):])
+    text = set_row((repo / ROADMAP_PATH).read_text(), node.id, status="done", artifacts=artifacts)
+    (repo / ROADMAP_PATH).write_text(text)
+    git(repo, "add", "--", ROADMAP_PATH)
+    git(repo, "commit", "-q", "-m", f"roadmap: {node.id} done\n\nAccepted by the requester at {head}; "
+        f"merged in {merge_sha}.", "--", *paths)
+    print(f"space-agent: merged in {merge_sha}; {node.id} is done ({git(repo, 'rev-parse', '--short', 'HEAD')}). "
+          f"The branch {branch} is kept; once nothing else needs its worktree: "
+          f"git worktree remove {worktree_for(node, branch)}")
+    return 0
+
+
+def worktree_for(node: Node, branch: str) -> str:
+    return f".claude/worktrees/{branch[len('node/'):]}"
+
+
 # ------------------------------------------------------------------- tiers / usage
 
 def load_tiers() -> dict:
@@ -385,6 +475,10 @@ def choose_model(plan: Plan, args) -> tuple[str, str, str | None, str]:
     config = load_tiers()
     if args.tier:
         tier, source = args.tier, "--tier"
+    elif plan.review:
+        # Proportional: routine levels get the review default; V1/V2 reviews use the node's verify tier.
+        verify = plan.node.tier("verifier") if plan.node.level in ("V1", "V2") else None
+        tier, source = (verify, "roadmap verify tier") if verify else (config["role_defaults"]["review"], "review default")
     elif plan.node and plan.node.tier(plan.role):
         tier, source = plan.node.tier(plan.role), "roadmap"
     else:
@@ -417,6 +511,8 @@ def show_usage(repo: Path, node_id: str | None) -> int:
 def system_prompt(plan: Plan, tier: str) -> str:
     escalate = (f" You are running at the '{tier}' capability tier. If the work proves beyond it (for example the "
                 "same problem resists repeated attempts), stop and recommend escalating the tier instead of guessing.")
+    if plan.review:
+        return review_prompt(plan) + escalate
     if plan.role == "roadmap":
         return ("space-agent role: roadmap manager, working in the main checkout on main. You maintain "
                 "docs/roadmap.md (claims, status, detailing, dependencies) under CLAUDE.md; you do not "
@@ -428,17 +524,58 @@ def system_prompt(plan: Plan, tier: str) -> str:
             "CLAUDE.md and docs/verification/README.md. Read the node's row in docs/roadmap.md first." + escalate)
 
 
+def review_prompt(plan: Plan) -> str:
+    n, sha = plan.node, plan.review
+    rec = f"docs/verification/{n.id}/consistency.md"
+    light = n.level in ("V0", "review")
+    return (
+        f"space-agent role: acceptance reviewer (roadmap profile) for node {n.id} ({n.title}), level {n.level}. "
+        f"Candidate: {sha} (head of {plan.branch} at launch). You are independent of the implementer: do not "
+        "resume or consult its sessions, and treat its drafts, notes and claims as evidence to check, not as "
+        f"results. Read the candidate only through git (git show {sha}:<path>, git diff {MAIN}...{sha}); never "
+        "edit the node worktree or branch. Run the semantic checks of docs/verification/README.md §3 that apply: "
+        "S1 (the ExecPlan's restatement matches the approved spec on main; no Decision Log entry changes "
+        "observable behaviour without a change request) and S2 (deliverables and implementer documentation "
+        "conform to the contract, including each acceptance criterion of the spec). S3 is the verifier's; "
+        "never read acceptance/. "
+        + ("Keep it proportionate to the level: check each acceptance criterion and sample the evidence; do "
+           "not re-derive it. " if light else "")
+        + f"Then append one entry to {rec} on {MAIN} in the §3 review format (Candidate, Contract revision, "
+        "Reviewer, one 'S1:'/'S2:' line each with pass, finding or pending, numbered findings with "
+        "'Status: open', and the acceptance recommendation: significant decisions, evidence, findings, "
+        "limitations). Record 'pending', never 'pass', for what you could not check. Edit no other "
+        "verification record, never mark the node done and never merge: the requester accepts with "
+        f"space-agent {n.id} accept. Run tools/harness/check-invariants {n.id} --stage acceptance, commit only "
+        f"with git commit -m '{n.id}: acceptance review of {sha[:12]}' -- {rec}, and finish by giving the "
+        "requester the recommendation and the candidate SHA.")
+
+
 # ------------------------------------------------------------------------ main
 
 def build_plan(args) -> tuple[Path, Plan]:
     repo = main_checkout(Path.cwd())
     if args.target == "roadmap":
-        if args.role or args.slug or args.branch:
-            raise HarnessError("Usage: space-agent roadmap [--tier T] [--model M] [--effort E] [--resume S] [--dry-run]")
+        if args.role or args.slug or (args.branch and not args.review):
+            raise HarnessError("Usage: space-agent roadmap [--review NODE-ID [--branch B]] [--tier T] [--model M] "
+                               "[--effort E] [--resume S] [--dry-run]")
         require_main_checkout(repo)
-        return repo, Plan("roadmap", repo, "roadmap")
+        if not args.review:
+            return repo, Plan("roadmap", repo, "roadmap")
+        node = get_node(load_roadmap(repo), args.review)
+        if node.coarse or node.type not in ("impl", "design", "research"):
+            raise HarnessError(f"{node.id} ({node.type}) has no candidate to review.")
+        if node.status != "in-progress":
+            raise HarnessError(f"{node.id} is '{node.status}' on {MAIN}; the acceptance review is of an "
+                               "in-progress node's candidate.")
+        branch, _ = resolve_branch(repo, node, "review", args.branch, None)
+        plan = Plan("roadmap", repo, f"{node.id} review", node=node, branch=branch, review=resolve(repo, branch))
+        plan.notes.append(f"Review of candidate {plan.review} ({branch}); results go to "
+                          f"docs/verification/{node.id}/consistency.md on {MAIN}.")
+        return repo, plan
+    if args.review:
+        raise HarnessError("--review is used with the roadmap role: space-agent roadmap --review NODE-ID")
     if args.role not in NODE_ROLES:
-        raise HarnessError(f"Usage: space-agent NODE-ID {{{','.join(NODE_ROLES)},approve}} — got role {args.role!r}.")
+        raise HarnessError(f"Usage: space-agent NODE-ID {{{','.join(NODE_ROLES)},approve,accept}} — got role {args.role!r}.")
     rm = load_roadmap(repo)
     node = get_node(rm, args.target)
     authorize(args.role, node, rm)
@@ -490,8 +627,9 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="space-agent", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("target", help="node ID (e.g. CORE-02), 'roadmap' or 'usage'")
-    ap.add_argument("role", nargs="?", help="planner, implementer, verifier or approve")
+    ap.add_argument("role", nargs="?", help="planner, implementer, verifier, approve or accept")
     ap.add_argument("--slug", help="planner only: slug for a new node branch")
+    ap.add_argument("--review", metavar="NODE-ID", help="roadmap only: review this node's current candidate for acceptance")
     ap.add_argument("--branch", help="use this node branch when several exist")
     ap.add_argument("--tier", choices=TIERS, help="override the node's recommended capability tier")
     ap.add_argument("--model", help="override the tier's model")
@@ -507,16 +645,19 @@ def main(argv: list[str]) -> int:
             repo = main_checkout(Path.cwd())
             rm = load_roadmap(repo)
             return approve(repo, get_node(rm, args.target), rm, args)
+        if args.role == "accept":
+            repo = main_checkout(Path.cwd())
+            return accept(repo, get_node(load_roadmap(repo), args.target), args)
         repo, plan = build_plan(args)
         if args.dry_run and plan.role == "implementer":
             merge_main(repo, plan, dry_run=True)
         tier, model, effort, source = choose_model(plan, args)
         settings = build_settings(repo, plan.role)
-        key = f"{plan.node.id}-{plan.role}" if plan.node else "roadmap"
+        key = f"{plan.node.id}-{'review' if plan.review else plan.role}" if plan.node else "roadmap"
         settings_path = usage_log(repo).parent / f"{key}.json"
         cmd = claude_command(plan, args, settings_path, model, effort, tier)
         env = {"SPACE_AGENT_ROLE": plan.role, "SPACE_AGENT_NODE": plan.node.id if plan.node else "",
-               "SPACE_AGENT_BRANCH": plan.branch or ""}
+               "SPACE_AGENT_BRANCH": plan.branch or "", "SPACE_AGENT_CANDIDATE": plan.review or ""}
 
         plan.notes.append(f"Tier {tier} ({source}): {model}" + (f", effort {effort}" if effort else "") + ".")
         for note in plan.notes:
@@ -551,7 +692,8 @@ def main(argv: list[str]) -> int:
             print(f"space-agent: recorded {plan.node.id} as '{plan.transition[1]}' on {MAIN} ({transition_sha}).")
         with usage_log(repo).open("a") as log:
             log.write(json.dumps({"time": datetime.datetime.now().isoformat(timespec="seconds"),
-                                  "node": plan.node.id if plan.node else "", "role": plan.role, "tier": tier,
+                                  "node": plan.node.id if plan.node else "",
+                                  "role": "review" if plan.review else plan.role, "tier": tier,
                                   "model": model, "effort": effort, "resumed": bool(args.resume),
                                   "transition": "->".join(plan.transition) if plan.transition else None}) + "\n")
         os.chdir(plan.cwd)
