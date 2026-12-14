@@ -92,10 +92,14 @@ Follow "Version control" in the roadmap. In short:
   Do not start a node whose claim you could not commit.
 - Do node work on branch `node/<ID>-<slug>` in its own git worktree,
   never directly on `main` and never in another agent's working tree.
+- One node has one worktree for its whole life, at
+  `.claude/worktrees/<ID>-<slug>` inside the repository (ignored by
+  git). Never put a worktree in a separate folder outside the repository.
 - Commit at every checkpoint: drafts of the task spec and ExecPlan,
   each ExecPlan milestone, and whenever you stop work. Start messages
   with the node ID.
-- A node is `done` only once its branch is accepted and merged.
+- Before acceptance, merge `main` into the node branch and rerun the
+  tests. A node is `done` only once its branch is accepted and merged.
 - Stage only your own changes; never commit another agent's work,
   acceptance tests you did not write, secrets, build output or
   `.claude/settings.local.json`.
@@ -111,6 +115,31 @@ between branches must use Git.
 
 If sandbox restrictions prevent necessary Git operations,
 report the exact failing command and error.
+
+### Worktrees and sessions
+
+- Create a node's worktree once, from local `main`, after its claim
+  commit: either with Claude Code's worktree support (then rename its
+  branch to `node/<ID>-<slug>`) or with
+  `git worktree add .claude/worktrees/<ID>-<slug> -b node/<ID>-<slug> main`.
+- Every later session for that node enters the existing worktree
+  instead of creating a new one. The planning and implementation agents
+  work in it in turn, each in its own session, never two at once.
+- Make roadmap status commits from the main checkout, not from inside a
+  node worktree. A session isolated in a worktree cannot commit to
+  `main`; leave the worktree (keeping it) or use a separate session.
+- Do not rewrite commits that are already on `main` or that another
+  branch has merged; add a new commit instead.
+
+### Acceptance tests
+
+- Acceptance tests are written and committed outside the node worktree,
+  by the requester or by an agent that never opens the node's worktree
+  or branch, so their author cannot see the ExecPlan.
+- Planning and implementation agents never read acceptance test
+  sources, failure messages or reports. When asked to run them, report
+  only the pass/fail counts and the names of failing tests, and never
+  commit them. The requester decides what details to pass on.
 
 ## Build and verification
 
