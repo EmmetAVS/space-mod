@@ -1,168 +1,184 @@
 # Architecture and engineering direction
 
-Status: initial architecture proposal. No implementation or compatibility claims are made by this document. Firm constraints are separated from candidate designs and deferred decisions. Update this document when implementation or evidence changes a decision; keep detailed task acceptance criteria in `docs/tasks/`.
+Status: revised 2026-12-14 for the product direction in [vision.md](vision.md) and [DR-001](decisions/DR-001-revised-product-direction.md); superseded assumptions are listed in §13. This document separates firm constraints (§1), working hypotheses that prototypes must test, and open decisions (§14). It makes no implementation or compatibility claims. Update it when evidence changes a decision; keep task acceptance criteria in `docs/tasks/` and decisions in `docs/decisions/`.
 
 ## 1. Binding constraints
 
-- The scientific simulation core must compile and be testable without Minecraft, NeoForge or any third-party gameplay mod.
-- The released mod must have a complete standalone gameplay path. Optional integrations must not prevent startup or core functionality when absent.
-- Version-specific game code must not leak into the scientific core or be duplicated across otherwise shared simulation implementations.
-- Prefer public APIs, standard capabilities and shared tags over direct access to another mod's internals.
-- Authoritative scientific state, physical units, coordinate frames and approximations must be explicit. Numerical correctness and reproducibility must be independently verifiable.
-- Treat real-world data, generated data, and assumptions as distinct; preserve relevant provenance and license information.
-- Do not choose expensive abstractions, add dependencies, or claim supported versions/integrations without a concrete need and evidence.
+- The scientific core compiles and is testable without Minecraft, NeoForge or any third-party gameplay mod.
+- The released mod has a complete standalone gameplay path. Optional integrations must not prevent startup or core functionality when absent.
+- Version-specific game code stays out of the core and is not duplicated across shared simulation logic.
+- Prefer public APIs, standard capabilities and shared tags over another mod's internals.
+- Authoritative state, physical units, coordinate frames and approximations are explicit. Correctness of the physics that gameplay depends on is verified in proportion to its risk (§12).
+- Real-world data, modelled data, generated content and assumptions stay distinct, with provenance and licences.
+- The server is authoritative for astronomical state, craft and regions; clients render and send inputs.
+- No expensive abstraction, dependency or compatibility claim without a concrete need and evidence. Modularity means avoiding needless coupling, not building future abstractions in advance.
 
-## 2. Initial platform direction
+## 2. Platform direction
 
-| Area | Proposed choice | Status |
+| Area | Working choice | Status |
 | --- | --- | --- |
-| Primary game target | Minecraft 1.21.1 / NeoForge | Working target from initial ecosystem review; revalidate before game integration. |
-| Core language | Java 21 | Initial baseline. Newer game adapters may use a newer JDK. |
-| Build | Gradle wrapper, multi-project layout when needed; ModDevGradle for NeoForge integration | Proposed; first task establishes only necessary build infrastructure. |
-| Secondary port candidate | Minecraft 26.1.2 / NeoForge | Candidate from initial planning, not a supported target. Revalidate ecosystem, APIs and toolchain before port. |
-| Other loaders / legacy versions | Deferred | Evaluate demand and maintenance cost; do not design speculative universal adapters. |
+| Game target | Minecraft 1.21.1 / NeoForge | Being revalidated by PLAT-01. |
+| Core language | Java 21 | Baseline. |
+| Build | Gradle wrapper, multi-project when needed; ModDevGradle for the mod | PLAT-02 creates the minimum: `core` plus one mod project, with the boundary enforced by the build. |
+| Second version, other loaders | Deferred | Not a prerequisite for initial gameplay (PLAT-05 is in coarse phase 7). |
 
-The objective is broad practical compatibility with mature industrial modpacks and low recurring porting cost, not a release for every game version. At the first actual platform integration, confirm current releases for NeoForge and representative tech mods. Validate a minimal second-version port early enough to reveal architectural problems, but do not maintain two incomplete implementations from day one.
+## 3. Responsibilities and boundaries
 
-## 3. System boundaries
+These are conceptual responsibilities, not a required module or package layout. Create modules only when a boundary becomes useful.
 
-The following is a conceptual dependency map, not a required package or Gradle module layout.
+| Responsibility | Lives in | Notes |
+| --- | --- | --- |
+| Persistent universe state and stable object identities | core (model), mod (storage) | Craft, satellites and stations exist as compact records whether or not they are loaded (§9). |
+| Physical propagation | core | Coasting propagation (CORE-01), powered flight (CORE-06). |
+| Reference frames and time | core | §5. |
+| Trajectory prediction and event detection | core | One mechanism for every consumer (§8). |
+| Spacecraft geometry, resources and control | core (physics), mod (blocks) | Properties follow from construction (§6). |
+| Local-region management | mod, with frame maths in core | §5. Hypothesis to be validated first. |
+| Minecraft entities, players, blocks, persistence | mod | Ordinary Minecraft mechanisms preferred over replacements. |
+| Rendering and navigation display | mod (client) | Drawn from authoritative state (§7). |
 
 ```mermaid
 flowchart TD
-    G[Minecraft gameplay and client/server integration] --> P[Game/platform adapters]
-    I[Optional third-party integrations] --> P
-    I --> A[Public extension contracts when needed]
-    P --> C[Game-independent simulation and domain logic]
-    A --> C
-    P --> S[Game persistence and resource mapping]
-    C --> D[Scientific models and data contracts]
+    G[Minecraft gameplay, rendering, input] --> P[Mod: entities, regions, blocks, persistence, sync]
+    I[Optional integrations] --> P
+    P --> C[Core: universe state, frames, propagation, prediction, events]
 ```
 
-The dependency direction is toward the core. The core must not call Minecraft or mod-specific APIs, import game vector/position types, or rely on a game client, tick loop or game world to run. Adapters translate game inputs and resources into the core's representations, then translate results back into gameplay effects and rendering data.
-
-Begin with a simple `core` Java project. Introduce additional modules only when their boundaries become useful. A future layout might contain `core/`, `platform/`, `integrations/`, `api/` and `docs/`; this is illustrative, not a requirement to create empty modules now. Prefer compile-time dependency isolation over instructions alone.
-
-### Core responsibilities
-
-- Represent celestial bodies, spacecraft state, reference frames, physical time and quantities independently of Minecraft.
-- Compute gravity, orbital propagation, maneuver predictions and eventually spacecraft translational and rotational dynamics.
-- Provide deterministic inputs and observable outputs suitable for headless tests and command-line scenarios.
-- Model physical systems (propulsion, fuel, thermal, power, etc.) as they become needed, using explicit assumptions and units.
-- Define interfaces for data and state where necessary; avoid implementing a full generic simulation framework ahead of working use cases.
-
-### Minecraft-facing responsibilities
-
-- Integrate worlds/chunks, blocks and block entities, registries, game lifecycle, events, resource transfers and serialization.
-- Map block assemblies to physical spacecraft properties and apply simulation results to movement and interaction.
-- Handle presentation, input, UI, client rendering, networking and multiplayer synchronization.
-- Expose optional interoperability without coupling the core to specific mods.
+The dependency direction points towards the core. The core never imports game types or relies on a tick loop. Docking, satellites, EVA and new planets should compose these responsibilities (identities, transforms, geometry, physical state, regions) rather than add parallel mechanisms.
 
 ## 4. Scientific simulation
 
-### First increment
+- **Precision.** Selective realism (vision): orbital motion, scales, frames, thrust, mass, fuel and planning are physical. Precision is what reliable gameplay needs; a specific need justifies more. CORE-01's contract (restricted two-body, its tolerances and its method choice) stays binding until changed by change request.
+- **Units.** SI units internally and double precision for local calculations. Never represent block-scale detail in one global double-precision position across astronomical distances (§5).
+- **Coasting and powered flight.** Coasting craft propagate analytically (CORE-01). Powered flight (CORE-06) integrates thrust and mass flow; actual flight and prediction use the same model, so a planned burn does what the plan showed.
+- **Bodies.** Bodies start with documented constants and simple on-rails motion (BODY-01). Patched conics for Earth–Moon travel come with planetary missions (CORE-05); higher fidelity only where gameplay justifies it (SOL-06).
+- **Attitude.** Attitude starts as commanded rotation, without rigid-body dynamics (CTRL-01).
+- **Atmosphere and heat.** Atmosphere, drag and heat are simplified and arrive with planetary missions.
 
-Implement and verify a headless two-body simulator before requiring any Minecraft libraries. The initial task specification should establish initial conditions, units, physical assumptions, output telemetry and independently derived acceptance criteria. A fixed central body with a negligible-mass spacecraft is a useful initial model; it is not a full mutual two-body or N-body model. State the distinction explicitly in the task specification.
+## 5. Coordinates, sparse universe and local regions
 
-Both analytical propagation (for example, Keplerian or universal-variable formulations) and numerical integration (for example, classical RK4 or velocity Verlet) are allowed. Select the method from evidence: measured accuracy, performance, robustness across the required trajectory types and suitability for later needs. Record the candidates, evidence and choice during task planning, along with any numerical control parameters and validation tolerances. Do not design arbitrary spacecraft, atmospheric flight, world transitions or interstellar travel into this increment.
+**Frames.** Keep these explicitly distinct, transforming positions *and* velocities (CORE-02 names them; CORE-03 implements the transforms):
 
-### Coordinates, time and scale
-
-- Use SI units internally (meters, kilograms, seconds, radians), and explicit frame/epoch conventions. Use double precision for local numerical calculations unless evidence requires a different representation.
-- Do not represent block-scale coordinates across galactic distances in a single global double-precision Cartesian position. Investigate hierarchical reference frames and local origins/floating origins. Preserve stable body and spacecraft identifiers separate from render coordinates.
-- Distinguish inertial frames, rotating body-fixed frames, ship-local frames and Minecraft-local coordinates when they are introduced. Transform both positions and velocities correctly, including frame rotation where applicable.
-- Keep simulation time separate from render frames and Minecraft ticks. At higher time acceleration, propagate orbital state and process relevant events rather than blindly simulating every skipped game tick.
-- Time warp must account for maneuver timing, resource consumption, collision or encounter events and multiplayer consistency. The actual policy for players and third-party block ticking is unresolved.
-
-### Orbital and spacecraft models (later)
-
-Beyond the initial increment, evaluate analytical/Keplerian propagation and patched conics for inactive spacecraft and long-distance travel, and numerical integration for active maneuvers and cases where analytical assumptions break down. The method chosen for the first increment does not settle this. More sophisticated N-body dynamics may be justified later. Do not commit to a solver merely because it is more complex.
-
-Derive spacecraft mass, center of mass, inertia, thrust, torque and propellant consumption from assemblies and their components. Add aerodynamic, thermal and structural approximations incrementally. Maintain explicit error budgets and conservation checks where physically applicable; thrust, drag and other nonconservative effects change which invariants hold.
-
-## 5. Celestial data and terrain
-
-Potential authoritative sources include NASA JPL Horizons for solar-system ephemerides, ESA Gaia for stellar catalogs and the NASA Exoplanet Archive for known extrasolar planets. Planetary terrain datasets can inform local world generation. Evaluate data coverage, epoch, units, licensing, download size and reproducibility before incorporating any dataset.
-
-Prefer a reproducible import process and stable identifiers over querying a remote service on every simulation tick or shipping unbounded catalogs. Procedural data should be seeded and versioned where persistence requires it. Clearly distinguish scientific data from generated detail.
-
-Real-scale spherical planets and seamless surface-to-space travel require resolving the tension with Minecraft's local, largely planar chunk and coordinate assumptions. Planet tiles/patches, local projections and transitions are candidate approaches, not settled architecture. Investigate continuity, seams, rotation, terrain persistence, gravity, chunk bounds and interaction before selecting a model. A temporary local-world approximation may support an early mission without claiming seamless 1:1 planetary support.
-
-## 6. Spacecraft representation: major open decision
-
-Deep mod compatibility is unlikely to come from standard resource interfaces alone. Third-party machines often depend on block entities, neighboring blocks, level identity, coordinates, scheduled ticks, chunk loading, lighting and rendering.
-
-Investigate three approaches:
-
-| Approach | Potential benefit | Main risk |
-| --- | --- | --- |
-| Entity-based assembly | Smaller initial moving-object model | Arbitrary block/entity behavior may require reimplementation or many integrations. |
-| Stationary backing block space with transformed projection | Existing world and block ticking may preserve more behavior | Interaction, rendering, cross-space neighbors, chunk ownership and coordinate assumptions. |
-| Independent moving sublevels/reference frames | A more explicit model of ship-local worlds and movement | Complex lifecycle, networking, collision, persistence, and version-sensitive game internals. |
-
-Prototype the latter two and use a simpler alternative as a comparison when practical. A candidate must demonstrate real interaction, not just rendering a rotating structure. Test at minimum normal block entity ticking and persistence, item/fluid/energy exchange, interaction from players and automation, and representative Create and other tech-mod machinery (e.g. Mekanism and AE2) when compatible releases exist. Include unload/reload, rotation, movement and server behavior. Compare complexity and porting burden before choosing.
-
-Study existing moving-block projects as research examples and review their compatibility failures. Do not adopt their code or make them mandatory gameplay dependencies. Document the eventual decision and rejected alternatives.
-
-## 7. Interoperability and standalone gameplay
-
-At the platform boundary, use the target NeoForge version's supported item, fluid and energy interfaces. For 1.21.1, these include `IItemHandler`, `IFluidHandler` and `IEnergyStorage`; confirm their semantics in the target API. Later versions may differ. Keep internal resource operations coherent, including conservation, simulate/commit or transactional behavior as needed, and translate at the boundary instead of leaking version-specific interfaces into domain logic.
-
-Use common tags for interchangeable materials and resources. Use data-driven definitions for material properties, fuels, recipes and supported components; select explicit precedence and fallbacks when introducing the schema. Avoid hardcoding arbitrary physical properties of every third-party block. Provide sensible handling and diagnostics for unknown/unsupported blocks.
-
-Standalone machinery should eventually cover the minimum fuel production, power, manufacturing, controls and storage needed to play. It should not require players to use that machinery if another installed mod provides an equivalent capability.
-
-Programmable flight computers are a long-term requirement of the standalone mod; CC: Tweaked is an optional integration for programming and automation, not a prerequisite.
-
-| Integration candidate | Potential application |
+| Frame | Used for |
 | --- | --- |
-| Create | Fluid processing, manufacturing, mechanical machinery aboard spacecraft. |
-| Mekanism | Chemical processing, energy and advanced industrial systems. |
-| AE2 | Inventory and storage networks for ships and colonies. |
-| CC: Tweaked | Optional programmable telemetry, guidance and automation, alongside standalone flight computers. |
-| Immersive Engineering | Industrial power and manufacturing. |
+| Astronomical inertial | Authoritative positions and velocities of bodies, craft, satellites, stations. |
+| Body-fixed | Surfaces and ascent/descent, where needed. |
+| Local region | A Minecraft interaction environment whose origin may move with its occupants. |
+| Ship-local | Block positions within an assembled craft. |
+| Native Minecraft | Storage, construction, commands, machinery; keeps its ordinary meaning. |
 
-Implement specialized integrations only where common interfaces do not suffice. Isolate third-party classes and conditional loading so missing mods cannot break the standalone mod. Publish stable extension contracts when real integration use cases establish their shape; propulsion, atmosphere, navigation and thermal systems are possible future API domains, not finalized interfaces.
+**Sparse universe (decided).**
+- Persistent objects are compact astronomical records. Minecraft environments (chunks, entities) are allocated only where gameplay happens; empty space has none.
+- The native world never spans the solar system.
+- There are no dimensions per craft, player, station or encounter. A small number of dimensions for planetary surfaces is acceptable.
 
-## 8. Persistence, multiplayer and portability
+**Local regions (hypothesis, to be validated before generalising).**
+- **Shared space dimension.** One void space dimension holds dynamically allocated regions made of ordinary chunks.
+- **Moving origin.** A flight region's origin follows the common astronomical motion of its occupants. Two craft moving at 7.7 km/s relative to Earth but 2 m/s relative to each other share an ordinary local environment in which only their relative motion appears.
+- **Region lifecycle.** Temporary flight regions are allocated, reassigned, recentred and reclaimed.
+- **Anchored regions.** A deployed station anchors a persistent region; incoming craft move into its environment, and the station's blocks never move.
 
-Keep a single authoritative simulation state for active and inactive craft. The server should own authoritative state in multiplayer; clients render and send inputs. Define snapshots, synchronization and prediction/reconciliation only as needed by actual gameplay. Avoid deriving persisted physical state from temporary client or Minecraft rendering coordinates.
+Start with simple allocation and direct proximity checks; add spatial indexing only when measured need appears. The prototypes REGION-01 and REGION-02 (and DEPLOY-01 for anchored regions) must address:
+- coordinate and build-height limits;
+- chunk-loading and entity-tracking costs;
+- region boundaries and buffers;
+- players crossing between unrelated regions;
+- several craft approaching at once;
+- merge and split with hysteresis;
+- preserving identity, position, velocity and occupants through transfers;
+- restarts and interrupted transfers;
+- third-party teleportation and chunk loading.
 
-Version persistent scientific data and define migrations as schemas evolve. Preserve identifiers, time, reference frames, spacecraft state and generated-world provenance. Test save/reload and migrations across supported releases. Game block inventories and other mod data have their own serialization and version constraints; do not promise that a world can move between arbitrary game versions.
+REGION-03 records the decision.
 
-Use one shared codebase and version-specific builds/adapters as justified. Minimize mixins and other dependencies on volatile internals; document unavoidable hooks and cover them with integration tests. Evaluate multi-version build tooling only after encountering concrete duplication or maintenance costs. A minimal forward-port experiment should measure where changes are needed rather than presuppose all Minecraft-facing code is easy to abstract.
+## 6. Spacecraft representation and operational states
 
-## 9. Verification and observability
+| Configuration | Representation | What works |
+| --- | --- | --- |
+| Surface deployed | Ordinary blocks in a surface dimension | Everything: walking, building, machinery, fuelling, modification. |
+| Flight | An assembled, movable representation that keeps the block geometry and the block-entity data it needs (hypothesis: an entity carrying captured block data, similar to Create's contraptions; VEH-01, ASSY-01) | Seated players with cockpit view and optional exterior camera; propulsion, tanks, controls, navigation. Ordinary machinery is suspended; arbitrary third-party block entities do not tick. |
+| Orbital deployed | Ordinary blocks in an anchored region of the space dimension (hypothesis; DEPLOY-01) | Walking, building, machinery. Allowed only when coasting in a genuinely safe orbit with suitable attitude and clearance; a bound orbit that meets a planet or atmosphere is not safe. Manoeuvring requires reassembly. |
 
-Build verification incrementally alongside functionality:
+- **Assembly and disassembly** preserve blocks, block-entity data and inventories, with no duplication, loss or overwriting of existing structures, including across interruptions and restarts (ASSY-02, V1).
+- **Leaving a safe orbit.** A deployed structure that leaves its safe orbit stops its ordinary machinery and has its trajectory resolved: reassembly if manageable, otherwise a simpler emergency or destruction outcome. This edge case does not justify general moving-block simulation.
+- **Physical properties.** Mass, centre of mass, thrust, propellant and collision bounds are derived from the blocks, using data-driven material defaults and fallbacks for unknown blocks.
+- **Implementation references.** Study Create's contraptions (its code is MIT-licensed; its assets are not) and existing aircraft mods as references; do not adopt their code or depend on them.
 
-- Core unit and numerical tests: analytical circular, elliptical and hyperbolic orbits, conservation where applicable, convergence under changes to numerical control parameters (timestep, tolerance or iteration limit) where the method has them, coordinate transforms, invalid inputs and long-duration drift. Use independent expected values rather than only comparing two implementations.
-- Independent acceptance checks: authoritative checks maintained separately from the implementer's writable/access environment where practical. Ordinary development tests remain available to and maintained by implementers. Verify the independent suite itself with known-good and known-bad cases.
-- Architecture checks: enforce the game-independent core via build boundaries; introduce additional executable rules if needed.
-- Headless diagnostics: expose concise, reproducible scenario inputs and telemetry (time, position, velocity, energy, angular momentum, and later propulsion/resource state). Design diagnostics for actual debugging tasks; no mandatory new protocol or service.
-- Platform tests: standalone startup and gameplay, persistence, movement/interaction, resource transfer, optional dependencies absent/present, and selected third-party mod combinations. Use game/server tests where ordinary unit tests cannot verify behavior.
-- Performance: measure active and unloaded craft, world/chunk activity, simulation cost, network traffic and time warp behavior before optimizing. Use bounded work and lazy generation where justified.
+## 7. Visibility, interaction and collision
 
-Release claims must be based on tests of the claimed feature, game version and integration. Document known limitations and distinguish tests not run from passing tests.
+Three separate responsibilities:
 
-## 10. Development sequence and decision gates
+- **Visibility.** Craft are drawn at their actual relative astronomical positions even outside the viewer's interaction region, with a lightweight representation for distant or fast objects (REND-05, REND-06). Rendered-only and interactive representations refer to the same persistent object; a transition never shows two copies or none.
+- **Local interaction.** Objects close and slow enough relative to each other share an ordinary region. Relative speed alone is not the criterion; separation, size, projected motion, acceleration and region capacity also count (REGION-03). EVA, docking and moving between structures later build on this.
+- **Collision.** Two simplified paths:
+  - *Slow contact in a shared region:* simple stopping, damage or docking rules.
+  - *Astronomical impacts:* predicted over time intervals from coarse bounds and confirmed well enough to avoid unreasonable false impacts, then resolved by destruction or a similarly simple consequence. These need no loaded chunks; an explosion is shown only if someone is watching.
 
-1. **Headless orbital core:** reproducible build, initial mathematical model, observable scenarios, ordinary tests and independent acceptance. No game dependencies.
-2. **Early platform and spacecraft risk reduction:** minimal NeoForge integration and targeted moving-block prototypes. Validate compatibility with representative real machines, persistence and interactions. Run a minimal second-version port experiment once there is meaningful game-specific code. These can proceed incrementally rather than block the headless core.
-3. **First playable mission:** selected spacecraft representation, propulsion and control, stable orbit, maneuver planning, lunar transfer, landing and return. Make limitations of scale, terrain and atmosphere clear.
-4. **Standalone industry and integration:** minimum complete gameplay progression, resources, compatible machines and programmable automation; prove standalone functionality and selected integration levels.
-5. **Solar-system expansion:** real data, terrain, broader physics and sustainable colonies. Only expand to stellar/interstellar systems after earlier foundations demonstrate scalability and usefulness.
+  Nothing passes through craft or planets during warp. Each event is resolved by exactly one path. There is no structural deformation, fragmentation or contact simulation.
 
-At each gate, update the architecture with evidence and unresolved risks. Keep task-specific designs in their task documents or short decision records; avoid filling this overview with speculative implementation details.
+## 8. Trajectory prediction, events and time warp
 
-## 11. Open decisions
+- **One prediction and event mechanism** (CORE-04 design, CORE-07 implementation) serves navigation displays, manoeuvre planning, autopilot, warp, collision detection, rendezvous and region preparation, using the same physics as actual flight. Events (apsides, closest approaches, encounters, atmosphere and surface entry, impacts, manoeuvre start and end) are detected over intervals and never skipped by large steps.
+- **Predictability.** A coasting craft is predictable. A craft following a validated, previously planned sequence of burns becomes predictable later (TIME-04); the simulation actually executes those burns, consuming fuel and processing events, and never teleports a craft to its planned destination.
+- **Warp stages.** Coasting warp comes first (TIME-02), then warp to events with encounter preparation (TIME-03), then planned powered-flight warp (TIME-04). New launches and changed trajectories invalidate the predictions they affect, and interrupt warp only when intervention is needed or prediction is no longer safe.
+- **Outside warp, initially:** landing, proximity operations, EVA and manual flight. Bounded physics acceleration or assisted ascent for launches is an open question for phase 6.
+- **Multiplayer warp** uses the sleeping model and one authoritative clock (DR-001 decision 10). Astronomical time is separate from Minecraft ticks and, where practical, the day/night cycle; Minecraft systems are not accelerated.
 
-- Moving-block architecture and how normal third-party block behavior is preserved.
-- Planet surface representation and seamless transition strategy.
-- Coordinate hierarchy, ephemeris model and propagation/event handling beyond the initial core.
-- Time warp policy, especially for multiplayer and arbitrary industrial machinery.
-- Physical material defaults, resource units and interoperability semantics beyond standard APIs.
-- Realistic versus assisted gameplay settings, initial scope of atmosphere/thermal/structural effects.
-- Public API shape, actual supported game versions and port maintenance cost.
+## 9. Persistence and multiplayer
 
-Resolve these through small prototypes, measured results and explicit trade-offs. Do not turn them into prerequisites for the first orbital simulation task.
+- **Independent records.** Craft, satellites and stations persist independently of players and of Minecraft entities (PERSIST-01). Unloaded craft keep propagating. Stations keep moving; their machinery follows Minecraft's normal chunk-ticking rules.
+- **Disconnect and reconnect.** A disconnecting pilot stops giving manual input and the craft continues on its trajectory. An authorized flight plan continues. Reconnection restores the player's association with the craft and their location, or death and respawn if it was destroyed.
+- **Restarts.** A restart preserves astronomical time, identities, states, and deployment and region ownership. Astronomical time does not advance while the server is stopped (current default; DR-001).
+- **Schemas.** Version persistent scientific data and migrate as schemas evolve. Never derive persisted state from client or rendering coordinates.
+- **Server authority.** The server owns state. Each feature synchronizes what it needs; there is no separate generic sync framework.
+
+## 10. Planetary surfaces, launch and landing
+
+- **Surfaces** are ordinary Minecraft terrain, in a small number of surface dimensions. Vehicles flying near a surface use normal chunks and are visible to nearby players.
+- **Space and orbit.** Space starts at a physical flight threshold, never the build limit; an elytra with fireworks does not reach orbit. Reaching space is not orbit: a craft without enough horizontal speed falls back.
+- **Simplified transition.** Surfaces and space use separate representations with a deliberately simplified transition. A physically valid descent within the craft's propulsion and fuel limits is required. The player then chooses the surface region to approach, and must actually land; terrain, occupancy, orientation and impact speed are checked, and failure or destruction is possible. Mapping the entry point to global geography is not required.
+- **Phase 6.** The details (WORLD-01 onward) are coarse and are detailed by RMAP-5.
+
+## 11. Interoperability and standalone gameplay
+
+- **Resource interfaces.** At the platform boundary, use the target version's standard item, fluid and energy interfaces (for 1.21.1: `IItemHandler`, `IFluidHandler`, `IEnergyStorage`; PLAT-01 confirms them) and common tags. Translate at the boundary; keep internal resource operations coherent.
+- **Data-driven properties.** Material properties, fuels and components are data-driven, with precedence rules and fallbacks for unknown blocks.
+- **Deep compatibility** targets deployed structures and stations, and the safe preservation of machinery through assembly and deployment (INT-06), not machinery running aboard manoeuvring craft.
+- **Specialised integrations** (Create, Mekanism, AE2, CC: Tweaked, Immersive Engineering) are optional, isolated so a missing mod cannot break startup, and added when real use cases justify them (phase 7).
+- **Flight computers.** Programmable flight computers of the mod's own are a long-term requirement; CC: Tweaked is an optional integration.
+
+## 12. Verification and observability
+
+Verification is proportional to risk; the levels and workflow are in [docs/verification/README.md](verification/README.md), and each node's level is in the roadmap.
+
+- **Foundational physics and numerics** (propagation, powered flight, frames, events): independent verification against independent expected values (V1; V2 for CORE-01).
+- **Duplication, loss and silent corruption risks** (persistence, region transitions, assembly, deployment, warp): strong targeted tests and an independent suite (V1).
+- **Ordinary gameplay features:** development tests (game tests where the behaviour is in-game) and review (V0).
+- **Placeholders, recipes and prototypes:** lightweight; prototypes are judged by their reports.
+- **Architecture checks.** The core's independence from game classes is enforced by the build (PLAT-02).
+- **Diagnostics.** Debug commands and concise telemetry (time, state, events, region assignments) designed for actual debugging.
+- **Performance.** Measure before optimising: loaded and unloaded craft, chunk and entity cost of regions, propagation and prediction cost, network traffic.
+
+Release claims rest on tests of the claimed feature, version and integration; tests not run are not passing tests.
+
+## 13. Superseded assumptions
+
+| Earlier assumption (2026-12-13) | Now |
+| --- | --- |
+| The headless simulation is the first deliverable; gameplay waits for platform and spacecraft risks to be retired. | Get the mod running early; deliver playable vertical slices with prototypes for specific questions (roadmap). |
+| Third-party machinery should work aboard moving craft; choose between backing-space projection, moving sublevels and entity assembly by a common protocol. | Machinery is suspended in flight and works in deployed structures; the flight configuration is an assembled representation (VEH-01, ASSY-01) and deployment uses anchored regions (DEPLOY-01). |
+| Real-scale spherical planets and seamless surface-to-space continuity are long-term requirements to plan for. | Surfaces and space use separate representations with a simplified transition; exact geography is not required. |
+| A time-warp policy and a synchronization design must be written before implementation. | The requester set the warp policy (DR-001); synchronization is a constraint applied per feature. |
+| Rigid-body attitude dynamics, inertia tensors, atmosphere and thermal models in the first mission. | Commanded rotation first; atmosphere and heat are simplified and come with planetary missions or later. |
+| A minimal second-version port should be validated early. | Deferred; not a prerequisite for initial gameplay. |
+
+## 14. Open decisions
+
+- Local-region allocation, interaction criteria, merge and split, and transfer procedure (REGION-01 to REGION-03).
+- The flight-configuration representation and its synchronization cost (VEH-01), and the assembly procedure (ASSY-01).
+- Prediction interface, event-detection method and the predictability rules for warp (CORE-04).
+- The safe-orbit margin and what happens to deployed structures that leave a safe orbit (DEPLOY-02).
+- Surface/space transition, landing-region selection and launch duration (RMAP-5, WORLD-01).
+- Gameplay questions listed in DR-001.
+
+Resolve these with small prototypes, measurements and explicit trade-offs.

@@ -85,21 +85,21 @@ These are three separate properties, enforced by different means. A git worktree
 
 ## 5. Verification levels
 
-Effort scales with the consequences of a defect. The planning agent proposes a level in the task spec, and the requester decides it when approving.
+Effort scales with the consequences of a defect, not with how rigorous earlier nodes were. The roadmap recommends a level for each node (its Level column); the planning agent proposes the level in the task spec, and the requester decides it when approving. Spec and roadmap must agree (M0). CORE-01's scientific rigour is not a template: derive each node's criteria from observable gameplay, reliability and justified physical requirements.
 
 | Level | Use for | Independent suite | Held-out cases | Evidence for acceptance |
 | --- | --- | --- | --- | --- |
-| V0 Routine | Low-consequence work that dependants would catch early: small `impl` nodes, content, tooling. | No | No | Development tests pass on the revision to be merged, plus the roadmap's "Done when". |
-| V1 Independent | Normal nodes with a task spec and externally observable requirements. | Yes | No | A passing final report (§7). |
-| V2 Independent with held-out | Foundational or high-risk components, where defects are silent, numerical, propagate to many dependants or lose data. Examples: propagators and integrators, frames and time, persistence and migrations, sync authority. | Yes | Yes | A passing final report including the held-out set. |
+| V0 Routine | Ordinary gameplay features, placeholders, content, tooling: defects are visible in play and caught early by dependants. A task spec is optional. | No | No | Development tests (game tests where the behaviour is in-game) pass on the revision to be merged, plus the roadmap's "Done when" and requester review. |
+| V1 Independent | Physics and numerical behaviour that gameplay relies on, coordinate transformations, persistence, region transitions, assembly and deployment, time warp: anything that can duplicate, lose or silently corrupt state. | Yes | No | A passing final report (§7). |
+| V2 Independent with held-out | Foundational components where defects are silent and spread to many dependants and a suite could be over-fitted. Currently only CORE-01. | Yes | Yes | A passing final report including the held-out set. |
 
-`design`, `research`, `roadmap` and `gate` nodes are verified by requester review, as described in the roadmap.
+`design` and `research` nodes are verified by requester review of their decision record or report (Level `review` in the roadmap); a research node may have a task spec with its own pass criteria. `roadmap` and `gate` nodes are verified as described in the roadmap.
 
 ## 6. Verification workflow for V1 and V2 nodes
 
 This expands steps 3 to 6 of the [roadmap workflow](../roadmap.md#workflow-per-node).
 
-1. **Contract approved.** The requester commits the approved spec to `main`, after the handoff consistency check (§3). No test design starts before this commit. The verification agent sends questions about the contract to the requester, never to the implementer, and never resolves them by reading the implementation.
+1. **Contract approved.** The requester approves with `space-agent <ID> approve`, which publishes the approved spec and new contract documents to `main` and sets the node `planned` (handoff consistency check, §3). No test design starts before this commit. The verification agent sends questions about the contract to the requester, never to the implementer, and never resolves them by reading the implementation.
 2. **Suite design and validation.** The verification agent designs the suite from the current contract revision. Expected values come from independent references. It tests only behaviour the contract states. It validates the suite against known-good and known-bad implementations, such as mutants. This may run while implementation proceeds.
 3. **Freeze.** Before the first evaluation, the verification agent commits the suite under `acceptance/` on `main`, tags that commit `acceptance/<ID>/v<n>`, and commits `docs/verification/<ID>/suite.md`. At V2 it also creates a held-out snapshot with `tools/harness/heldout snapshot <ID> <dir>`. The freeze record gives:
    - the suite tag, commit and manifest hash, and at V2 the held-out snapshot ID and manifest hash;
@@ -157,7 +157,8 @@ Sessions are started with `tools/harness/space-agent` ([usage](../../tools/harne
 
 | Mechanism | Enforces | Limits |
 | --- | --- | --- |
-| Launcher authorization | A session starts only for an existing, non-coarse node whose dependencies are done, whose status allows the role, and whose type has that role, on its single node branch. | Reads `main`; it cannot know whether another session is already working in the same worktree. |
+| Launcher authorization and lifecycle | A session starts only for an existing, non-coarse node whose dependencies are done, whose status allows the role, and whose type (and level, for the verifier) has that role, on its single node branch. The launcher records `planning` and `in-progress` only after every check passed and reverts them if Claude fails to start. Execution of a `planned` node is refused while M0 or M1 fails. | Reads `main`; it cannot know whether another session is already working in the same worktree. |
+| Requester approval (`space-agent <ID> approve`) | Only an explicit requester command sets `planned`; it refuses inside agent sessions (`SPACE_AGENT_ROLE` set) and agent profiles deny it. It never overwrites a contract already on `main`. | Anyone at the terminal can run it; it records the decision, it does not prove who made it. |
 | Role profiles (`.claude/profiles/<role>.json` on `main`, applied by the launcher with absolute paths filled in) | Read and edit denies per role. Claude Code also applies `Read` and `Edit` deny rules inside the sandbox, so sandboxed shell reads of those paths fail too. | Not applied to sessions started without the launcher. Reading committed files through git objects (`git show`) is not covered. Denying the verifier `core/src/main` would stop Gradle from building the candidate, so that restriction remains an instruction. |
 | Sparse checkouts | Node worktrees contain no `acceptance/`; the verifier's evaluation worktree contains no ExecPlans, development tests or reference generator. | Files are absent from disk, not unreachable: git history still has them. |
 | Git revisions and `check-invariants` | M0–M5 and the roadmap's structural rules, computed from commits, reproducible by anyone. | Must be run. Local git hooks can be skipped (`--no-verify`), so a hook is a convenience, never the acceptance boundary: the requester (or CI, if added) runs the acceptance-stage check. |

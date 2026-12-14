@@ -47,11 +47,20 @@ only record of each node's status.
 - Never plan or implement a node flagged `coarse`. It must first be
   detailed by its `RMAP-n` roadmap-detailing node; if you reach one,
   stop and report that the roadmap needs detailing.
-- Update the node's status in the same change as the work: `planning`
-  when writing its task spec or ExecPlan, `in-progress` when
-  implementation starts, `blocked` (with the reason) when waiting on
-  something else, `done` once accepted. Link its artifacts and refresh
-  the "Ready and active" list.
+- Lifecycle: `not-started` → `planning` → `planned` → `in-progress` →
+  `done`, with `blocked` (reason in the Status cell) when work cannot
+  proceed. The launcher records `planning` and `in-progress` when the
+  planner or first implementer session starts; only the requester's
+  `space-agent <ID> approve` sets `planned`. Never treat an artifact or
+  an agent's statement as approval, and never run `approve` yourself.
+  Record other changes (`blocked`, edits, links) in the same change as
+  the work, and run `tools/harness/check-invariants roadmap` before
+  committing a roadmap edit (it also checks the generated "Ready and
+  active" list).
+- Each detailed node states a verification level and recommended model
+  tiers (plan / exec / verify). Apply verification in proportion to
+  risk; do not copy CORE-01's rigour to other nodes. If your session's
+  tier proves insufficient, say so and recommend escalation.
 - Do not put status lines in task specs, design documents or decision
   records; name the node ID and point to the roadmap instead.
 - Keep the node tables and the Mermaid graph in sync and acyclic.
@@ -73,8 +82,9 @@ Each node follows "Workflow per node" in the roadmap:
 
 1. A planning agent drafts the task spec (if needed) and the first
    ExecPlan, may prototype, writes no production code, then stops.
-2. The requester approves both and explicitly hands the ExecPlan to
-   an implementation agent.
+2. The requester approves both with `space-agent <ID> approve`, which
+   publishes the approved spec to `main` and sets the node `planned`;
+   starting the implementer then records `in-progress`.
 3. A verification agent designs, freezes and runs the acceptance
    suite from the approved contract and reports failures directly to
    the implementation agent (see Verification below).
