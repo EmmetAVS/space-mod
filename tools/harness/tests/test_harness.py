@@ -400,6 +400,66 @@ class LauncherTest(unittest.TestCase):
                                capture_output=True, text=True).stdout
         self.assertRegex(usage, r"A-08\s+implementer\s+small\s+haiku\s+-\s+2")
 
+    # --- merging main before the implementer -----------------------------------
+    def behind_branch(self, branch_file="core/Work.java"):
+        """A-08's branch with one commit, and main one contract-area commit ahead of it."""
+        self.repo.git("switch", "-q", "-c", "node/A-08-x")
+        self.repo.write(branch_file, "branch\n")
+        self.repo.commit("A-08: work")
+        self.repo.git("switch", "-q", "main")
+        self.repo.write("docs/verification/A-08/R001.md", "report\n")
+        self.repo.commit("A-08: report")
+        return self.repo.root / ".claude/worktrees/A-08-x"
+
+    def test_implementer_start_merges_main(self):
+        wt = self.behind_branch()
+        proc, launched = self.repo.agent("A-08", "implementer")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIsNotNone(launched)
+        self.assertIn("Merged main into node/A-08-x", proc.stdout)
+        self.assertTrue((wt / "docs/verification/A-08/R001.md").exists())
+        self.assertFalse((wt / "acceptance").exists())
+        self.assertEqual(self.repo.git("log", "-1", "--format=%s", cwd=wt), "A-08: merge main")
+        self.assertEqual(self.status_on_main("A-08"), "in-progress")
+
+    def test_merge_conflict_refuses_and_changes_nothing(self):
+        wt = self.behind_branch(branch_file="docs/verification/A-08/R001.md")
+        head = self.repo.git("rev-parse", "node/A-08-x")
+        self.assertRefused(["A-08", "implementer"], "Cannot merge main")
+        self.assertEqual(self.repo.git("rev-parse", "node/A-08-x"), head)
+        self.assertEqual(self.repo.git("status", "--porcelain", cwd=wt), "")
+        self.assertEqual(self.status_on_main("A-08"), "planned")
+
+    def test_uncommitted_work_is_not_merged_over(self):
+        wt = self.behind_branch()
+        self.repo.git("worktree", "add", "-q", str(wt), "node/A-08-x")
+        self.repo.write("core/Work.java", "wip\n", base=wt)
+        head = self.repo.git("rev-parse", "node/A-08-x")
+        proc, launched = self.repo.agent("A-08", "implementer")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIsNotNone(launched)
+        self.assertIn("Did not merge main", proc.stdout)
+        self.assertEqual(self.repo.git("rev-parse", "node/A-08-x"), head)
+        self.assertEqual((wt / "core/Work.java").read_text(), "wip\n")
+
+    def test_unfinished_merge_is_left_alone(self):
+        wt = self.behind_branch()
+        self.repo.git("worktree", "add", "-q", str(wt), "node/A-08-x")
+        self.repo.git("merge", "-q", "--no-commit", "--no-ff", "-s", "ours", "main", cwd=wt)
+        self.assertEqual(self.repo.git("status", "--porcelain", "--untracked-files=no", cwd=wt), "")
+        proc, _ = self.repo.agent("A-08", "implementer")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("unfinished merge", proc.stdout)
+        self.repo.git("rev-parse", "--verify", "MERGE_HEAD", cwd=wt)
+
+    def test_merge_dry_run_changes_nothing(self):
+        self.behind_branch()
+        head = self.repo.git("rev-parse", "node/A-08-x")
+        proc, _ = self.repo.agent("A-08", "implementer", "--dry-run")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("Would merge main into node/A-08-x", proc.stdout)
+        self.assertEqual(self.repo.git("rev-parse", "node/A-08-x"), head)
+
     def test_missing_claude_records_nothing(self):
         self.repo.git("branch", "node/A-08-x", "main")
         proc, launched = self.repo.agent("A-08", "implementer", env_extra={"SPACE_AGENT_CLAUDE": "/nonexistent/claude"})

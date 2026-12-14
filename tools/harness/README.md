@@ -54,10 +54,11 @@ Before starting Claude, the launcher reads the roadmap from `main` and refuses w
 | verifier | the main checkout (on `main`) | advanced | Also creates or reuses `.claude/worktrees/verify-<ID>`, a detached evaluation worktree. |
 | roadmap | the main checkout (on `main`) | standard | Blocked, done and detailing changes to `docs/roadmap.md`. |
 
+- **Merging `main`.** Before every implementer session (first start or `--resume`), the launcher merges `main` into the node branch as `<ID>: merge main`. The session cannot do it, because `main` changes files its profile makes read-only. On a conflict the launcher aborts the merge and refuses to start, so merge by hand. With uncommitted changes or an unfinished merge in the worktree, it does not merge and says so. Commits that reach `main` while a session runs, including the launcher's own status commit, are picked up at the next start.
 - **Worktrees** are created once and then reused:
   - Node worktrees are sparse checkouts without `acceptance/`.
   - The evaluation worktree leaves out `docs/exec-plans/`, `core/src/test/` and `tools/reference/`.
-  - The launcher never deletes, resets or moves anything. It refuses if a branch is checked out somewhere else, if a path is occupied by something else, or if a node has several branches; use `--branch` to choose one.
+  - The launcher never deletes, resets or moves work. It refuses if a branch is checked out somewhere else, if a path is occupied by something else, or if a node has several branches; use `--branch` to choose one.
 - **Permissions** come from `.claude/profiles/<role>.json` as committed on `main`. `${REPO}` and `${HELDOUT}` are replaced with absolute paths, and automatic memory is turned off. The result is written to `.git/space-agent/<ID>-<role>.json` and passed with `--settings`.
 - **Sessions** start fresh, named `<ID> <role>` (or `roadmap`). `--resume SESSION` continues a named or ID'd session instead; the permissions still apply.
 - **Environment:** the session receives `SPACE_AGENT_ROLE`, `SPACE_AGENT_NODE` and `SPACE_AGENT_BRANCH`.
@@ -107,6 +108,7 @@ The tests build temporary git repositories and use a mock `claude` that records 
 - the launcher's refusals, including unauthorized roles, unmet dependencies, coarse, gate and V0-verifier cases;
 - the lifecycle: claiming on the planner's start; `approve` (publishing, refusals, agent-session refusal); recording `in-progress`; refusing execution on M0/M1; no transition on dry run, resume or a missing executable; reverting after a failed start; a dirty roadmap blocking a transition;
 - branch and worktree creation and reuse, including that uncommitted work is preserved;
+- merging `main` for the implementer: clean, conflicting, uncommitted, unfinished and dry-run cases;
 - sparse checkouts and the generated settings;
 - tier selection from the roadmap, `--tier`, `--model` and `--effort` overrides and the usage log;
 - every M-check in passing and failing states, contract-less nodes, R1–R8 including stale ready lists and uncommitted roadmap edits;
