@@ -272,7 +272,7 @@ Start of implementation (once only). By now the requester has approved the docum
 
     git log -1 --format=%H main -- docs/tasks/PLAT-01-platform-target.md
 
-Environment for every Gradle command in this sandbox. Set it once per shell command; nothing persists between commands. The proxy values are derived at run time from `HTTPS_PROXY` and must never be written to a file.
+Environment for every Gradle command in this sandbox. Set it once per shell command; nothing persists between commands. The proxy values are derived at run time from `HTTPS_PROXY` and must never be written to a file. This snippet alone is not enough for Milestone 4, and Gradle's daemon log records these values: use the `gw.sh` script in the decision record's appendix, which also sets the Java temporary directory and deletes that log.
 
     export JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home
     export GRADLE_USER_HOME="$PWD/.gradle-home"
@@ -342,7 +342,7 @@ There are no code tests for this node. The requester checks the task spec's acce
   Any missing item is explained.
 - Every excluded candidate has a reason. Every factual claim has a dated source.
 - The primary target and the secondary port candidate are named, and the five decision rules are visibly applied.
-- The smoke test can be reproduced: following the appendix on a clean checkout of the node branch (recreate the prototype files, set the environment above, run the three commands) gives the marker line and exit code 0.
+- The smoke test can be reproduced: following the appendix on a clean checkout of the node branch (recreate the prototype files, then run the commands it lists) gives the marker line and exit code 0. In the sandbox this takes the extra steps in the appendix; the plain commands for an unrestricted machine have not been run.
 - `docs/architecture.md` §2 and §11 match the decision, and nothing else in it changed. Check with `git diff main...HEAD -- docs/architecture.md`.
 - Any roadmap change is written as a proposal in the record and has not been applied on the node branch. Check with `git diff main...HEAD -- docs/roadmap.md`, which should be empty.
 

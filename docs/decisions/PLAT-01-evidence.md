@@ -151,7 +151,8 @@ Sources: `https://modrinth.com/mod/<slug>/versions`. An unofficial Valkyrien Ski
 Sources: `https://raw.githubusercontent.com/NeoForgeMDKs/MDK-<mc>-ModDevGradle/main/` (`build.gradle`, `gradle.properties`, `gradle/wrapper/gradle-wrapper.properties`). Accessed 2026-12-14.
 
 - ModDevGradle 2.0.150 is the latest version in `https://maven.neoforged.net/releases/net/neoforged/moddev-gradle/`; its jar is dated 2026-12-08.
-- Its README (`https://raw.githubusercontent.com/neoforged/ModDevGradle/main/README.md`) states compatibility with Gradle 8.8. It does not name Gradle 9.9.4.
+- Its README (`https://raw.githubusercontent.com/neoforged/ModDevGradle/main/README.md`) states compatibility with Gradle 8.8. It does not name Gradle 9.9.4 or give a supported range.
+- ModDevGradle's own repository builds with Gradle 8.14.5 (`https://raw.githubusercontent.com/neoforged/ModDevGradle/main/gradle/wrapper/gradle-wrapper.properties`).
 
 **Inferred:** the MDKs use the same plugin version for all four lines, so the choice of game version does not constrain the Gradle wrapper. Whether 9.9.4 works is tested in section 4.
 

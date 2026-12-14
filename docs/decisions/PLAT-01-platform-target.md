@@ -41,7 +41,7 @@ The candidates are every Minecraft version from 1.21.1 with a NeoForge release: 
 | `IItemHandler`, `IFluidHandler`, `IEnergyStorage` | present | deprecated for removal | removed | removed |
 | Transfer API (`ResourceHandler`, `EnergyHandler`, `Transaction`) | absent | present | present | present |
 
-ModDevGradle's README states compatibility with Gradle 8.8 and does not name 9.9.4.
+ModDevGradle 2.0.150 publishes no range of supported Gradle versions that was found. Searched on 2026-12-14: its README, which states compatibility with Gradle 8.8 and does not name 9.9.4; its repository's own wrapper (8.14.5); and the NeoForge MDK templates (9.2.1) (evidence §3).
 
 ### Observed: representative mods
 
@@ -236,7 +236,7 @@ for name,d in json.load(open(vj))['downloads'].items():
     print('ok',os.path.basename(dest),d['sha1'])
 ```
 
-`gw.sh`, saved outside the repository. It reads the proxy from `HTTPS_PROXY` and writes no credentials:
+`gw.sh`, saved outside the repository. It reads the proxy from `HTTPS_PROXY` and writes the credentials to no file itself. Gradle's daemon log does record them, so the script deletes that log after each run:
 
 ```sh
 # Run the worktree's Gradle wrapper with the sandbox's proxy; never print its credentials.
