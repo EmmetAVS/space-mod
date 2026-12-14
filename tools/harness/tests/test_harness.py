@@ -8,6 +8,7 @@ Run: python3 -m unittest discover -s tools/harness/tests
 from __future__ import annotations
 
 import json
+import re
 import os
 import shutil
 import stat
@@ -21,20 +22,23 @@ from pathlib import Path
 HARNESS = Path(__file__).resolve().parents[1]
 REAL_REPO = HARNESS.parents[1]
 sys.path.insert(0, str(HARNESS))
+import harness_lib  # noqa: E402
 import invariants  # noqa: E402
 
-# id, type, coarse, deps, status
+# id, type, coarse, deps, status[, level, tiers]
 NODES = [
     ("A-01", "impl", "no", [], "done"),
-    ("A-02", "impl", "no", ["A-01"], "planning"),
-    ("A-03", "impl", "no", ["A-01"], "in-progress"),
-    ("A-04", "impl", "no", ["A-01"], "not-started"),
+    ("A-02", "impl", "no", ["A-01"], "planning", "V1", "advanced / standard / advanced"),
+    ("A-03", "impl", "no", ["A-01"], "in-progress", "V1", "standard / standard / advanced"),
+    ("A-04", "impl", "no", ["A-01"], "not-started", "V0", "small / small / —"),
     ("A-05", "impl", "no", ["A-04"], "not-started"),
-    ("A-07", "design", "no", ["A-01"], "planning"),
+    ("A-07", "design", "no", ["A-01"], "planning", "review", "frontier / advanced / —"),
+    ("A-08", "impl", "no", ["A-01"], "planned", "V0", "standard / small / —"),
     ("RMAP-1", "roadmap", "no", ["A-01"], "not-started"),
     ("A-06", "impl", "yes", ["RMAP-1"], "not-started"),
     ("GATE-1", "gate", "no", ["A-03"], "not-started"),
 ]
+DEFAULT_LEVEL = ("V1", "standard / standard / advanced")
 
 MOCK_CLAUDE = textwrap.dedent("""\
     #!/usr/bin/env python3
@@ -45,20 +49,29 @@ MOCK_CLAUDE = textwrap.dedent("""\
 """)
 
 
-def roadmap_text(nodes=NODES, extra_edges=(), artifacts=None) -> str:
+def roadmap_text(*a, **k) -> str:
+    text = _roadmap_text(*a, **k)
+    return text.replace("READY", harness_lib.render_ready(harness_lib.parse_roadmap(text)))
+
+
+def _roadmap_text(nodes=NODES, extra_edges=(), artifacts=None, ready=True) -> str:
     artifacts = artifacts or {}
     mid = lambda n: n.replace("-", "_")
+    nodes = [n if len(n) == 7 else (*n, *(("", "") if n[2] == "yes" or n[1] in ("gate", "roadmap")
+                                          else DEFAULT_LEVEL)) for n in nodes]
     rows = "\n".join(
-        f"| {i} | Node {i} | {t} | {c} | {', '.join(d) or '—'} | {s} | done when | {artifacts.get(i, '')} |"
-        for i, t, c, d, s in nodes)
+        f"| {i} | Node {i} | {t} | {c} | {', '.join(d) or '—'} | {s} | {lv} | {tr} | done when | {artifacts.get(i, '')} |"
+        for i, t, c, d, s, lv, tr in nodes)
+    nodes = [n[:5] for n in nodes]
     graph = "\n".join(f'    {mid(i)}["{i}"]' for i, *_ in nodes)
     edges = "\n".join(f"    {mid(d)} --> {mid(i)}" for i, _, _, deps, _ in nodes for d in deps)
     edges += "".join(f"\n    {mid(a)} --> {mid(b)}" for a, b in extra_edges)
     coarse = ",".join(mid(i) for i, _, c, _, _ in nodes if c == "yes")
     return (f"# Roadmap\n\n```mermaid\nflowchart TD\n{graph}\n{edges}\n"
             + (f"    class {coarse} coarse\n" if coarse else "") + "```\n\n"
-            "| ID | Node | Type | Coarse | Depends on | Status | Done when | Artifacts |\n"
-            "| --- | --- | --- | --- | --- | --- | --- | --- |\n" + rows + "\n")
+            "| ID | Node | Type | Coarse | Depends on | Status | Level | Tiers (plan / exec / verify) | Done when | Artifacts |\n"
+            "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n" + rows + "\n"
+            + ("\n## Ready and active\n\n<!-- ready:start -->\nREADY\n<!-- ready:end -->\n" if ready else ""))
 
 
 class Repo:
@@ -99,11 +112,12 @@ class Repo:
         self.git("commit", "-q", "-m", msg, cwd=cwd)
         return self.git("rev-parse", "HEAD", cwd=cwd)
 
-    def agent(self, *args, cwd=None):
+    def agent(self, *args, cwd=None, env_extra=None):
         if self.out.exists():
             self.out.unlink()
         env = {**os.environ, "SPACE_AGENT_CLAUDE": str(self.mock), "MOCK_OUT": str(self.out),
-               "SPACE_MOD_HELDOUT": str(self.heldout)}
+               "SPACE_MOD_HELDOUT": str(self.heldout), **(env_extra or {})}
+        env.pop("SPACE_AGENT_ROLE", None) if not (env_extra or {}).get("SPACE_AGENT_ROLE") else None
         proc = subprocess.run([sys.executable, str(HARNESS / "space-agent"), *args], cwd=cwd or self.root,
                               env=env, capture_output=True, text=True)
         launched = json.loads(self.out.read_text()) if self.out.exists() else None
@@ -135,14 +149,40 @@ class LauncherTest(unittest.TestCase):
     def test_unmet_dependencies(self):
         self.assertRefused(["A-05", "planner", "--slug", "x"], "dependencies that are not done: A-04 (not-started)")
 
-    def test_unclaimed_node(self):
-        self.assertRefused(["A-04", "planner", "--slug", "x"], "Claim it first")
+    def status_on_main(self, node_id):
+        return harness_lib.load_roadmap(self.repo.root).nodes[node_id].status
+
+    def test_planner_claims_a_ready_node(self):
+        before = self.repo.git("rev-parse", "main")
+        proc, launched = self.repo.agent("A-04", "planner", "--slug", "x")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIsNotNone(launched)
+        self.assertEqual(self.status_on_main("A-04"), "planning")
+        self.assertEqual(self.repo.git("log", "-1", "--format=%s", "main"), "roadmap: A-04 planning")
+        self.assertEqual(self.repo.git("diff", "--name-only", before, "main"), "docs/roadmap.md")
+        self.assertIn("- Planning: A-02, A-04, A-07.", self.repo.git("show", "main:docs/roadmap.md"))
+        self.assertEqual(invariants.check_roadmap(self.repo.root)[-1].status, "PASS", "ready list refreshed")
+        argv = launched["argv"]
+        self.assertEqual(argv[argv.index("--model") + 1], "haiku", "A-04 planning tier is small")
+        self.assertNotIn("--effort", argv, "the small tier sets no effort")
+
+    def test_claim_dry_run_records_nothing(self):
+        proc, launched = self.repo.agent("A-04", "planner", "--slug", "x", "--dry-run")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("would commit on main: roadmap: A-04 planning", proc.stdout)
+        self.assertEqual(self.status_on_main("A-04"), "not-started")
+
+    def test_cannot_resume_a_session_that_never_started(self):
+        self.assertRefused(["A-04", "planner", "--slug", "x", "--resume", "s"], "no planner session to resume")
+        self.assertEqual(self.status_on_main("A-04"), "not-started")
 
     def test_done_node(self):
         self.assertRefused(["A-01", "planner"], "'done'")
 
     def test_status_must_match_role(self):
-        self.assertRefused(["A-02", "implementer"], "needs in-progress or blocked")
+        self.assertRefused(["A-02", "implementer"], "needs planned or in-progress or blocked")
+        self.assertRefused(["A-02", "implementer"], "space-agent A-02 approve")
+        self.assertRefused(["A-08", "planner"], "space-agent A-08 implementer")
 
     def test_gate_has_no_node_roles(self):
         self.assertRefused(["GATE-1", "planner"], "space-agent roadmap")
@@ -335,6 +375,115 @@ class LauncherTest(unittest.TestCase):
         self.assertEqual(argv[argv.index("--effort") + 1], "low")
         self.assertIn("--settings", argv, "permissions apply to resumed sessions too")
 
+    def test_tier_override(self):
+        proc, launched = self.repo.agent("roadmap", "--tier", "frontier")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        argv = launched["argv"]
+        self.assertEqual((argv[argv.index("--model") + 1], argv[argv.index("--effort") + 1]), ("opus", "high"))
+
+    # --- execution lifecycle -------------------------------------------------
+    def test_v0_node_has_no_verifier(self):
+        self.assertRefused(["A-08", "verifier"], "no independent verifier")
+
+    def test_implementer_starts_a_planned_node(self):
+        self.repo.git("branch", "node/A-08-x", "main")
+        proc, launched = self.repo.agent("A-08", "implementer")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIsNotNone(launched)
+        self.assertEqual(self.status_on_main("A-08"), "in-progress")
+        self.assertEqual(launched["argv"][launched["argv"].index("--model") + 1], "haiku")
+        proc, launched = self.repo.agent("A-08", "implementer", "--resume", "A-08 implementer")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(self.repo.git("log", "--format=%s", "-2", "main").splitlines()[0], "roadmap: A-08 in-progress",
+                         "resuming records nothing")
+        usage = subprocess.run([sys.executable, str(HARNESS / "space-agent"), "usage", "A-08"], cwd=self.repo.root,
+                               capture_output=True, text=True).stdout
+        self.assertRegex(usage, r"A-08\s+implementer\s+small\s+haiku\s+-\s+2")
+
+    def test_missing_claude_records_nothing(self):
+        self.repo.git("branch", "node/A-08-x", "main")
+        proc, launched = self.repo.agent("A-08", "implementer", env_extra={"SPACE_AGENT_CLAUDE": "/nonexistent/claude"})
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn("cannot find", proc.stderr)
+        self.assertEqual(self.status_on_main("A-08"), "planned")
+
+    def test_failed_launch_reverts_the_transition(self):
+        self.repo.git("branch", "node/A-08-x", "main")
+        broken = self.repo.tmp / "broken-claude"
+        broken.write_text("#!/nonexistent/interpreter\n")
+        broken.chmod(0o755)
+        proc, launched = self.repo.agent("A-08", "implementer", env_extra={"SPACE_AGENT_CLAUDE": str(broken)})
+        self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+        self.assertIsNone(launched)
+        self.assertEqual(self.status_on_main("A-08"), "planned")
+        self.assertEqual(self.repo.git("log", "--format=%s", "-2", "main").splitlines(),
+                         ["roadmap: A-08 planned", "roadmap: A-08 in-progress"])
+
+    def test_uncommitted_roadmap_edit_blocks_the_transition(self):
+        self.repo.git("branch", "node/A-08-x", "main")
+        roadmap = self.repo.root / "docs/roadmap.md"
+        roadmap.write_text(roadmap.read_text() + "\nlocal edit\n")
+        self.assertRefused(["A-08", "implementer"], "uncommitted changes")
+        self.assertTrue(roadmap.read_text().endswith("local edit\n"), "the edit is preserved")
+        self.assertEqual(self.status_on_main("A-08"), "planned")
+
+    def _planning_branch(self, level="V1", main_spec=None):
+        r = self.repo
+        if main_spec is not None:
+            r.write("docs/tasks/A-02-x.md", main_spec)
+            r.commit("spec on main")
+        r.git("switch", "-q", "-c", "node/A-02-x")
+        r.write("docs/tasks/A-02-x.md", f"# A-02\n\nVerification level: {level}\n\n## Contract documents\n\n- `docs/a02-api.md`\n")
+        r.write("docs/a02-api.md", "# API\n")
+        r.write("docs/exec-plans/active/A-02-x.md", "# Plan\n")
+        r.commit("A-02: planning")
+        r.git("switch", "-q", "main")
+
+    def test_approve_publishes_the_contract_and_execution_can_start(self):
+        self._planning_branch()
+        proc, _ = self.repo.agent("A-02", "approve", "--dry-run")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(self.status_on_main("A-02"), "planning")
+        proc, launched = self.repo.agent("A-02", "approve")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIsNone(launched, "approve starts no session")
+        self.assertEqual(self.status_on_main("A-02"), "planned")
+        self.assertIn("Verification level: V1", self.repo.git("show", "main:docs/tasks/A-02-x.md"))
+        self.assertEqual(self.repo.git("show", "main:docs/a02-api.md"), "# API")
+        node = harness_lib.load_roadmap(self.repo.root).nodes["A-02"]
+        self.assertEqual(node.artifact("tasks/"), "docs/tasks/A-02-x.md")
+        self.assertEqual(node.artifact("exec-plans/"), "docs/exec-plans/active/A-02-x.md")
+        self.assertIn("Approved-at: " + self.repo.git("rev-parse", "node/A-02-x"),
+                      self.repo.git("log", "-1", "--format=%B", "main"))
+        proc, launched = self.repo.agent("A-02", "implementer")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("First task for the session — M2", proc.stdout)
+        self.assertEqual(self.status_on_main("A-02"), "in-progress")
+
+    def test_approve_refusals(self):
+        self._planning_branch(level="V0")
+        self.assertRefused(["A-02", "approve"], "the roadmap says V1")
+        proc, _ = self.repo.agent("A-02", "approve", env_extra={"SPACE_AGENT_ROLE": "planner"})
+        self.assertIn("cannot be run from an agent session", proc.stderr)
+        self.assertRefused(["A-08", "approve"], "only a node in 'planning'")
+        self.assertRefused(["A-03", "approve"], "only a node in 'planning'")
+        self.assertEqual(self.status_on_main("A-02"), "planning")
+
+    def test_approve_refuses_a_changed_contract(self):
+        self._planning_branch(main_spec="# A-02 as approved earlier\n\nVerification level: V1\n")
+        self.assertRefused(["A-02", "approve"], "differs from main")
+
+    def test_execution_refused_when_the_branch_edits_the_contract(self):
+        self._planning_branch()
+        self.repo.agent("A-02", "approve")
+        r = self.repo
+        r.git("switch", "-q", "node/A-02-x")
+        r.write("docs/a02-api.md", "# API, edited by the branch\n")
+        r.commit("A-02: edit api")
+        r.git("switch", "-q", "main")
+        self.assertRefused(["A-02", "implementer"], "M1")
+        self.assertEqual(self.status_on_main("A-02"), "planned")
+
     def test_invalid_effort_rejected(self):
         proc, launched = self.repo.agent("roadmap", "--effort", "extreme")
         self.assertNotEqual(proc.returncode, 0)
@@ -473,7 +622,58 @@ class InvariantsTest(unittest.TestCase):
         self.assertIn("consistency.md", res.detail)
 
     def test_roadmap_checks(self):
-        self.assertTrue(all(r.status == "PASS" for r in invariants.check_roadmap(self.repo.root)))
+        results = invariants.check_roadmap(self.repo.root)
+        self.assertEqual([r.check for r in results], ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8"])
+        self.assertTrue(all(r.status == "PASS" for r in results), [r for r in results if r.status != "PASS"])
+
+    def test_roadmap_detects_missing_tiers_and_stale_ready_list(self):
+        r = self.repo
+        nodes = [n if n[0] != "A-04" else ("A-04", "impl", "no", ["A-01"], "not-started", "V3", "big / small")
+                 for n in NODES]
+        text = re.sub(r"- Ready to plan: [^\n]*", "- Ready to plan: A-05.", roadmap_text(nodes=nodes))
+        r.write("docs/roadmap.md", text)
+        r.commit("bad columns")
+        res = {x.check: x for x in invariants.check_roadmap(r.root)}
+        self.assertIn("A-04: level 'V3'", res["R7"].detail)
+        self.assertIn("A-04: tiers 'big / small'", res["R7"].detail)
+        self.assertEqual(res["R8"].status, "FAIL")
+
+    def test_roadmap_cli_checks_the_uncommitted_working_copy(self):
+        roadmap = self.repo.root / "docs/roadmap.md"
+        roadmap.write_text(roadmap.read_text().replace("| A-05 | Node A-05 | impl | no | A-04 |", "| A-05 | Node A-05 | impl | no | A-09 |"))
+        run = lambda *a: subprocess.run([sys.executable, str(HARNESS / "check-invariants"), "roadmap", *a],
+                                        cwd=self.repo.root, capture_output=True, text=True)
+        proc = run()
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("A-05 depends on unknown A-09", proc.stdout)
+        self.assertEqual(run("--rev", "main").returncode, 0)
+
+    def test_contract_documents_are_list_items_only(self):
+        spec = ("## Contract documents\n\nNone. Docs such as `docs/engine.md` must conform.\n\n"
+                "## Other\n")
+        self.assertEqual(harness_lib.contract_documents(spec), [])
+        self.assertEqual(harness_lib.contract_documents("## Contract documents\n\n- `docs/a.md`: API (see `b.md`)\n"),
+                         ["docs/a.md"])
+
+    def test_node_without_contract(self):
+        self.repo.git("branch", "node/A-08-x", "main")
+        s = {r.check: r.status for r in invariants.check_node(self.repo.root, "A-08", "acceptance", None)}
+        self.assertEqual((s["M0"], s["M1"], s["M3"], s["M4"]), ("N/A", "N/A", "N/A", "REVIEW"))
+
+    def test_m1_identical_spec_on_branch_and_main_passes(self):
+        r = self.repo
+        r.git("switch", "-q", "node/A-03-x")
+        r.write("docs/notes.md", "branch work\n")
+        r.commit("A-03: work")
+        r.git("switch", "-q", "main")
+        r.write("docs/api.md", "# API v2 (approved CR)\n")
+        r.commit("CR-1: api")
+        r.git("switch", "-q", "node/A-03-x")
+        r.write("docs/api.md", "# API v2 (approved CR)\n")
+        r.commit("A-03: take CR-1 without merging")
+        r.git("switch", "-q", "main")
+        res = [x for x in invariants.check_node(r.root, "A-03", "handoff", None) if x.check == "M1"][0]
+        self.assertEqual(res.status, "PASS", res.detail)
 
     def test_roadmap_detects_graph_drift_and_cycles(self):
         r = self.repo

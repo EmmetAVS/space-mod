@@ -19,9 +19,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from harness_lib import (MAIN, ROADMAP_PATH, STATUSES, HarnessError, contract_documents,  # noqa: E402
+from harness_lib import (LEVELS, MAIN, ROADMAP_PATH, STATUSES, TIERS, HarnessError, contract_documents, render_ready,  # noqa: E402
                          field_value, get_node, git, git_ok, load_roadmap, ls_dir, main_checkout,
-                         node_branches, resolve, show)
+                         node_branches, parse_roadmap, resolve, show)
 
 POLICY = "docs/verification/README.md"
 
@@ -53,8 +53,9 @@ def report(results: list[Result]) -> int:
 
 # ----------------------------------------------------------------------- roadmap
 
-def check_roadmap(repo: Path) -> list[Result]:
-    rm = load_roadmap(repo)
+def check_roadmap(repo: Path, text: str | None = None) -> list[Result]:
+    """Check the roadmap on main, or the given roadmap text (e.g. an uncommitted edit)."""
+    rm = parse_roadmap(text) if text is not None else load_roadmap(repo)
     nodes, out = rm.nodes, []
 
     def rule(check: str, title: str, problems: list[str], fix: str) -> None:
@@ -99,6 +100,20 @@ def check_roadmap(repo: Path) -> list[Result]:
          + [f"{k} is coarse but {nodes[k].status}" for k in sorted(coarse) if nodes[k].status != "not-started"],
          "Add the phase's RMAP node as a dependency, keep the 'class ... coarse' line in sync, "
          "and detail the node (its RMAP node) before starting it.")
+    detailed = [n for n in nodes.values() if not n.coarse and n.type in ("impl", "design", "research")]
+    if any(n.level or n.tiers for n in nodes.values()):
+        bad_tiers = lambda t: len(p := [x.strip() for x in t.split("/")]) != 3 or any(
+            x not in (*TIERS, "—", "-") for x in p)
+        rule("R7", "Detailed work nodes state a verification level and capability tiers",
+             [f"{n.id}: level {n.level!r} (use {', '.join(LEVELS)})" for n in detailed if n.level not in LEVELS]
+             + [f"{n.id}: tiers {n.tiers!r} (use 'plan / exec / verify' with {', '.join(TIERS)} or —)"
+                for n in detailed if bad_tiers(n.tiers)],
+             "Fill the Level and Tiers columns (docs/roadmap.md, Verification and model tiers).")
+    if rm.ready_list is not None:
+        expected = render_ready(rm)
+        rule("R8", "The Ready and active list matches the tables",
+             [] if rm.ready_list == expected else [f"expected:\n{expected}"],
+             "Replace the text between the ready markers with the expected list (the launcher does this on transitions).")
     return out
 
 
@@ -126,6 +141,20 @@ def find_cycle(graph: dict[str, list[str]]) -> list[str]:
 
 # -------------------------------------------------------------------------- node
 
+def check_without_contract(repo: Path, node, stage: str, branch: str, head: str) -> list[Result]:
+    """Nodes reviewed by the requester without a task spec (V0 impl, research, design): little to check mechanically."""
+    why = f"{node.id} has no task spec (level {node.level or 'V0'}, {node.type})"
+    out = [Result("N/A", "M0", f"Approved task spec ({why})"),
+           Result("N/A", "M1", "Contract unchanged by the branch (no contract)"),
+           Result("N/A", "M2", "ExecPlan names the contract revision (no contract)")]
+    if stage == "acceptance":
+        out += [Result("N/A", "M3", "Suite (no independent suite)"),
+                Result("REVIEW", "M4", f"Development tests (if any) pass on {branch} at {head[:12]} with {MAIN} merged; "
+                       "the roadmap's 'Done when' is met", "Run them on that revision and record the result."),
+                Result("N/A", "M5", "Change requests (no contract)")]
+    return out
+
+
 def check_node(repo: Path, node_id: str, stage: str, branch: str | None) -> list[Result]:
     node = get_node(load_roadmap(repo), node_id)
     if branch is None:
@@ -144,13 +173,21 @@ def check_node(repo: Path, node_id: str, stage: str, branch: str | None) -> list
     spec_path = node.artifact("tasks/")
     spec = show(repo, MAIN, spec_path) if spec_path else None
     level = (field_value(spec, "Verification level") or "").upper()[:2]
+    if spec is None and not spec_path and (node.level in ("V0", "review") or node.type == "design"):
+        return check_without_contract(repo, node, stage, branch, head)
     if spec is None:
         out.append(Result("FAIL", "M0", "Approved task spec is on main",
                           f"No task spec for {node_id} on {MAIN} "
                           f"({'no tasks/ link in the roadmap Artifacts column' if not spec_path else spec_path + ' missing'}).",
                           "The requester commits the approved spec to main and links it in the node's Artifacts column."))
         return out
-    if level not in ("V0", "V1", "V2"):
+    if node.level in ("V0", "V1", "V2") and level != node.level:
+        out.append(Result("FAIL", "M0", "Task spec and roadmap agree on the verification level",
+                          f"{spec_path} says {level or 'nothing'}; the roadmap Level column says {node.level}.",
+                          "The requester corrects whichever is wrong (the spec only through a change request)."))
+    elif node.level == "review" and level not in ("V0", "V1", "V2"):
+        out.append(Result("PASS", "M0", f"Approved task spec is on main ({spec_path}, requester review)"))
+    elif level not in ("V0", "V1", "V2"):
         out.append(Result("FAIL", "M0", "Task spec states its verification level",
                           f"{spec_path} has no 'Verification level: V0|V1|V2' line.",
                           f"The requester adds the level to the spec on {MAIN} ({POLICY} §5)."))
@@ -161,7 +198,9 @@ def check_node(repo: Path, node_id: str, stage: str, branch: str | None) -> list
     current = git(repo, "log", "-1", "--format=%H", MAIN, "--", *paths)
 
     # M1: the branch has not edited the contract.
-    changed = git(repo, "diff", "--name-only", f"{MAIN}...{branch}", "--", *paths)
+    base = git(repo, "merge-base", MAIN, branch)
+    changed = "\n".join(p for p in paths
+                        if show(repo, branch, p) not in (show(repo, MAIN, p), show(repo, base, p)))
     out.append(Result("FAIL", "M1", "Node branch has not edited the spec or contract documents",
                       f"{branch} changes: {', '.join(changed.splitlines())}",
                       f"Undo these edits on {branch} (e.g. git checkout {MAIN} -- <path>; commit). "
@@ -199,7 +238,7 @@ def check_node(repo: Path, node_id: str, stage: str, branch: str | None) -> list
 
     # M3/M4: suite freeze record and final report are current and cover the head.
     rec_dir = f"docs/verification/{node_id}"
-    if level == "V0":
+    if level == "V0" or (node.level == "review" and level not in ("V1", "V2")):
         out.append(Result("N/A", "M3", "Suite and final report name the current contract revision (V0: no suite)"))
         out.append(Result("REVIEW", "M4", f"V0: development tests pass on {branch} at {head[:12]} with {MAIN} merged",
                           "Run the development tests on that revision and record the result."))
@@ -280,12 +319,20 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--stage", choices=("handoff", "acceptance"), help="required for a node")
     ap.add_argument("--branch", help="node branch (default: the single node/<ID>-* branch)")
     ap.add_argument("--repo", default=".", help="any path inside the repository")
+    ap.add_argument("--rev", help="roadmap only: check the roadmap at this revision instead of the working copy")
     args = ap.parse_args(argv)
     try:
         repo = main_checkout(Path(args.repo).resolve())
         if args.target == "roadmap":
-            print(f"Roadmap invariants ({ROADMAP_PATH} on {MAIN})", flush=True)
-            return report(check_roadmap(repo))
+            if args.rev:
+                text, where = show(repo, args.rev, ROADMAP_PATH), f"at {args.rev}"
+                if text is None:
+                    raise HarnessError(f"{ROADMAP_PATH} does not exist at {args.rev}.")
+            else:  # the working copy of the checkout the command runs in, so edits can be checked before committing
+                top = Path(git(Path(args.repo).resolve(), "rev-parse", "--show-toplevel"))
+                text, where = (top / ROADMAP_PATH).read_text(), f"working copy in {top}"
+            print(f"Roadmap invariants ({ROADMAP_PATH}, {where})", flush=True)
+            return report(check_roadmap(repo, text))
         if not args.stage:
             raise HarnessError("Pass --stage handoff or --stage acceptance for a node.")
         print(f"{args.target} invariants, {args.stage} stage", flush=True)

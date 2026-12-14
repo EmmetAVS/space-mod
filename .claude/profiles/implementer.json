@@ -8,7 +8,8 @@
       "Edit(./docs/verification/**)",
       "Edit(./docs/tasks/**)",
       "Read(/${HELDOUT}/**)",
-      "Edit(/${HELDOUT}/**)"
+      "Edit(/${HELDOUT}/**)",
+      "Bash(*space-agent* approve*)"
     ]
   }
 }

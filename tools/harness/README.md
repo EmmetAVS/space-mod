@@ -12,31 +12,47 @@ Put the folder on your `PATH`, or alias it, e.g. `alias space-agent=~/dev/space-
 
 ## space-agent
 
-    space-agent NODE-ID planner      [--slug SLUG]
-    space-agent NODE-ID implementer
-    space-agent NODE-ID verifier
+    space-agent NODE-ID planner      [--slug SLUG]   # not-started -> planning when it starts
+    space-agent NODE-ID approve                      # requester only: planning -> planned
+    space-agent NODE-ID implementer                  # planned -> in-progress when it starts
+    space-agent NODE-ID verifier                     # V1/V2 nodes, once planned
     space-agent roadmap
-    common options: --branch BRANCH  --model MODEL  --effort LEVEL  --resume SESSION  --dry-run
+    space-agent usage [NODE-ID]
+    common options: --branch BRANCH  --tier TIER  --model MODEL  --effort LEVEL  --resume SESSION  --dry-run
 
 Before starting Claude, the launcher reads the roadmap from `main` and refuses with an explanation unless all of the following hold:
 
 - The node exists and is not `coarse`.
 - Every dependency is `done`.
 - The node's status allows the role:
-  - planner: `planning` or `blocked`;
-  - implementer: `in-progress` or `blocked`;
-  - verifier: `in-progress` or `blocked`.
-- The node's type has that role:
-  - `impl` and `research` nodes have all three roles;
+  - planner: `not-started` (it claims the node), `planning` or `blocked`;
+  - implementer: `planned` (it records `in-progress`), `in-progress` or `blocked`;
+  - verifier: `planned`, `in-progress` or `blocked`.
+- The node's type and level have that role:
+  - `impl` and `research` nodes have all three roles, but V0 and `review` nodes have no verifier;
   - `design` nodes have no verifier;
   - `gate` and `roadmap` nodes are handled in `space-agent roadmap`.
 
-| Role | Starts in | Default model / effort | Notes |
+**Lifecycle transitions.** The launcher commits `planning` (planner on a ready node) or `in-progress` (first implementer on a `planned` node) to `main`, from the main checkout, which must be on `main` with a clean `docs/roadmap.md`. The commit happens only after every other check has passed, including finding the Claude executable. If Claude then fails to start, the launcher reverts the status in a second commit. Before recording `in-progress`, it runs the handoff checks: M0 or M1 failures refuse the start, and an M2 failure (no contract revision in the ExecPlan yet) becomes the session's first task. Resuming (`--resume`) never records a transition.
+
+**`approve`** is the requester's explicit approval of a node in `planning`. It refuses inside agent sessions, and the agent profiles deny it. It:
+
+- checks that the node has the planning artifacts it needs: a task spec at V1/V2, and a spec or ExecPlan for `impl` and `research` nodes;
+- checks that the spec's verification level matches the roadmap;
+- publishes the spec and any new contract documents from the node branch to `main`, refusing if a different version is already there;
+- links the artifacts and sets `planned`;
+- records the approved branch commit in an `Approved-at:` trailer.
+
+`--dry-run` shows all of this without committing.
+
+**Model tiers.** The roadmap's Tiers column recommends `small`, `standard`, `advanced` or `frontier` per role. [`tiers.json`](tiers.json) maps tiers to models and holds role defaults for nodes without a recommendation. `--tier` overrides the tier, and `--model` and `--effort` override its mapping. Every session start is appended to `.git/space-agent/sessions.jsonl`; `space-agent usage [NODE-ID]` summarises it by node, role, tier and model.
+
+| Role | Starts in | Default tier | Notes |
 | --- | --- | --- | --- |
-| planner | `.claude/worktrees/<ID>-<slug>` | sonnet / high | `--slug` names the branch on the first run, creating `node/<ID>-<slug>` from `main`. |
-| implementer | the same node worktree | sonnet / medium | Prints advisory handoff-check failures before starting; they are often the implementer's to fix. |
-| verifier | the main checkout (on `main`) | sonnet / high | Also creates or reuses `.claude/worktrees/verify-<ID>`, a detached evaluation worktree. |
-| roadmap | the main checkout (on `main`) | sonnet / medium | Claims, status changes and detailing of `docs/roadmap.md`. |
+| planner | `.claude/worktrees/<ID>-<slug>` | advanced | `--slug` names the branch on the first run, creating `node/<ID>-<slug>` from `main`. |
+| implementer | the same node worktree | standard | When resuming, prints advisory handoff-check failures. |
+| verifier | the main checkout (on `main`) | advanced | Also creates or reuses `.claude/worktrees/verify-<ID>`, a detached evaluation worktree. |
+| roadmap | the main checkout (on `main`) | standard | Blocked, done and detailing changes to `docs/roadmap.md`. |
 
 - **Worktrees** are created once and then reused:
   - Node worktrees are sparse checkouts without `acceptance/`.
@@ -50,12 +66,22 @@ Before starting Claude, the launcher reads the roadmap from `main` and refuses w
 
 ## check-invariants
 
-    check-invariants roadmap
+    check-invariants roadmap [--rev REV]          # R1-R8; the working copy by default
     check-invariants NODE-ID --stage handoff     # M0, M1, M2; lists S1
     check-invariants NODE-ID --stage acceptance  # M0-M5; lists S1-S3
     options: --branch BRANCH  --repo PATH
 
-- **Source:** it reads `main` and the node branch from git, never a working tree, so it gives the same answer from any worktree, a hook or CI.
+- **Source.** Node checks read `main` and the node branch from git, never a working tree, so they give the same answer from any worktree, a hook or CI. The roadmap check reads the working copy, so edits can be checked before committing; `--rev main` checks what is committed.
+- **Roadmap checks R1–R8:**
+  - R1: dependencies exist.
+  - R2: the tables and the graph agree.
+  - R3: the graph is acyclic.
+  - R4: statuses are known.
+  - R5: started nodes have their dependencies done.
+  - R6: coarse nodes are gated by an RMAP node.
+  - R7: detailed nodes state a level and tiers.
+  - R8: the Ready and active list is current.
+- **Nodes without a task spec** (V0, `review`, `design`): M0–M3 and M5 are N/A, and M4 is a REVIEW item.
 - **Output:** each failure states what is wrong and how to fix it. Semantic checks are listed as `REVIEW` and never counted as passed.
 - **Exit status:** 0 when every check passes, 1 when a check fails, 2 for a usage or environment error.
 - **Record lines:** the `Name: value` lines it reads are listed in policy §7.
@@ -78,14 +104,12 @@ Running it from a git hook is fine as a convenience. A hook can be skipped with 
 
 The tests build temporary git repositories and use a mock `claude` that records its arguments, working directory and environment, so they use no model time. They cover:
 
-- the launcher's refusals;
+- the launcher's refusals, including unauthorized roles, unmet dependencies, coarse, gate and V0-verifier cases;
+- the lifecycle: claiming on the planner's start; `approve` (publishing, refusals, agent-session refusal); recording `in-progress`; refusing execution on M0/M1; no transition on dry run, resume or a missing executable; reverting after a failed start; a dirty roadmap blocking a transition;
 - branch and worktree creation and reuse, including that uncommitted work is preserved;
-- sparse checkouts;
-- the generated settings;
-- `--resume` and model and effort overrides;
-- `--dry-run`;
-- every M-check, in passing and failing states;
-- roadmap drift and cycles;
+- sparse checkouts and the generated settings;
+- tier selection from the roadmap, `--tier`, `--model` and `--effort` overrides and the usage log;
+- every M-check in passing and failing states, contract-less nodes, R1–R8 including stale ready lists and uncommitted roadmap edits;
 - snapshot immutability and tamper detection.
 
 The tests do not cover whether Claude Code actually enforces the generated deny rules inside a live session. Check that by hand once per Claude Code upgrade (see the commands below).

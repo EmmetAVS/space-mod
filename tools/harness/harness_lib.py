@@ -15,7 +15,10 @@ from pathlib import Path
 
 ROADMAP_PATH = "docs/roadmap.md"
 MAIN = "main"
-STATUSES = ("not-started", "planning", "in-progress", "blocked", "done")
+STATUSES = ("not-started", "planning", "planned", "in-progress", "blocked", "done")
+TIERS = ("small", "standard", "advanced", "frontier")
+LEVELS = ("V0", "V1", "V2", "review")
+READY_START, READY_END = "<!-- ready:start -->", "<!-- ready:end -->"
 NODE_ID_RE = re.compile(r"^[A-Z]+-\d+$")
 SHA_RE = re.compile(r"\b[0-9a-f]{7,40}\b")
 
@@ -76,6 +79,8 @@ class Node:
     deps: list[str]
     status: str
     artifacts: str
+    level: str = ""   # V0 | V1 | V2 | review ("" if the column is absent)
+    tiers: str = ""   # "plan / exec / verify" tiers, or "provisional"
 
     def artifact(self, prefix: str) -> str | None:
         """First linked artifact whose docs-relative path contains prefix."""
@@ -84,6 +89,14 @@ class Node:
                 return "docs/" + link.split("#")[0]
         return None
 
+    def tier(self, role: str) -> str | None:
+        """Recommended tier for planner, implementer or verifier, if the roadmap gives one."""
+        parts = [p.strip() for p in self.tiers.split("/")]
+        index = {"planner": 0, "implementer": 1, "verifier": 2}.get(role)
+        if len(parts) != 3 or index is None or parts[index] not in TIERS:
+            return None
+        return parts[index]
+
 
 @dataclass
 class Roadmap:
@@ -91,17 +104,38 @@ class Roadmap:
     graph_nodes: set[str] = field(default_factory=set)
     graph_edges: set[tuple[str, str]] = field(default_factory=set)
     coarse_class: set[str] = field(default_factory=set)
+    ready_list: str | None = None  # text between the ready markers, if present
+
+
+def _cells(line: str) -> list[str]:
+    return [c.strip() for c in line.strip().strip("|").split("|")]
+
+
+def _column(header: list[str], name: str) -> int | None:
+    return next((i for i, h in enumerate(header) if h.lower().startswith(name.lower())), None)
 
 
 def parse_roadmap(text: str) -> Roadmap:
+    """Parse node tables by their header names, plus the Mermaid graph and the ready list."""
     nodes: dict[str, Node] = {}
+    header: list[str] | None = None
     for line in text.splitlines():
-        cells = [c.strip() for c in line.strip().strip("|").split("|")] if line.startswith("| ") else []
-        if len(cells) < 8 or not NODE_ID_RE.match(cells[0]):
+        if not line.startswith("| "):
+            header = None if not line.startswith("|") else header
             continue
-        status = next((s for s in STATUSES if cells[5].startswith(s)), cells[5])
-        deps = [] if cells[4] in ("—", "-", "") else [d.strip() for d in cells[4].split(",")]
-        nodes[cells[0]] = Node(cells[0], cells[1], cells[2], cells[3] == "yes", deps, status, cells[7])
+        cells = _cells(line)
+        if cells[0] == "ID":
+            header = cells
+            continue
+        if header is None or not NODE_ID_RE.match(cells[0]) or len(cells) != len(header):
+            continue
+        col = lambda name: (cells[i] if (i := _column(header, name)) is not None else "")
+        status_cell = col("Status")
+        status = next((s for s in sorted(STATUSES, key=len, reverse=True) if status_cell.startswith(s)), status_cell)
+        deps_cell = col("Depends on")
+        deps = [] if deps_cell in ("—", "-", "") else [d.strip() for d in deps_cell.split(",")]
+        nodes[cells[0]] = Node(cells[0], col("Node"), col("Type"), col("Coarse") == "yes", deps, status,
+                               col("Artifacts"), col("Level"), col("Tiers"))
     rm = Roadmap(nodes)
     if "```mermaid" in text:
         mm = text.split("```mermaid", 1)[1].split("```", 1)[0]
@@ -110,7 +144,51 @@ def parse_roadmap(text: str) -> Roadmap:
         rm.graph_edges = {(to_id(a), to_id(b)) for a, b in re.findall(r"\b([A-Z]+_\d+) --> ([A-Z]+_\d+)\b", mm)}
         for m in re.finditer(r"^\s*class ([A-Z0-9_,]+) coarse\s*$", mm, re.M):
             rm.coarse_class |= {to_id(n) for n in m.group(1).split(",")}
+    if READY_START in text and READY_END in text:
+        rm.ready_list = text.split(READY_START, 1)[1].split(READY_END, 1)[0].strip()
     return rm
+
+
+def render_ready(rm: Roadmap) -> str:
+    """The "Ready and active" list, computed from the tables."""
+    by_status = lambda s: [n.id for n in rm.nodes.values() if n.status == s]
+    ready = [n.id for n in rm.nodes.values() if n.status == "not-started" and not n.coarse
+             and n.type not in ("gate",) and not unmet_deps(rm, n)]
+    gates = [n.id for n in rm.nodes.values() if n.type == "gate" and n.status != "done" and not unmet_deps(rm, n)]
+    fmt = lambda ids: ", ".join(ids) if ids else "none"
+    return "\n".join([
+        f"- Ready to plan: {fmt(ready)}.",
+        f"- Planning: {fmt(by_status('planning'))}.",
+        f"- Planned (approved, awaiting execution): {fmt(by_status('planned'))}.",
+        f"- In progress: {fmt(by_status('in-progress'))}.",
+        f"- Blocked: {fmt(by_status('blocked'))}.",
+        f"- Gates ready to check: {fmt(gates)}.",
+    ])
+
+
+def set_row(text: str, node_id: str, *, status: str | None = None, artifacts: str | None = None) -> str:
+    """Return the roadmap text with one node's Status and/or Artifacts cell replaced, and the ready list refreshed."""
+    out, header, found = [], None, False
+    for line in text.splitlines():
+        if line.startswith("| "):
+            cells = _cells(line)
+            if cells[0] == "ID":
+                header = cells
+            elif header and cells[0] == node_id and len(cells) == len(header):
+                for name, value in (("Status", status), ("Artifacts", artifacts)):
+                    if value is not None:
+                        cells[_column(header, name)] = value
+                line = "| " + " | ".join(cells) + " |"
+                found = True
+        out.append(line)
+    if not found:
+        raise HarnessError(f"{node_id} has no row in {ROADMAP_PATH}.")
+    new = "\n".join(out) + ("\n" if text.endswith("\n") else "")
+    if READY_START in new and READY_END in new:
+        head, rest = new.split(READY_START, 1)
+        _, tail = rest.split(READY_END, 1)
+        new = head + READY_START + "\n" + render_ready(parse_roadmap(new)) + "\n" + READY_END + tail
+    return new
 
 
 def load_roadmap(repo: Path, rev: str = MAIN) -> Roadmap:
@@ -173,4 +251,6 @@ def contract_documents(spec_text: str) -> list[str]:
     m = re.search(r"^##+\s*Contract documents\s*$(.*?)(?=^##|\Z)", spec_text, re.M | re.S)
     if not m:
         return []
-    return re.findall(r"`([^`]+\.[A-Za-z0-9]+)`", m.group(1))
+    # Only list items count; prose such as "None. Documentation such as `x.md` ..." does not.
+    items = [line for line in m.group(1).splitlines() if re.match(r"\s*[-*]\s", line)]
+    return [p for line in items for p in re.findall(r"`([^`]+\.[A-Za-z0-9]+)`", line)[:1]]
