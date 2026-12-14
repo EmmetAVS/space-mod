@@ -2,12 +2,14 @@
 
 This ExecPlan is a living document. The sections `Progress`, `Surprises & Discoveries`, `Decision Log` and `Outcomes & Retrospective` must be kept up to date as work proceeds. It follows `PLANS.md` at the repository root.
 
-Roadmap node: PLAT-01 in `docs/roadmap.md` (node type `research`). The roadmap holds the node's status. The binding requirements are in `docs/tasks/PLAT-01-platform-target.md` (the task spec). This plan restates what it needs from the spec, but when they disagree the spec wins. The implementer must not edit the task spec. If the spec cannot be met, record the evidence here, set the node to `blocked` in the roadmap (see "Idempotence and Recovery") and ask the requester.
+Roadmap node: PLAT-01 in `docs/roadmap.md` (node type `research`). The roadmap holds the node's status. The binding requirements are in `docs/tasks/PLAT-01-platform-target.md` (the task spec). Once the requester approves it, the copy on `main` is authoritative; this plan restates what it needs, and when they disagree the spec wins. The verification level is `review`: the requester reviews the decision record and there is no acceptance suite. The implementer must not edit the task spec. If the spec cannot be met, follow "Idempotence and Recovery".
+
+The implementer records the contract revision here as its first action (see "Concrete Steps"), on a line of its own.
 
 
 ## Purpose / Big Picture
 
-The mod will be built for one Minecraft version and the NeoForge mod loader. Every later platform node depends on that choice: PLAT-02 (module layout), PLAT-03 (first NeoForge adapter), PLAT-05 (second-version port experiment) and MOVE-01 (moving-block evaluation). The current working choice is Minecraft 1.21.1 with NeoForge, Java 21, Gradle and ModDevGradle, with Minecraft 26.1.2 as the candidate for a later second-version port. That choice came from an early review and has not been checked against current releases.
+The mod will be built for one Minecraft version and the NeoForge mod loader. PLAT-02 (the mod skeleton and build boundaries) cannot start until that choice is confirmed, and through PLAT-02 nearly all game-facing work waits on it, including the space dimension (SPACE-01) and the vehicle prototype (VEH-01). The current working choice is Minecraft 1.21.1 with NeoForge, Java 21, Gradle and ModDevGradle. It came from an early review and has not been checked against current releases. A second Minecraft version is not needed for initial gameplay (the port experiment, PLAT-05, is deferred to roadmap phase 7), but this node still names a candidate for it as evidence for later.
 
 After this work, anyone can open `docs/decisions/PLAT-01-platform-target.md` and see three things. First, which Minecraft version is the primary target and which is the secondary port candidate. Second, the dated, sourced evidence behind both choices: NeoForge releases, toolchain compatibility, resource interfaces, and which representative tech mods have builds. Third, a reproducible record that a minimal mod on the chosen target builds with this repository's Gradle wrapper and starts a dedicated server headlessly. `docs/architecture.md` will also state the confirmed target.
 
@@ -18,8 +20,10 @@ The work produces documents, not shipped code. The small prototype mod built alo
 
 - [x] (2026-12-13) Planning: task spec drafted and committed on `node/PLAT-01-platform-target` (`f53446c`); toolchain preconditions in this sandbox checked (see Surprises & Discoveries); this ExecPlan drafted.
 - [x] (2026-12-13) Requester approved the task spec and this ExecPlan.
-- [ ] Requester hands this ExecPlan to an implementation agent.
-- [ ] Implementation start: claim commit on `main` setting PLAT-01 to `in-progress`.
+- [x] (2026-12-14) Planning: task spec and this ExecPlan revised to match the roadmap, vision and architecture on `main` (commit `990e193`). The 2026-12-13 approval covered the previous text.
+- [ ] Requester approves the revised documents (roadmap "Workflow per node", step 2), which sets PLAT-01 to `planned`.
+- [ ] Requester starts the implementation session (the launcher records `in-progress`).
+- [ ] Implementer merges `main` into the node branch and records the contract revision.
 - [ ] Milestone 1: candidate inventory and shortlist.
 - [ ] Milestone 2: representative-mod and ecosystem survey.
 - [ ] Milestone 3: toolchain and resource-interface evidence per shortlisted candidate.
@@ -62,13 +66,17 @@ The work produces documents, not shipped code. The small prototype mod built alo
   Rationale: the Modrinth API needs no key and returns machine-readable version, loader and date data. The CurseForge API needs an API key, which this project does not have. Every figure records which site it came from and when.
   Date/Author: 2026-12-13, planning agent.
 
-- Decision: roadmap edits that come out of the decision (for example, renaming PLAT-05 if the secondary candidate is not 26.1.2) are proposed in the decision record. They are applied as a separate commit on `main` that touches only `docs/roadmap.md` and adds a changelog entry, and only after the requester agrees.
-  Rationale: the roadmap is shared by every agent and changes there go to `main` (roadmap "Version control"). Rule 6 of the roadmap requires a changelog entry for any change to nodes.
-  Date/Author: 2026-12-13, planning agent.
+- Decision: roadmap edits that come out of the decision (for example, retitling PLAT-01 if the target changes) are written in the decision record as a proposal, with their changelog entry. The requester applies them in a roadmap session. The implementer never edits `docs/roadmap.md`.
+  Rationale: the roadmap is shared by every agent, and roadmap edits are made in a roadmap session or by the requester (roadmap "Version control"). Rule 6 of the roadmap requires a changelog entry.
+  Date/Author: 2026-12-13, planning agent; revised 2026-12-14.
 
 - Decision: the requester has accepted the Minecraft EULA for this project's development servers. The implementer may write `eula=true` into a dev server's `eula.txt` without asking again.
   Rationale: the requester confirmed this explicitly when approving the plan. Without it the dedicated server will not start, which would block Milestone 4.
   Date/Author: 2026-12-13, requester.
+
+- Decision: revise the task spec and this plan for the 2026-12-14 product direction. The research question, evidence list, decision rules and smoke prototype are unchanged. What changed: PLAT-02 now precedes all game code; the moving-block survey is input to VEH-01 (MOVE-01 to MOVE-05 are superseded) and also notes aircraft mods; architecture section numbers moved (resource interfaces are now §11); architecture §2 records the second version as deferred; roadmap edits are proposed, not applied; the spec states its verification level.
+  Rationale: the requester asked for both documents to match the updated roadmap. DR-001 (item 6 of its proposals) says PLAT-01 still names a secondary port candidate, so that requirement stays.
+  Date/Author: 2026-12-14, planning agent, at the requester's request.
 
 
 ## Outcomes & Retrospective
@@ -78,13 +86,17 @@ Not started.
 
 ## Context and Orientation
 
-The repository is a Minecraft space-simulation mod in an early state. The only code is `core/`, a Java 21 library with no Minecraft dependency. It holds the orbital propagator of roadmap node CORE-01 and is built with Gradle through the wrapper at the repository root (`./gradlew`, Gradle 9.9.4, configured in `gradle/wrapper/gradle-wrapper.properties`). Read these files:
+The repository is a Minecraft space-simulation mod in an early state. The only code is `core/`, a Java 21 library with no Minecraft dependency. On `main` it is still an empty project with one smoke test (the CORE-01 orbital propagator is being built on its own branch). It is built with Gradle through the wrapper at the repository root (`./gradlew`, Gradle 9.9.4, configured in `gradle/wrapper/gradle-wrapper.properties`). Read these files:
 
-- `docs/roadmap.md`: the dependency graph of work. Each unit is a "node" with an ID such as PLAT-01, and this file is the only place a node's status is recorded. Its "Version control" section governs branches and commits.
+- `docs/roadmap.md`: the dependency graph of work. Each unit is a "node" with an ID such as PLAT-01, and this file is the only place a node's status is recorded. Its "Version control" and "Workflow per node" sections govern branches, commits and approval.
 - `docs/tasks/PLAT-01-platform-target.md`: the binding requirements for this node.
-- `docs/architecture.md`: §2 "Initial platform direction" lists the current working target, and §7 names the standard resource interfaces. Both are updated at the end of this work.
+- `docs/architecture.md`: §2 "Platform direction" lists the current working target, and §11 "Interoperability and standalone gameplay" names the standard resource interfaces. Both are updated at the end of this work.
 - `docs/decisions/README.md`: the required format for decision records.
-- `docs/vision.md`, section "Standalone and interoperable": why compatibility with industrial mods matters.
+- `docs/decisions/DR-001-revised-product-direction.md`: the product decisions behind the 2026-12-14 revision.
+- `docs/vision.md`, sections "Standalone and interoperable" and "Original, maintainable implementation": why compatibility with industrial mods and a long-lived modding target matter.
+- `docs/verification/README.md`: how requirements change and how nodes are accepted.
+
+Several of these were revised or added on `main` after this branch was created. Read them after the merge in "Concrete Steps".
 
 Terms used in this plan:
 
@@ -133,13 +145,13 @@ For ecosystem signals, record the number of NeoForge modpacks per version from t
 
 Use the `total_hits` field. Optionally record CurseForge's modpack counts per version from its website filters. These are indicators, not measurements; say so in the notes.
 
-Non-binding, for MOVE-01: for each shortlisted version, record which moving-block projects have NeoForge builds, using the same Modrinth query. Candidates include Valkyrien Skies, Create's contraption system (part of Create itself) and any others that a Modrinth search for "ships" or "moving structures" reveals. Note them only. They are never dependencies.
+Non-binding, for VEH-01: for each shortlisted version, record which moving-block and aircraft mods have NeoForge builds, using the same Modrinth query. Candidates include Valkyrien Skies, Create's contraption system (part of Create itself) and any others that a Modrinth search for "ships", "moving structures" or "aircraft" reveals. Note them only. They are never dependencies.
 
 Use the results to finish the shortlist from Milestone 1. Commit as `PLAT-01: mod and ecosystem survey (M2)`.
 
 Milestone 3, toolchain and interface evidence. For each shortlisted candidate, find the ModDevGradle version that supports it and the Gradle versions that MDG version requires. Sources are MDG's README and changelog in the `neoforged/ModDevGradle` GitHub repository, and its Maven metadata. Record whether it is documented to work with Gradle 9.9.4; the real test for the primary target comes in Milestone 4.
 
-For the resource interfaces, read NeoForge's sources or javadoc for each shortlisted version line: the `net.neoforged:neoforge:<version>:sources` jar from `https://maven.neoforged.net/releases`, or NeoForge's documentation at `https://docs.neoforged.net`. Record whether `IItemHandler`, `IFluidHandler` and `IEnergyStorage` exist. If they have been replaced or deprecated, name the replacement and summarise how its meaning differs, especially simulate/commit (a dry-run mode before the real transfer) and transactions. Architecture §7 needs exactly this. Commit as `PLAT-01: toolchain and interface evidence (M3)`.
+For the resource interfaces, read NeoForge's sources or javadoc for each shortlisted version line: the `net.neoforged:neoforge:<version>:sources` jar from `https://maven.neoforged.net/releases`, or NeoForge's documentation at `https://docs.neoforged.net`. Record whether `IItemHandler`, `IFluidHandler` and `IEnergyStorage` exist. If they have been replaced or deprecated, name the replacement and summarise how its meaning differs, especially simulate/commit (a dry-run mode before the real transfer) and transactions. Architecture §11 needs exactly this. Commit as `PLAT-01: toolchain and interface evidence (M3)`.
 
 Before Milestone 4, apply the decision rules to the evidence so far to choose a provisional primary target. The spec's rules are:
 
@@ -175,21 +187,21 @@ Milestone 5, decision record. Write `docs/decisions/PLAT-01-platform-target.md`.
 - Evidence (summary tables, linking to `PLAT-01-evidence.md`);
 - Decision (primary target, secondary port candidate, JDK, Gradle and MDG versions);
 - Rejected alternatives;
-- Consequences (the exact edits to architecture §2 and §7, and the proposed roadmap changes);
+- Consequences (the exact edits to architecture §2 and §11, and any proposed roadmap changes);
 - Appendix: the full contents of every prototype file and the commands to reproduce the smoke test.
 
 Commit as `PLAT-01: decision record (M5)`.
 
 Milestone 6, consequences and hand-off. Edit `docs/architecture.md`:
 
-- In §2, change the "Primary game target", "Core language" (JDK note), "Build" and "Secondary port candidate" rows to match the decision. In the Status column, say that the target was confirmed or changed by PLAT-01, and link the record.
-- In §7, name the resource interfaces of the chosen target.
+- In §2, update the "Game target", "Core language" (JDK) and "Build" rows to match the decision, and name the secondary port candidate in the "Second version, other loaders" row, which stays deferred. In the Status column, say that the target was confirmed or changed by PLAT-01, and link the record.
+- In §11, under "Resource interfaces", name the interfaces of the chosen target in place of the note that PLAT-01 confirms them.
 
 Do not change anything else in that file. Commit as `PLAT-01: update architecture for platform decision (M6)`.
 
-If the decision changes the roadmap, for example the PLAT-05 title or any dependency, write the exact proposed edit in the record's Consequences section and ask the requester. Do not edit `docs/roadmap.md` on the node branch.
+If the decision changes the roadmap, for example the PLAT-01 title or a node's scope or dependencies, write the exact proposed edit and changelog entry in the record's Consequences section and tell the requester. Do not edit `docs/roadmap.md`.
 
-Delete `prototypes/PLAT-01-smoke/`, after confirming that the record's appendix holds its files. Update this ExecPlan (Progress and Outcomes), commit, and report to the requester for acceptance. When the requester accepts and the branch is merged, the requester (or an agent they direct) sets PLAT-01 to `done` on `main` and moves this file to `docs/exec-plans/completed/`.
+Delete `prototypes/PLAT-01-smoke/`, after confirming that the record's appendix holds its files. Merge `main` into the node branch again and rerun the checks in "Validation and Acceptance". Update this ExecPlan (Progress, and Outcomes with the model tier used and the number of requester interventions), commit, and report to the requester for acceptance. The requester accepts, merges, moves this file to `docs/exec-plans/completed/` and sets PLAT-01 to `done`.
 
 
 ## Concrete Steps
@@ -198,7 +210,13 @@ Unless stated otherwise, every command runs in the worktree root:
 
     /Users/aarush/dev/space-mod/.claude/worktrees/PLAT-01-platform-target
 
-Start of implementation (once only). In the main checkout `/Users/aarush/dev/space-mod`, on branch `main`, change the PLAT-01 status cell in `docs/roadmap.md` from `planning` to `in-progress`. Update the Artifacts cell to add the ExecPlan link `[ExecPlan](exec-plans/active/PLAT-01-platform-target.md)`. Update "Ready and active" to read "In progress: CORE-01, PLAT-01." Commit only that file with the message `roadmap: PLAT-01 in progress`. If the commit cannot be made cleanly, stop.
+Start of implementation (once only). By now the requester has approved the documents and the launcher has started this session and recorded `in-progress`; do not edit the roadmap. Bring `main` into the node branch, so that the current documents and the approved spec are present:
+
+    git merge main
+
+`main` holds the approved copy of the spec. If the merge reports a conflict in it, keep `main`'s version. If the sandbox refuses the merge (it protects some files under `.claude/`), stop and report the exact command and error to the requester. Then find the contract revision, record it near the top of this file as `Contract revision:` followed by the full commit hash, and commit:
+
+    git log -1 --format=%H main -- docs/tasks/PLAT-01-platform-target.md
 
 Environment for every Gradle command in this sandbox. Set it once per shell command; nothing persists between commands. The proxy values are derived at run time from `HTTPS_PROXY` and must never be written to a file.
 
@@ -271,17 +289,17 @@ There are no code tests for this node. The requester checks the task spec's acce
 - Every excluded candidate has a reason. Every factual claim has a dated source.
 - The primary target and the secondary port candidate are named, and the five decision rules are visibly applied.
 - The smoke test can be reproduced: following the appendix on a clean checkout of the node branch (recreate the prototype files, set the environment above, run the three commands) gives the marker line and exit code 0.
-- `docs/architecture.md` §2 and §7 match the decision, and nothing else in it changed. Check with `git diff main -- docs/architecture.md`.
-- Any roadmap change is written as a proposal in the record and has not been applied on the node branch. Check with `git diff main -- docs/roadmap.md`, which should be empty.
+- `docs/architecture.md` §2 and §11 match the decision, and nothing else in it changed. Check with `git diff main...HEAD -- docs/architecture.md`.
+- Any roadmap change is written as a proposal in the record and has not been applied on the node branch. Check with `git diff main...HEAD -- docs/roadmap.md`, which should be empty.
 
-The implementer runs these checks before handing off. Also run `git status --short`: it must show no untracked `prototypes/` directory at hand-off. Run `./gradlew :core:test` to confirm that the node changed nothing in the core build.
+The implementer runs these checks before handing off. Also run `git status --short`: it must show no untracked `prototypes/` directory at hand-off. Run `./gradlew :core:test` to confirm that the node changed nothing in the core build. Run `tools/harness/check-invariants PLAT-01 --stage acceptance` and report its findings; items it marks for review are for the requester and are not passes.
 
 
 ## Idempotence and Recovery
 
 The survey queries only read, so they can be rerun at any time; a rerun on a later day must update the accessed dates. The prototype directory can be deleted and recreated from the appendix. `./gradlew -p prototypes/PLAT-01-smoke clean` removes its build output, and deleting `.gradle-home/` clears the local Gradle cache (both are ignored by Git). A failed server run leaves files only under `prototypes/PLAT-01-smoke/runs/`, which can be deleted.
 
-If the spec cannot be met, for example because no candidate's toolchain works or the evidence cannot be obtained, record the evidence in Surprises & Discoveries. Then commit on `main` a change to `docs/roadmap.md` setting PLAT-01 to `blocked`, with the reason, using the message `roadmap: PLAT-01 blocked (<reason>)`. Stop and ask the requester.
+If the spec cannot be met, for example because no candidate's toolchain works or the evidence cannot be obtained, record the evidence in Surprises & Discoveries and add a change request to the Decision Log, headed `CR-<n> (proposed)`, with the affected spec section, the problem, the evidence, the proposed wording and the affected artifacts (`docs/verification/README.md` §2). Commit it on the node branch. Then stop and ask the requester to mark PLAT-01 `blocked` with that request as the reason; a session in a node worktree does not commit to `main`.
 
 
 ## Artifacts and Notes
@@ -290,7 +308,7 @@ The node will produce, all on branch `node/PLAT-01-platform-target`:
 
 - `docs/decisions/PLAT-01-evidence.md`: raw dated evidence (committed).
 - `docs/decisions/PLAT-01-platform-target.md`: the decision record (committed).
-- Edits to `docs/architecture.md` §2 and §7 (committed).
+- Edits to `docs/architecture.md` §2 and §11 (committed).
 - This ExecPlan, kept current (committed).
 - `prototypes/PLAT-01-smoke/`: throw-away, never committed, deleted at hand-off.
 
@@ -321,3 +339,8 @@ The prototype's files, all under `prototypes/PLAT-01-smoke/`, are the following.
 `src/main/java/plat01smoke/SmokeMod.java`: one class annotated `@Mod("plat01smoke")`. Its constructor registers a listener on `NeoForge.EVENT_BUS` for `net.neoforged.neoforge.event.server.ServerStartedEvent`, or that event's equivalent on the chosen version (record the name used). The listener logs `PLAT-01 smoke: server started` and, if `Boolean.getBoolean("plat01.smoke.autostop")` is true, calls `event.getServer().halt(false)`. If `halt` does not exist or does not exit cleanly on the chosen version, use the nearest public stop method and record it.
 
 The ModDevGradle DSL above follows its README for 2.x. If the version you use names things differently (for example `runs`, `server()` or `mods`), follow its README and record the difference.
+
+
+---
+
+Revision note (2026-12-14, planning agent): updated to match the roadmap, vision, architecture and verification policy revised on `main`, at the requester's request. Purpose, Progress, Context, Milestones 2, 3, 5 and 6, Concrete Steps, Validation, Recovery, Artifacts and the Decision Log changed; the reasons are in the Decision Log entry dated 2026-12-14. The smoke prototype design and the sandbox environment notes are unchanged.
