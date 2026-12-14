@@ -19,12 +19,15 @@ Before starting Claude, the launcher checks, from the roadmap on main, that:
 It then:
   - resolves the node's single branch node/<ID>-<slug>;
   - creates or reuses its worktree (a sparse checkout without acceptance/);
+  - for the implementer, merges main into the node branch, which the session itself
+    cannot do because main changes files its profile makes read-only;
   - commits the status transition the session begins, after every check has passed;
   - starts Claude in the right directory, with the role's permission profile, memory off,
     the model of the node's recommended tier (tiers.json) and a session name.
 
 A failed launch never leaves a transition recorded. Sessions are fresh unless --resume is given.
-The launcher never deletes, resets or moves work. --dry-run prints what would happen and changes nothing.
+The launcher never deletes, resets or moves work: it merges only into a clean worktree and
+aborts a merge that fails. --dry-run prints what would happen and changes nothing.
 Policy: docs/verification/README.md. Lifecycle: docs/roadmap.md. Usage: tools/harness/README.md.
 """
 
@@ -37,6 +40,7 @@ import os
 import re
 import shlex
 import shutil
+import subprocess
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -44,7 +48,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from harness_lib import (LEVELS, MAIN, ROADMAP_PATH, TIERS, HarnessError, Node, contract_documents,  # noqa: E402
-                         field_value, get_node, git, load_roadmap, ls_dir, main_checkout, node_branches,
+                         field_value, get_node, git, git_ok, load_roadmap, ls_dir, main_checkout, node_branches,
                          resolve, set_row, show, unmet_deps, worktree_paths, worktrees)
 
 NODE_ROLES = ("planner", "implementer", "verifier")
@@ -192,6 +196,35 @@ def require_main_checkout(repo: Path) -> None:
     if head != MAIN:
         raise HarnessError(f"The main checkout {repo} is on {head or 'a detached HEAD'}, not {MAIN}. "
                            f"Verifier and roadmap sessions commit records to {MAIN} from there; switch it back first.")
+
+
+def merge_main(repo: Path, plan: Plan, dry_run: bool) -> None:
+    """Bring main into the node branch before the implementer starts.
+
+    The session cannot do this itself: main changes task specs, verification records
+    and project settings, which the implementer's sandbox makes read-only.
+    """
+    if git_ok(repo, "merge-base", "--is-ancestor", MAIN, plan.branch):
+        return
+    if dry_run:
+        plan.notes.append(f"Would merge {MAIN} into {plan.branch}, if the worktree is clean.")
+        return
+    wt = str(plan.cwd)
+    merging = lambda: git_ok(repo, "-C", wt, "rev-parse", "--verify", "--quiet", "MERGE_HEAD")
+    # An unfinished merge can leave `status` clean, and aborting it would discard the resolution.
+    if merging() or git(repo, "-C", wt, "status", "--porcelain", "--untracked-files=no"):
+        plan.notes.append(f"Did not merge {MAIN}: {wt} has uncommitted changes or an unfinished merge. "
+                          "Commit them and start again.")
+        return
+    proc = subprocess.run(["git", "-C", wt, "merge", "--no-edit", "-m", f"{plan.node.id}: merge {MAIN}", MAIN],
+                          capture_output=True, text=True)
+    if proc.returncode != 0:
+        if merging():
+            git(repo, "-C", wt, "merge", "--abort")
+        raise HarnessError(f"Cannot merge {MAIN} into {plan.branch}; nothing was changed:\n"
+                           f"{(proc.stdout + proc.stderr).strip()}\n"
+                           f"Merge it yourself in {wt} (git merge {MAIN}), commit, and start again.")
+    plan.notes.append(f"Merged {MAIN} into {plan.branch}.")
 
 
 # ------------------------------------------------------------------- settings
@@ -475,6 +508,8 @@ def main(argv: list[str]) -> int:
             rm = load_roadmap(repo)
             return approve(repo, get_node(rm, args.target), rm, args)
         repo, plan = build_plan(args)
+        if args.dry_run and plan.role == "implementer":
+            merge_main(repo, plan, dry_run=True)
         tier, model, effort, source = choose_model(plan, args)
         settings = build_settings(repo, plan.role)
         key = f"{plan.node.id}-{plan.role}" if plan.node else "roadmap"
@@ -501,6 +536,11 @@ def main(argv: list[str]) -> int:
             raise HarnessError(f"cannot find {cmd[0]!r}; is Claude Code installed (or SPACE_AGENT_CLAUDE set)?")
         for action in plan.actions:
             git(repo, *action)
+        if plan.role == "implementer":
+            seen = len(plan.notes)
+            merge_main(repo, plan, dry_run=False)  # before recording a transition, so a conflict records nothing
+            for note in plan.notes[seen:]:
+                print(f"space-agent: {note}")
         settings_path.parent.mkdir(parents=True, exist_ok=True)
         settings_path.write_text(json.dumps(settings, indent=2) + "\n")
         if plan.role == "implementer" and not plan.transition:
