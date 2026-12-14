@@ -17,7 +17,8 @@ The work produces documents, not shipped code. The small prototype mod built alo
 ## Progress
 
 - [x] (2026-12-13) Planning: task spec drafted and committed on `node/PLAT-01-platform-target` (`f53446c`); toolchain preconditions in this sandbox checked (see Surprises & Discoveries); this ExecPlan drafted.
-- [ ] Requester approves the task spec and this ExecPlan and hands it to an implementation agent.
+- [x] (2026-12-13) Requester approved the task spec and this ExecPlan.
+- [ ] Requester hands this ExecPlan to an implementation agent.
 - [ ] Implementation start: claim commit on `main` setting PLAT-01 to `in-progress`.
 - [ ] Milestone 1: candidate inventory and shortlist.
 - [ ] Milestone 2: representative-mod and ecosystem survey.
@@ -64,6 +65,10 @@ The work produces documents, not shipped code. The small prototype mod built alo
 - Decision: roadmap edits that come out of the decision (for example, renaming PLAT-05 if the secondary candidate is not 26.1.2) are proposed in the decision record. They are applied as a separate commit on `main` that touches only `docs/roadmap.md` and adds a changelog entry, and only after the requester agrees.
   Rationale: the roadmap is shared by every agent and changes there go to `main` (roadmap "Version control"). Rule 6 of the roadmap requires a changelog entry for any change to nodes.
   Date/Author: 2026-12-13, planning agent.
+
+- Decision: the requester has accepted the Minecraft EULA for this project's development servers. The implementer may write `eula=true` into a dev server's `eula.txt` without asking again.
+  Rationale: the requester confirmed this explicitly when approving the plan. Without it the dedicated server will not start, which would block Milestone 4.
+  Date/Author: 2026-12-13, requester.
 
 
 ## Outcomes & Retrospective
@@ -152,7 +157,7 @@ Milestone 4, smoke prototype. Create `prototypes/PLAT-01-smoke/` inside the work
 2. run the dedicated server through MDG's `runServer` task with `-Dplat01.smoke.autostop=true`;
 3. confirm the marker line `PLAT-01 smoke: server started` appears, then confirm the server halts and the Gradle command exits with code 0.
 
-If the server refuses to start because the Minecraft EULA has not been accepted, stop and ask the requester. Accepting the Minecraft EULA (by writing `eula=true` into the run directory's `eula.txt`) is the requester's decision, not the agent's.
+The requester has accepted the Minecraft EULA (see the Decision Log). If the server refuses to start because `eula.txt` is missing or says `eula=false`, write `eula=true` into `prototypes/PLAT-01-smoke/runs/server/eula.txt` (or the run directory the log names), rerun, and note this in the evidence.
 
 Record in the evidence file:
 
