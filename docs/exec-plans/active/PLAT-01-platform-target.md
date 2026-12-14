@@ -27,9 +27,9 @@ The work produces documents, not shipped code. The small prototype mod built alo
 - [x] Requester starts the implementation session (the launcher records `in-progress`).
 - [x] (2026-12-14) Implementation session started; `main` records PLAT-01 as `in-progress`, so the two approval items above have happened.
 - [x] (2026-12-14) `main` (`590adfd`) merged into the node branch (`2a62d1c`; run by the requester, since the session cannot) and contract revision recorded.
-- [ ] Milestone 1: candidate inventory and shortlist.
-- [ ] Milestone 2: representative-mod and ecosystem survey.
-- [ ] Milestone 3: toolchain and resource-interface evidence per shortlisted candidate.
+- [x] (2026-12-14) Milestone 1: candidate inventory and shortlist.
+- [x] (2026-12-14) Milestone 2: representative-mod and ecosystem survey.
+- [x] (2026-12-14) Milestone 3: toolchain and resource-interface evidence per shortlisted candidate.
 - [ ] Milestone 4: smoke prototype on the provisional primary target.
 - [ ] Milestone 5: decision record written.
 - [ ] Milestone 6: `docs/architecture.md` updated; roadmap change proposed; prototype removed; hand-off for acceptance.
@@ -59,6 +59,10 @@ The work produces documents, not shipped code. The small prototype mod built alo
       fatal: cannot create directory at 'docs/verification': Operation not permitted
 
   The merge left some files half-applied and no `MERGE_HEAD`. The implementer restored them to `HEAD` (`9e3b241`), so the requester can merge from a clean tree. The task spec on this branch is already identical to the one on `main`.
+
+- Observation (2026-12-14): between 1.21.1 and 26.x, NeoForge replaced the three resource interfaces with a transactional Transfer API. 26.1.2 still ships the old ones, marked for removal; 26.3 and 26.4 do not have them.
+
+- Observation (2026-12-14): CC: Tweaked has no release-type NeoForge build on Modrinth for any game version (39 alpha, 4 beta), so no candidate can cover all five mods with release builds.
 
 
 ## Decision Log
@@ -94,6 +98,15 @@ The work produces documents, not shipped code. The small prototype mod built alo
 - Decision: PLAT-01 names a secondary port candidate as evidence only. No version is assumed for it; the earlier assumption of 26.1.2 is dropped.
   Rationale: the requester asked to follow the most up to date instruction. That is DR-001, proposal 6 (the candidate "remains useful evidence and is unchanged"), read with architecture §2 (second version deferred).
   Date/Author: 2026-12-14, planning agent, at the requester's request.
+
+
+- Decision: the provisional primary target for the smoke prototype is Minecraft 1.21.1 with NeoForge 21.1.268 and ModDevGradle 2.0.150.
+  Rationale: decision rule 1. 1.21.1 has release builds of Create, Mekanism, AE2 and Immersive Engineering and a beta of CC: Tweaked; 26.1.2, 26.3 and 26.4 have no release build of any of the five (`docs/decisions/PLAT-01-evidence.md`, section 2).
+  Date/Author: 2026-12-14, implementation agent.
+
+- Decision: 26.2 is left off the shortlist and 26.4 kept on it; CurseForge figures are not used.
+  Rationale: 26.2 has the same mod coverage as 26.3 with far fewer recent NeoForge builds; 26.4 is the newest line, which the plan requires. CurseForge refused automated requests with HTTP 403, so the projects' Maven repositories and GitHub were used as the second source instead.
+  Date/Author: 2026-12-14, implementation agent.
 
 
 ## Outcomes & Retrospective
