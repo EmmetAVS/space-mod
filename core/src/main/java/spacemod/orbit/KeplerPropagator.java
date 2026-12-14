@@ -37,6 +37,27 @@ public final class KeplerPropagator {
      * for tuning probes; never changed by the engine.
      */
     static double restartCancellation = 64.0;
+    /**
+     * Margin of the anomaly-consistency checks over their first-order rounding bounds (D32),
+     * at least 16 times the largest ratio measured on every fixture and the audit probes.
+     */
+    static final double ANOMALY_MARGIN = 1024.0;
+    /** Unit roundoff 2⁻⁵³. */
+    private static final double U = 0x1p-53;
+    /** Margin of the runtime success checks over the approved limits (D32, decision P7). */
+    static final double CHECK_FACTOR = 16.0;
+    /**
+     * When set, each call records its success-check ratios (each must be ≤ 1) in
+     * {@link #LAST_CHECKS}; for measurement probes and tests only.
+     */
+    static boolean recordChecks;
+    /** PROTOTYPE switch (to be removed): 0 Cartesian, 1 polar with dot radial speed, 2 polar with anomaly radius. */
+    static int polarMode;
+    /** PROTOTYPE probe switch (to be removed). */
+    static boolean probeSkipRadial;
+    static final ThreadLocal<double[]> LAST_CHECKS = new ThreadLocal<>();
+    /** Test hook: relative corruption applied to the final position before the checks. */
+    static double faultInjection;
 
     /** Supported operating range (task spec, P1 row I). */
     private static final double MU_MIN = 1e-2;
@@ -153,6 +174,7 @@ public final class KeplerPropagator {
         }
 
         Leg leg = solveLeg(r0v, v0v, r0, sigma0, alpha, ecc, sqrtMu, dt);
+        Leg last = leg;
         if (leg.failure != null) {
             return failure(leg.failure, leg.message, conic, init, leg.iterations, leg.bisections,
                     revolutions);
@@ -188,6 +210,7 @@ public final class KeplerPropagator {
                 Leg second = fromPeriapsis(r0v, h0, r0, hNorm, p, ecc, sigma0, alpha, sqrtMu,
                         period, dt - tp);
                 if (second != null && second.failure == null) {
+                    last = second;
                     iterations += second.iterations;
                     bisections += second.bisections;
                     lagrange = second.lagrange;
@@ -224,15 +247,89 @@ public final class KeplerPropagator {
         }
         minDistance = Math.max(minDistance, fraction * r0);
 
+        if (faultInjection != 0.0) {
+            rf = rf.scale(1.0 + faultInjection);
+            rfNorm = rf.norm();
+        }
         StateVector fin = new StateVector(rf, vf);
         Invariants finalInv = Invariants.of(fin, mu);
         double energyDrift = Math.abs(finalInv.specificEnergy() - init.specificEnergy())
                 * Math.min(r0, rfNorm) / mu;
         double hDrift = safeNorm(finalInv.angularMomentum().minus(h0)) / hNorm;
+
+        // D32 (decision P7): success postconditions, checked on the returned state. Thresholds
+        // use the returned state because no reference exists at run time. They supplement, and
+        // do not replace, validation against independent reference trajectories.
+        String failed = checkSuccess(fin, mu, r0, hNorm, energyDrift, hDrift, last, sqrtMu);
+        if (failed != null) {
+            return failure(FailureReason.NUMERICAL_FAILURE,
+                    "result failed the " + failed + " check", conic, init, iterations,
+                    bisections, revolutions);
+        }
         Diagnostics d = new Diagnostics(ALGORITHM, settings, iterations, bisections, revolutions,
                 conic, keplerResidual, lagrange, init, finalInv, energyDrift, hDrift,
                 minDistance, guaranteed);
         return new PropagationResult.Success(fin, duration, d);
+    }
+
+    /**
+     * The D32 success checks. Each ratio must be at most 1; returns the name of the first that
+     * is not, or null. The energy and angular-momentum ratios are the drifts over
+     * {@link #CHECK_FACTOR} times the approved limits (with |r_f|, |v_f| in the rounding terms).
+     * The anomaly-consistency ratios compare the returned state with the leg's solved anomaly:
+     * its radius r(χ), its radial velocity σ(χ) = r·ṙ/√μ, and the Kepler residual, each over a
+     * first-order rounding bound: the cancellation of the sums that formed it, plus the slope
+     * (dr/dχ = σ, dσ/dχ) times the uncertainty of χ, with a measured margin (Milestone 10).
+     */
+    private String checkSuccess(StateVector fin, double mu, double r0, double hNorm,
+            double energyDrift, double hDrift, Leg leg, double sqrtMu) {
+        Vector3 rf = fin.position();
+        Vector3 vf = fin.velocity();
+        double rfNorm = rf.norm();
+        double vfNorm = vf.norm();
+        if (!rf.isFinite() || !vf.isFinite() || !Double.isFinite(energyDrift)
+                || !Double.isFinite(hDrift)) {
+            return "finite state";
+        }
+        double rMin = Math.min(r0, rfNorm);
+        double energy = energyDrift
+                / (CHECK_FACTOR * (1e-10 + 1e-14 * (vfNorm * vfNorm * rMin / mu + 1.0)));
+        double momentum = hDrift / (CHECK_FACTOR * (1e-10 + 1e-14 * rfNorm * vfNorm / hNorm));
+        double cancel = 1.0 + leg.positionCancellation + leg.velocityCancellation;
+        // χ is known to within its rounding and the Kepler residual (Δt error × √μ/r).
+        double chiError = U * Math.abs(leg.chi)
+                + Math.abs(leg.keplerResidual) * sqrtMu / leg.radius;
+        double radius = Math.abs(rfNorm - leg.radius) / (ANOMALY_MARGIN
+                * (U * (leg.radius * cancel + rfNorm) + Math.abs(leg.sigma) * chiError));
+        double sigmaState = rf.dot(vf) / sqrtMu;
+        double radial = Math.abs(sigmaState - leg.sigma) / (ANOMALY_MARGIN
+                * (U * (leg.sigmaScale + cancel * rfNorm * vfNorm / sqrtMu)
+                        + leg.sigmaSlope * chiError));
+        // An exactly zero residual passes even when its bound is zero (χ = 0 after a whole
+        // number of periods is removed, D4), which would otherwise give 0/0.
+        double kepler = leg.keplerResidual == 0.0 ? 0.0
+                : Math.abs(leg.keplerResidual) / (ANOMALY_MARGIN * U * leg.keplerScale
+                + 4.0 * settings.relativeTolerance() * Math.abs(leg.chi)
+                * Math.max(leg.radius, leg.startRadius) / sqrtMu);
+        if (recordChecks) {
+            LAST_CHECKS.set(new double[] {energy, momentum, radius, radial, kepler});
+        }
+        if (!(energy <= 1.0)) {
+            return "energy conservation";
+        }
+        if (!(momentum <= 1.0)) {
+            return "angular momentum conservation";
+        }
+        if (!(radius <= 1.0)) {
+            return "radius consistency";
+        }
+        if (!(radial <= 1.0) && !probeSkipRadial) {
+            return "radial velocity consistency";
+        }
+        if (!(kepler <= 1.0)) {
+            return "Kepler residual";
+        }
+        return null;
     }
 
     /**
@@ -407,6 +504,41 @@ public final class KeplerPropagator {
                     Math.fma(fdot, r0v.y(), gdot * v0v.y()),
                     Math.fma(fdot, r0v.z(), gdot * v0v.z()));
         }
+        if (polarMode != 0) {
+            Vector3 hv = r0v.cross(v0v);
+            double hN = hv.norm();
+            Vector3 rHat = r0v.scale(1.0 / r0);
+            Vector3 hHat = hv.scale(1.0 / hN);
+            Vector3 sHat = hHat.cross(rHat);
+            double vr0 = rHat.dot(v0v);
+            double vs0 = hN / r0;
+            double pr = Math.abs(fm1) < INCREMENT_FORM_LIMIT ? r0 + Math.fma(fm1, r0, g * vr0)
+                    : Math.fma(1.0 + fm1, r0, g * vr0);
+            double ps = g * vs0;
+            double qr = Math.abs(gm1) < INCREMENT_FORM_LIMIT ? vr0 + Math.fma(fdot, r0, gm1 * vr0)
+                    : Math.fma(fdot, r0, (1.0 + gm1) * vr0);
+            double qs = (1.0 + gm1) * vs0;
+            double rl = Math.hypot(pr, ps);
+            double c = pr / rl;
+            double sn = ps / rl;
+            double rm;
+            double rdot;
+            if (polarMode == 1) {
+                rm = rl;
+                rdot = Math.fma(c, qr, sn * qs);
+            } else {
+                rm = r;
+                rdot = (sigma0 * kep.u0 + (1.0 - alpha * r0) * kep.u1) * sqrtMu / r;
+            }
+            double vt = hN / rm;
+            Vector3 rfHat = new Vector3(Math.fma(c, rHat.x(), sn * sHat.x()),
+                    Math.fma(c, rHat.y(), sn * sHat.y()), Math.fma(c, rHat.z(), sn * sHat.z()));
+            Vector3 sfHat = new Vector3(Math.fma(-sn, rHat.x(), c * sHat.x()),
+                    Math.fma(-sn, rHat.y(), c * sHat.y()), Math.fma(-sn, rHat.z(), c * sHat.z()));
+            out.position = rfHat.scale(rm);
+            out.velocity = new Vector3(Math.fma(rdot, rfHat.x(), vt * sfHat.x()),
+                    Math.fma(rdot, rfHat.y(), vt * sfHat.y()), Math.fma(rdot, rfHat.z(), vt * sfHat.z()));
+        }
         double v0n = v0v.norm();
         out.positionCancellation = (Math.abs(1.0 + fm1) * r0 + Math.abs(g) * v0n)
                 / out.position.norm();
@@ -416,6 +548,18 @@ public final class KeplerPropagator {
         double gf = fdot * g;
         out.lagrange = Math.abs(fg - gf - 1.0);
         out.keplerResidual = kep.f / sqrtMu;
+        out.chi = kep.chi;
+        out.radius = r;
+        out.startRadius = r0;
+        double sTerm = sigma0 * kep.u0;
+        double aTerm = (1.0 - alpha * r0) * kep.u1;
+        out.sigma = sTerm + aTerm;
+        // U0 = 1 − αU2 carries an absolute error of about u·|αU2|.
+        out.sigmaScale = Math.abs(sTerm) + Math.abs(aTerm)
+                + Math.abs(sigma0 * alpha * kep.u2);
+        out.sigmaSlope = Math.abs(Math.fma(1.0 - alpha * r0, kep.u0, -alpha * sigma0 * kep.u1));
+        out.keplerScale = (Math.abs(r0 * kep.u1) + Math.abs(sigma0 * kep.u2) + Math.abs(kep.u3)
+                + Math.abs(sqrtMu * dt)) / sqrtMu;
         if (!out.position.isFinite() || !out.velocity.isFinite()
                 || !(out.lagrange <= LAGRANGE_GUARD * Math.max(Math.abs(fg), Math.abs(gf)))) {
             return out.fail(FailureReason.NUMERICAL_FAILURE,
@@ -432,6 +576,19 @@ public final class KeplerPropagator {
         int bisections;
         double lagrange;
         double keplerResidual;
+        /** Solved universal anomaly χ of this leg. */
+        double chi;
+        /** r(χ) = r₀U0 + σ₀U1 + U2 from the anomaly. */
+        double radius;
+        /** |r₀| of this leg's start. */
+        double startRadius;
+        /** σ(χ) = σ₀U0 + (1 − αr₀)U1 from the anomaly, and the magnitude of its terms. */
+        double sigma;
+        double sigmaScale;
+        /** |dσ/dχ| = |(1 − αr₀)U0 − ασ₀U1|. */
+        double sigmaSlope;
+        /** |r₀U1| + |σ₀U2| + |U3| + √μ|Δt|: the magnitude of the Kepler equation's terms (√μ·s). */
+        double keplerScale;
         /** (|f|·|r₀| + |g|·|v₀|)/|r|: how much the position's Lagrange sum cancels (D31). */
         double positionCancellation;
         /** (|ḟ|·|r₀| + |ġ|·|v₀|)/|v|: likewise for the velocity. */
@@ -684,6 +841,8 @@ public final class KeplerPropagator {
         private double sa;
         private double sigmaSa;
         private double h0;
+        /** The χ of the latest evaluation (or nudge). */
+        double chi;
         double u0;
         double u1;
         double u2;
@@ -715,6 +874,7 @@ public final class KeplerPropagator {
         }
 
         void evaluate(double chi) {
+            this.chi = chi;
             double chi2 = chi * chi;
             double chi2Err = Math.fma(chi, chi, -chi2);
             double z = alpha * chi2;
@@ -753,6 +913,7 @@ public final class KeplerPropagator {
          * universal functions; the neglected terms are O(d²).
          */
         void nudge(double d) {
+            chi += d;
             double n0 = u0 - alpha * u1 * d;
             double n1 = u1 + u0 * d;
             double n2 = u2 + u1 * d;
