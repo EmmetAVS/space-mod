@@ -32,7 +32,8 @@ The work produces documents, not shipped code. The small prototype mod built alo
 - [x] (2026-12-14) Milestone 3: toolchain and resource-interface evidence per shortlisted candidate.
 - [x] (2026-12-14) Milestone 4: smoke prototype on the provisional primary target.
 - [x] (2026-12-14) Milestone 5: decision record written.
-- [ ] Milestone 6: `docs/architecture.md` updated; roadmap change proposed; prototype removed; hand-off for acceptance.
+- [x] (2026-12-14) Milestone 6: `docs/architecture.md` updated; no roadmap change needed; prototype removed; `main` merged; handed to the requester.
+- [ ] Requester records the acceptance-stage consistency check, reviews and accepts.
 
 
 ## Surprises & Discoveries
@@ -126,7 +127,15 @@ The work produces documents, not shipped code. The small prototype mod built alo
 
 ## Outcomes & Retrospective
 
-Not started.
+Implementation finished on 2026-12-14. Minecraft 1.21.1 / NeoForge is confirmed as the primary target and 26.3 is named as the secondary port candidate (`docs/decisions/PLAT-01-platform-target.md`). `docs/architecture.md` §2 and §11 match.
+
+Checks on `73cf66b` (with `main` at `21eceda` merged): `./gradlew :core:test` passed (the core has only a smoke test); `git diff main...HEAD -- docs/roadmap.md` is empty; the architecture diff touches only the four §2 rows and the §11 line; `check-invariants PLAT-01 --stage acceptance` passed M0 to M2 and the open-item part of M5, and failed one item, "Final consistency check is recorded", because `docs/verification/PLAT-01/consistency.md` does not exist on `main`. The implementer cannot write it. M4 and S1 to S3 are review items for the requester.
+
+Not covered: no representative mod was run; CurseForge could not be read; the smoke test was not run on an unrestricted machine or on 26.3.
+
+Model tier: standard (Sonnet 5.5). Requester interventions on this node: one manual merge of `main`, which the session's permissions block, and one stopped command that was resumed. The requester also had the launcher fixed (`21eceda`), outside this node.
+
+Lesson: most of the smoke test's effort went into the sandbox (proxy authentication for Java tools, the temporary directory), which PLAT-02 will meet again as soon as it builds a mod.
 
 
 ## Context and Orientation
