@@ -310,7 +310,7 @@ def main(argv: list[str]) -> int:
         if args.dry_run:
             print("space-agent: dry run; nothing was changed.")
             for action in plan.actions:
-                print("  would run: " + shlex.join(["git", "-C", str(repo), *action]))
+                print("  would run: " + shlex.join(["git", *(action if action[0] == "-C" else ["-C", str(repo), *action])]))
             print(f"  would write {settings_path}:\n" + json.dumps(settings, indent=2))
             print(f"  would start in {plan.cwd}:\n  " + " ".join(f"{k}={shlex.quote(v)}" for k, v in env.items())
                   + " " + shlex.join(cmd))
