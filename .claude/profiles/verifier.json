@@ -1,0 +1,25 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./docs/execplans/**)",
+      "Edit(./docs/execplans/**)",
+      "Edit(./docs/tasks/**)",
+      "Edit(./docs/architecture.md)",
+      "Edit(./docs/vision.md)",
+      "Edit(./docs/roadmap.md)",
+      "Read(./docs/exec-plans/**)",
+      "Edit(./docs/exec-plans/**)",
+      "Read(/${REPO}/**/docs/exec-plans/**)",
+      "Read(/${REPO}/**/core/src/test/**)",
+      "Read(/${REPO}/**/tools/reference/**)",
+      "Edit(./core/**)"
+    ]
+  },
+  "sandbox": {
+    "filesystem": {
+      "allowWrite": [
+        "${HELDOUT}"
+      ]
+    }
+  }
+}

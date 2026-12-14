@@ -120,13 +120,14 @@ report the exact failing command and error.
 
 ### Worktrees and sessions
 
-- Create a node's worktree once, from local `main`, after its claim
-  commit: either with Claude Code's worktree support (then rename its
-  branch to `node/<ID>-<slug>`) or with
-  `git worktree add .claude/worktrees/<ID>-<slug> -b node/<ID>-<slug> main`.
-- Every later session for that node enters the existing worktree
-  instead of creating a new one. The planning and implementation agents
-  work in it in turn, each in its own session, never two at once.
+- Start every role session with `tools/harness/space-agent <ID>
+  planner|implementer|verifier` or `space-agent roadmap`
+  (`tools/harness/README.md`). It checks the node's status and
+  dependencies, creates or reuses the node's worktree, applies the
+  role's permissions and starts Claude in the right directory. Do not
+  create node worktrees or role sessions by hand.
+- The planning and implementation agents work in the node's worktree in
+  turn, each in its own session, never two at once.
 - Make roadmap status commits from the main checkout, not from inside a
   node worktree. A session isolated in a worktree cannot commit to
   `main`; leave the worktree (keeping it) or use a separate session.
@@ -155,7 +156,9 @@ differ.
 - Verification agents work from the current contract only, never open
   the node worktree, ExecPlan or development tests, freeze the suite
   before evaluating, and commit reports without waiting for approval.
-- Run the consistency checks before handoff and before acceptance.
+- Run `tools/harness/check-invariants <ID> --stage handoff|acceptance`
+  before handoff and before acceptance; its REVIEW items still need a
+  semantic review.
 - Only the requester approves requirement changes, changes to a frozen
   suite and final acceptance. Skipped, missing or incomplete
   verification is never a pass.

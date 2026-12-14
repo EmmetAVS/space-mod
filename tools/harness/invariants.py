@@ -1,0 +1,299 @@
+"""Check the mechanically verifiable invariants of docs/verification/README.md §3.
+
+    check-invariants roadmap
+    check-invariants NODE-ID --stage handoff|acceptance [--branch BRANCH]
+
+Reads only git revisions (main and the node branch), never a working tree,
+so the result is tied to commits and safe to run from any worktree, a hook
+or CI. Exit status: 0 all checks pass, 1 a check failed, 2 usage or
+environment error. Passing does not cover the semantic checks (S1-S3),
+which this tool lists for review but never marks as passed.
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from harness_lib import (MAIN, ROADMAP_PATH, STATUSES, HarnessError, contract_documents,  # noqa: E402
+                         field_value, get_node, git, git_ok, load_roadmap, ls_dir, main_checkout,
+                         node_branches, resolve, show)
+
+POLICY = "docs/verification/README.md"
+
+
+@dataclass
+class Result:
+    status: str  # PASS, FAIL, N/A, REVIEW
+    check: str
+    title: str
+    detail: str = ""
+    fix: str = ""
+
+
+def report(results: list[Result]) -> int:
+    for r in results:
+        print(f"{r.status:<6} {r.check:<4} {r.title}")
+        for label, text in (("", r.detail), ("Fix: ", r.fix)):
+            for i, line in enumerate(text.splitlines()):
+                print(f"{'':12}{label if i == 0 else ' ' * len(label)}{line}")
+    failed = [r for r in results if r.status == "FAIL"]
+    print(f"\n{len(failed)} failed, {sum(r.status == 'PASS' for r in results)} passed, "
+          f"{sum(r.status == 'REVIEW' for r in results)} need review, "
+          f"{sum(r.status == 'N/A' for r in results)} not applicable.")
+    if any(r.status == "REVIEW" for r in results):
+        print("Mechanical checks only: REVIEW items are not verified by this tool "
+              f"({POLICY} §3).")
+    return 1 if failed else 0
+
+
+# ----------------------------------------------------------------------- roadmap
+
+def check_roadmap(repo: Path) -> list[Result]:
+    rm = load_roadmap(repo)
+    nodes, out = rm.nodes, []
+
+    def rule(check: str, title: str, problems: list[str], fix: str) -> None:
+        out.append(Result("FAIL", check, title, "\n".join(problems), fix) if problems
+                   else Result("PASS", check, title))
+
+    rule("R1", "Every dependency names an existing node",
+         [f"{n.id} depends on unknown {d}" for n in nodes.values() for d in n.deps if d not in nodes],
+         "Correct the ID in the 'Depends on' column, or add the missing node row and graph node.")
+    table_edges = {(d, n.id) for n in nodes.values() for d in n.deps}
+    rule("R2", "Node tables and Mermaid graph have the same nodes and edges",
+         [f"node only in table: {x}" for x in sorted(set(nodes) - rm.graph_nodes)]
+         + [f"node only in graph: {x}" for x in sorted(rm.graph_nodes - set(nodes))]
+         + [f"edge only in table: {a} --> {b}" for a, b in sorted(table_edges - rm.graph_edges)]
+         + [f"edge only in graph: {a} --> {b}" for a, b in sorted(rm.graph_edges - table_edges)],
+         "The tables are canonical: add or remove the matching 'A_1 --> B_2' line or node in the graph.")
+    cycle = find_cycle({k: [d for d in v.deps if d in nodes] for k, v in nodes.items()})
+    rule("R3", "Dependency graph is acyclic", [" -> ".join(cycle)] if cycle else [],
+         "Remove or reverse one edge in the cycle; split the node if both directions seem needed.")
+    rule("R4", "Every status is a known status",
+         [f"{n.id}: '{n.status}'" for n in nodes.values() if n.status not in STATUSES],
+         f"Use one of: {', '.join(STATUSES)} (add a reason after 'blocked').")
+    rule("R5", "Started nodes have all dependencies done",
+         [f"{n.id} is {n.status} but depends on {d} ({nodes[d].status})"
+          for n in nodes.values() if n.status not in ("not-started",)
+          for d in n.deps if d in nodes and nodes[d].status != "done"],
+         "Set the node back to not-started (or blocked with the reason) until its dependencies are done.")
+
+    def ancestors(nid: str, seen: set[str] | None = None) -> set[str]:
+        seen = set() if seen is None else seen
+        for d in nodes[nid].deps:
+            if d in nodes and d not in seen:
+                seen.add(d)
+                ancestors(d, seen)
+        return seen
+
+    coarse = {k for k, v in nodes.items() if v.coarse}
+    rule("R6", "Coarse nodes are gated by a roadmap-detailing node and marked in the graph",
+         [f"{k} is coarse but no RMAP node precedes it" for k in sorted(coarse)
+          if not any(a.startswith("RMAP-") for a in ancestors(k))]
+         + [f"coarse flag differs between table and graph: {k}" for k in sorted(coarse ^ rm.coarse_class)]
+         + [f"{k} is coarse but {nodes[k].status}" for k in sorted(coarse) if nodes[k].status != "not-started"],
+         "Add the phase's RMAP node as a dependency, keep the 'class ... coarse' line in sync, "
+         "and detail the node (its RMAP node) before starting it.")
+    return out
+
+
+def find_cycle(graph: dict[str, list[str]]) -> list[str]:
+    state: dict[str, int] = {}
+    stack: list[str] = []
+
+    def visit(n: str) -> list[str]:
+        state[n] = 1
+        stack.append(n)
+        for d in graph.get(n, []):
+            if state.get(d) == 1:
+                return stack[stack.index(d):] + [d]
+            if d not in state and (c := visit(d)):
+                return c
+        state[n] = 2
+        stack.pop()
+        return []
+
+    for n in graph:
+        if n not in state and (c := visit(n)):
+            return c
+    return []
+
+
+# -------------------------------------------------------------------------- node
+
+def check_node(repo: Path, node_id: str, stage: str, branch: str | None) -> list[Result]:
+    node = get_node(load_roadmap(repo), node_id)
+    if branch is None:
+        found = node_branches(repo, node_id)
+        if len(found) != 1:
+            raise HarnessError(
+                f"{node_id}: expected exactly one branch node/{node_id}-<slug>, found "
+                f"{', '.join(found) or 'none'}. Pass --branch to choose one.")
+        branch = found[0]
+    head = resolve(repo, branch)
+    if head is None:
+        raise HarnessError(f"Branch {branch} does not exist.")
+    out: list[Result] = []
+
+    # M0: the approved spec is on main and states its verification level.
+    spec_path = node.artifact("tasks/")
+    spec = show(repo, MAIN, spec_path) if spec_path else None
+    level = (field_value(spec, "Verification level") or "").upper()[:2]
+    if spec is None:
+        out.append(Result("FAIL", "M0", "Approved task spec is on main",
+                          f"No task spec for {node_id} on {MAIN} "
+                          f"({'no tasks/ link in the roadmap Artifacts column' if not spec_path else spec_path + ' missing'}).",
+                          "The requester commits the approved spec to main and links it in the node's Artifacts column."))
+        return out
+    if level not in ("V0", "V1", "V2"):
+        out.append(Result("FAIL", "M0", "Task spec states its verification level",
+                          f"{spec_path} has no 'Verification level: V0|V1|V2' line.",
+                          f"The requester adds the level to the spec on {MAIN} ({POLICY} §5)."))
+    else:
+        out.append(Result("PASS", "M0", f"Approved task spec is on main ({spec_path}, level {level})"))
+
+    paths = [spec_path, *contract_documents(spec)]
+    current = git(repo, "log", "-1", "--format=%H", MAIN, "--", *paths)
+
+    # M1: the branch has not edited the contract.
+    changed = git(repo, "diff", "--name-only", f"{MAIN}...{branch}", "--", *paths)
+    out.append(Result("FAIL", "M1", "Node branch has not edited the spec or contract documents",
+                      f"{branch} changes: {', '.join(changed.splitlines())}",
+                      f"Undo these edits on {branch} (e.g. git checkout {MAIN} -- <path>; commit). "
+                      "If the requirement must change, record a change request instead "
+                      f"({POLICY} §2).")
+               if changed else Result("PASS", "M1", "Node branch has not edited the spec or contract documents"))
+
+    # M2: the ExecPlan names the current contract revision.
+    plan_path = node.artifact("exec-plans/")
+    plan = None
+    if plan_path:
+        plan = show(repo, branch, plan_path) or show(repo, branch, plan_path.replace("/active/", "/completed/"))
+    if plan is None:
+        out.append(Result("FAIL", "M2", "ExecPlan names the current contract revision",
+                          f"No ExecPlan found on {branch} (roadmap link: {plan_path or 'none'}).",
+                          "Link the ExecPlan in the node's Artifacts column and commit it on the node branch."))
+    else:
+        recorded = field_value(plan, "Contract revision")
+        full = resolve(repo, recorded.split()[0]) if recorded else None
+        if full == current:
+            out.append(Result("PASS", "M2", f"ExecPlan names the current contract revision ({current[:12]})"))
+        else:
+            since = git(repo, "log", "--oneline", f"{full}..{current}", "--", *paths) if full else ""
+            out.append(Result(
+                "FAIL", "M2", "ExecPlan names the current contract revision",
+                (f"ExecPlan records {recorded!r}" if recorded else "ExecPlan has no 'Contract revision:' line")
+                + f"; current is {current}." + (f"\nContract changes not yet propagated:\n{since}" if since else ""),
+                "Implementation (or planning) agent: restate the approved changes in the ExecPlan, set "
+                f"'Contract revision: {current}' and commit on {branch}."))
+
+    if stage == "handoff":
+        out.append(Result("REVIEW", "S1", "ExecPlan restates the spec faithfully; no Decision Log entry "
+                          "changes observable behaviour without a change request"))
+        return out
+
+    # M3/M4: suite freeze record and final report are current and cover the head.
+    rec_dir = f"docs/verification/{node_id}"
+    if level == "V0":
+        out.append(Result("N/A", "M3", "Suite and final report name the current contract revision (V0: no suite)"))
+        out.append(Result("REVIEW", "M4", f"V0: development tests pass on {branch} at {head[:12]} with {MAIN} merged",
+                          "Run the development tests on that revision and record the result."))
+    else:
+        suite = show(repo, MAIN, f"{rec_dir}/suite.md")
+        reports = sorted((n for n in ls_dir(repo, MAIN, rec_dir) if re.fullmatch(r"R\d+\.md", n)),
+                         key=lambda n: int(n[1:-3]))
+        final = next((n for n in reversed(reports)
+                      if (field_value(show(repo, MAIN, f"{rec_dir}/{n}"), "Final evaluation") or "").lower()
+                      .startswith("yes")), None)
+        final_text = show(repo, MAIN, f"{rec_dir}/{final}") if final else None
+
+        stale = []
+        for label, text in (("suite.md", suite), (final or "final report", final_text)):
+            rev = field_value(text, "Contract revision")
+            if text is None:
+                stale.append(f"{label}: missing on {MAIN}")
+            elif not rev or resolve(repo, rev.split()[0]) != current:
+                stale.append(f"{label}: contract revision {rev!r}, current {current[:12]}")
+        out.append(Result("FAIL", "M3", "Suite and final report name the current contract revision",
+                          "\n".join(stale),
+                          "Verification agent: re-freeze the suite against the current contract "
+                          "(new tag and suite.md) and run a new final evaluation.")
+                   if stale else Result("PASS", "M3", "Suite and final report name the current contract revision"))
+
+        problems = []
+        if final_text is None:
+            problems.append(f"No report with 'Final evaluation: yes' in {rec_dir}/ on {MAIN}.")
+        else:
+            verdict = (field_value(final_text, "Verdict") or "").lower()
+            cand = field_value(final_text, "Candidate")
+            cand_full = resolve(repo, cand.split()[0]) if cand else None
+            if verdict != "pass":
+                problems.append(f"{final}: verdict {verdict or 'missing'!r}; only 'pass' counts.")
+            if cand_full != head:
+                problems.append(f"{final}: candidate {cand!r} is not the head of {branch} ({head[:12]}).")
+            # Records are committed to main after the evaluation, so main may be ahead of the
+            # candidate, but only by documentation (records, roadmap status, other specs; contract
+            # changes are caught by M3). Anything else is untested with the candidate.
+            if cand_full:
+                untested = sorted({p for p in git(repo, "log", "--format=", "--name-only",
+                                                  f"{cand_full}..{MAIN}").splitlines()
+                                   if p and not p.startswith("docs/")})
+                if untested:
+                    problems.append(f"{MAIN} has changes the candidate does not contain: "
+                                    + ", ".join(untested[:8]) + (" ..." if len(untested) > 8 else ""))
+        out.append(Result("FAIL", "M4", "Final report passes and covers the revision to be merged",
+                          "\n".join(problems),
+                          f"Merge {MAIN} into {branch}, commit '<ID>: candidate C<n>', and have the "
+                          "verification agent run a final evaluation of that exact commit.")
+                   if problems else Result("PASS", "M4", f"Final report {final} passes for {head[:12]}"))
+
+    # M5: nothing still open.
+    open_items = [f"ExecPlan: {m}" for m in re.findall(r"CR-\d+ \(proposed\)", plan or "")]
+    consistency = show(repo, MAIN, f"{rec_dir}/consistency.md")
+    open_items += ["consistency.md: " + line.strip() for line in (consistency or "").splitlines()
+                   if re.search(r"\bstatus:?\**\s*`?open\b", line, re.I)]
+    out.append(Result("FAIL", "M5", "No change request or consistency finding is open", "\n".join(open_items),
+                      "The requester decides each change request; close each finding by fixing the wrong "
+                      f"artifact or by an approved change request ({POLICY} §2-3).")
+               if open_items else Result("PASS", "M5", "No change request or consistency finding is open"))
+    if consistency is None:
+        out.append(Result("FAIL", "M5", "Final consistency check is recorded",
+                          f"{rec_dir}/consistency.md is missing on {MAIN}.",
+                          f"Record the acceptance-stage consistency check ({POLICY} §3)."))
+
+    out += [Result("REVIEW", "S1", "ExecPlan restates the spec faithfully; no Decision Log entry changes "
+                   "observable behaviour without a change request"),
+            Result("REVIEW", "S2", "Implementer documentation conforms to the contract"),
+            Result("REVIEW", "S3", "The suite tests the contract, all of it and only it")]
+    return out
+
+
+def main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(prog="check-invariants", description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("target", help="'roadmap' or a node ID such as CORE-01")
+    ap.add_argument("--stage", choices=("handoff", "acceptance"), help="required for a node")
+    ap.add_argument("--branch", help="node branch (default: the single node/<ID>-* branch)")
+    ap.add_argument("--repo", default=".", help="any path inside the repository")
+    args = ap.parse_args(argv)
+    try:
+        repo = main_checkout(Path(args.repo).resolve())
+        if args.target == "roadmap":
+            print(f"Roadmap invariants ({ROADMAP_PATH} on {MAIN})", flush=True)
+            return report(check_roadmap(repo))
+        if not args.stage:
+            raise HarnessError("Pass --stage handoff or --stage acceptance for a node.")
+        print(f"{args.target} invariants, {args.stage} stage", flush=True)
+        return report(check_node(repo, args.target, args.stage, args.branch))
+    except HarnessError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

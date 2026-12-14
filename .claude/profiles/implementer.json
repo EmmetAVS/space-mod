@@ -1,0 +1,14 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./acceptance/**)",
+      "Edit(./acceptance/**)",
+      "Read(/${REPO}/acceptance/**)",
+      "Edit(/${REPO}/acceptance/**)",
+      "Edit(./docs/verification/**)",
+      "Edit(./docs/tasks/**)",
+      "Read(/${HELDOUT}/**)",
+      "Edit(/${HELDOUT}/**)"
+    ]
+  }
+}

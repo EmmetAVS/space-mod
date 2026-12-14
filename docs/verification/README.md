@@ -21,7 +21,8 @@ In short:
 | Contract revision | The latest `main` commit that touches the task spec or a listed contract document: `git log -1 --format=%H main -- <spec> <contract documents>`. Every ExecPlan, freeze record and report names the contract revision it is based on. |
 | Internal design decision | Any decision that leaves the contract satisfied: algorithms, structure, internal tolerances, test strategy. |
 | Change request (CR) | A proposed change to the contract, with evidence (§2). |
-| Acceptance suite | Acceptance test sources, undisclosed inputs, reference data and trusted verification tooling. |
+| Acceptance suite | Acceptance test sources, reference data and trusted verification tooling, committed under `acceptance/` and frozen by tag `acceptance/<ID>/v<n>`. |
+| Held-out set | Additional undisclosed cases for V2 nodes, kept outside the repository as immutable, content-addressed snapshots (`tools/harness/heldout`). |
 | Disclosed or held-out case | A case is disclosed once its inputs and expected outputs appear in a report. A held-out case has never been disclosed and runs only at final evaluation (level V2). |
 | Candidate | One commit on the node branch submitted for verification, identified by its full SHA. |
 | Development tests | Tests the implementation agent writes, including regression tests for disclosed defects. They are not acceptance evidence. |
@@ -53,17 +54,18 @@ In short:
 
 Inconsistencies among the spec, the ExecPlan, documentation, the suite and the implementation are recorded in `docs/verification/<ID>/consistency.md` on `main`. Each entry gives the date, the stage, the revisions checked, each finding with its status (`open`, `closed`, or `CR-<n>`), and how it was closed. A finding is closed by fixing the wrong artifact; if the spec itself is wrong, by an approved CR.
 
-Checks are required at two points:
+`tools/harness/check-invariants <ID> --stage handoff|acceptance` runs the M-checks from git revisions alone and lists the S-checks for review; it never reports an S-check as passed. Checks are required at two points:
 
-- **Before implementation handoff**, as part of the requester's approval (roadmap step 2). Checks M1, M2 and S1.
+- **Before implementation handoff**, as part of the requester's approval (roadmap step 2). Checks M0, M1, M2 and S1.
 - **Before final acceptance** (roadmap step 6). All checks below. Acceptance requires every finding to be closed.
 
 | Check | Kind | How |
 | --- | --- | --- |
+| M0. The approved spec is on `main` and states its verification level | Mechanical | The roadmap's Artifacts link resolves on `main`; the spec has a `Verification level:` line. |
 | M1. The node branch has not edited the spec or contract documents | Mechanical | `git diff main...<branch> -- <spec> <contract documents>` is empty. |
 | M2. The ExecPlan names the current contract revision | Mechanical | The revision recorded in the ExecPlan equals the `git log -1` value (§1). |
 | M3. The frozen suite and the final report name the current contract revision | Mechanical | Compare `suite.md` and the report with the `git log -1` value. |
-| M4. The final report covers the revision to be merged | Mechanical | The report's candidate SHA equals the branch head, and `git merge-base --is-ancestor main <candidate>` succeeds. |
+| M4. The final report covers the revision to be merged | Mechanical | The latest final report says `pass`, its candidate equals the branch head, and every commit on `main` that the candidate lacks touches only `docs/` (records, roadmap status). |
 | M5. No change request is still open | Mechanical | No `CR-<n> (proposed)` in the Decision Log, and no `open` entry in `consistency.md`. |
 | S1. The ExecPlan's restatement of the requirements matches the spec, and no Decision Log entry changes externally observable behaviour without a CR | Semantic | Reviewed by the requester, or by a review agent that writes findings only. |
 | S2. Implementer documentation (e.g. API docs) conforms to the contract | Semantic | Same as S1. |
@@ -78,8 +80,8 @@ These are three separate properties, enforced by different means. A git worktree
 | Property | Meaning | How it is achieved | Strength |
 | --- | --- | --- | --- |
 | Independent authorship | The suite is designed only from the contract, without access to implementation internals, development tests or the ExecPlan. | The verification agent never opens the node worktree or branch, reads only the contract and the public documentation it lists, and is launched with the verifier profile (§8). | Procedural, backed by permission rules. Cannot be proven afterwards, so the freeze record states what the author read. |
-| Test integrity | The evaluated suite is exactly the frozen version, and only the verification side can change it. | The suite is versioned in its own repository and tagged before the first evaluation. Every run checks `MANIFEST.sha256` and records the suite revision. The verification agent runs it from its own checkout against the candidate SHA, never from the implementer's working tree. | Strong: checkable afterwards from hashes and revisions. |
-| Test confidentiality | Planning and implementation agents cannot see suite sources, undisclosed inputs or held-out cases. | The suite is never committed to this repository, because linked worktrees share all refs and objects and anything committed on any branch is readable with `git show` from every worktree. Planner and implementer profiles deny reads of the suite's absolute path. | Weak: all agents run as the same OS user, profiles must be used, and permission and sandbox rules are not a security boundary. Best effort only. |
+| Test integrity | The evaluated suite is exactly the frozen version, and only the verification side can change it. | The suite is committed to `main` and frozen by tag before the first evaluation. Held-out snapshots are content-addressed and read-only. Every run checks `MANIFEST.sha256` (and, at V2, `heldout verify`) and records the revisions. The verification agent runs the suite in its own evaluation worktree against the candidate SHA, never in the implementer's worktree. | Strong: checkable afterwards from tags, hashes and revisions. |
+| Test confidentiality | Planning and implementation agents do not see suite sources or held-out cases. | Node worktrees are sparse checkouts without `acceptance/`, so the suite is never on disk where they work, and their profiles deny reading it and the held-out store. Held-out cases are never committed. | Best effort. The suite is in the shared git object store, readable with `git show` from any worktree; all agents run as the same OS user; permission and sandbox rules are not a security boundary. It prevents accidental exposure, not a determined agent. |
 
 ## 5. Verification levels
 
@@ -99,14 +101,14 @@ This expands steps 3 to 6 of the [roadmap workflow](../roadmap.md#workflow-per-n
 
 1. **Contract approved.** The requester commits the approved spec to `main`, after the handoff consistency check (§3). No test design starts before this commit. The verification agent sends questions about the contract to the requester, never to the implementer, and never resolves them by reading the implementation.
 2. **Suite design and validation.** The verification agent designs the suite from the current contract revision. Expected values come from independent references. It tests only behaviour the contract states. It validates the suite against known-good and known-bad implementations, such as mutants. This may run while implementation proceeds.
-3. **Freeze.** Before the first evaluation, the verification agent tags the suite `<ID>/v<n>` in the suite repository and commits `docs/verification/<ID>/suite.md` to `main`. The freeze record gives:
-   - the suite tag, commit and manifest hash;
+3. **Freeze.** Before the first evaluation, the verification agent commits the suite under `acceptance/` on `main`, tags that commit `acceptance/<ID>/v<n>`, and commits `docs/verification/<ID>/suite.md`. At V2 it also creates a held-out snapshot with `tools/harness/heldout snapshot <ID> <dir>`. The freeze record gives:
+   - the suite tag, commit and manifest hash, and at V2 the held-out snapshot ID and manifest hash;
    - the contract revision;
    - a coverage table mapping spec sections to case groups;
    - the counts of disclosed-eligible and held-out cases;
    - what the suite's author read.
 4. **Candidate.** The implementation agent runs its development tests, then commits `<ID>: candidate C<n>` on the node branch. An empty commit is fine. Its body lists the reports addressed, the contract revision and the development test result.
-5. **Evaluation.** The verification agent finds candidates with `git log --grep='^<ID>: candidate' node/<ID>-<slug>`, reading only commit messages. It checks out the candidate SHA in its own detached worktree, verifies the frozen suite's manifest, runs it, and commits report `docs/verification/<ID>/R<nnn>.md` to `main` (§7), without waiting for approval. If the suite's contract revision is not current, it reports `incomplete` and freezes a new version first.
+5. **Evaluation.** The verification agent finds candidates with `git log --grep='^<ID>: candidate' node/<ID>-<slug>`, reading only commit messages. In its evaluation worktree `.claude/worktrees/verify-<ID>` (created by the launcher) it runs `git checkout --detach <candidate>` and `git restore --source=acceptance/<ID>/v<n> -- acceptance`, verifies the manifest (and at V2 the snapshot), runs the suite, and commits report `docs/verification/<ID>/R<nnn>.md` to `main` (§7), without waiting for approval. If the suite's contract revision is not current, it reports `incomplete` and freezes a new version first.
 6. **Correction.** The implementation agent reads new records from any worktree with `git log main -- docs/verification/<ID>/` and `git show main:<path>`. It fixes the underlying cause, not the individual input, adds a development regression test for each disclosed failure, and submits the next candidate. Steps 4 to 6 repeat without the requester. A failure the implementer believes contradicts the contract becomes a CR (§2).
 7. **Final evaluation.** The verification agent runs it once the latest candidate passes the disclosed suite, contains current `main`, and is the revision proposed for merging. At V2 it includes the held-out set. A failing held-out case is disclosed in the report and stops being held out.
 8. **Acceptance.** The requester accepts on the final report for the exact candidate SHA and a closed final consistency check (§3). Any later commit, including a merge of `main`, needs a new final evaluation.
@@ -128,6 +130,16 @@ Reports live at `docs/verification/<ID>/R<nnn>.md` on `main`, numbered in order,
   - self-contained reproduction instructions against the public API that do not depend on suite sources.
 - **Disclosure:** the case IDs this report discloses.
 
+The tools read these `Name: value` lines, so write them exactly:
+
+| File | Lines |
+| --- | --- |
+| Task spec | `Verification level: V0\|V1\|V2`; a `## Contract documents` list of backticked paths (may be empty) |
+| ExecPlan | `Contract revision: <sha>`; change requests as `CR-<n> (proposed)` until decided |
+| `suite.md` | `Suite revision: acceptance/<ID>/v<n>`; `Contract revision: <sha>` |
+| `R<nnn>.md` | `Verdict:`; `Final evaluation: yes\|no`; `Candidate: <sha>`; `Contract revision: <sha>` |
+| `consistency.md` | `Status: open` or `Status: closed` for each finding |
+
 The verdict is `pass` only if every required check ran on the stated revisions and passed. Otherwise it is `fail` (a requirement violated), `incomplete` (checks skipped or not run, a stale contract revision, or missing revision or environment details) or `error` (the verification itself failed). `incomplete` and `error` never count as success. Reports never include suite source code or undisclosed passing cases.
 
 ## 8. Access and enforcement
@@ -139,23 +151,23 @@ The verdict is `pass` only if every required check ran on the stated revisions a
 | Verification agent | Reads | No access | Builds and runs only; reads public signatures (e.g. `javap -public`) and the public documentation the contract lists | No access | Writes | Writes |
 | Requester | All | All | All | All | All | All |
 
-How much of this is enforced, and by what:
+**Threat model.** The isolation below guards against accidental context leakage and interference between agents, not against an agent deliberately evading it. No containers, separate OS users or virtual machines are used.
+
+Sessions are started with `tools/harness/space-agent` ([usage](../../tools/harness/README.md)). The launcher applies the role's profile and starts Claude in the right directory. Starting `claude` directly bypasses all of the per-role isolation below.
 
 | Mechanism | Enforces | Limits |
 | --- | --- | --- |
-| Role profiles in `.claude/profiles/`, started with `claude --settings <profile>` | Read and edit denies per role. Claude Code also applies `Read` and `Edit` deny rules inside the sandbox, so sandboxed shell reads of those paths are blocked too. | Apply only if the session is started with them. `./path` rules are relative to the session's working directory, so they don't reach the main checkout from a worktree; absolute rules use `//`. Reading through git objects is not covered. Denying the verifier `core/src/main` would also stop Gradle from building the candidate, so that restriction remains an instruction. |
-| Git revisions | Contract revision, branch ancestry and candidate identity are exact and checkable afterwards (checks M1–M5). | Someone must run the checks. No script, hook or CI runs them yet. |
-| Manifest hashes | Suite integrity. | Only if the hash check runs before every evaluation. |
-| Review (requester or review agent) | Semantic checks S1–S3, and whether a decision is internal or a CR. | Not mechanical; depends on attention. |
+| Launcher authorization | A session starts only for an existing, non-coarse node whose dependencies are done, whose status allows the role, and whose type has that role, on its single node branch. | Reads `main`; it cannot know whether another session is already working in the same worktree. |
+| Role profiles (`.claude/profiles/<role>.json` on `main`, applied by the launcher with absolute paths filled in) | Read and edit denies per role. Claude Code also applies `Read` and `Edit` deny rules inside the sandbox, so sandboxed shell reads of those paths fail too. | Not applied to sessions started without the launcher. Reading committed files through git objects (`git show`) is not covered. Denying the verifier `core/src/main` would stop Gradle from building the candidate, so that restriction remains an instruction. |
+| Sparse checkouts | Node worktrees contain no `acceptance/`; the verifier's evaluation worktree contains no ExecPlans, development tests or reference generator. | Files are absent from disk, not unreachable: git history still has them. |
+| Git revisions and `check-invariants` | M0–M5 and the roadmap's structural rules, computed from commits, reproducible by anyone. | Must be run. Local git hooks can be skipped (`--no-verify`), so a hook is a convenience, never the acceptance boundary: the requester (or CI, if added) runs the acceptance-stage check. |
+| Manifest hashes and content-addressed snapshots | Integrity of the frozen suite and held-out set. | Only if checked before every evaluation. |
+| Review (requester or review agent) | S1–S3, and whether a decision is internal or needs a change request. | Not mechanical. |
 | Instructions in this policy and `CLAUDE.md` | Everything else. | Followed most of the time, not always. |
 
-Known gaps, to be closed before a V2 node relies on confidentiality:
+**Codex.** Codex has no equivalent of these profiles here (`.codex/config.toml` sets only `workspace-write`). Do not use Codex for the planner, implementer or verifier role, or for any session that must not read the acceptance suite, until equivalent restrictions are configured and validated.
 
-- No launcher applies the profiles.
-- Codex sessions (`.codex/config.toml`, `workspace-write`) have no read restrictions, and `AGENTS.md` is a stale copy of older instructions.
-- The suite repository does not exist yet; the CORE-01 suite in `acceptance/` is untracked.
-- The M1–M5 checks are run by hand.
-- Nothing starts the next session when a report, candidate or CR decision appears. Agents check `docs/verification/<ID>/` and the node branch when they start, and the requester starts sessions but no longer relays their content.
+Remaining gaps: no automatic triggering (the requester starts sessions; agents read records from `main` when they start); confidentiality is best effort, as above.
 
 ## 9. Rationale and sources
 
@@ -175,4 +187,7 @@ Each row separates what the source documents directly from how this repository a
 | Held-out cases for high-risk work | Realtime eval guide: a "holdout set … stays untouched that you run occasionally to detect benchmark overfitting". | Held-out cases run only at V2 final evaluation, and a disclosed case leaves the set. |
 | Independence, scaled to the project | [NASA IV&V](https://www.nasa.gov/ivv-overview/): independence has technical, managerial and financial parameters; IV&V "independently selects the segments of the software and system to analyze and test" and is "adapted to the characteristics of the project". | Technical and managerial independence through roles and access; financial independence does not apply. The V0–V2 levels are our own, informed by Anthropic's note that a full harness is "worth the cost when the task sits beyond what the current model does reliably solo". |
 | Evidence bound to a revision | [GitHub protected branches](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches): with strict checks the branch "must be up to date with the base branch before merging"; approvals can be dismissed as stale after new commits. | Reports name exact revisions, final evaluation requires current `main`, and later commits invalidate the verdict. GitHub counts a "skipped" required check as satisfied; this policy does not. |
-| Worktrees do not provide confidentiality | [git-worktree](https://git-scm.com/docs/git-worktree): a linked worktree shares "everything except per-worktree files such as `HEAD`, `index`"; "all refs starting with `refs/` are shared". Claude Code [permissions](https://code.claude.com/docs/en/permissions.md): `./path` is relative to the working directory; sandboxing "isn't a security boundary". | The suite lives outside this repository; confidentiality is best effort (§4). |
+| Worktrees do not provide confidentiality | [git-worktree](https://git-scm.com/docs/git-worktree): a linked worktree shares "everything except per-worktree files such as `HEAD`, `index`"; "all refs starting with `refs/` are shared". The page claims no access isolation. Claude Code [permissions](https://code.claude.com/docs/en/permissions): `./path` is relative to the working directory; [sandboxing](https://code.claude.com/docs/en/sandboxing) "isn't a security boundary". | The suite is versioned in this repository, as the requester decided, so confidentiality rests on sparse checkouts and deny rules and is best effort (§4). Per-worktree sparse checkout is our own measure; git stores its settings per worktree, which this harness's tests confirm. |
+| One deterministic workspace per unit of work, preserved across runs | OpenAI [Symphony](https://github.com/openai/symphony) (SPEC): "Create deterministic per-issue workspaces and preserve them across runs"; work is dispatched only when "all are true" of its eligibility rules; "Restart recovery is tracker-driven and filesystem-driven (without a durable orchestrator DB)". Its non-goals include a "General-purpose workflow engine or distributed job scheduler". OpenAI [harness engineering](https://openai.com/index/harness-engineering/): the app was made "bootable per git worktree". | `space-agent` is a launcher, not an orchestrator: the roadmap on `main` plays the tracker's role, the worktree path is derived from the node ID and slug, and eligibility is the roadmap's dependency and status rules. No scheduler, daemon or database. |
+| Hooks are a convenience, not the acceptance boundary | [githooks](https://git-scm.com/docs/githooks): pre-commit, pre-merge-commit and commit-msg "can be bypassed with the `--no-verify` option"; hooks live in `$GIT_DIR/hooks` or `core.hooksPath`. | `check-invariants` reads only git revisions and exits non-zero on violations, so it can later run from a hook or CI. Final acceptance always runs it explicitly. |
+| Immutable held-out cases outside the repository | Realtime eval guide: a holdout set "stays untouched". | Snapshots named by the hash of their manifest and made read-only. This is the requester's choice over a second repository. |
