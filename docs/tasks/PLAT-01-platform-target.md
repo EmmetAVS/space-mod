@@ -69,7 +69,7 @@ Note which existing moving-block and aircraft mods have releases on the shortlis
 1. The **primary target** is the candidate where the most of the five representative mods have stable (release-channel) NeoForge builds and the toolchain smoke test passes.
 2. Break ties, or near-ties, on how long the ecosystem is expected to last on that version and on the expected porting cost. State the reasoning.
 3. If no candidate covers all five mods with stable builds, state the gap for each mod and justify the trade-off chosen. Beta builds may count toward coverage only if the record says so explicitly and explains why.
-4. Also name a **secondary port candidate** for PLAT-05. It may differ from 26.1.2. Choose it so the port experiment exposes real version differences, and explain the choice.
+4. Also name a **secondary port candidate** for PLAT-05. No version is assumed in advance. Choose it so the port experiment exposes real version differences, and explain the choice. Naming it does not schedule the port or claim support for that version.
 5. List the options considered and rejected, with the reasons.
 
 ## Toolchain smoke prototype

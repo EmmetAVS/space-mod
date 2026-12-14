@@ -78,6 +78,10 @@ The work produces documents, not shipped code. The small prototype mod built alo
   Rationale: the requester asked for both documents to match the updated roadmap. DR-001 (item 6 of its proposals) says PLAT-01 still names a secondary port candidate, so that requirement stays.
   Date/Author: 2026-12-14, planning agent, at the requester's request.
 
+- Decision: PLAT-01 names a secondary port candidate as evidence only. No version is assumed for it; the earlier assumption of 26.1.2 is dropped.
+  Rationale: the requester asked to follow the most up to date instruction. That is DR-001, proposal 6 (the candidate "remains useful evidence and is unchanged"), read with architecture §2 (second version deferred).
+  Date/Author: 2026-12-14, planning agent, at the requester's request.
+
 
 ## Outcomes & Retrospective
 
@@ -158,7 +162,7 @@ Before Milestone 4, apply the decision rules to the evidence so far to choose a 
 1. Most of the five mods have stable NeoForge builds, and the toolchain works.
 2. Ties, or near-ties, are broken on expected ecosystem lifetime and porting cost.
 3. Any coverage gap is stated per mod, and the trade-off is justified. Beta builds count only if the record says so and explains why.
-4. A secondary port candidate is named, chosen so the port experiment exposes real version differences.
+4. A secondary port candidate is named, chosen so the port experiment exposes real version differences. No version is assumed in advance, and naming one neither schedules the port nor claims support.
 5. Rejected options are listed with the reasons.
 
 Record the provisional choice in the Decision Log. If Milestone 4 fails on that target, choose again and repeat Milestone 4.
@@ -344,3 +348,5 @@ The ModDevGradle DSL above follows its README for 2.x. If the version you use na
 ---
 
 Revision note (2026-12-14, planning agent): updated to match the roadmap, vision, architecture and verification policy revised on `main`, at the requester's request. Purpose, Progress, Context, Milestones 2, 3, 5 and 6, Concrete Steps, Validation, Recovery, Artifacts and the Decision Log changed; the reasons are in the Decision Log entry dated 2026-12-14. The smoke prototype design and the sandbox environment notes are unchanged.
+
+Revision note (2026-12-14, planning agent): decision rule 4 and the Decision Log now state that no secondary port version is assumed and that naming one is evidence only, matching the spec.
