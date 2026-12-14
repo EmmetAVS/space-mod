@@ -17,10 +17,10 @@ Status: revised 2026-12-14 for the product direction in [vision.md](vision.md) a
 
 | Area | Working choice | Status |
 | --- | --- | --- |
-| Game target | Minecraft 1.21.1 / NeoForge | Being revalidated by PLAT-01. |
-| Core language | Java 21 | Baseline. |
-| Build | Gradle wrapper, multi-project when needed; ModDevGradle for the mod | PLAT-02 creates the minimum: `core` plus one mod project, with the boundary enforced by the build. |
-| Second version, other loaders | Deferred | Not a prerequisite for initial gameplay (PLAT-05 is in coarse phase 7). |
+| Game target | Minecraft 1.21.1 / NeoForge | Confirmed by [PLAT-01](decisions/PLAT-01-platform-target.md). |
+| Core language | Java 21 | Baseline; the JDK of the game target, confirmed by [PLAT-01](decisions/PLAT-01-platform-target.md). |
+| Build | Gradle wrapper, multi-project when needed; ModDevGradle for the mod | Confirmed by [PLAT-01](decisions/PLAT-01-platform-target.md) (wrapper 9.9.4, ModDevGradle 2.0.150). PLAT-02 creates the minimum: `core` plus one mod project, with the boundary enforced by the build. |
+| Second version, other loaders | Deferred | Not a prerequisite for initial gameplay (PLAT-05 is in coarse phase 7). Port candidate: Minecraft 26.3 ([PLAT-01](decisions/PLAT-01-platform-target.md)). |
 
 ## 3. Responsibilities and boundaries
 
@@ -141,7 +141,7 @@ Three separate responsibilities:
 
 ## 11. Interoperability and standalone gameplay
 
-- **Resource interfaces.** At the platform boundary, use the target version's standard item, fluid and energy interfaces (for 1.21.1: `IItemHandler`, `IFluidHandler`, `IEnergyStorage`; PLAT-01 confirms them) and common tags. Translate at the boundary; keep internal resource operations coherent.
+- **Resource interfaces.** At the platform boundary, use the target version's standard item, fluid and energy interfaces (for 1.21.1: `IItemHandler`, `IFluidHandler`, `IEnergyStorage`; confirmed by [PLAT-01](decisions/PLAT-01-platform-target.md), which also records how later versions replace them) and common tags. Translate at the boundary; keep internal resource operations coherent.
 - **Data-driven properties.** Material properties, fuels and components are data-driven, with precedence rules and fallbacks for unknown blocks.
 - **Deep compatibility** targets deployed structures and stations, and the safe preservation of machinery through assembly and deployment (INT-06), not machinery running aboard manoeuvring craft.
 - **Specialised integrations** (Create, Mekanism, AE2, CC: Tweaked, Immersive Engineering) are optional, isolated so a missing mod cannot break startup, and added when real use cases justify them (phase 7).

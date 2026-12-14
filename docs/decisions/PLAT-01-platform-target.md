@@ -212,6 +212,8 @@ Expected: `PLAT-01 smoke: server started`, then `Stopping server`, and exit code
 
 ### Commands as run, in the restricted environment
 
+On 2026-12-14 the files and commands in this appendix were extracted from this record and run with no prototype directory and no `.gradle-home/`. The first `build` failed with HTTP 407 as noted, the later steps exited 0, and the marker line appeared.
+
 `seed.py`, saved outside the repository:
 
 ```python

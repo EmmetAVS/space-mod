@@ -30,8 +30,8 @@ The work produces documents, not shipped code. The small prototype mod built alo
 - [x] (2026-12-14) Milestone 1: candidate inventory and shortlist.
 - [x] (2026-12-14) Milestone 2: representative-mod and ecosystem survey.
 - [x] (2026-12-14) Milestone 3: toolchain and resource-interface evidence per shortlisted candidate.
-- [ ] Milestone 4: smoke prototype on the provisional primary target.
-- [ ] Milestone 5: decision record written.
+- [x] (2026-12-14) Milestone 4: smoke prototype on the provisional primary target.
+- [x] (2026-12-14) Milestone 5: decision record written.
 - [ ] Milestone 6: `docs/architecture.md` updated; roadmap change proposed; prototype removed; hand-off for acceptance.
 
 
@@ -63,6 +63,12 @@ The work produces documents, not shipped code. The small prototype mod built alo
 - Observation (2026-12-14): between 1.21.1 and 26.x, NeoForge replaced the three resource interfaces with a transactional Transfer API. 26.1.2 still ships the old ones, marked for removal; 26.3 and 26.4 do not have them.
 
 - Observation (2026-12-14): CC: Tweaked has no release-type NeoForge build on Modrinth for any game version (39 alpha, 4 beta), so no candidate can cover all five mods with release builds.
+
+- Observation (2026-12-14): in the sandbox, NeoForm Runtime cannot download through the proxy (its Java `HttpClient` has no proxy authenticator, HTTP 407), Java's default temporary directory is not writable, and `runServer` depends on a client asset download that fails the same way. The workarounds are listed in the evidence file, section 4; none changes what the prototype builds or runs.
+
+- Observation (2026-12-14): Gradle's daemon logs record `JAVA_TOOL_OPTIONS`, so the proxy password this plan says must never reach a file was written to `.gradle-home/daemon/9.9.4/*.out.log` (ignored by Git, never committed). The logs were deleted, and the wrapper script now deletes them after every run. The command in "Concrete Steps" needs the same cleanup if reused.
+
+- Observation (2026-12-14): no `eula.txt` was needed; the development server run started without one.
 
 
 ## Decision Log
@@ -106,6 +112,15 @@ The work produces documents, not shipped code. The small prototype mod built alo
 
 - Decision: 26.2 is left off the shortlist and 26.4 kept on it; CurseForge figures are not used.
   Rationale: 26.2 has the same mod coverage as 26.3 with far fewer recent NeoForge builds; 26.4 is the newest line, which the plan requires. CurseForge refused automated requests with HTTP 403, so the projects' Maven repositories and GitHub were used as the second source instead.
+  Date/Author: 2026-12-14, implementation agent.
+
+
+- Decision: the secondary port candidate is 26.3, not 26.1.2.
+  Rationale: decision rule 4. 26.3 has removed the three resource interfaces, so a port must face that change; 26.1.2 still ships them.
+  Date/Author: 2026-12-14, implementation agent.
+
+- Decision: no roadmap change is proposed.
+  Rationale: the target is confirmed, and no node's title, scope or dependencies depend on the outcome.
   Date/Author: 2026-12-14, implementation agent.
 
 
