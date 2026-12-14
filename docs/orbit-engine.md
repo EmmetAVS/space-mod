@@ -74,6 +74,7 @@ Numerical care, each choice justified in the ExecPlan:
 - D21: an anomaly form of g and r for hyperbolic spans that swing through periapsis.
 - D23: an increment form of the final state for short spans.
 - D24, D31: a restart from periapsis when the span ends much closer to the centre than it started, or when it passes a periapsis and the Lagrange sums cancel by more than 64. The time and direction of periapsis are formed without cancellation.
+- D36: when a span ends so close to a deep periapsis that a few ulps of the periapsis time would move the velocity by more than 1e-6 m/s, the time from periapsis is computed with 40-digit interval arithmetic.
 - D30: exact near-radial classification before the solve (below).
 - D34: the final state is formed in polar coordinates in the orbital plane, with transverse speed |h|/r, so angular momentum is conserved to rounding; and ġ is formed as (r₀U0 + σ₀U1)/r when 1 − U2/r would cancel.
 
@@ -179,5 +180,6 @@ The envelope maxima are its ill-conditioned cases. The 12.7 m is on a hyperbola 
 - **Radial and near-radial spans.** Purely radial trajectories are rejected, and so are spans passing strictly inside 1e-6·|r₀| (or the configured fraction).
 - **Supported range.** Accuracy is promised only inside the range above and up to 30 days, and is verified on the listed fixtures rather than proven for every input. At ±1 year it is reported but not enforced.
 - **Ill-conditioned cases.** Where the problem is ill-conditioned (huge revolution counts, far-out hyperbolas), the answer is only as good as κ allows; see the accuracy targets.
+- **Cost of extreme cases.** A call takes about a microsecond for ordinary orbits. A span that ends very close to a deep periapsis takes about a millisecond (D36). Finite inputs far outside the supported range (for example speeds of 1e35 m/s) can spend seconds in the exact near-radial classification.
 - **Chained calls.** Chained calls accumulate rounding: about 2e-5 m after a day of 1/20 s steps in low Earth orbit (`ChainedStepTest`). Game code should propagate inactive craft from a saved epoch state ("anchor to epochs") rather than chain calls indefinitely.
 - **Cross-platform bit-identity** is expected but has not yet been demonstrated on a second platform.

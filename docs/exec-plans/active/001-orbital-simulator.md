@@ -55,6 +55,7 @@ This propagator is the orbital core of the mod (`docs/vision.md`; CORE-01 in `do
   - Provisional JMH (busy machine): `envelope` 710 ± 24 ns. In a same-conditions comparison the work since M7 costs about 20%.
   - The full reference regeneration (2026-12-14, 99 minutes on a busy machine) reproduces every committed fixture byte for byte, and its self-checks pass: `self-check: spec tables OK (8 rows, worst 1.13e-08 m, 2.79e-12 m/s), odefun cross-check OK (30 rows, worst relative 8.13e-42)`.
 - [x] (2026-12-14) Merged `main` into the node branch (D35) and submitted candidate C1.
+- [x] (2026-12-14) Verification report R001 (C1 failed: 829 cases, five defects). Fixed all five (D36), added `VerificationR001Test`, and submitted candidate C2.
 - [ ] Verifier: run the final evaluation of the candidate (`docs/verification/README.md` §6). Requester: record the idle-machine JMH baseline (P9) and accept.
 - [ ] After acceptance: move this file to `docs/exec-plans/completed/`.
 
@@ -103,6 +104,9 @@ This propagator is the orbital core of the mod (`docs/vision.md`; CORE-01 in `do
   - Evidence: 40 sampled failures scored against the 80-digit reference (scratch probe), and the 120-row fixture `near_parabolic_long.csv`.
   - The two causes were the cancellation in `ġ = 1 − U2/r` when `r ≈ U2`, and the non-along-track rounding of the Cartesian Lagrange sums. D34 fixes both.
 - (Milestone 10, 2026-12-14) The radial-velocity check first reported 231 false alarms per 200,000 near-parabolic spans. Evaluating `σ(χ)` exactly at the engine's own α and χ showed the formula was accurate to about u, while the state's radial velocity was off by up to 4.6e-12 relative. The check was right, and the cause was the cancelled ġ above.
+- (R001, 2026-12-14) The D3 velocity errors came from the rounding of t_p alone: with the time from periapsis taken at 40 digits, the six disclosed states match the report's 80-digit values to the last digit or two. A sweep of 3000 near-radial spans ending around periapsis (80-digit references from the generator) gave 108 velocity and 1 position violations on C1 and none after the fix; the worst fraction of the velocity limit fell from 2.30 to 0.55. The mean call time on that extreme population rose from 17 µs to 760 µs. On the envelope fixture 1 of 2000 calls took over 100 µs.
+- (R001, 2026-12-14) Finite inputs far outside the range (speeds around 1e35 m/s with tiny μ, or magnitudes near 1e200) spend 1 s to over 5 s in the exact near-radial classification. C1 behaves the same, so this is not new; the contract sets no time limit there. Not changed.
+
 
 ## Decision Log
 
@@ -251,6 +255,15 @@ This propagator is the orbital core of the mod (`docs/vision.md`; CORE-01 in `do
 
 - D35. Decision: the requester starts the merge of `main` outside the implementer sandbox; the implementer then resolves the remaining conflicts and commits it.
   Rationale: `git merge main` (2026-12-14) stopped with `unable to create file .claude/settings.json: Operation not permitted`, `unable to unlink old 'docs/tasks/001-orbital-simulator.md': Operation not permitted` and `cannot create directory at 'docs/verification': Operation not permitted`. The implementer role is denied edits to the task spec and the verification records, so writing them through git plumbing or by changing the sparse checkout would have bypassed that rule. The partial merge was undone. The requester then ran `git merge main` and took `main`'s task spec and roadmap. Resolutions, as the roadmap prescribes: `docs/architecture.md` from `main` with the method-decision link added to §4's coasting and powered-flight bullet, and `.gitignore` with the lines of both sides. No other file conflicted.
+  Date/Author: 2026-12-14, implementation.
+
+- D36. Decision: fix the five defects of verification report R001 as follows (extends D4, D28, D31, D32).
+  - `revolutionsSkipped` is the absolute number of periods removed (R001 D1).
+  - The Kepler residual check allows the residual left by the spacing of χ and one rounding of each side, which matters only when χ is subnormal, that is for near-zero durations (R001 D2).
+  - A span that ends where `μ/r² · 8·ulp(t_p) > 1e-6 m/s` takes its time from periapsis from the classifier's `BigDecimal` intervals at 40 digits, subtracted from the duration before rounding (R001 D3).
+  - `|h|` and `p` may be subnormal or zero for a state that is not exactly radial; the plane normal is then formed from power-of-two scaled vectors, and the angular-momentum check compares `|Δh|` with `|h₀|` times its threshold (R001 D4).
+  - A radius or anomaly too large for the classifier's `double` seeds gives `NUMERICAL_FAILURE` instead of an exception (R001 D5).
+  Rationale: each is an internal correction; no contract behaviour changes.
   Date/Author: 2026-12-14, implementation.
 
 
@@ -744,3 +757,4 @@ Revision note (2026-12-13, implementation): recorded the result of the reference
 Revision note (2026-12-13, implementation, after the requirements audit): added Milestones 7–11 and D27–D33 to implement the requester's decisions P1–P9 and F1 and corrections C1–C4; updated Progress and Validation. Outcomes written before the audit overstate envelope accuracy (C4) and will be rewritten in Milestone 11.
 Revision note (2026-12-14, implementation, candidate preparation): recorded the contract revision; replaced the superseded "first engineering deliverable" wording, the architecture section number for multiplayer, and the requester-runs-acceptance step (the verification agent does this now); added D35 on the blocked merge.
 Revision note (2026-12-14, implementation): `main` merged; D35 and Progress updated.
+Revision note (2026-12-14, implementation, after R001): added D36, the two R001 observations and the C2 progress entry.

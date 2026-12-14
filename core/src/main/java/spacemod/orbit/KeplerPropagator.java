@@ -38,6 +38,11 @@ public final class KeplerPropagator {
      */
     static double restartCancellation = 64.0;
     /**
+     * Velocity error (m/s) from a few ulps of t_p above which the time from periapsis is
+     * recomputed at high precision: a tenth of the smallest velocity target.
+     */
+    private static final double TIMING_SENSITIVITY = 1e-6;
+    /**
      * Margin of the anomaly-consistency checks over their first-order rounding bounds (D32),
      * at least 16 times the largest ratio measured on every fixture and the audit probes.
      */
@@ -113,14 +118,17 @@ public final class KeplerPropagator {
         String unrepresentable = !(r0 > 0.0 && r0 < Double.POSITIVE_INFINITY) ? "|r0|"
                 : !Double.isFinite(v2) ? "|v0|^2"
                 : !Double.isFinite(alpha) ? "alpha = 2/|r0| - |v0|^2/mu" : null;
+        // The state is not exactly radial here, but |h| and p = |h|²/μ may be subnormal or
+        // underflow to zero for one that is parallel to within rounding. Both are still valid:
+        // the near-radial rule and the universal formulation need no h > 0.
         double hNorm = scaledNorm(h0);
-        if (unrepresentable == null && !(hNorm > 0.0 && hNorm < Double.POSITIVE_INFINITY)) {
+        if (unrepresentable == null && !(hNorm < Double.POSITIVE_INFINITY)) {
             unrepresentable = "|r0 x v0|";
         }
         double sqrtMu = Math.sqrt(mu);
         double sqrtP = hNorm / sqrtMu;
         double p = sqrtP * sqrtP;
-        if (unrepresentable == null && !(p > 0.0 && p < Double.POSITIVE_INFINITY)) {
+        if (unrepresentable == null && !(p < Double.POSITIVE_INFINITY)) {
             unrepresentable = "semi-latus rectum p = |h|^2/mu";
         }
         double ecc = Math.sqrt(Math.max(0.0, 1.0 - alpha * p));
@@ -145,8 +153,14 @@ public final class KeplerPropagator {
         // D30: the near-radial rule is decided exactly from the inputs, before any solve, and
         // takes precedence over numerical failure reasons (decisions P3, P8).
         double fraction = settings.minimumDistanceFraction();
-        if (NearRadialClassifier.classify(r0v, v0v, mu, fraction, duration)
-                == NearRadialClassifier.Result.INSIDE) {
+        NearRadialClassifier.Result radial =
+                NearRadialClassifier.classify(r0v, v0v, mu, fraction, duration);
+        if (radial == NearRadialClassifier.Result.UNREPRESENTABLE) {
+            return failure(FailureReason.NUMERICAL_FAILURE,
+                    "near-radial classification is not representable in double precision",
+                    conic, init, 0, 0, 0L);
+        }
+        if (radial == NearRadialClassifier.Result.INSIDE) {
             return failure(FailureReason.UNSUPPORTED_MIN_DISTANCE,
                     "span passes closer to the centre than " + fraction
                             + " of the initial distance",
@@ -166,7 +180,7 @@ public final class KeplerPropagator {
                         conic, init, 0, 0, 0L);
             }
             dt = Math.fma(-k, period, dt);
-            revolutions = (long) k;
+            revolutions = (long) Math.abs(k);
         }
 
         Leg leg = solveLeg(r0v, v0v, r0, sigma0, alpha, ecc, sqrtMu, dt);
@@ -203,8 +217,18 @@ public final class KeplerPropagator {
                             || tp + Math.ceil((spanLo - tp) / period) * period <= spanHi
                     : tp >= spanLo && tp <= spanHi));
             if (passage) {
+                // Close to a deep periapsis the velocity changes so fast that the rounding of
+                // t_p alone exceeds the target; then time the end from periapsis at high
+                // precision.
+                double tau = dt - tp;
+                if (mu / (rfNorm * rfNorm) * 8.0 * Math.ulp(tp) > TIMING_SENSITIVITY) {
+                    double exact = NearRadialClassifier.timeAfterPeriapsis(r0v, v0v, mu, duration);
+                    if (Double.isFinite(exact)) {
+                        tau = exact;
+                    }
+                }
                 Leg second = fromPeriapsis(r0v, h0, r0, hNorm, p, ecc, sigma0, alpha, sqrtMu,
-                        period, dt - tp);
+                        period, tau);
                 if (second != null && second.failure == null) {
                     last = second;
                     iterations += second.iterations;
@@ -251,12 +275,13 @@ public final class KeplerPropagator {
         Invariants finalInv = Invariants.of(fin, mu);
         double energyDrift = Math.abs(finalInv.specificEnergy() - init.specificEnergy())
                 * Math.min(r0, rfNorm) / mu;
-        double hDrift = safeNorm(finalInv.angularMomentum().minus(h0)) / hNorm;
+        double hChange = safeNorm(finalInv.angularMomentum().minus(h0));
+        double hDrift = hChange == 0.0 ? 0.0 : hChange / hNorm;
 
         // D32 (decision P7): success postconditions, checked on the returned state. Thresholds
         // use the returned state because no reference exists at run time. They supplement, and
         // do not replace, validation against independent reference trajectories.
-        String failed = checkSuccess(fin, mu, r0, hNorm, energyDrift, hDrift, last, sqrtMu);
+        String failed = checkSuccess(fin, mu, r0, hNorm, energyDrift, hChange, last, sqrtMu);
         if (failed != null) {
             return failure(FailureReason.NUMERICAL_FAILURE,
                     "result failed the " + failed + " check", conic, init, iterations,
@@ -278,19 +303,21 @@ public final class KeplerPropagator {
      * (dr/dχ = σ, dσ/dχ) times the uncertainty of χ, with a measured margin (Milestone 10).
      */
     private String checkSuccess(StateVector fin, double mu, double r0, double hNorm,
-            double energyDrift, double hDrift, Leg leg, double sqrtMu) {
+            double energyDrift, double hChange, Leg leg, double sqrtMu) {
         Vector3 rf = fin.position();
         Vector3 vf = fin.velocity();
         double rfNorm = rf.norm();
         double vfNorm = vf.norm();
         if (!rf.isFinite() || !vf.isFinite() || !Double.isFinite(energyDrift)
-                || !Double.isFinite(hDrift)) {
+                || !Double.isFinite(hChange)) {
             return "finite state";
         }
         double rMin = Math.min(r0, rfNorm);
         double energy = energyDrift
                 / (CHECK_FACTOR * (1e-10 + 1e-14 * (vfNorm * vfNorm * rMin / mu + 1.0)));
-        double momentum = hDrift / (CHECK_FACTOR * (1e-10 + 1e-14 * rfNorm * vfNorm / hNorm));
+        // |Δh| against |h₀| times the threshold, so a subnormal |h₀| cannot overflow it.
+        double momentum = hChange == 0.0 ? 0.0
+                : hChange / (CHECK_FACTOR * (1e-10 * hNorm + 1e-14 * rfNorm * vfNorm));
         double cancel = 1.0 + leg.positionCancellation + leg.velocityCancellation;
         // χ is known to within its rounding and the Kepler residual (Δt error × √μ/r).
         double chiError = U * Math.abs(leg.chi)
@@ -304,10 +331,14 @@ public final class KeplerPropagator {
                         + leg.sigmaSlope * chiError));
         // An exactly zero residual passes even when its bound is zero (χ = 0 after a whole
         // number of periods is removed, D4), which would otherwise give 0/0.
+        // The last term is the residual left by χ's own spacing and by one rounding of each
+        // side. It matters only for near-zero durations, where χ is subnormal and has no
+        // relative precision.
+        double rMax = Math.max(leg.radius, leg.startRadius);
         double kepler = leg.keplerResidual == 0.0 ? 0.0
                 : Math.abs(leg.keplerResidual) / (ANOMALY_MARGIN * U * leg.keplerScale
-                + 4.0 * settings.relativeTolerance() * Math.abs(leg.chi)
-                * Math.max(leg.radius, leg.startRadius) / sqrtMu);
+                + 4.0 * settings.relativeTolerance() * Math.abs(leg.chi) * rMax / sqrtMu
+                + 4.0 * (rMax * Math.ulp(leg.chi) + Double.MIN_VALUE) / sqrtMu);
         if (recordChecks) {
             LAST_CHECKS.set(new double[] {energy, momentum, radius, radial, kepler});
         }
@@ -496,9 +527,9 @@ public final class KeplerPropagator {
         // from those components, and the transverse speed is |h|/r, so the angular momentum is
         // conserved to rounding by construction; position and velocity move only along the orbit.
         Vector3 hv = r0v.cross(v0v);
-        double hN = hv.norm();
+        double hN = scaledNorm(hv);
         Vector3 rHat = r0v.scale(1.0 / r0);
-        Vector3 hHat = hv.scale(1.0 / hN);
+        Vector3 hHat = hN >= 0x1p-480 ? hv.scale(1.0 / hN) : tinyMomentumNormal(r0v, v0v);
         Vector3 sHat = hHat.cross(rHat);
         double vr0 = rHat.dot(v0v);
         double vs0 = hN / r0;
@@ -696,6 +727,38 @@ public final class KeplerPropagator {
                 conic, Double.NaN, Double.NaN, init, null, Double.NaN, Double.NaN, Double.NaN,
                 false);
         return new PropagationResult.Failure(reason, message, d);
+    }
+
+    /**
+     * Unit normal of the orbital plane when |r₀ × v₀| is too small to normalise. Scaling each
+     * vector by a power of two is exact and leaves the direction of the cross product unchanged.
+     * If even the scaled product vanishes, the motion is radial far below rounding and any unit
+     * vector perpendicular to r₀ serves.
+     */
+    private static Vector3 tinyMomentumNormal(Vector3 r, Vector3 v) {
+        Vector3 rs = unitScale(r);
+        Vector3 n = unitScale(rs.cross(unitScale(v)));
+        double norm = n.norm();
+        if (!(norm > 0.0)) {
+            n = rs.cross(Math.abs(rs.x()) <= Math.abs(rs.y()) ? new Vector3(1.0, 0.0, 0.0)
+                    : new Vector3(0.0, 1.0, 0.0));
+            norm = n.norm();
+        }
+        return n.scale(1.0 / norm);
+    }
+
+    /** {@code v} scaled by a power of two so its largest component is in [1, 2); zero stays. */
+    private static Vector3 unitScale(Vector3 v) {
+        double m = Math.max(Math.abs(v.x()), Math.max(Math.abs(v.y()), Math.abs(v.z())));
+        if (m == 0.0) {
+            return v;
+        }
+        // getExponent reports -1023 for every subnormal, so bring those into range first.
+        if (m < Double.MIN_NORMAL) {
+            return unitScale(v.scale(0x1p600));
+        }
+        int e = -Math.getExponent(m);
+        return new Vector3(Math.scalb(v.x(), e), Math.scalb(v.y(), e), Math.scalb(v.z(), e));
     }
 
     /** Euclidean norm that does not overflow when the squared norm would. */

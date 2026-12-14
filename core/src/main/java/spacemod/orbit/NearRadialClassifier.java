@@ -43,7 +43,9 @@ final class NearRadialClassifier {
         /** It does not. */
         OUTSIDE,
         /** No finite precision up to the cap decided; treated as outside. */
-        OUTSIDE_UNDECIDED
+        OUTSIDE_UNDECIDED,
+        /** A radius or anomaly of the window decision exceeds the double range. */
+        UNREPRESENTABLE
     }
 
     /** Precisions (decimal digits) tried after the double filter. */
@@ -72,7 +74,11 @@ final class NearRadialClassifier {
         }
         BIG_STAGE2.incrementAndGet();
         for (int digits : PRECISIONS) {
-            d = window(new BigCtx(digits), r, v, mu, f, lo, hi, conic, radialSign);
+            try {
+                d = window(new BigCtx(digits), r, v, mu, f, lo, hi, conic, radialSign);
+            } catch (Unrepresentable e) {
+                return Result.UNREPRESENTABLE;
+            }
             if (d != Decision.UNKNOWN) {
                 return d == Decision.TRUE ? Result.INSIDE : Result.OUTSIDE;
             }
@@ -211,46 +217,13 @@ final class NearRadialClassifier {
         Num loN = k.of(lo);
         Num hiN = k.of(hi);
 
-        // The start, measured from the nearer apse so that its anomaly stays within a quarter
-        // period, where the radius equation is well conditioned:
-        //   inner half (|r₀| ≤ a, or not an ellipse): Δ₀ from periapsis, r_p + e·U2(Δ₀) = |r₀|;
-        //   outer half of an ellipse (1 − α|r₀| < 0): Δ₀ from apoapsis, |r₀| + e·U2(Δ₀) = r_a.
-        // The side follows the exact sign of r₀·v₀ (outbound: after periapsis, before apoapsis).
-        boolean fromApoapsis = conic > 0 && oneMinusAlphaR0.negative();
-        Num tP;
-        Num period = null;
-        if (fromApoapsis) {
-            if (!alpha.positive()) {
-                return Decision.UNKNOWN;
-            }
-            Num ra = one.add(ecc).div(alpha);
-            double startSeed = anomalySeed(aD, eD, Math.max(ra.approx() - s.approx(), 0.0));
-            Num[] start = Double.isFinite(startSeed)
-                    ? bracketRadius(k, alpha, s, ecc, ra, startSeed, true) : null;
-            if (start == null) {
-                return Decision.UNKNOWN;
-            }
-            Num fromApo = timeFromApse(k, alpha, ra, start[0]).lowerPoint()
-                    .hull(timeFromApse(k, alpha, ra, start[1]).upperPoint()).div(sqrtMu);
-            period = k.twoPi().div(sqrtMu.mul(alpha).mul(alpha.sqrt()));
-            // Apoapsis is fromApo after the start when outbound, before it when inbound; a
-            // periapsis passage is half a period before apoapsis.
-            Num tA = radialSign > 0 ? fromApo : fromApo.neg();
-            tP = tA.sub(period.div(k.of(2.0)));
-        } else {
-            if (radialSign == 0) {
-                return Decision.UNKNOWN; // σ₀ = 0 off apoapsis is periapsis, excluded by r_p < c
-            }
-            double startSeed = anomalySeed(aD, eD, Math.max(s.approx() - rpD, 0.0));
-            Num[] start = Double.isFinite(startSeed)
-                    ? bracketRadius(k, alpha, rp, ecc, s, startSeed, false) : null;
-            if (start == null) {
-                return Decision.UNKNOWN;
-            }
-            Num fromPeri = timeFromApse(k, alpha, rp, start[0]).lowerPoint()
-                    .hull(timeFromApse(k, alpha, rp, start[1]).upperPoint()).div(sqrtMu);
-            tP = radialSign > 0 ? fromPeri.neg() : fromPeri;
+        Passage passage = nearestPassage(k, alpha, s, ecc, rp, oneMinusAlphaR0, sqrtMu, conic,
+                radialSign);
+        if (passage == null) {
+            return Decision.UNKNOWN;
         }
+        Num tP = passage.time();
+        Num period = passage.period();
         if (!tP.bounded() || !tau.bounded()) {
             return Decision.UNKNOWN;
         }
@@ -311,6 +284,112 @@ final class NearRadialClassifier {
             }
         }
         return unknown ? Decision.UNKNOWN : Decision.FALSE;
+    }
+
+    /** Time of a periapsis passage from the start, and the period if it was needed for it. */
+    private record Passage(Num time, Num period) {
+    }
+
+    /** The periapsis passage nearest the start, or null if this arithmetic cannot enclose it. */
+    private static Passage nearestPassage(Ctx k, Num alpha, Num s, Num ecc, Num rp,
+            Num oneMinusAlphaR0, Num sqrtMu, int conic, int radialSign) {
+        Num one = k.of(1.0);
+        double aD = alpha.approx();
+        double eD = ecc.approx();
+        double rpD = rp.approx();
+        // The start, measured from the nearer apse so that its anomaly stays within a quarter
+        // period, where the radius equation is well conditioned:
+        //   inner half (|r₀| ≤ a, or not an ellipse): Δ₀ from periapsis, r_p + e·U2(Δ₀) = |r₀|;
+        //   outer half of an ellipse (1 − α|r₀| < 0): Δ₀ from apoapsis, |r₀| + e·U2(Δ₀) = r_a.
+        // The side follows the exact sign of r₀·v₀ (outbound: after periapsis, before apoapsis).
+        boolean fromApoapsis = conic > 0 && oneMinusAlphaR0.negative();
+        Num tP;
+        Num period = null;
+        if (fromApoapsis) {
+            if (!alpha.positive()) {
+                return null;
+            }
+            Num ra = one.add(ecc).div(alpha);
+            double startSeed = anomalySeed(aD, eD, Math.max(ra.approx() - s.approx(), 0.0));
+            Num[] start = Double.isFinite(startSeed)
+                    ? bracketRadius(k, alpha, s, ecc, ra, startSeed, true) : null;
+            if (start == null) {
+                return null;
+            }
+            Num fromApo = timeFromApse(k, alpha, ra, start[0]).lowerPoint()
+                    .hull(timeFromApse(k, alpha, ra, start[1]).upperPoint()).div(sqrtMu);
+            period = k.twoPi().div(sqrtMu.mul(alpha).mul(alpha.sqrt()));
+            // Apoapsis is fromApo after the start when outbound, before it when inbound; a
+            // periapsis passage is half a period before apoapsis.
+            Num tA = radialSign > 0 ? fromApo : fromApo.neg();
+            tP = tA.sub(period.div(k.of(2.0)));
+        } else {
+            if (radialSign == 0) {
+                return null; // σ₀ = 0 off apoapsis is periapsis, excluded by r_p < c
+            }
+            double startSeed = anomalySeed(aD, eD, Math.max(s.approx() - rpD, 0.0));
+            Num[] start = Double.isFinite(startSeed)
+                    ? bracketRadius(k, alpha, rp, ecc, s, startSeed, false) : null;
+            if (start == null) {
+                return null;
+            }
+            Num fromPeri = timeFromApse(k, alpha, rp, start[0]).lowerPoint()
+                    .hull(timeFromApse(k, alpha, rp, start[1]).upperPoint()).div(sqrtMu);
+            tP = radialSign > 0 ? fromPeri.neg() : fromPeri;
+        }
+        return new Passage(tP, period);
+    }
+
+    // ---------------------------------------------------------------- time from periapsis
+
+    /** Digits for {@link #timeAfterPeriapsis}: the enclosure is then far below one ulp. */
+    private static final int PASSAGE_DIGITS = 40;
+
+    /**
+     * The time from the periapsis passage nearest the end of the span to that end, rounded to
+     * double only after the subtraction, or NaN if it cannot be computed. A span ending very
+     * close to a deep periapsis needs it: t_p formed in double differs from the duration by a
+     * few of its own ulps, which there moves the velocity by more than the accuracy target.
+     */
+    static double timeAfterPeriapsis(Vector3 r, Vector3 v, double mu, double duration) {
+        try {
+            Ctx k = new BigCtx(PASSAGE_DIGITS);
+            Num rx = k.of(r.x());
+            Num ry = k.of(r.y());
+            Num rz = k.of(r.z());
+            Num vx = k.of(v.x());
+            Num vy = k.of(v.y());
+            Num vz = k.of(v.z());
+            Num muN = k.of(mu);
+            Num s = rx.sqr().add(ry.sqr()).add(rz.sqr()).sqrt();
+            Num v2 = vx.sqr().add(vy.sqr()).add(vz.sqr());
+            Num hx = ry.mul(vz).sub(rz.mul(vy));
+            Num hy = rz.mul(vx).sub(rx.mul(vz));
+            Num hz = rx.mul(vy).sub(ry.mul(vx));
+            Num h2 = hx.sqr().add(hy.sqr()).add(hz.sqr());
+            int conic = exactAlphaSign(r, v, mu);
+            Num one = k.of(1.0);
+            Num alpha = conic == 0 ? k.of(0.0) : k.of(2.0).div(s).sub(v2.div(muN));
+            Num p = h2.div(muN);
+            Num ecc = one.sub(alpha.mul(p)).sqrt();
+            Num rp = p.div(one.add(ecc));
+            Num sqrtMu = muN.sqrt();
+            Passage passage = nearestPassage(k, alpha, s, ecc, rp, one.sub(alpha.mul(s)), sqrtMu,
+                    conic, KeplerPropagator.exactDot(r, v).signum());
+            if (passage == null) {
+                return Double.NaN;
+            }
+            Num tau = k.of(duration).sub(passage.time());
+            if (conic > 0) {
+                Num period = passage.period() != null ? passage.period()
+                        : k.twoPi().div(sqrtMu.mul(alpha).mul(alpha.sqrt()));
+                double turns = Math.rint(tau.approx() / period.approx());
+                tau = tau.sub(period.mul(k.of(turns)));
+            }
+            return tau.approx();
+        } catch (Unbounded | Unrepresentable | ArithmeticException e) {
+            return Double.NaN;
+        }
     }
 
     /** Closed-form double estimate of the anomaly Δ ≥ 0 from periapsis with e·U2(Δ) = gap. */
@@ -868,6 +947,15 @@ final class NearRadialClassifier {
         }
     }
 
+    /** Thrown when a radius or anomaly in the window decision exceeds the double range. */
+    private static final class Unrepresentable extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        Unrepresentable() {
+            super(null, null, false, false);
+        }
+    }
+
     static final class BigCtx implements Ctx {
         final int digits;
         final MathContext down;
@@ -922,6 +1010,9 @@ final class NearRadialClassifier {
 
         @Override
         public Num relStep(double x) {
+            if (!Double.isFinite(x)) {
+                throw new Unrepresentable();
+            }
             BigDecimal s = new BigDecimal(x).multiply(BigDecimal.ONE.movePointLeft(digits - 8))
                     .round(near);
             return new BIv(s, s, this);
