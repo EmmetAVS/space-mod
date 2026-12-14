@@ -51,10 +51,6 @@ public final class KeplerPropagator {
      * {@link #LAST_CHECKS}; for measurement probes and tests only.
      */
     static boolean recordChecks;
-    /** PROTOTYPE switch (to be removed): 0 Cartesian, 1 polar with dot radial speed, 2 polar with anomaly radius. */
-    static int polarMode;
-    /** PROTOTYPE probe switch (to be removed). */
-    static boolean probeSkipRadial;
     static final ThreadLocal<double[]> LAST_CHECKS = new ThreadLocal<>();
     /** Test hook: relative corruption applied to the final position before the checks. */
     static double faultInjection;
@@ -300,10 +296,11 @@ public final class KeplerPropagator {
         double chiError = U * Math.abs(leg.chi)
                 + Math.abs(leg.keplerResidual) * sqrtMu / leg.radius;
         double radius = Math.abs(rfNorm - leg.radius) / (ANOMALY_MARGIN
-                * (U * (leg.radius * cancel + rfNorm) + Math.abs(leg.sigma) * chiError));
+                * (U * (leg.radius * cancel + rfNorm + leg.radiusAlpha)
+                        + Math.abs(leg.sigma) * chiError));
         double sigmaState = rf.dot(vf) / sqrtMu;
         double radial = Math.abs(sigmaState - leg.sigma) / (ANOMALY_MARGIN
-                * (U * (leg.sigmaScale + cancel * rfNorm * vfNorm / sqrtMu)
+                * (U * (leg.sigmaScale + cancel * rfNorm * vfNorm / sqrtMu + leg.sigmaAlpha)
                         + leg.sigmaSlope * chiError));
         // An exactly zero residual passes even when its bound is zero (χ = 0 after a whole
         // number of periods is removed, D4), which would otherwise give 0/0.
@@ -323,7 +320,7 @@ public final class KeplerPropagator {
         if (!(radius <= 1.0)) {
             return "radius consistency";
         }
-        if (!(radial <= 1.0) && !probeSkipRadial) {
+        if (!(radial <= 1.0)) {
             return "radial velocity consistency";
         }
         if (!(kepler <= 1.0)) {
@@ -485,66 +482,51 @@ public final class KeplerPropagator {
         double g = kep.g1 / sqrtMu;
         double fdot = -sqrtMu * u1 / (r * r0);
         double gm1 = -u2 / r;
-        if (Math.abs(fm1) < INCREMENT_FORM_LIMIT) {
-            out.position = new Vector3(r0v.x() + Math.fma(fm1, r0v.x(), g * v0v.x()),
-                    r0v.y() + Math.fma(fm1, r0v.y(), g * v0v.y()),
-                    r0v.z() + Math.fma(fm1, r0v.z(), g * v0v.z()));
-        } else {
-            double f = 1.0 + fm1;
-            out.position = new Vector3(Math.fma(f, r0v.x(), g * v0v.x()),
-                    Math.fma(f, r0v.y(), g * v0v.y()), Math.fma(f, r0v.z(), g * v0v.z()));
+        // ġ = 1 − U2/r cancels when r ≈ U2 (a long span outwards from a small |r₀|); its error u
+        // then multiplies v₀ in v = ḟ·r₀ + ġ·v₀. Since r − U2 = r₀U0 + σ₀U1, form ġ from those
+        // terms directly whenever they are smaller than U2 (D34).
+        double gdotValue = 1.0 + gm1;
+        if (Math.abs(r0 * kep.u0) + Math.abs(sigma0 * kep.u1) < Math.abs(u2)) {
+            gdotValue = Math.fma(r0, kep.u0, sigma0 * kep.u1) / r;
         }
-        if (Math.abs(gm1) < INCREMENT_FORM_LIMIT) {
-            out.velocity = new Vector3(v0v.x() + Math.fma(fdot, r0v.x(), gm1 * v0v.x()),
-                    v0v.y() + Math.fma(fdot, r0v.y(), gm1 * v0v.y()),
-                    v0v.z() + Math.fma(fdot, r0v.z(), gm1 * v0v.z()));
-        } else {
-            double gdot = 1.0 + gm1;
-            out.velocity = new Vector3(Math.fma(fdot, r0v.x(), gdot * v0v.x()),
-                    Math.fma(fdot, r0v.y(), gdot * v0v.y()),
-                    Math.fma(fdot, r0v.z(), gdot * v0v.z()));
-        }
-        if (polarMode != 0) {
-            Vector3 hv = r0v.cross(v0v);
-            double hN = hv.norm();
-            Vector3 rHat = r0v.scale(1.0 / r0);
-            Vector3 hHat = hv.scale(1.0 / hN);
-            Vector3 sHat = hHat.cross(rHat);
-            double vr0 = rHat.dot(v0v);
-            double vs0 = hN / r0;
-            double pr = Math.abs(fm1) < INCREMENT_FORM_LIMIT ? r0 + Math.fma(fm1, r0, g * vr0)
-                    : Math.fma(1.0 + fm1, r0, g * vr0);
-            double ps = g * vs0;
-            double qr = Math.abs(gm1) < INCREMENT_FORM_LIMIT ? vr0 + Math.fma(fdot, r0, gm1 * vr0)
-                    : Math.fma(fdot, r0, (1.0 + gm1) * vr0);
-            double qs = (1.0 + gm1) * vs0;
-            double rl = Math.hypot(pr, ps);
-            double c = pr / rl;
-            double sn = ps / rl;
-            double rm;
-            double rdot;
-            if (polarMode == 1) {
-                rm = rl;
-                rdot = Math.fma(c, qr, sn * qs);
-            } else {
-                rm = r;
-                rdot = (sigma0 * kep.u0 + (1.0 - alpha * r0) * kep.u1) * sqrtMu / r;
-            }
-            double vt = hN / rm;
-            Vector3 rfHat = new Vector3(Math.fma(c, rHat.x(), sn * sHat.x()),
-                    Math.fma(c, rHat.y(), sn * sHat.y()), Math.fma(c, rHat.z(), sn * sHat.z()));
-            Vector3 sfHat = new Vector3(Math.fma(-sn, rHat.x(), c * sHat.x()),
-                    Math.fma(-sn, rHat.y(), c * sHat.y()), Math.fma(-sn, rHat.z(), c * sHat.z()));
-            out.position = rfHat.scale(rm);
-            out.velocity = new Vector3(Math.fma(rdot, rfHat.x(), vt * sfHat.x()),
-                    Math.fma(rdot, rfHat.y(), vt * sfHat.y()), Math.fma(rdot, rfHat.z(), vt * sfHat.z()));
-        }
+        // D34: the final state in polar form within the initial orbital plane. The Lagrange sums
+        // give the components along r̂₀ and ŝ₀ = ĥ × r̂₀; when they cancel, their rounding is not
+        // along the orbit and changes the angular momentum by u times the cancellation (the
+        // product of large f, g, ḟ, ġ in fġ − ḟg = 1). Radius, direction and radial speed come
+        // from those components, and the transverse speed is |h|/r, so the angular momentum is
+        // conserved to rounding by construction; position and velocity move only along the orbit.
+        Vector3 hv = r0v.cross(v0v);
+        double hN = hv.norm();
+        Vector3 rHat = r0v.scale(1.0 / r0);
+        Vector3 hHat = hv.scale(1.0 / hN);
+        Vector3 sHat = hHat.cross(rHat);
+        double vr0 = rHat.dot(v0v);
+        double vs0 = hN / r0;
+        double pr = Math.abs(fm1) < INCREMENT_FORM_LIMIT ? r0 + Math.fma(fm1, r0, g * vr0)
+                : Math.fma(1.0 + fm1, r0, g * vr0);
+        double ps = g * vs0;
+        double qr = Math.abs(gm1) < INCREMENT_FORM_LIMIT ? vr0 + Math.fma(fdot, r0, gm1 * vr0)
+                : Math.fma(fdot, r0, gdotValue * vr0);
+        double qs = gdotValue * vs0;
+        double rm = Math.hypot(pr, ps);
+        double c = pr / rm;
+        double sn = ps / rm;
+        double rdot = Math.fma(c, qr, sn * qs);
+        double vt = hN / rm;
+        Vector3 rfHat = new Vector3(Math.fma(c, rHat.x(), sn * sHat.x()),
+                Math.fma(c, rHat.y(), sn * sHat.y()), Math.fma(c, rHat.z(), sn * sHat.z()));
+        Vector3 sfHat = new Vector3(Math.fma(-sn, rHat.x(), c * sHat.x()),
+                Math.fma(-sn, rHat.y(), c * sHat.y()), Math.fma(-sn, rHat.z(), c * sHat.z()));
+        out.position = rfHat.scale(rm);
+        out.velocity = new Vector3(Math.fma(rdot, rfHat.x(), vt * sfHat.x()),
+                Math.fma(rdot, rfHat.y(), vt * sfHat.y()),
+                Math.fma(rdot, rfHat.z(), vt * sfHat.z()));
         double v0n = v0v.norm();
         out.positionCancellation = (Math.abs(1.0 + fm1) * r0 + Math.abs(g) * v0n)
                 / out.position.norm();
-        out.velocityCancellation = (Math.abs(fdot) * r0 + Math.abs(1.0 + gm1) * v0n)
+        out.velocityCancellation = (Math.abs(fdot) * r0 + Math.abs(gdotValue) * v0n)
                 / out.velocity.norm();
-        double fg = (1.0 + fm1) * (1.0 + gm1);
+        double fg = (1.0 + fm1) * gdotValue;
         double gf = fdot * g;
         out.lagrange = Math.abs(fg - gf - 1.0);
         out.keplerResidual = kep.f / sqrtMu;
@@ -557,6 +539,12 @@ public final class KeplerPropagator {
         // U0 = 1 − αU2 carries an absolute error of about u·|αU2|.
         out.sigmaScale = Math.abs(sTerm) + Math.abs(aTerm)
                 + Math.abs(sigma0 * alpha * kep.u2);
+        // α = 2/|r₀| − |v₀|²/μ is rounded on its own, so |v₀|² and μ(2/|r₀| − α) differ by about
+        // u·|v₀|². The state uses v₀ directly and the anomaly uses α; the difference enters
+        // r·ṙ through g·ġ·|v₀|² and r² through g²·|v₀|².
+        double v0sq = v0v.dot(v0v);
+        out.sigmaAlpha = Math.abs(g * (1.0 + gm1)) * v0sq / sqrtMu;
+        out.radiusAlpha = g * g * v0sq / (2.0 * r);
         out.sigmaSlope = Math.abs(Math.fma(1.0 - alpha * r0, kep.u0, -alpha * sigma0 * kep.u1));
         out.keplerScale = (Math.abs(r0 * kep.u1) + Math.abs(sigma0 * kep.u2) + Math.abs(kep.u3)
                 + Math.abs(sqrtMu * dt)) / sqrtMu;
@@ -585,6 +573,9 @@ public final class KeplerPropagator {
         /** σ(χ) = σ₀U0 + (1 − αr₀)U1 from the anomaly, and the magnitude of its terms. */
         double sigma;
         double sigmaScale;
+        /** |g·ġ|·|v₀|²/√μ and g²·|v₀|²/(2r): how an inconsistent α moves σ and r. */
+        double sigmaAlpha;
+        double radiusAlpha;
         /** |dσ/dχ| = |(1 − αr₀)U0 − ασ₀U1|. */
         double sigmaSlope;
         /** |r₀U1| + |σ₀U2| + |U3| + √μ|Δt|: the magnitude of the Kepler equation's terms (√μ·s). */

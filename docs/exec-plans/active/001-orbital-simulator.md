@@ -41,7 +41,11 @@ This is the first engineering deliverable named in `docs/vision.md`. Later work,
   - All 360 rows meet the spec targets. The worst fractions of the limit used are 0.15 for state and 0.25 for drifts. With D31 disabled, 22 rows fail, with energy drift up to 300× its limit.
   - The C3 probe (8,220 spans) is now entirely within the spec's conservation limits: worst energy drift 2.2e-9 against limits that include F1, worst angular-momentum drift 0.90 of its limit. Before, these were 3.9e-4 and 4e4×.
   - 326 tests pass, and the determinism fingerprint is unchanged.
-- [ ] Milestone 10: success postconditions and runtime checks (P7).
+- [x] (2026-12-14) Milestone 10: success postconditions and runtime checks (P7, D32), and the final-state corrections they exposed (D34).
+  - The checks found a pre-existing defect: in-range near-parabolic spans that grow from a small |r₀| drifted in angular momentum by up to 327× the approved limit. D34 fixes it.
+  - New fixture `near_parabolic_long.csv` (120 rows): all meet the spec targets; on the M9 engine 45 fail, with angular-momentum drift up to 134× its limit.
+  - Measured check ratios (anomaly checks raw, i.e. before the margin of 1024): fixtures worst 9.0 for radius, 2.6 for radial velocity, 2.2 for Kepler residual. Random populations (192,872 general, 100,144 near-radial, 200,000 near-parabolic in-range spans): worst 6.3, 2.9 and 30.3; no check fires. The margin over the worst measurement is 34×, and `SuccessChecksTest` requires every fixture to stay 16× inside every check.
+  - 330 tests pass. The determinism fingerprint was re-recorded (D34).
 - [ ] Milestone 11: reference-based test allowances (P2, F1), documentation corrections (C4), determinism fingerprint, provisional benchmark; full suites re-run.
 - [ ] Requester: review the acceptance suite against the updated spec (it predates P2–P7 and F1), record the idle-machine JMH baseline (P9), and run the acceptance suite.
 - [ ] After acceptance: move this file to `docs/exec-plans/completed/`.
@@ -87,6 +91,10 @@ This is the first engineering deliverable named in `docs/vision.md`. Later work,
 - (Milestone 8, 2026-12-13) The first stage-2 design hung on a nearly-at-rest fall (`|v₀| ≈ 6e-9 m/s` at 3e13 m). Its start lies near apoapsis, where the anomaly from periapsis approaches half a period and `U2` stops increasing. The bracket was refused at every precision, and the `BigDecimal` path took minutes. Starts in the outer half of an ellipse (`1 − α|r₀| < 0`, certified) are now measured from apoapsis (`|r₀| + e·U2(Δ) = r_a`, time `(r_aU1 + U3)/√μ`), and the bracket-widening loop is bounded by the working precision.
 - (Milestone 8, 2026-12-13) The audit's wide probe reports "grossly inconsistent" successes (angular-momentum drift above an absolute `1e-3`): 330 inside its μ/|r₀|/Δt envelope, before and after Milestones 7–8. The probe's envelope ignores eccentricity. Inside the real supported range (`accuracyGuaranteed`), 10 cases remain, all far-out hyperbolas starting 10–50 m from a massive body. Measured against their approved limits, the worst uses 12% of the angular-momentum limit and 5e-5 of the energy limit, so they are not defects. The 16,892 out-of-range cases are for Milestone 10's postconditions.
 - (Milestone 9, 2026-12-13) A sampling bug in the new flyby generator, not the engine, made the reference run look slow. Its elliptic group drew `1 − e ≥ 2·r_p/|r₀|`, which always puts `|r₀|` beyond apoapsis, so every draw was rejected and the loop never ended. The range is now `1 − e < 1.9·r_p/|r₀|/(1 + r_p/|r₀|)`, and the loop raises an error after 100 attempts per row. The fixture generates in 4 s.
+- (Milestone 10, 2026-12-14) The success checks exposed a pre-existing defect that no fixture covered: near-parabolic spans (|e − 1| down to 1e-12) from |r₀| of 10–10⁴ m at μ up to 2e20, which grow by up to 1e9 over the span. Position and velocity were within limits, but angular momentum drifted by up to 327× its approved limit. The pre-M7 engine and the M9 engine with the restart disabled give identical results.
+  - Evidence: 40 sampled failures scored against the 80-digit reference (scratch probe), and the 120-row fixture `near_parabolic_long.csv`.
+  - The two causes were the cancellation in `ġ = 1 − U2/r` when `r ≈ U2`, and the non-along-track rounding of the Cartesian Lagrange sums. D34 fixes both.
+- (Milestone 10, 2026-12-14) The radial-velocity check first reported 231 false alarms per 200,000 near-parabolic spans. Evaluating `σ(χ)` exactly at the engine's own α and χ showed the formula was accurate to about u, while the state's radial velocity was off by up to 4.6e-12 relative. The check was right, and the cause was the cancelled ġ above.
 
 ## Decision Log
 
@@ -201,6 +209,13 @@ This is the first engineering deliverable named in `docs/vision.md`. Later work,
   - anomaly consistency: `|r_f|` agrees with the solved `r(χ)`, `r_f·v_f/√μ` with `σ(χ)`, and the Kepler residual satisfies `|F(χ)|/√μ ≤ c_K·u·(|Δt′| + |χ|·r_max/√μ)`. The bounds `c_K` and the radius and radial-velocity tolerances are set in Milestone 10 from measured maxima on all fixtures, with at least a 16× margin.
 
   Any failed check returns `Failure(NUMERICAL_FAILURE)` naming the check. The existing Lagrange guard (`1e-6`) stays.
+
+  Implemented bounds (Milestone 10): each anomaly check compares with `1024·` a first-order rounding bound.
+  - Radius: `u·(r(χ)·C + |r_f| + g²|v₀|²/(2r)) + |σ(χ)|·δχ`.
+  - Radial velocity: `u·(Σ|terms of σ(χ)| + |σ₀αU2| + C·|r_f||v_f|/√μ + |gġ||v₀|²/√μ) + |dσ/dχ|·δχ`.
+  - Kepler residual: `u·(|r₀U1| + |σ₀U2| + |U3| + √μ|Δt′|)/√μ + 4·tol·|χ|·max(r, |r₀|)/√μ`. An exactly zero residual passes, because a whole number of periods reduces Δt′ and χ to zero.
+  - Here `C = 1 +` the cancellation factors of the two Lagrange sums, `δχ = u|χ| + |F(χ)|/r`, and `g²|v₀|²`, `gġ|v₀|²` account for α being rounded separately from |v₀|².
+  - The first version gave 0/0 for the Kepler check on full-period spans, and the radial check had no `δχ` term. Both were found by measurement.
   Rationale: requester decision P7. Measured before implementation: 0 of 299,993 correct in-range results exceed the energy and angular-momentum checks even at `k = 1` (worst ratio 0.69).
   Date/Author: 2026-12-13, implementation.
 - D33. Decision: the implementation's own tests compute every allowance from the reference (P2):
@@ -212,6 +227,17 @@ This is the first engineering deliverable named in `docs/vision.md`. Later work,
   The reports list the error, the algorithmic budget and `8κ` separately, and flag passes that use more than half of `8κ`.
   Rationale: requester decisions P2 and F1. No limit is loosened except by the approved F1 term.
   Date/Author: 2026-12-13, implementation.
+- D34. Decision: form the final state in polar coordinates within the initial orbital plane, and compute ġ without cancellation.
+  - The Lagrange sums give the components along `r̂₀` and `ŝ₀ = ĥ × r̂₀`. Radius, direction and radial speed come from them; the transverse speed is `|h₀|/r`. Angular momentum is therefore conserved to rounding by construction, and rounding in the sums moves the state only along the orbit.
+  - `ġ = (r₀U0 + σ₀U1)/r` (the identity `r − U2 = r₀U0 + σ₀U1`) whenever those terms are smaller than `|U2|`, instead of `1 − U2/r`. On a long span outwards from a small |r₀|, `r ≈ U2`, and the cancelled ġ multiplied `v₀` with an error of about `u·√(r/|r₀|)` relative to the final radial speed.
+  - Alternatives measured on the fixtures and on 500,000 random spans:
+    - radius from `r(χ)` and radial speed from `σ(χ)`: worse velocity and energy;
+    - radial speed from `σ(χ)` alone: 267 near-radial energy-check failures, because `σ(χ)` cancels after a deep periapsis;
+    - choosing per span by error estimate: unreliable until ġ was fixed.
+  - The Cartesian form with only the ġ fix still exceeds the angular-momentum limit on some general and near-radial spans (1.03× and 1.18× of an output-based limit); the polar form stays at 0.016.
+  - The determinism fingerprint changes from `a43b3100…` to `9d448184…`.
+  Rationale: the approved angular-momentum limit was not met in range; found by the D32 checks.
+  Date/Author: 2026-12-14, implementation.
 - D25. Decision: Milestone 5's JMH source set reads the fixtures from the test resources (`includeTests = true`) through its own small loader, so the benchmark and `AccuracyReport` use byte-identical workloads.
   Date/Author: 2026-12-13, implementation.
 

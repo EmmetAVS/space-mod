@@ -559,6 +559,52 @@ def near_radial_flyby_rows():
     return rows
 
 
+NEAR_PARABOLIC_SEED = 20261214
+NEAR_PARABOLIC_COUNT = 120
+
+
+def near_parabolic_long_rows():
+    """Long near-parabolic spans (ExecPlan Milestone 10, D34): |e - 1| log-uniform from 1e-12
+    to 1e-3 on both sides, periapsis 0.05-1 of |r0|, inbound or outbound, |r0| from 10 m to
+    1e4 m and mu from 1e12 to 2e20, so the orbit grows by up to 1e9 over |dt| from 1 h to
+    30 days. These spans exposed the cancellation in g-dot and the angular-momentum drift of
+    the Cartesian final state."""
+    rng = random.Random(NEAR_PARABOLIC_SEED)
+    rows = []
+    attempts = 0
+    while len(rows) < NEAR_PARABOLIC_COUNT:
+        attempts += 1
+        if attempts > 100 * NEAR_PARABOLIC_COUNT:
+            raise RuntimeError("near-parabolic sampling is not producing rows")
+        mu = log_uniform(rng, 1e12, 2e20)
+        r0 = log_uniform(rng, 10.0, 1e4)
+        frac = 0.05 + 0.95 * rng.random()
+        e = 1.0 + (1.0 if rng.random() < 0.5 else -1.0) * log_uniform(rng, 1e-12, 1e-3)
+        me, rp = mpf(e), mpf(frac) * mpf(r0)
+        p = rp * (1 + me)
+        cnu = (p / mpf(r0) - 1) / me
+        if abs(cnu) > 1:
+            continue
+        nu = (1 if rng.random() < 0.5 else -1) * mp.acos(cnu)
+        s = mp.sqrt(mpf(mu) / p)
+        pos = (mpf(r0) * mp.cos(nu), mpf(r0) * mp.sin(nu), mpf(0))
+        vel = (-s * mp.sin(nu), s * (me + mp.cos(nu)), mpf(0))
+        R = rotation(mpf(2 * math.pi * rng.random()), mpf(math.acos(1 - 2 * rng.random())),
+                     mpf(2 * math.pi * rng.random()))
+        r = tuple(float(x) for x in apply(R, pos))
+        v = tuple(float(x) for x in apply(R, vel))
+        dt = log_uniform(rng, 3600.0, 30 * DAY) * (1.0 if rng.random() < 0.5 else -1.0)
+        try:
+            orbit = Orbit(mu, r, v)
+        except ValueError:
+            continue
+        if orbit.min_distance_in_span(dt) < MIN_DISTANCE_FRACTION * orbit.rm0:
+            continue
+        idx = len(rows)
+        rows.append(Row(f"npl{idx:03d}", mu, r, v, dt, f"e={e!r} rp/r0={frac!r}"))
+    return rows
+
+
 CHAIN_STEP = 0.05
 CHAIN_STEPS = [("1s", 20), ("1min", 1200), ("1h", 72000), ("1d", 1728000)]
 
@@ -724,6 +770,7 @@ def main():
     near_radial, nr_extra = near_radial_rows()
     chained = chained_rows()
     flyby = near_radial_flyby_rows()
+    near_parabolic = near_parabolic_long_rows()
 
     write_csv("spec_cases.csv", spec)
     write_csv("rotated_cases.csv", rotated)
@@ -733,10 +780,11 @@ def main():
     write_csv("near_radial.csv", near_radial, HEADER + ",expect_failure", nr_extra)
     write_csv("chained.csv", chained)
     write_csv("near_radial_flyby.csv", flyby)
+    write_csv("near_parabolic_long.csv", near_parabolic)
     print(f"wrote {len(spec)} spec, {len(rotated)} rotated, {len(near_one)} near-one, "
           f"{len(long_)} long, {len(envelope)} envelope ({redraws} redraws), "
           f"{len(near_radial)} near-radial, {len(chained)} chained, "
-          f"{len(flyby)} near-radial flyby rows")
+          f"{len(flyby)} near-radial flyby, {len(near_parabolic)} near-parabolic rows")
 
     ok_tab, n_tab, wr, wv = check_task_tables()
     if not ok_tab:
