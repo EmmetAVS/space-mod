@@ -30,7 +30,7 @@ class RoundTripTest {
                 p.propagate(out.state(), c.mu(), -c.dt()));
         // Expected value is the initial state; the conditioning of the return leg is that of
         // the forward leg, so the forward case's κ applies.
-        AccuracyLimits limits = AccuracyLimits.of(c.initial(), c.initial(), c.dt(), c.period(),
+        AccuracyLimits limits = AccuracyLimits.of(c.initial(), c.initial(), c.mu(), c.dt(), c.period(),
                 c.kappaPos(), c.kappaVel());
         AccuracyLimits.Errors e =
                 AccuracyLimits.errors(c.initial(), back.state(), c.initial(), c.mu());

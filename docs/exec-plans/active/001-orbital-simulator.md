@@ -37,7 +37,10 @@ This is the first engineering deliverable named in `docs/vision.md`. Later work,
   - The 400,000-case wide probe has no call over 100 ms; 64,112 reached stage 2 and none needed the `BigDecimal` fallback.
   - 325 tests pass, and the determinism fingerprint is unchanged.
   - C3 is unchanged, as expected (Milestone 9).
-- [ ] Milestone 9: near-radial flyby accuracy (C3), with new reference fixtures for near-radial hyperbolas and near-parabolic orbits.
+- [x] (2026-12-13) Milestone 9: near-radial flyby accuracy (C3). D31 implemented with the trigger at a Lagrange cancellation factor of 64 (measured below); D33's reference-based allowances with the F1 term were brought forward from Milestone 11, because M9's acceptance needs them. New fixture `near_radial_flyby.csv` (360 rows: hyperbolic, near-parabolic and elliptic, `r_p/|r₀|` from 1.0001e-6 to 1e-2, ending before, just after and well past periapsis, both directions).
+  - All 360 rows meet the spec targets. The worst fractions of the limit used are 0.15 for state and 0.25 for drifts. With D31 disabled, 22 rows fail, with energy drift up to 300× its limit.
+  - The C3 probe (8,220 spans) is now entirely within the spec's conservation limits: worst energy drift 2.2e-9 against limits that include F1, worst angular-momentum drift 0.90 of its limit. Before, these were 3.9e-4 and 4e4×.
+  - 326 tests pass, and the determinism fingerprint is unchanged.
 - [ ] Milestone 10: success postconditions and runtime checks (P7).
 - [ ] Milestone 11: reference-based test allowances (P2, F1), documentation corrections (C4), determinism fingerprint, provisional benchmark; full suites re-run.
 - [ ] Requester: review the acceptance suite against the updated spec (it predates P2–P7 and F1), record the idle-machine JMH baseline (P9), and run the acceptance suite.
@@ -83,6 +86,7 @@ This is the first engineering deliverable named in `docs/vision.md`. Later work,
   Evidence: on 6000 spans placed within ±4 ulps of the window edge or of `r_p = c` (80-digit reference), there were 0 mismatches and 0 undecided cases. About 25% used the fallback, as expected that close to the boundary; the slowest took 16 ms.
 - (Milestone 8, 2026-12-13) The first stage-2 design hung on a nearly-at-rest fall (`|v₀| ≈ 6e-9 m/s` at 3e13 m). Its start lies near apoapsis, where the anomaly from periapsis approaches half a period and `U2` stops increasing. The bracket was refused at every precision, and the `BigDecimal` path took minutes. Starts in the outer half of an ellipse (`1 − α|r₀| < 0`, certified) are now measured from apoapsis (`|r₀| + e·U2(Δ) = r_a`, time `(r_aU1 + U3)/√μ`), and the bracket-widening loop is bounded by the working precision.
 - (Milestone 8, 2026-12-13) The audit's wide probe reports "grossly inconsistent" successes (angular-momentum drift above an absolute `1e-3`): 330 inside its μ/|r₀|/Δt envelope, before and after Milestones 7–8. The probe's envelope ignores eccentricity. Inside the real supported range (`accuracyGuaranteed`), 10 cases remain, all far-out hyperbolas starting 10–50 m from a massive body. Measured against their approved limits, the worst uses 12% of the angular-momentum limit and 5e-5 of the energy limit, so they are not defects. The 16,892 out-of-range cases are for Milestone 10's postconditions.
+- (Milestone 9, 2026-12-13) A sampling bug in the new flyby generator, not the engine, made the reference run look slow. Its elliptic group drew `1 − e ≥ 2·r_p/|r₀|`, which always puts `|r₀|` beyond apoapsis, so every draw was rejected and the loop never ended. The range is now `1 − e < 1.9·r_p/|r₀|/(1 + r_p/|r₀|)`, and the loop raises an error after 100 attempts per row. The fixture generates in 4 s.
 
 ## Decision Log
 
@@ -177,9 +181,18 @@ This is the first engineering deliverable named in `docs/vision.md`. Later work,
      Both roots are refined by Newton steps in the working precision, then enclosed by a bracket whose end values have certified opposite signs. For ellipses the bracket is refused if `αΔ²` could reach `π²` (beyond half a period, `U2` stops increasing). A near-parabolic ellipse whose `α` enclosure reaches 0 uses the lower bound `P ≥ 2π/(√μ·α_max^{3/2})`, and only its nearest passage. Evaluate first in double interval arithmetic. The Stumpff functions use enclosures: a series with a remainder bound for `|z| < 1`, otherwise `StrictMath` widened by 2 ulps (fdlibm guarantees < 1 ulp). Roots are enclosed by certified sign changes. If a comparison is undecided, repeat it in `BigDecimal` interval arithmetic with directed rounding at 50, 100, 200, … digits: Stumpff series with explicit tail bounds and bisection-certified roots, up to 3200 digits. An exact tie (`|r(Δt)| = c` exactly) is a transcendental coincidence that this cannot settle. If 3200 digits do not decide, the span succeeds (`d_min ≥ c` is the "equality succeeds" side). This is reported in `Diagnostics` through the message-free success path and documented as the only undecided case.
   Rationale: requester decisions P3 and P8, and Shewchuk's adaptive predicates: a cheap filter whose result is certified, and exact or higher-precision evaluation only when the filter cannot decide. Stage 1 runs on every call and costs about 30 flops. Stage 2 runs only when `r_p < c`, which is rare in normal use. Deciding before the solve fixes C1 (deep crossings failing inside the solver) and C2 (a missed passage leading to a bogus success). This replaces the post-solve D9 test.
   Date/Author: 2026-12-13, implementation.
-- D31. Decision (to be confirmed by measurement in Milestone 9): generalise D24. Restart from the periapsis state whenever the span contains a periapsis passage and `r_p` is much smaller than the span's endpoints. Starting threshold: `r_p < 1e-2·min(|r₀|, |r_f|)`, tuned on the C3 probe population.
+- D31. Decision (confirmed by measurement in Milestone 9; see the end of this entry): generalise D24. Restart from the periapsis state whenever the span contains a periapsis passage and `r_p` is much smaller than the span's endpoints. Starting threshold: `r_p < 1e-2·min(|r₀|, |r_f|)`, tuned on the C3 probe population.
   Rationale: from periapsis, `r = f·r_p·P̂ + g·v_p·Q̂` adds orthogonal components and cannot cancel. The only remaining error is the timing of `t_p`, which moves the state along the orbit and leaves the invariants consistent. C3 shows that the current trigger (`|r_f| < 1e-3·|r₀|`) misses flybys that start and end far out.
   Date/Author: 2026-12-13, implementation.
+  Implemented form (Milestone 9):
+  - Trigger: restart when the span contains a periapsis passage and either Lagrange sum cancels by more than 64. The cancellation factors are `(|f|·|r₀| + |g|·|v₀|)/|r|` and `(|ḟ|·|r₀| + |ġ|·|v₀|)/|v|`, computed in `solveLeg`. The D24 trigger (`|r_f| < 1e-3·|r₀|`) is kept.
+  - Time to periapsis is measured from the periapsis side, `t_p = (r_p·U1(χ_p) + U3(χ_p))/√μ`, whose terms share a sign. The start-based Kepler sum used before cancels on deep passages, exactly as Milestone 8 found.
+  - The periapsis direction comes from the true anomaly at the start: `e·cos ν = p/|r₀| − 1`, `e·sin ν = σ₀√p/|r₀|` and `P̂ = cos ν·r̂ − sin ν·ŝ`. The eccentricity-vector formula subtracts `|v|²` and `v_r²`, which nearly cancel for near-radial states.
+
+  Threshold tuning on the C3 probe:
+  - 64: all spans within the spec's limits.
+  - 16 and 4: more restarts, and a few near-radial ellipses got slightly worse.
+  - ∞ (disabled): 1,565 spans over their limits.
 - D32. Decision: success postconditions (P7), with `k = 16` and thresholds computed from the returned state:
   - a finite state;
   - `minimumDistanceInSpan ≥ f·|r₀|`; the reported value is clamped up to `c` when its double estimate is below `c` but D30 decided `d_min ≥ c`;
@@ -192,8 +205,9 @@ This is the first engineering deliverable named in `docs/vision.md`. Later work,
   Date/Author: 2026-12-13, implementation.
 - D33. Decision: the implementation's own tests compute every allowance from the reference (P2):
   - `AccuracyLimits` uses `r_ref` and `v_ref` in the angular-momentum term;
-  - it adds the F1 energy term `1e-14·(|v_ref|²·min(|r₀|, |r_ref|)/μ + 1)`;
-  - its energy normalisation uses `min(|r₀|, |r_ref|)`.
+  - it adds the F1 energy term `1e-14·(|v_ref|²·min(|r₀|, |r_ref|)/μ + 1)`.
+
+  The measured energy drift keeps the spec's normalisation `μ/min(|r₀|, |r_f|)`, because the spec defines the quantity that way. Only allowances come from the reference.
 
   The reports list the error, the algorithmic budget and `8κ` separately, and flag passes that use more than half of `8κ`.
   Rationale: requester decisions P2 and F1. No limit is loosened except by the approved F1 term.

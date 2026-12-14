@@ -31,6 +31,12 @@ public final class KeplerPropagator {
     private static final double INCREMENT_FORM_LIMIT = 0.5;
     /** Restart from periapsis when |r_f| is below this fraction of |r₀| (D24). */
     private static final double RESTART_RATIO = 1e-3;
+    /**
+     * Restart from periapsis when the Lagrange sums r = f·r₀ + g·v₀ or v = ḟ·r₀ + ġ·v₀ cancel by
+     * more than this factor and the span passes periapsis (D31). Package-private and mutable only
+     * for tuning probes; never changed by the engine.
+     */
+    static double restartCancellation = 64.0;
 
     /** Supported operating range (task spec, P1 row I). */
     private static final double MU_MIN = 1e-2;
@@ -160,31 +166,28 @@ public final class KeplerPropagator {
         double rfNorm = rf.norm();
         double tp = Double.NaN;
 
-        // D24: when the end lies far closer to the centre than the start, r = f·r₀ + g·v₀ cancels
-        // by |r₀|/|r_f| and leaves an error of about u·|r₀| that is not along the orbit. Restart
-        // from the periapsis state nearest the end, which is known in closed form, so the final
-        // leg has no such cancellation. Its residual timing error moves the state along the orbit.
-        if (rfNorm < RESTART_RATIO * r0) {
-            tp = timeToPeriapsis(r0, sigma0, alpha, ecc, sqrtMu);
-            double c1 = v2 - mu / r0;
-            double rv = r0v.dot(v0v);
-            Vector3 evec = new Vector3(Math.fma(c1, r0v.x(), -rv * v0v.x()),
-                    Math.fma(c1, r0v.y(), -rv * v0v.y()), Math.fma(c1, r0v.z(), -rv * v0v.z()));
-            double evecNorm = safeNorm(evec);
-            if (Double.isFinite(tp) && evecNorm > 0.0) {
-                Vector3 pHat = evec.scale(1.0 / evecNorm);
-                Vector3 hHat = h0.scale(1.0 / hNorm);
-                Vector3 qHat = hHat.cross(pHat);
-                double rpScalar = p / (1.0 + ecc);
-                Vector3 rpVec = pHat.scale(rpScalar);
-                Vector3 vpVec = qHat.scale(hNorm / rpScalar);
-                double tau = dt - tp;
-                if (alpha > 0.0) {
-                    tau = Math.fma(-Math.rint(tau / period), period, tau);
-                }
-                double sigmaP = rpVec.dot(vpVec) / sqrtMu;
-                Leg second = solveLeg(rpVec, vpVec, rpScalar, sigmaP, alpha, ecc, sqrtMu, tau);
-                if (second.failure == null) {
+        // D24 and D31: r = f·r₀ + g·v₀ and v = ḟ·r₀ + ġ·v₀ cancel when the span swings through a
+        // periapsis much closer than its endpoints (by |r₀|/|r_f| when the end is near the
+        // centre, D24; by the Lagrange sums' own cancellation factor after a deep flyby, D31).
+        // That leaves an error of about u·|r₀| that is not along the orbit. Restart from the
+        // periapsis state nearest the end, which is known in closed form without cancellation;
+        // from there both sums add orthogonal components. The remaining error is the timing of
+        // the periapsis passage, which moves the state along the orbit.
+        boolean deepEnd = rfNorm < RESTART_RATIO * r0;
+        boolean cancels = Math.max(leg.positionCancellation, leg.velocityCancellation)
+                > restartCancellation;
+        if (deepEnd || cancels) {
+            tp = timeToPeriapsis(r0, sigma0, alpha, p, ecc, sqrtMu);
+            double spanLo = Math.min(0.0, duration);
+            double spanHi = Math.max(0.0, duration);
+            boolean passage = Double.isFinite(tp) && (deepEnd
+                    || (alpha > 0.0 ? Math.abs(duration) >= period
+                            || tp + Math.ceil((spanLo - tp) / period) * period <= spanHi
+                    : tp >= spanLo && tp <= spanHi));
+            if (passage) {
+                Leg second = fromPeriapsis(r0v, h0, r0, hNorm, p, ecc, sigma0, alpha, sqrtMu,
+                        period, dt - tp);
+                if (second != null && second.failure == null) {
                     iterations += second.iterations;
                     bisections += second.bisections;
                     lagrange = second.lagrange;
@@ -202,7 +205,7 @@ public final class KeplerPropagator {
         double rp = p / (1.0 + ecc);
         if (rp < minDistance) {
             if (Double.isNaN(tp)) {
-                tp = timeToPeriapsis(r0, sigma0, alpha, ecc, sqrtMu);
+                tp = timeToPeriapsis(r0, sigma0, alpha, p, ecc, sqrtMu);
             }
         }
         if (rp < minDistance && !Double.isNaN(tp)) {
@@ -404,6 +407,11 @@ public final class KeplerPropagator {
                     Math.fma(fdot, r0v.y(), gdot * v0v.y()),
                     Math.fma(fdot, r0v.z(), gdot * v0v.z()));
         }
+        double v0n = v0v.norm();
+        out.positionCancellation = (Math.abs(1.0 + fm1) * r0 + Math.abs(g) * v0n)
+                / out.position.norm();
+        out.velocityCancellation = (Math.abs(fdot) * r0 + Math.abs(1.0 + gm1) * v0n)
+                / out.velocity.norm();
         double fg = (1.0 + fm1) * (1.0 + gm1);
         double gf = fdot * g;
         out.lagrange = Math.abs(fg - gf - 1.0);
@@ -424,6 +432,10 @@ public final class KeplerPropagator {
         int bisections;
         double lagrange;
         double keplerResidual;
+        /** (|f|·|r₀| + |g|·|v₀|)/|r|: how much the position's Lagrange sum cancels (D31). */
+        double positionCancellation;
+        /** (|ḟ|·|r₀| + |ġ|·|v₀|)/|v|: likewise for the velocity. */
+        double velocityCancellation;
         FailureReason failure;
         String message;
 
@@ -578,11 +590,13 @@ public final class KeplerPropagator {
     }
 
     /**
-     * Signed time from the initial state to the nearest periapsis passage (D9), or NaN if the
-     * universal functions overflow.
+     * Signed time from the initial state to the nearest periapsis passage (D9, D31), or NaN if
+     * it cannot be represented. χ_p comes from the closed forms; the time is measured from the
+     * periapsis side, t_p = (r_p·U1(χ_p) + U3(χ_p))/√μ, whose two terms share the sign of χ_p,
+     * so it does not cancel (the start-based Kepler sum does for deep near-radial passages).
      */
-    private static double timeToPeriapsis(double r0, double sigma0, double alpha, double ecc,
-            double sqrtMu) {
+    private static double timeToPeriapsis(double r0, double sigma0, double alpha, double p,
+            double ecc, double sqrtMu) {
         double chiP;
         if (alpha > 0.0) {
             double sa = Math.sqrt(alpha);
@@ -593,9 +607,45 @@ public final class KeplerPropagator {
         } else {
             chiP = -sigma0;
         }
-        Kepler k = new Kepler(r0, sigma0, alpha, 0.0);
+        double rp = p / (1.0 + ecc);
+        Kepler k = new Kepler(rp, 0.0, alpha, 0.0);
         k.evaluate(chiP);
-        return k.f / sqrtMu;
+        double t = Math.fma(rp, k.u1, k.u3) / sqrtMu;
+        return Double.isFinite(t) ? t : Double.NaN;
+    }
+
+    /**
+     * D24/D31: the leg from the periapsis passage nearest the end of the span, tau after it
+     * (reduced modulo the period for ellipses). The periapsis direction comes from the true
+     * anomaly at the start, e·cos ν = p/|r₀| − 1 and e·sin ν = σ₀√p/|r₀|, as
+     * P̂ = cos ν·r̂ − sin ν·ŝ with ŝ = ĥ × r̂; unlike the eccentricity-vector formula this does not
+     * subtract |v|² and v_r², which nearly cancel for near-radial states. Returns null if the
+     * periapsis frame is degenerate.
+     */
+    private Leg fromPeriapsis(Vector3 r0v, Vector3 h0, double r0, double hNorm, double p,
+            double ecc, double sigma0, double alpha, double sqrtMu, double period, double tau) {
+        double eCos = p / r0 - 1.0;
+        double eSin = sigma0 * Math.sqrt(p) / r0;
+        double eNorm = Math.hypot(eCos, eSin);
+        if (!(eNorm > 0.0) || !Double.isFinite(eNorm) || !Double.isFinite(tau)) {
+            return null;
+        }
+        Vector3 rHat = r0v.scale(1.0 / r0);
+        Vector3 hHat = h0.scale(1.0 / hNorm);
+        Vector3 sHat = hHat.cross(rHat);
+        double c = eCos / eNorm;
+        double sn = eSin / eNorm;
+        Vector3 pHat = new Vector3(Math.fma(c, rHat.x(), -sn * sHat.x()),
+                Math.fma(c, rHat.y(), -sn * sHat.y()), Math.fma(c, rHat.z(), -sn * sHat.z()));
+        Vector3 qHat = hHat.cross(pHat);
+        double rp = p / (1.0 + ecc);
+        Vector3 rpVec = pHat.scale(rp);
+        Vector3 vpVec = qHat.scale(hNorm / rp);
+        double t = tau;
+        if (alpha > 0.0) {
+            t = Math.fma(-Math.rint(t / period), period, t);
+        }
+        return solveLeg(rpVec, vpVec, rp, 0.0, alpha, ecc, sqrtMu, t);
     }
 
     /** asinh without cancellation for small |x| and without overflow for large |x|. */

@@ -24,7 +24,7 @@ final class ReferenceFixtures {
             String conic, double period, double kappaPos, double kappaVel, String note,
             List<String> extra) {
         AccuracyLimits limits() {
-            return AccuracyLimits.of(initial, expected, dt, period, kappaPos, kappaVel);
+            return AccuracyLimits.of(initial, expected, mu, dt, period, kappaPos, kappaVel);
         }
 
         @Override

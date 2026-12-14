@@ -71,7 +71,7 @@ class SpecReferenceCasesTest {
         StateVector expected = new StateVector(c.r, c.v);
         PropagationResult result = new KeplerPropagator().propagate(initial, MU, c.t);
         PropagationResult.Success ok = assertInstanceOf(PropagationResult.Success.class, result);
-        AccuracyLimits limits = AccuracyLimits.of(initial, expected, c.t, c.period);
+        AccuracyLimits limits = AccuracyLimits.of(initial, expected, MU, c.t, c.period);
         AccuracyLimits.Errors e = AccuracyLimits.errors(initial, ok.state(), expected, MU);
         assertNull(limits.violation(e), () -> c.name + ": " + limits.violation(e));
     }

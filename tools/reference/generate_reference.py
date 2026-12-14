@@ -484,6 +484,81 @@ def envelope_rows():
     return rows, redraws
 
 
+FLYBY_SEED = 20261213
+FLYBY_COUNT = 360
+
+
+def near_radial_flyby_rows():
+    """Near-radial spans that must succeed (audit finding C3; ExecPlan Milestone 9).
+
+    Three equal groups: hyperbolas (e from 1 + 1e-6 to 10), near-parabolic orbits
+    (|e - 1| from 1e-12 to 1e-3, both sides) and near-radial ellipses. Periapsis r_p/|r0| is
+    log-uniform in (1.0001e-6, 1e-2]. Each starts inbound at |r0| with random orientation, and
+    the span ends before periapsis (0.3-0.99 t_p), just after it (1.01-1.2 t_p) or well past it
+    (1.2-3 t_p). A third of the rows are mirrored (velocity reversed, negative duration).
+    mu, |r0| and |dt| stay inside the supported range.
+    """
+    rng = random.Random(FLYBY_SEED)
+    rows = []
+    attempts = 0
+    groups = ("hyp", "near1", "ell")
+    while len(rows) < FLYBY_COUNT:
+        attempts += 1
+        if attempts > 100 * FLYBY_COUNT:
+            raise RuntimeError("near-radial flyby sampling is not producing rows")
+        group = groups[len(rows) % 3]
+        mu = log_uniform(rng, 1e-2, 2e20)
+        r0 = log_uniform(rng, 10.0, 1.5e13)
+        frac = log_uniform(rng, 1.0001e-6, 1e-2)
+        if group == "hyp":
+            e = 1.0 + log_uniform(rng, 1e-6, 9.0)
+        elif group == "near1":
+            e = 1.0 + (1.0 if rng.random() < 0.5 else -1.0) * log_uniform(rng, 1e-12, 1e-3)
+        else:
+            # |r0| must not exceed apoapsis r_p(1+e)/(1-e), so 1 - e < 2 r_p/|r0| (roughly).
+            e = 1.0 - log_uniform(rng, 1e-3 * frac, 1.9 * frac / (1.0 + frac))
+        me, rp = mpf(e), mpf(frac) * mpf(r0)
+        p = rp * (1 + me)
+        if me < 1 and mpf(r0) > p / (1 - me):
+            continue  # beyond apoapsis
+        # True anomaly at r0 on the inbound leg, then the perifocal state and a rotation.
+        cnu = (p / mpf(r0) - 1) / me
+        if abs(cnu) > 1:
+            continue
+        nu = -mp.acos(cnu)
+        s = mp.sqrt(mpf(mu) / p)
+        pos = (mpf(r0) * mp.cos(nu), mpf(r0) * mp.sin(nu), mpf(0))
+        vel = (-s * mp.sin(nu), s * (me + mp.cos(nu)), mpf(0))
+        R = rotation(mpf(2 * math.pi * rng.random()), mpf(math.acos(1 - 2 * rng.random())),
+                     mpf(2 * math.pi * rng.random()))
+        r = tuple(float(x) for x in apply(R, pos))
+        v = tuple(float(x) for x in apply(R, vel))
+        try:
+            orbit = Orbit(mu, r, v)
+        except ValueError:
+            continue
+        tp = orbit.time_to_periapsis()
+        if not tp > 0:
+            continue
+        span = rng.choice(("before", "after", "past"))
+        factor = {"before": rng.uniform(0.3, 0.99), "after": rng.uniform(1.01, 1.2),
+                  "past": rng.uniform(1.2, 3.0)}[span]
+        dt = float(tp * mpf(factor))
+        mirrored = rng.random() < 1 / 3
+        if mirrored:
+            v = tuple(-x for x in v)
+            dt = -dt
+            orbit = Orbit(mu, r, v)
+        if not (0 < abs(dt) <= 30 * DAY):
+            continue
+        if orbit.min_distance_in_span(dt) < MIN_DISTANCE_FRACTION * orbit.rm0:
+            continue
+        idx = len(rows)
+        rows.append(Row(f"fly{idx:03d}_{group}_{span}{'_m' if mirrored else ''}", mu, r, v, dt,
+                        f"e={e!r} rp/r0={frac!r}"))
+    return rows
+
+
 CHAIN_STEP = 0.05
 CHAIN_STEPS = [("1s", 20), ("1min", 1200), ("1h", 72000), ("1d", 1728000)]
 
@@ -648,6 +723,7 @@ def main():
     envelope, redraws = envelope_rows()
     near_radial, nr_extra = near_radial_rows()
     chained = chained_rows()
+    flyby = near_radial_flyby_rows()
 
     write_csv("spec_cases.csv", spec)
     write_csv("rotated_cases.csv", rotated)
@@ -656,9 +732,11 @@ def main():
     write_csv("envelope.csv", envelope)
     write_csv("near_radial.csv", near_radial, HEADER + ",expect_failure", nr_extra)
     write_csv("chained.csv", chained)
+    write_csv("near_radial_flyby.csv", flyby)
     print(f"wrote {len(spec)} spec, {len(rotated)} rotated, {len(near_one)} near-one, "
           f"{len(long_)} long, {len(envelope)} envelope ({redraws} redraws), "
-          f"{len(near_radial)} near-radial, {len(chained)} chained rows")
+          f"{len(near_radial)} near-radial, {len(chained)} chained, "
+          f"{len(flyby)} near-radial flyby rows")
 
     ok_tab, n_tab, wr, wv = check_task_tables()
     if not ok_tab:
