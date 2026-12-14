@@ -428,11 +428,13 @@ def accept(repo: Path, node: Node, args) -> int:
         abort()
         raise HarnessError(f"Merging {head[:12]} into {MAIN} conflicts; nothing was changed.\n"
                            f"{(proc.stdout + proc.stderr).strip()}\n{renew}")
-    # The merged tree may differ from the candidate only in documentation the node did not touch
-    # (records, roadmap status); anything else was never reviewed or verified with this candidate.
+    # The merge may not change any file the node changed: that content was reviewed (and verified)
+    # as it is in the candidate. A candidate with code must also contain all code on main, or it was
+    # never tested with it; a documentation-only candidate cannot be affected by code on main.
     touched = set(git(repo, "diff", "--name-only", base, head).splitlines())
+    has_code = any(not p.startswith("docs/") for p in touched)
     differs = git(repo, "diff", "--cached", "--name-only", head).splitlines()
-    changed = [p for p in differs if p in touched or not p.startswith("docs/")]
+    changed = [p for p in differs if p in touched or (has_code and not p.startswith("docs/"))]
     if changed:
         abort()
         raise HarnessError(f"Integrating {head[:12]} would change what was reviewed or verified: "

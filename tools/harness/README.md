@@ -52,7 +52,7 @@ Before starting Claude, the launcher reads the roadmap from `main` and refuses w
 **`accept`** is the requester's explicit acceptance. It refuses inside agent sessions (the profiles deny it too) and unless every mechanical acceptance check passes, including M6, a review of this exact candidate. It then:
 
 - merges the exact candidate SHA into `main` (`--no-ff`, trailer `Accepted-candidate:`);
-- refuses, aborting the merge and changing nothing, if the merge conflicts or would make the result differ from the candidate in code or in any file the node changed; the fix is a new candidate (the implementer start merges `main`), a renewed review and, at V1/V2, a new final evaluation;
+- refuses, aborting the merge and changing nothing, if the merge conflicts or would change any file the node changed, or, for a candidate that contains code, if `main` has code the candidate lacks (a documentation-only candidate is unaffected by code on `main`). The fix is a new candidate (the implementer start merges `main`), a renewed review and, at V1/V2, a new final evaluation;
 - moves the ExecPlan to `completed/`, sets the node `done` and refreshes the Ready list in a second commit.
 
 It keeps the branch and worktree and prints the command to remove the worktree.

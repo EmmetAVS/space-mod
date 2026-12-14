@@ -648,6 +648,34 @@ class LauncherTest(unittest.TestCase):
         self.assertEqual(r.git("rev-parse", "main"), before)
         self.assertEqual(r.git("status", "--porcelain", "--untracked-files=no"), "", "merge aborted cleanly")
 
+    def test_accept_refuses_a_code_candidate_missing_code_from_main(self):
+        self._reviewed_candidate()
+        self.repo.write("core/Other.java", "class Other {}\n")
+        self.repo.commit("another node lands code")
+        self.assertRefused(["A-03", "accept"], "M4")
+
+    def test_accept_docs_only_candidate_is_unaffected_by_tooling_on_main(self):
+        r = self.repo
+        rm = roadmap_text(nodes=[n if n[0] != "A-07" else ("A-07", "design", "no", ["A-01"], "in-progress", "review",
+                                                           "frontier / advanced / —") for n in NODES],
+                          artifacts={"A-07": "[task](tasks/A-07-x.md), [ExecPlan](exec-plans/active/A-07-x.md)"})
+        r.write("docs/roadmap.md", rm)
+        r.write("docs/tasks/A-07-x.md", "# A-07\n\nVerification level: review\n\n## Contract documents\n\nNone.\n")
+        contract = r.commit("A-07 spec approved")
+        r.git("switch", "-q", "-c", "node/A-07-x")
+        r.write("docs/exec-plans/active/A-07-x.md", f"# Plan\n\nContract revision: {contract}\n")
+        r.write("docs/decisions/A-07-x.md", "# Decision\n")
+        head = r.commit("A-07: candidate C1")
+        r.git("switch", "-q", "main")
+        r.write("tools/harness/new-tool", "tool\n")
+        r.write("docs/verification/A-07/consistency.md", f"## review\n\nCandidate: {head}\n"
+                f"Contract revision: {contract}\n\nS1: pass\nS2: pass\n")
+        r.commit("tooling change and review on main")
+        proc, _ = r.agent("A-07", "accept")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(self.status_on_main("A-07"), "done")
+        self.assertEqual(r.git("show", "main:docs/decisions/A-07-x.md"), "# Decision")
+
     def test_invalid_effort_rejected(self):
         proc, launched = self.repo.agent("roadmap", "--effort", "extreme")
         self.assertNotEqual(proc.returncode, 0)
