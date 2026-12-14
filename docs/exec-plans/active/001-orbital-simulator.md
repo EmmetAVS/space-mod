@@ -49,7 +49,7 @@ This is the first engineering deliverable named in `docs/vision.md`. Later work,
 - [x] (2026-12-14) Milestone 11: reference-based test allowances (P2, F1; done in Milestone 9), the D33 conditioning report (`ConditioningReport`, slow tag), documentation corrections (C4) in `docs/orbit-engine.md` and the method decision record, determinism fingerprint (re-recorded in Milestone 10, D34), provisional benchmark, and full suites.
   - `:core:test` (330), `:core:slowTest` (4 reports) and `:core:comparisonTest` all pass.
   - Provisional JMH (busy machine): `envelope` 710 ± 24 ns. In a same-conditions comparison the work since M7 costs about 20%.
-  - The full reference regeneration (2026-12-14) reproduces every committed fixture byte for byte. Its self-checks (task tables and `mpmath.odefun`) were still running at this commit; their result is recorded below when they finish.
+  - The full reference regeneration (2026-12-14, 99 minutes on a busy machine) reproduces every committed fixture byte for byte, and its self-checks pass: `self-check: spec tables OK (8 rows, worst 1.13e-08 m, 2.79e-12 m/s), odefun cross-check OK (30 rows, worst relative 8.13e-42)`.
 - [ ] Requester: review the acceptance suite against the updated spec (it predates P2–P7 and F1), record the idle-machine JMH baseline (P9), and run the acceptance suite.
 - [ ] After acceptance: move this file to `docs/exec-plans/completed/`.
 
