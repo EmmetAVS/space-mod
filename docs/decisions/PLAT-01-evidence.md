@@ -46,3 +46,93 @@ Shortlisted: **1.21.1, 26.1.2, 26.3, 26.4**. Exclusions rest on this table and o
 | 26.2 | Same mod coverage as 26.3 (AE2 alpha, CC: Tweaked alpha), and 5 NeoForge builds in the last 90 days against 115. It has more Modrinth modpacks than 26.3 (65 against 35), which does not change its coverage. |
 
 26.4 is kept although it is beta-only and has no representative mod, so that the newest line is compared.
+
+## 2. Representative mods and ecosystem (M2)
+
+### Observed
+
+Source: Modrinth API, `https://api.modrinth.com/v2/project/<slug>/version?loaders=["neoforge"]`, filtered by game version, newest by publication date. Slugs `create`, `mekanism`, `ae2`, `immersiveengineering`, `cc-tweaked` resolved to Create, Mekanism, Applied Energistics 2, Immersive Engineering and CC: Tweaked. A "release" build is one with Modrinth `version_type` = release.
+
+| Mod | Minecraft | Newest NeoForge build | Channel | Published | Source |
+| --- | --- | --- | --- | --- | --- |
+| Create | 1.21.1 | 6.0.10+mc1.21.1 | release | 2026-04-21 | <https://modrinth.com/mod/create/version/UjX6dr61> |
+| Create | 26.1.2 | no NeoForge build found | — | — | <https://modrinth.com/mod/create/versions> |
+| Create | 26.3 | no NeoForge build found | — | — | <https://modrinth.com/mod/create/versions> |
+| Create | 26.4 | no NeoForge build found | — | — | <https://modrinth.com/mod/create/versions> |
+| Mekanism | 1.21.1 | 10.7.19.85 | release | 2026-04-10 | <https://modrinth.com/mod/mekanism/version/5KzzycBT> |
+| Mekanism | 26.1.2 | no NeoForge build found | — | — | <https://modrinth.com/mod/mekanism/versions> |
+| Mekanism | 26.3 | no NeoForge build found | — | — | <https://modrinth.com/mod/mekanism/versions> |
+| Mekanism | 26.4 | no NeoForge build found | — | — | <https://modrinth.com/mod/mekanism/versions> |
+| Applied Energistics 2 | 1.21.1 | 19.2.20 | release | 2026-11-18 | <https://modrinth.com/mod/ae2/version/7Ac6mXbf> |
+| Applied Energistics 2 | 26.1.2 | 26.1.15-beta | beta | 2026-12-08 | <https://modrinth.com/mod/ae2/version/tKmqRaSn> |
+| Applied Energistics 2 | 26.3 | 26.3.3-alpha | alpha | 2026-12-08 | <https://modrinth.com/mod/ae2/version/xByGLM4z> |
+| Applied Energistics 2 | 26.4 | no NeoForge build found | — | — | <https://modrinth.com/mod/ae2/versions> |
+| Immersive Engineering | 1.21.1 | 12.4.2-194 | release | 2025-07-05 | <https://modrinth.com/mod/immersiveengineering/version/uNRARSH2> |
+| Immersive Engineering | 26.1.2 | no NeoForge build found | — | — | <https://modrinth.com/mod/immersiveengineering/versions> |
+| Immersive Engineering | 26.3 | no NeoForge build found | — | — | <https://modrinth.com/mod/immersiveengineering/versions> |
+| Immersive Engineering | 26.4 | no NeoForge build found | — | — | <https://modrinth.com/mod/immersiveengineering/versions> |
+| CC: Tweaked | 1.21.1 | 1.122.0 | beta | 2026-11-19 | <https://modrinth.com/mod/cc-tweaked/version/2jhB1Ii4> |
+| CC: Tweaked | 26.1.2 | 1.120.0 | alpha | 2026-06-15 | <https://modrinth.com/mod/cc-tweaked/version/AX1iOJxi> |
+| CC: Tweaked | 26.3 | 1.122.0 | beta | 2026-11-19 | <https://modrinth.com/mod/cc-tweaked/version/dNPuF2s9> |
+| CC: Tweaked | 26.4 | no NeoForge build found | — | — | <https://modrinth.com/mod/cc-tweaked/versions> |
+
+CC: Tweaked has no release-type NeoForge build for any game version in this query (39 alpha, 4 beta). On 1.21.1 it has 18 alpha and 2 beta builds.
+
+Coverage with release builds: 1.21.1 has four of five (all but CC: Tweaked, which is beta). 26.1.2, 26.3 and 26.4 have none. Counting any channel: 1.21.1 five; 26.1.2 and 26.3 two (AE2, CC: Tweaked); 26.4 none.
+
+**Cross-checks.** CurseForge project pages returned HTTP 403 to automated requests (`https://www.curseforge.com/minecraft/mc-mods/create/files` and `.../mekanism/files`), so no CurseForge figure is used. The projects' own Maven repositories were read instead:
+
+| Mod | Repository metadata | Finding |
+| --- | --- | --- |
+| Create | `https://maven.createmod.net/com/simibubi/create/create-<mc>/maven-metadata.xml` | Present for 1.21.1; HTTP 404 for 1.21.4, 1.21.11, 26.1.2, 26.3. |
+| Mekanism | `https://modmaven.dev/mekanism/Mekanism/maven-metadata.xml` | Newest is 1.21.1-10.7.19.85; nothing for a later game version. |
+| Immersive Engineering | `https://maven.blamejared.com/blusunrize/immersiveengineering/ImmersiveEngineering/maven-metadata.xml` | Newest is 1.21.1-12.4.3-pre.15; nothing for a later game version. |
+| AE2 | `https://repo1.maven.org/maven2/org/appliedenergistics/appliedenergistics2/maven-metadata.xml` | 19.2.x (1.21.1), 26.1.x, 26.2.1-alpha, 26.3.x-alpha. |
+| CC: Tweaked | `https://maven.squiddev.cc/cc/tweaked/cc-tweaked-<mc>-forge/maven-metadata.xml` | 1.122.0 newest for 1.21.1 and 26.3; 1.120.0 for 26.1.2; 1.117.1 for 1.21.11. |
+
+**Porting activity** (GitHub API, branch lists and branch head commit dates):
+
+- `mekanism/Mekanism`: default branch `26.3`; branches `26.1` to `26.4`. Head commits: `26.3` and `26.4` on 2026-12-13, `1.21.x` on 2026-11-17.
+- `Creators-of-Create/Create`: default branch `mc1.21.1/dev`, head 2026-12-13. No branch for a later game version.
+- `BluSunrize/ImmersiveEngineering`: default branch `1.21.1`, head 2025-08-18. No branch for a later game version.
+- `AppliedEnergistics/Applied-Energistics-2`: branches include `26.1` and `26.4`.
+- `cc-tweaked/CC-Tweaked`: branches `mc-26.1`, `mc-26.2`, `mc-26.3`.
+
+### Ecosystem signals
+
+Modrinth search API, `https://api.modrinth.com/v2/search` with facets for project type, `categories:neoforge` and the game version; the figure is `total_hits`. These are indicators, not measurements: a project can list several versions, and Modrinth is only one distribution site.
+
+| Minecraft | NeoForge modpacks | NeoForge mods |
+| --- | --- | --- |
+| 1.21.1 | 2364 | 23465 |
+| 1.21.2 | 13 | 6244 |
+| 1.21.3 | 34 | 6964 |
+| 1.21.4 | 79 | 9953 |
+| 1.21.5 | 63 | 8162 |
+| 1.21.6 | 35 | 7192 |
+| 1.21.7 | 36 | 7205 |
+| 1.21.8 | 68 | 9725 |
+| 1.21.9 | 11 | 7026 |
+| 1.21.10 | 48 | 7855 |
+| 1.21.11 | 86 | 8999 |
+| 26.1 | 17 | 7006 |
+| 26.1.1 | 19 | 6731 |
+| 26.1.2 | 76 | 9542 |
+| 26.2 | 65 | 7972 |
+| 26.3 | 35 | 6970 |
+| 26.4 | 10 | 2718 |
+
+### Moving-block and aircraft mods (non-binding input to VEH-01)
+
+Same Modrinth version query, after searches for "ships", "moving structures", "aircraft", "airship contraption" and "valkyrien". None of these is a dependency and none affects the decision.
+
+| Mod | 1.21.1 | 26.1.2 | 26.3 | 26.4 |
+| --- | --- | --- | --- | --- |
+| Create (contraptions) | 6.0.10 release | none | none | none |
+| Create Aeronautics (`create-aeronautics`) | 1.3.3 release, 2026-11-20 | none | none | none |
+| Sable (`sable`, moving sub-level library) | 2.0.6 release, 2026-10-03 | none | none | none |
+| Immersive Aircraft (`immersive-aircraft`) | 1.7.0 release, 2026-10-17 | 1.7.0 release, 2026-10-18 | none | none |
+| Man of Many Planes (`man-of-many-planes`) | 0.2.3 release, 2026-10-10 | 0.2.3 release, 2026-10-10 | none | none |
+| Valkyrien Skies (`valkyrien-skies`) | none | none | none | none |
+
+Sources: `https://modrinth.com/mod/<slug>/versions`. An unofficial Valkyrien Skies port (`valkyrien-skies-unnof-port`) appeared in the 1.21.1 search results.
