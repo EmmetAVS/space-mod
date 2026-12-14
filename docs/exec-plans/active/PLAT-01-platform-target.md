@@ -1,0 +1,318 @@
+# PLAT-01 — Revalidate the platform target
+
+This ExecPlan is a living document. The sections `Progress`, `Surprises & Discoveries`, `Decision Log` and `Outcomes & Retrospective` must be kept up to date as work proceeds. It follows `PLANS.md` at the repository root.
+
+Roadmap node: PLAT-01 in `docs/roadmap.md` (node type `research`). The roadmap holds the node's status. The binding requirements are in `docs/tasks/PLAT-01-platform-target.md` (the task spec). This plan restates what it needs from the spec, but when they disagree the spec wins. The implementer must not edit the task spec. If the spec cannot be met, record the evidence here, set the node to `blocked` in the roadmap (see "Idempotence and Recovery") and ask the requester.
+
+
+## Purpose / Big Picture
+
+The mod will be built for one Minecraft version and the NeoForge mod loader. Every later platform node depends on that choice: PLAT-02 (module layout), PLAT-03 (first NeoForge adapter), PLAT-05 (second-version port experiment) and MOVE-01 (moving-block evaluation). The current working choice is Minecraft 1.21.1 with NeoForge, Java 21, Gradle and ModDevGradle, with Minecraft 26.1.2 as the candidate for a later second-version port. That choice came from an early review and has not been checked against current releases.
+
+After this work, anyone can open `docs/decisions/PLAT-01-platform-target.md` and see three things. First, which Minecraft version is the primary target and which is the secondary port candidate. Second, the dated, sourced evidence behind both choices: NeoForge releases, toolchain compatibility, resource interfaces, and which representative tech mods have builds. Third, a reproducible record that a minimal mod on the chosen target builds with this repository's Gradle wrapper and starts a dedicated server headlessly. `docs/architecture.md` will also state the confirmed target.
+
+The work produces documents, not shipped code. The small prototype mod built along the way is thrown away and never committed.
+
+
+## Progress
+
+- [x] (2026-12-13) Planning: task spec drafted and committed on `node/PLAT-01-platform-target` (`f53446c`); toolchain preconditions in this sandbox checked (see Surprises & Discoveries); this ExecPlan drafted.
+- [ ] Requester approves the task spec and this ExecPlan and hands it to an implementation agent.
+- [ ] Implementation start: claim commit on `main` setting PLAT-01 to `in-progress`.
+- [ ] Milestone 1: candidate inventory and shortlist.
+- [ ] Milestone 2: representative-mod and ecosystem survey.
+- [ ] Milestone 3: toolchain and resource-interface evidence per shortlisted candidate.
+- [ ] Milestone 4: smoke prototype on the provisional primary target.
+- [ ] Milestone 5: decision record written.
+- [ ] Milestone 6: `docs/architecture.md` updated; roadmap change proposed; prototype removed; hand-off for acceptance.
+
+
+## Surprises & Discoveries
+
+- Observation: in this Claude Code sandbox, `java` on the `PATH` (`/usr/bin/java`) is a macOS stub, and `/usr/libexec/java_home` cannot locate a JDK. Temurin 21 is installed, and it works when `JAVA_HOME` is set explicitly.
+  Evidence:
+
+      $ /Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home/bin/java -version
+      openjdk version "21.0.13.1" 2026-11-17 LTS
+
+- Observation: the default Gradle user home `~/.gradle` cannot be written from the sandbox, so the wrapper fails while installing its distribution. The repository already ignores `.gradle-home/`, so a repository-local Gradle user home is the intended workaround.
+  Evidence: `java.io.RandomAccessFile.open0` failing under `org.gradle.wrapper.Install.createDist`.
+
+- Observation: outgoing network traffic goes through an authenticating proxy given in the `HTTPS_PROXY` environment variable. curl honours it, but the JVM does not. Without JVM proxy properties the wrapper fails with `java.net.UnknownHostException: services.gradle.org`. With the properties shown in "Concrete Steps", `./gradlew --version` succeeds (Gradle 9.9.4, launcher JVM 21.0.13.1). Each host must also be allowed by the sandbox for each command (the list is in "Concrete Steps").
+
+- Observation (2026-12-13, from `https://maven.neoforged.net/releases/net/neoforged/neoforge/maven-metadata.xml`): NeoForge publishes builds for the version lines 21.1 to 21.11 and 26.1 to 26.4. NeoForge version `21.N.x` targets Minecraft `1.21.N`, and `26.N.x` targets Minecraft `26.N` (and its patch releases). The latest ModDevGradle plugin listed in `https://maven.neoforged.net/releases/net/neoforged/moddev/net.neoforged.moddev.gradle.plugin/maven-metadata.xml` is 2.0.150. Milestone 1 must confirm these facts with dates; they are recorded here only so the implementer knows the scale of the candidate set.
+
+
+## Decision Log
+
+- Decision: the smoke prototype lives in `prototypes/PLAT-01-smoke/` inside the node worktree. It stays untracked: it is never staged or committed on any branch. The decision record reproduces every file of it in full, as an appendix.
+  Rationale: the task spec forbids merging the prototype. `CLAUDE.md` requires all work to stay inside the assigned worktree, so it cannot live in an outside scratch directory. The prototype is only a handful of small files, so copying them into the record makes it reproducible without keeping a throw-away branch.
+  Date/Author: 2026-12-13, planning agent.
+
+- Decision: the prototype proves "starts fully and stops cleanly" with one mod class. The class listens for NeoForge's server-started event, logs a marker line, and asks the server to stop when the JVM system property `plat01.smoke.autostop` is `true`.
+  Rationale: Gradle run tasks do not reliably forward standard input, so typing `stop` into the console is not scriptable. The event fires only once the server has finished loading, so it proves full startup. A normal halt exercises the clean-shutdown path, and the exit code and log lines can be checked mechanically.
+  Date/Author: 2026-12-13, planning agent.
+
+- Decision: the prototype is built with the repository's own wrapper, run from the worktree root as `./gradlew -p prototypes/PLAT-01-smoke ...`. It is not built with a wrapper of its own.
+  Rationale: the spec requires evidence about the repository's Gradle 9.9.4 wrapper specifically. Building with `-p` uses the root wrapper's Gradle version, while the prototype's own `settings.gradle` keeps it a separate build, so it never touches `core/`.
+  Date/Author: 2026-12-13, planning agent.
+
+- Decision: Modrinth's public API is the primary source for the mod survey and the ecosystem counts. CurseForge is checked through its public project web pages, for cross-checking and download figures.
+  Rationale: the Modrinth API needs no key and returns machine-readable version, loader and date data. The CurseForge API needs an API key, which this project does not have. Every figure records which site it came from and when.
+  Date/Author: 2026-12-13, planning agent.
+
+- Decision: roadmap edits that come out of the decision (for example, renaming PLAT-05 if the secondary candidate is not 26.1.2) are proposed in the decision record. They are applied as a separate commit on `main` that touches only `docs/roadmap.md` and adds a changelog entry, and only after the requester agrees.
+  Rationale: the roadmap is shared by every agent and changes there go to `main` (roadmap "Version control"). Rule 6 of the roadmap requires a changelog entry for any change to nodes.
+  Date/Author: 2026-12-13, planning agent.
+
+
+## Outcomes & Retrospective
+
+Not started.
+
+
+## Context and Orientation
+
+The repository is a Minecraft space-simulation mod in an early state. The only code is `core/`, a Java 21 library with no Minecraft dependency. It holds the orbital propagator of roadmap node CORE-01 and is built with Gradle through the wrapper at the repository root (`./gradlew`, Gradle 9.9.4, configured in `gradle/wrapper/gradle-wrapper.properties`). Read these files:
+
+- `docs/roadmap.md`: the dependency graph of work. Each unit is a "node" with an ID such as PLAT-01, and this file is the only place a node's status is recorded. Its "Version control" section governs branches and commits.
+- `docs/tasks/PLAT-01-platform-target.md`: the binding requirements for this node.
+- `docs/architecture.md`: §2 "Initial platform direction" lists the current working target, and §7 names the standard resource interfaces. Both are updated at the end of this work.
+- `docs/decisions/README.md`: the required format for decision records.
+- `docs/vision.md`, section "Standalone and interoperable": why compatibility with industrial mods matters.
+
+Terms used in this plan:
+
+- Minecraft version: the Java Edition release number. In 2026 Mojang moved from numbers like `1.21.1` to year-based numbers like `26.1` and `26.1.2`.
+- NeoForge: the mod loader, the software that loads mods into Minecraft. Its versions encode the Minecraft version: `21.1.x` is for Minecraft 1.21.1, and `26.1.x` is for Minecraft 26.1.
+- ModDevGradle (MDG): NeoForge's Gradle plugin, plugin ID `net.neoforged.moddev`. It downloads and prepares Minecraft and NeoForge for development, and defines tasks such as `runServer`.
+- Dedicated server: the headless, multiplayer server form of Minecraft. It has no window, so it can run in this terminal sandbox.
+- Resource interfaces (capabilities): NeoForge's standard Java interfaces through which mods exchange items, fluids and energy. On 1.21.1 they are `IItemHandler`, `IFluidHandler` and `IEnergyStorage`. Later versions may have replaced or changed them. Finding out how is part of Milestone 3.
+- Representative mods: Create, Mekanism, Applied Energistics 2 (AE2), Immersive Engineering and CC: Tweaked. Their Modrinth project slugs are `create`, `mekanism`, `ae2`, `immersiveengineering` and `cc-tweaked`. Check each slug resolves to the right project before relying on it.
+- Release channel: how a mod author labels a build: release (stable), beta or alpha.
+- Worktree: a second working directory attached to the same Git repository. This node's worktree is `.claude/worktrees/PLAT-01-platform-target`, on branch `node/PLAT-01-platform-target`. All work for this node happens there.
+
+
+## Plan of Work
+
+The work is research. Its outputs are Markdown documents, plus one throw-away prototype that is never committed. Collect raw evidence in a working notes file, `docs/decisions/PLAT-01-evidence.md`. It is committed and may stay as the supporting file the spec allows. Then distil the evidence into the decision record.
+
+Rules for every milestone. Each fact gets its source (a URL or Maven coordinates) and the date it was accessed. Keep observed facts, inferences and assumptions apart: use separate sub-headings, or prefix lines with "Observed:", "Inferred:" or "Assumed:". A release existing shows that it is available, not that it is compatible; never write that something is "supported" or "compatible" unless it was tested here.
+
+Milestone 1, candidate inventory. Build the full candidate set: every Minecraft version from 1.21.1 onward that has a NeoForge build. Use two sources: NeoForge's Maven metadata, and Mojang's version manifest at `https://piston-meta.mojang.com/mc/game/version_manifest_v2.json`. For each candidate, take the required Java version from the per-version JSON the manifest links to, in its `javaVersion.majorVersion` field. Record:
+
+- the Minecraft version;
+- the NeoForge version line and its latest build;
+- whether NeoForge labels it stable or beta (beta builds carry a `-beta` suffix);
+- the date of the latest build;
+- a rough release frequency, such as the number of builds in the last 90 days, from the `Last-Modified` dates of the Maven directory listing or from NeoForge's announcements.
+
+Then shortlist. Exclude a version only with stated evidence: for example, a superseded patch line with no NeoForge activity, or no NeoForge builds of the representative mods (which you learn in Milestone 2). 1.21.1 and at least the newest version line must stay on the shortlist so they can be compared. The end state is the inventory table and the shortlist with its reasons in `docs/decisions/PLAT-01-evidence.md`, committed as `PLAT-01: candidate inventory (M1)`.
+
+Milestone 2, mod and ecosystem survey. For each representative mod on each candidate, query Modrinth:
+
+    https://api.modrinth.com/v2/project/<slug>/version?loaders=["neoforge"]&game_versions=["<mc version>"]
+
+URL-encode the brackets and quotes. From the newest result, record:
+
+- the version number;
+- `version_type` (release, beta or alpha);
+- `date_published`;
+- the version page URL.
+
+If nothing is found, record "no NeoForge build found", together with the query used. Cross-check each mod once on its CurseForge page (`https://www.curseforge.com/minecraft/mc-mods/<slug>`) and note any disagreement.
+
+For ecosystem signals, record the number of NeoForge modpacks per version from the Modrinth search API:
+
+    https://api.modrinth.com/v2/search?facets=[["project_type:modpack"],["categories:neoforge"],["versions:<mc version>"]]&limit=1
+
+Use the `total_hits` field. Optionally record CurseForge's modpack counts per version from its website filters. These are indicators, not measurements; say so in the notes.
+
+Non-binding, for MOVE-01: for each shortlisted version, record which moving-block projects have NeoForge builds, using the same Modrinth query. Candidates include Valkyrien Skies, Create's contraption system (part of Create itself) and any others that a Modrinth search for "ships" or "moving structures" reveals. Note them only. They are never dependencies.
+
+Use the results to finish the shortlist from Milestone 1. Commit as `PLAT-01: mod and ecosystem survey (M2)`.
+
+Milestone 3, toolchain and interface evidence. For each shortlisted candidate, find the ModDevGradle version that supports it and the Gradle versions that MDG version requires. Sources are MDG's README and changelog in the `neoforged/ModDevGradle` GitHub repository, and its Maven metadata. Record whether it is documented to work with Gradle 9.9.4; the real test for the primary target comes in Milestone 4.
+
+For the resource interfaces, read NeoForge's sources or javadoc for each shortlisted version line: the `net.neoforged:neoforge:<version>:sources` jar from `https://maven.neoforged.net/releases`, or NeoForge's documentation at `https://docs.neoforged.net`. Record whether `IItemHandler`, `IFluidHandler` and `IEnergyStorage` exist. If they have been replaced or deprecated, name the replacement and summarise how its meaning differs, especially simulate/commit (a dry-run mode before the real transfer) and transactions. Architecture §7 needs exactly this. Commit as `PLAT-01: toolchain and interface evidence (M3)`.
+
+Before Milestone 4, apply the decision rules to the evidence so far to choose a provisional primary target. The spec's rules are:
+
+1. Most of the five mods have stable NeoForge builds, and the toolchain works.
+2. Ties, or near-ties, are broken on expected ecosystem lifetime and porting cost.
+3. Any coverage gap is stated per mod, and the trade-off is justified. Beta builds count only if the record says so and explains why.
+4. A secondary port candidate is named, chosen so the port experiment exposes real version differences.
+5. Rejected options are listed with the reasons.
+
+Record the provisional choice in the Decision Log. If Milestone 4 fails on that target, choose again and repeat Milestone 4.
+
+Milestone 4, smoke prototype. Create `prototypes/PLAT-01-smoke/` inside the worktree with the files described under "Interfaces and Dependencies". Then, using the root wrapper:
+
+1. resolve dependencies and compile, with `./gradlew -p prototypes/PLAT-01-smoke build`;
+2. run the dedicated server through MDG's `runServer` task with `-Dplat01.smoke.autostop=true`;
+3. confirm the marker line `PLAT-01 smoke: server started` appears, then confirm the server halts and the Gradle command exits with code 0.
+
+If the server refuses to start because the Minecraft EULA has not been accepted, stop and ask the requester. Accepting the Minecraft EULA (by writing `eula=true` into the run directory's `eula.txt`) is the requester's decision, not the agent's.
+
+Record in the evidence file:
+
+- operating system, JDK, Gradle, MDG and NeoForge versions;
+- the exact commands;
+- a short excerpt of the log;
+- every workaround needed.
+
+The repository-local Gradle home and the JVM proxy settings count as workarounds: describe them, but never write the proxy credentials into any file. If a step fails, record the failure precisely; a failure is a finding. Optionally repeat the smoke test on the secondary candidate by copying the directory and changing the versions. Do not commit the prototype. Commit the evidence as `PLAT-01: smoke prototype results (M4)`.
+
+Milestone 5, decision record. Write `docs/decisions/PLAT-01-platform-target.md`. It starts with the line `Roadmap node: PLAT-01 (status in docs/roadmap.md).` and has no status line. Follow `docs/decisions/README.md`, with these sections:
+
+- Context;
+- Options considered (the shortlist, and the excluded candidates with their reasons);
+- Evidence (summary tables, linking to `PLAT-01-evidence.md`);
+- Decision (primary target, secondary port candidate, JDK, Gradle and MDG versions);
+- Rejected alternatives;
+- Consequences (the exact edits to architecture §2 and §7, and the proposed roadmap changes);
+- Appendix: the full contents of every prototype file and the commands to reproduce the smoke test.
+
+Commit as `PLAT-01: decision record (M5)`.
+
+Milestone 6, consequences and hand-off. Edit `docs/architecture.md`:
+
+- In §2, change the "Primary game target", "Core language" (JDK note), "Build" and "Secondary port candidate" rows to match the decision. In the Status column, say that the target was confirmed or changed by PLAT-01, and link the record.
+- In §7, name the resource interfaces of the chosen target.
+
+Do not change anything else in that file. Commit as `PLAT-01: update architecture for platform decision (M6)`.
+
+If the decision changes the roadmap, for example the PLAT-05 title or any dependency, write the exact proposed edit in the record's Consequences section and ask the requester. Do not edit `docs/roadmap.md` on the node branch.
+
+Delete `prototypes/PLAT-01-smoke/`, after confirming that the record's appendix holds its files. Update this ExecPlan (Progress and Outcomes), commit, and report to the requester for acceptance. When the requester accepts and the branch is merged, the requester (or an agent they direct) sets PLAT-01 to `done` on `main` and moves this file to `docs/exec-plans/completed/`.
+
+
+## Concrete Steps
+
+Unless stated otherwise, every command runs in the worktree root:
+
+    /Users/aarush/dev/space-mod/.claude/worktrees/PLAT-01-platform-target
+
+Start of implementation (once only). In the main checkout `/Users/aarush/dev/space-mod`, on branch `main`, change the PLAT-01 status cell in `docs/roadmap.md` from `planning` to `in-progress`. Update the Artifacts cell to add the ExecPlan link `[ExecPlan](exec-plans/active/PLAT-01-platform-target.md)`. Update "Ready and active" to read "In progress: CORE-01, PLAT-01." Commit only that file with the message `roadmap: PLAT-01 in progress`. If the commit cannot be made cleanly, stop.
+
+Environment for every Gradle command in this sandbox. Set it once per shell command; nothing persists between commands. The proxy values are derived at run time from `HTTPS_PROXY` and must never be written to a file.
+
+    export JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home
+    export GRADLE_USER_HOME="$PWD/.gradle-home"
+    P="${HTTPS_PROXY#http://}"; CRED="${P%@*}"; HP="${P#*@}"
+    export JAVA_TOOL_OPTIONS="-Djava.net.preferIPv4Stack=true \
+      -Dhttps.proxyHost=${HP%:*} -Dhttps.proxyPort=${HP#*:} -Dhttp.proxyHost=${HP%:*} -Dhttp.proxyPort=${HP#*:} \
+      -Dhttps.proxyUser=${CRED%%:*} -Dhttps.proxyPassword=${CRED#*:} -Dhttp.proxyUser=${CRED%%:*} -Dhttp.proxyPassword=${CRED#*:} \
+      -Djdk.http.auth.tunneling.disabledSchemes= -Djdk.http.auth.proxying.disabledSchemes="
+
+If a candidate needs a JDK newer than 21 (Milestone 1 tells you), check whether one is installed under `/Library/Java/JavaVirtualMachines/`. If none is, Gradle's toolchain resolver can download one (the root `settings.gradle.kts` uses the foojay resolver); allow `api.foojay.io` and the download host it reports. Otherwise ask the requester to install it. Record which route was used.
+
+Network hosts. The sandbox allows outgoing connections per command, so list the hosts each command needs:
+
+- Gradle wrapper: `services.gradle.org`, `downloads.gradle.org`, `github.com`, `*.githubusercontent.com`.
+- MDG and NeoForge: `maven.neoforged.net`, `plugins.gradle.org`, `plugins-artifacts.gradle.org`, `repo.maven.apache.org`, `repo1.maven.org`.
+- Minecraft itself: `piston-meta.mojang.com`, `piston-data.mojang.com`, `launchermeta.mojang.com`, `libraries.minecraft.net`, `resources.download.minecraft.net`.
+- Survey: `api.modrinth.com`, `modrinth.com`, `www.curseforge.com`, `docs.neoforged.net`.
+
+If a connection is still refused, the refusal names the host; add it and rerun.
+
+Expected check of the environment:
+
+    $ ./gradlew --version
+    Gradle 9.9.4
+    ...
+    Launcher JVM:  21.0.13.1 (Eclipse Adoptium 21.0.13.1+2-LTS)
+
+Example survey query (Milestone 2):
+
+    curl -s -G 'https://api.modrinth.com/v2/project/mekanism/version' \
+      --data-urlencode 'loaders=["neoforge"]' --data-urlencode 'game_versions=["1.21.1"]' \
+      | python3 -c 'import json,sys; v=json.load(sys.stdin)[0]; print(v["version_number"], v["version_type"], v["date_published"])'
+
+Smoke prototype (Milestone 4):
+
+    ./gradlew -p prototypes/PLAT-01-smoke build
+    ./gradlew -p prototypes/PLAT-01-smoke runServer
+    echo "exit code: $?"
+
+Expected, abridged:
+
+    BUILD SUCCESSFUL
+    ...
+    [Server thread/INFO] ... Done (…s)! For help, type "help"
+    [Server thread/INFO] [plat01smoke/]: PLAT-01 smoke: server started
+    [Server thread/INFO] ... Stopping server
+    BUILD SUCCESSFUL
+    exit code: 0
+
+The exact log format differs between versions. What matters is that the marker line appears after loading finishes, the server reports stopping, and the exit code is 0.
+
+Checkpoint commits: stage only the named documents, for example `git add docs/decisions/PLAT-01-evidence.md`. Never stage `prototypes/`, `.gradle-home/` or `build/` output. Check with `git status --short` before each commit.
+
+
+## Validation and Acceptance
+
+There are no code tests for this node. The requester checks the task spec's acceptance criteria:
+
+- `docs/decisions/PLAT-01-platform-target.md` exists and covers, for each shortlisted candidate:
+  - NeoForge release state;
+  - JDK;
+  - MDG and Gradle compatibility;
+  - the resource interfaces;
+  - all five mods, each with version, channel, date and source;
+  - the ecosystem signals.
+
+  Any missing item is explained.
+- Every excluded candidate has a reason. Every factual claim has a dated source.
+- The primary target and the secondary port candidate are named, and the five decision rules are visibly applied.
+- The smoke test can be reproduced: following the appendix on a clean checkout of the node branch (recreate the prototype files, set the environment above, run the three commands) gives the marker line and exit code 0.
+- `docs/architecture.md` §2 and §7 match the decision, and nothing else in it changed. Check with `git diff main -- docs/architecture.md`.
+- Any roadmap change is written as a proposal in the record and has not been applied on the node branch. Check with `git diff main -- docs/roadmap.md`, which should be empty.
+
+The implementer runs these checks before handing off. Also run `git status --short`: it must show no untracked `prototypes/` directory at hand-off. Run `./gradlew :core:test` to confirm that the node changed nothing in the core build.
+
+
+## Idempotence and Recovery
+
+The survey queries only read, so they can be rerun at any time; a rerun on a later day must update the accessed dates. The prototype directory can be deleted and recreated from the appendix. `./gradlew -p prototypes/PLAT-01-smoke clean` removes its build output, and deleting `.gradle-home/` clears the local Gradle cache (both are ignored by Git). A failed server run leaves files only under `prototypes/PLAT-01-smoke/runs/`, which can be deleted.
+
+If the spec cannot be met, for example because no candidate's toolchain works or the evidence cannot be obtained, record the evidence in Surprises & Discoveries. Then commit on `main` a change to `docs/roadmap.md` setting PLAT-01 to `blocked`, with the reason, using the message `roadmap: PLAT-01 blocked (<reason>)`. Stop and ask the requester.
+
+
+## Artifacts and Notes
+
+The node will produce, all on branch `node/PLAT-01-platform-target`:
+
+- `docs/decisions/PLAT-01-evidence.md`: raw dated evidence (committed).
+- `docs/decisions/PLAT-01-platform-target.md`: the decision record (committed).
+- Edits to `docs/architecture.md` §2 and §7 (committed).
+- This ExecPlan, kept current (committed).
+- `prototypes/PLAT-01-smoke/`: throw-away, never committed, deleted at hand-off.
+
+
+## Interfaces and Dependencies
+
+No production code or dependency is added to the repository. The prototype uses only NeoForge (through ModDevGradle) and has no third-party mods.
+
+The prototype's files, all under `prototypes/PLAT-01-smoke/`, are the following. Versions in angle brackets come from Milestones 1 and 3.
+
+`settings.gradle`:
+
+    pluginManagement { repositories { gradlePluginPortal(); maven { url = 'https://maven.neoforged.net/releases' } } }
+    rootProject.name = 'plat01-smoke'
+
+`build.gradle`:
+
+    plugins { id 'java'; id 'net.neoforged.moddev' version '<MDG version>' }
+    java { toolchain { languageVersion = JavaLanguageVersion.of(<required JDK>) } }
+    neoForge {
+        version = '<NeoForge version>'
+        runs { server { server(); programArgument '--nogui'; systemProperty 'plat01.smoke.autostop', 'true' } }
+        mods { plat01smoke { sourceSet sourceSets.main } }
+    }
+
+`src/main/resources/META-INF/neoforge.mods.toml`: the minimum mod metadata for mod ID `plat01smoke`. That means `modLoader="javafml"`, a `loaderVersion` range, `license="All Rights Reserved"`, and a `[[mods]]` entry with `modId`, `version="0.0.1"` and `displayName`. Check the required fields against the template in NeoForge's MDK for the chosen version, and record any that differ.
+
+`src/main/java/plat01smoke/SmokeMod.java`: one class annotated `@Mod("plat01smoke")`. Its constructor registers a listener on `NeoForge.EVENT_BUS` for `net.neoforged.neoforge.event.server.ServerStartedEvent`, or that event's equivalent on the chosen version (record the name used). The listener logs `PLAT-01 smoke: server started` and, if `Boolean.getBoolean("plat01.smoke.autostop")` is true, calls `event.getServer().halt(false)`. If `halt` does not exist or does not exit cleanly on the chosen version, use the nearest public stop method and record it.
+
+The ModDevGradle DSL above follows its README for 2.x. If the version you use names things differently (for example `runs`, `server()` or `mods`), follow its README and record the difference.
