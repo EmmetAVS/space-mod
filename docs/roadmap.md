@@ -553,7 +553,7 @@ Columns: **Type** as defined above; **Coarse** marks nodes not yet planned in de
 
 | ID | Node | Type | Coarse | Depends on | Status | Done when | Artifacts |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| PLAT-01 | Revalidate platform target (Minecraft 1.21.1 / NeoForge, toolchain, current releases of representative tech mods) | research | no | — | not-started | decision record confirms or changes the target with evidence. | |
+| PLAT-01 | Revalidate platform target (Minecraft 1.21.1 / NeoForge, toolchain, current releases of representative tech mods) | research | no | — | planning | decision record confirms or changes the target with evidence. | [task](tasks/PLAT-01-platform-target.md) (draft on `node/PLAT-01-platform-target`) |
 | PLAT-02 | Module layout and compile-time boundary enforcement (core / platform / integrations / api, ModDevGradle) | design | no | PLAT-01 | not-started | Design and build skeleton in which the core cannot see game classes, enforced by the build. | |
 | PLAT-03 | Minimal NeoForge adapter | impl | no | PLAT-02, CORE-01 | not-started | Mod loads standalone, embeds the core and advances a simulation clock from the server tick. | |
 | PLAT-04 | Platform test harness (GameTest / headless server, optional-mod present/absent matrix) | impl | no | PLAT-03 | not-started | Game tests run headlessly in CI with and without representative optional mods. | |
@@ -690,8 +690,9 @@ See [architecture §6](architecture.md#6-spacecraft-representation-major-open-de
 
 Keep this list in sync with the tables.
 
+- In planning: PLAT-01.
 - In progress: CORE-01.
-- Ready: PLAT-01.
+- Ready: none.
 - Opens when CORE-01 is done: CORE-02, PLAT-03 (once PLAT-02 is also done), GATE-1.
 
 Examples of the parallelism the graph allows: after PLAT-01, PLAT-02 and MOVE-01 run in parallel; MOVE-02, MOVE-03 and MOVE-04 are three parallel prototypes behind the MOVE-01 protocol; after CORE-02, CORE-03, CORE-04, DATA-01, SHIP-01 and SAVE-01 all open; SHIP-02 to SHIP-04 run in parallel behind SHIP-01; CRAFT-02 to CRAFT-04 behind CRAFT-01.
