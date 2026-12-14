@@ -136,3 +136,44 @@ Same Modrinth version query, after searches for "ships", "moving structures", "a
 | Valkyrien Skies (`valkyrien-skies`) | none | none | none | none |
 
 Sources: `https://modrinth.com/mod/<slug>/versions`. An unofficial Valkyrien Skies port (`valkyrien-skies-unnof-port`) appeared in the 1.21.1 search results.
+
+## 3. Toolchain and resource interfaces (M3)
+
+### Observed: toolchain
+
+| Minecraft | NeoForge | Java | ModDevGradle in MDK | Gradle in MDK |
+| --- | --- | --- | --- | --- |
+| 1.21.1 | 21.1.268 | 21 | 2.0.150 | 9.2.1 |
+| 26.1.2 | 26.1.2.130 | 25 | 2.0.150 | 9.2.1 |
+| 26.3 | 26.3.0.119 | 25 | 2.0.150 | 9.2.1 |
+| 26.4 | 26.4.0.25-beta | 25 | 2.0.150 | 9.2.1 |
+
+Sources: `https://raw.githubusercontent.com/NeoForgeMDKs/MDK-<mc>-ModDevGradle/main/` (`build.gradle`, `gradle.properties`, `gradle/wrapper/gradle-wrapper.properties`). Accessed 2026-12-14.
+
+- ModDevGradle 2.0.150 is the latest version in `https://maven.neoforged.net/releases/net/neoforged/moddev-gradle/`; its jar is dated 2026-12-08.
+- Its README (`https://raw.githubusercontent.com/neoforged/ModDevGradle/main/README.md`) states compatibility with Gradle 8.8. It does not name Gradle 9.9.4.
+
+**Inferred:** the MDKs use the same plugin version for all four lines, so the choice of game version does not constrain the Gradle wrapper. Whether 9.9.4 works is tested in section 4.
+
+### Observed: resource interfaces
+
+Source: `neoforge-<version>-sources.jar` for 21.1.268, 26.1.2.130, 26.3.0.119 and 26.4.0.33-beta, from `https://maven.neoforged.net/releases/net/neoforged/neoforge/<version>/`. Accessed 2026-12-14.
+
+| Minecraft | `IItemHandler`, `IFluidHandler`, `IEnergyStorage` | `ResourceHandler`, `EnergyHandler`, `Transaction` |
+| --- | --- | --- |
+| 1.21.1 | present | absent |
+| 26.1.2 | present, `@Deprecated(since = "1.21.9", forRemoval = true)`; `IItemHandler.of(ResourceHandler)` adapts the new form to the old | present |
+| 26.3 | absent | present |
+| 26.4 | absent | present |
+
+Differences in meaning, from the Javadoc in those jars:
+
+| | 1.21.1 | Transfer API (26.x) |
+| --- | --- | --- |
+| Dry run | A `simulate` flag (items, energy) or `FluidAction.SIMULATE` on each call. | No flag. Changes happen inside a `Transaction`; closing it without `commit()` rolls them back. |
+| Atomicity | None across calls. A simulated result is not a reservation. | A root transaction commits or reverts every change in it; transactions nest, and are bound to one thread. |
+| What is transferred | `ItemStack`, `FluidStack`, or an `int` of energy. Item insert returns the remainder; fluid fill and energy return the amount accepted. | An immutable resource (`ItemResource`, `FluidResource`) plus an amount. `insert` and `extract` return the amount moved. Amounts can be read as `long`. |
+| Implementer duty | Honour the flag. | State must be transaction-aware, for example by subclassing `SnapshotJournal`. |
+| Capabilities | `Capabilities.ItemHandler`, `FluidHandler`, `EnergyStorage` | `Capabilities.Item`, `Fluid`, `Energy` |
+
+**Inferred:** the transaction model can express the 1.21.1 operations (a simulation is a transaction that is not committed), but the reverse is not true. An internal resource operation that separates "propose" from "apply", and does not assume a simulated result still holds later, translates to both.
