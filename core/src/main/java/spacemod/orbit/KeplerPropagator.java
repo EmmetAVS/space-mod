@@ -119,6 +119,16 @@ public final class KeplerPropagator {
                     unrepresentable + " is not representable in double precision", conic, init,
                     0, 0, 0L);
         }
+        // D30: the near-radial rule is decided exactly from the inputs, before any solve, and
+        // takes precedence over numerical failure reasons (decisions P3, P8).
+        double fraction = settings.minimumDistanceFraction();
+        if (NearRadialClassifier.classify(r0v, v0v, mu, fraction, duration)
+                == NearRadialClassifier.Result.INSIDE) {
+            return failure(FailureReason.UNSUPPORTED_MIN_DISTANCE,
+                    "span passes closer to the centre than " + fraction
+                            + " of the initial distance",
+                    conic, init, 0, 0, 0L);
+        }
 
         double sigma0 = r0v.dot(v0v) / sqrtMu;
         double period = alpha > 0.0 ? TWO_PI / (sqrtMu * alpha * Math.sqrt(alpha)) : Double.NaN;
@@ -186,18 +196,16 @@ public final class KeplerPropagator {
             }
         }
 
-        // D9: minimum distance over the closed span, and the near-radial rule.
+        // D9 diagnostic: estimated minimum distance over the closed span. The rule itself was
+        // decided exactly above (D30); the estimate is clamped so it never contradicts it (D32).
         double minDistance = Math.min(r0, rfNorm);
         double rp = p / (1.0 + ecc);
         if (rp < minDistance) {
             if (Double.isNaN(tp)) {
                 tp = timeToPeriapsis(r0, sigma0, alpha, ecc, sqrtMu);
             }
-            if (Double.isNaN(tp)) {
-                return failure(FailureReason.NUMERICAL_FAILURE,
-                        "could not locate periapsis passage", conic, init, iterations,
-                        bisections, revolutions);
-            }
+        }
+        if (rp < minDistance && !Double.isNaN(tp)) {
             double spanLo = Math.min(0.0, duration);
             double spanHi = Math.max(0.0, duration);
             boolean passage;
@@ -211,12 +219,7 @@ public final class KeplerPropagator {
                 minDistance = rp;
             }
         }
-        if (minDistance < settings.minimumDistanceFraction() * r0) {
-            return failure(FailureReason.UNSUPPORTED_MIN_DISTANCE,
-                    "span passes within " + minDistance + " m of the centre, below "
-                            + settings.minimumDistanceFraction() + " of the initial distance",
-                    conic, init, iterations, bisections, revolutions);
-        }
+        minDistance = Math.max(minDistance, fraction * r0);
 
         StateVector fin = new StateVector(rf, vf);
         Invariants finalInv = Invariants.of(fin, mu);
