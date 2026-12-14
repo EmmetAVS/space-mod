@@ -2,6 +2,10 @@
 
 Roadmap node: CORE-01 (status in `docs/roadmap.md`).
 
+Contract revision: b8754eddff35c9e1721250a4cdd5c6d5419f2cbf
+
+The binding requirements are `docs/tasks/001-orbital-simulator.md` as of that commit on `main`. Where this plan restates them differently, the spec wins.
+
 This ExecPlan is a living document. The sections `Progress`, `Surprises & Discoveries`, `Decision Log`, and `Outcomes & Retrospective` must be kept up to date as work proceeds. It is maintained in accordance with `PLANS.md` at the repository root. Read `PLANS.md` before you change this file.
 
 
@@ -15,7 +19,7 @@ To see it working, run from the repository root:
 
 This prints one line of JSON. It reports status `SUCCESS`, a position within a centimetre of `(7000000, 0, 0)` (one full circular orbit), and the energy and angular-momentum diagnostics. `./gradlew :core:test` runs the verification suite headlessly.
 
-This is the first engineering deliverable named in `docs/vision.md`. Later work, such as on-rails time warp for inactive craft, patched-conic trajectory planning and drift steps inside future numerical integrators, builds on this propagator.
+This propagator is the orbital core of the mod (`docs/vision.md`; CORE-01 in `docs/roadmap.md`). Later work, such as on-rails time warp for inactive craft, patched-conic trajectory planning and drift steps inside future numerical integrators, builds on this propagator.
 
 
 ## Progress
@@ -50,7 +54,8 @@ This is the first engineering deliverable named in `docs/vision.md`. Later work,
   - `:core:test` (330), `:core:slowTest` (4 reports) and `:core:comparisonTest` all pass.
   - Provisional JMH (busy machine): `envelope` 710 ± 24 ns. In a same-conditions comparison the work since M7 costs about 20%.
   - The full reference regeneration (2026-12-14, 99 minutes on a busy machine) reproduces every committed fixture byte for byte, and its self-checks pass: `self-check: spec tables OK (8 rows, worst 1.13e-08 m, 2.79e-12 m/s), odefun cross-check OK (30 rows, worst relative 8.13e-42)`.
-- [ ] Requester: review the acceptance suite against the updated spec (it predates P2–P7 and F1), record the idle-machine JMH baseline (P9), and run the acceptance suite.
+- [ ] Merge `main` into the node branch and submit candidate C1. Blocked on 2026-12-14: the implementer session cannot write `docs/tasks/`, `docs/verification/` or `.claude/settings.json`, which the merge must change (D35).
+- [ ] Verifier: run the final evaluation of the candidate (`docs/verification/README.md` §6). Requester: record the idle-machine JMH baseline (P9) and accept.
 - [ ] After acceptance: move this file to `docs/exec-plans/completed/`.
 
 
@@ -111,7 +116,7 @@ This is the first engineering deliverable named in `docs/vision.md`. Later work,
 - D4. Decision: for elliptical orbits, reduce the duration modulo the period before solving: k = rint(Δt/P), Δt′ = fma(−k, P, Δt). Report k as `revolutionsSkipped`.
   Rationale: this keeps χ and z small, so the series and trigonometric evaluations stay accurate for durations of a year or more. `Math.fma` computes k·P − Δt with a single rounding. The rounding left in P itself produces a phase error of about 1e-16 × revolutions × 2π × a, under 1e-4 m after 1 year in low Earth orbit.
 - D5. Decision: compute transcendental functions (sin, cos, sinh, cosh, atan2, asinh) with `java.lang.StrictMath`, never `java.lang.Math`. `Math.fma` and `Math.sqrt` are allowed. Use no multithreading inside a call.
-  Rationale: since JDK 17 (JEP 306), all Java floating-point arithmetic is strict IEEE 754. `Math`'s transcendental functions may still differ by an ulp between JVM builds and processors, because the JIT may use platform intrinsics. `StrictMath` is specified to return the fdlibm results exactly on every platform. `fma` and `sqrt` are correctly rounded by specification. The task only demands determinism within one environment. Determinism across platforms comes almost free, though, and a future multiplayer server and client may need it (architecture §8). Milestone 5 measures the cost. If StrictMath costs more than 25% in throughput, revisit this decision with the numbers.
+  Rationale: since JDK 17 (JEP 306), all Java floating-point arithmetic is strict IEEE 754. `Math`'s transcendental functions may still differ by an ulp between JVM builds and processors, because the JIT may use platform intrinsics. `StrictMath` is specified to return the fdlibm results exactly on every platform. `fma` and `sqrt` are correctly rounded by specification. The task only demands determinism within one environment. Determinism across platforms comes almost free, though, and a future multiplayer server and client may need it (architecture §9). Milestone 5 measures the cost. If StrictMath costs more than 25% in throughput, revisit this decision with the numbers.
 - D6. Decision (made by the user during planning): keep the minimum-distance fraction at 1e-6. Define energy drift as |E_f − E₀| / (μ / min(|r₀|, |r_f|)), not as |E_f − E₀| / (μ/|r₀|).
   Rationale: see the first Surprises entry. With μ/|r₀| as the denominator, a perfectly rounded output lying near 1e-6·|r₀| would already exceed 1e-10. The new denominator is the scale of the potential energy at whichever endpoint is closer to the centre, which is where the rounding floor lives. It equals the task's definition whenever |r_f| ≥ |r₀|, which includes every analytical reference case in the task document (each starts at periapsis or on a circle). It still avoids dividing by the energy itself, which the task rightly rejects near e = 1.
 - D7. Decision: accuracy limits (resolving the provisional targets and the open question about ranges). Position error must be at most P_lim + 1e-14·R. Velocity error must be at most V_lim + 1e-14·V. Here R = max(|r₀|, |r_ref|) and V = max(|v₀|, |v_ref|). For elliptical orbits, P_lim = 0.01 m × clamp(N, 1, 100) and V_lim = 1e-5 m/s × clamp(N, 1, 100), where N = |Δt|/period. For parabolic and hyperbolic orbits, P_lim = 0.01 m and V_lim = 1e-5 m/s at every duration up to 30 days. Energy drift (D6) must be at most 1e-10, and relative angular-momentum drift |h_f − h₀|/|h₀| at most 1e-10, at every duration up to 30 days. Error at ±1 year is reported, with no pass limit.
@@ -244,6 +249,10 @@ This is the first engineering deliverable named in `docs/vision.md`. Later work,
 - D25. Decision: Milestone 5's JMH source set reads the fixtures from the test resources (`includeTests = true`) through its own small loader, so the benchmark and `AccuracyReport` use byte-identical workloads.
   Date/Author: 2026-12-13, implementation.
 
+- D35. Decision: do not complete the merge of `main` from the implementer session.
+  Rationale: `git merge main` (2026-12-14) stopped with `unable to create file .claude/settings.json: Operation not permitted`, `unable to unlink old 'docs/tasks/001-orbital-simulator.md': Operation not permitted` and `cannot create directory at 'docs/verification': Operation not permitted`. The implementer role is denied edits to the task spec and the verification records, so writing them through git plumbing or by changing the sparse checkout would bypass that rule. The partial merge was undone. A trial merge (`git merge-tree`) conflicts only in the four files the roadmap lists. `main` changes nothing under `core/`, so development test results on the branch before the merge cover the same sources.
+  Date/Author: 2026-12-14, implementation.
+
 
 ## Outcomes & Retrospective
 
@@ -282,7 +291,7 @@ Lessons:
 - The implementer's fixtures share its blind spots (audit S4). Each new fixture here (flybys, long near-parabolic spans) was added after a defect, and fails on the engine before the fix.
 - Not done:
   - Cross-platform bit-identity is designed for, but not verified on a second platform.
-  - The independent acceptance suite predates P2–P7 and F1. It needs the requester's review against the updated spec, then a run by the requester.
+  - The independent acceptance suite predates P2–P7 and F1. Under `docs/verification/README.md` the verification agent reconciles it with the current contract revision and runs it; the implementer does not.
   - The idle-machine baseline B (P9) is for the requester to measure.
 
 ## Context and Orientation
@@ -575,7 +584,7 @@ Scope: D33 and C4.
 
 Commit: `CORE-01: allowances, documentation and re-validation (M11)`.
 
-Acceptance tests are not read, edited or committed by the implementer. Once Milestone 11 is done, the requester reviews the acceptance suite against the updated spec and runs it.
+Acceptance tests are not read, edited or committed by the implementer. Once Milestone 11 is done, the implementer submits a candidate and the verification agent evaluates it (`docs/verification/README.md` §6).
 
 ## Concrete Steps
 
@@ -632,7 +641,7 @@ The task is accepted when all of the following can be observed:
 - Solver convergence: the printed error sequence decreases and plateaus.
 - Performance: running `./gradlew :core:jmh` with the documented settings gives a mean `envelope` score at or below the D14 threshold. The accompanying accuracy report gives errors within D7.
 - `docs/orbit-engine.md` and the decision record exist, and state the algorithm, the targets, the envelope and the limitations.
-- When the separately maintained `acceptance/` suite is present, `./gradlew test` (all projects) passes without any edit to `acceptance/`.
+- The verification agent's final evaluation of the candidate passes (`docs/verification/README.md` §6), without any edit to `acceptance/` by the implementer.
 
 Tests that fail before and pass after: every test in Milestone 4 fails to compile or fails before Milestone 3 exists. `NearRadialBoundaryTest` specifically demonstrates D6. It fails if `energyDrift` is computed with μ/|r₀|.
 
@@ -733,3 +742,4 @@ Revision note (2026-12-13): initial version written during planning. It incorpor
 Revision note (2026-12-13, implementation): Milestones 1–6 implemented. Added D15–D26: D15 and D16 are the user's decisions on the envelope failures; D19 was reverted; D26 adapts to the roadmap conventions that `CLAUDE.md` introduced during implementation. Added the Milestone 2 table and the chained-step and near-radial findings to Surprises, and wrote Outcomes.
 Revision note (2026-12-13, implementation): recorded the result of the reference generator's self-check run.
 Revision note (2026-12-13, implementation, after the requirements audit): added Milestones 7–11 and D27–D33 to implement the requester's decisions P1–P9 and F1 and corrections C1–C4; updated Progress and Validation. Outcomes written before the audit overstate envelope accuracy (C4) and will be rewritten in Milestone 11.
+Revision note (2026-12-14, implementation, candidate preparation): recorded the contract revision; replaced the superseded "first engineering deliverable" wording, the architecture section number for multiplayer, and the requester-runs-acceptance step (the verification agent does this now); added D35 on the blocked merge.
