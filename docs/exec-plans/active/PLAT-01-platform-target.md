@@ -21,9 +21,10 @@ The work produces documents, not shipped code. The small prototype mod built alo
 - [x] (2026-12-13) Planning: task spec drafted and committed on `node/PLAT-01-platform-target` (`f53446c`); toolchain preconditions in this sandbox checked (see Surprises & Discoveries); this ExecPlan drafted.
 - [x] (2026-12-13) Requester approved the task spec and this ExecPlan.
 - [x] (2026-12-14) Planning: task spec and this ExecPlan revised to match the roadmap, vision and architecture on `main` (commit `990e193`). The 2026-12-13 approval covered the previous text.
-- [ ] Requester approves the revised documents (roadmap "Workflow per node", step 2), which sets PLAT-01 to `planned`.
-- [ ] Requester starts the implementation session (the launcher records `in-progress`).
-- [ ] Implementer merges `main` into the node branch and records the contract revision.
+- [x] Requester approves the revised documents (roadmap "Workflow per node", step 2), which sets PLAT-01 to `planned`.
+- [x] Requester starts the implementation session (the launcher records `in-progress`).
+- [x] (2026-12-14) Implementation session started; `main` records PLAT-01 as `in-progress`, so the two approval items above have happened.
+- [ ] Implementer merges `main` into the node branch and records the contract revision. Stopped: the sandbox refused the merge (see Surprises & Discoveries). Waiting for the requester to run it.
 - [ ] Milestone 1: candidate inventory and shortlist.
 - [ ] Milestone 2: representative-mod and ecosystem survey.
 - [ ] Milestone 3: toolchain and resource-interface evidence per shortlisted candidate.
@@ -46,6 +47,16 @@ The work produces documents, not shipped code. The small prototype mod built alo
 - Observation: outgoing network traffic goes through an authenticating proxy given in the `HTTPS_PROXY` environment variable. curl honours it, but the JVM does not. Without JVM proxy properties the wrapper fails with `java.net.UnknownHostException: services.gradle.org`. With the properties shown in "Concrete Steps", `./gradlew --version` succeeds (Gradle 9.9.4, launcher JVM 21.0.13.1). Each host must also be allowed by the sandbox for each command (the list is in "Concrete Steps").
 
 - Observation (2026-12-13, from `https://maven.neoforged.net/releases/net/neoforged/neoforge/maven-metadata.xml`): NeoForge publishes builds for the version lines 21.1 to 21.11 and 26.1 to 26.4. NeoForge version `21.N.x` targets Minecraft `1.21.N`, and `26.N.x` targets Minecraft `26.N` (and its patch releases). The latest ModDevGradle plugin listed in `https://maven.neoforged.net/releases/net/neoforged/moddev/net.neoforged.moddev.gradle.plugin/maven-metadata.xml` is 2.0.150. Milestone 1 must confirm these facts with dates; they are recorded here only so the implementer knows the scale of the candidate set.
+
+- Observation (2026-12-14): the implementer session cannot run `git merge main`. Its permissions make `docs/tasks/`, `docs/verification/` and `.claude/settings.json` read-only, and `main` changes files under all three.
+  Evidence:
+
+      $ git merge main --no-edit
+      error: unable to create file .claude/settings.json: Operation not permitted
+      error: unable to unlink old 'docs/tasks/001-orbital-simulator.md': Operation not permitted
+      fatal: cannot create directory at 'docs/verification': Operation not permitted
+
+  The merge left some files half-applied and no `MERGE_HEAD`. The implementer restored them to `HEAD` (`9e3b241`), so the requester can merge from a clean tree. The task spec on this branch is already identical to the one on `main`.
 
 
 ## Decision Log
