@@ -6,6 +6,8 @@ Roadmap node: PLAT-01 in `docs/roadmap.md` (node type `research`). The roadmap h
 
 The implementer records the contract revision here as its first action (see "Concrete Steps"), on a line of its own.
 
+Contract revision: 82a8e1bd983d5c7878feae6e2739aef3728424f8
+
 
 ## Purpose / Big Picture
 
@@ -24,7 +26,7 @@ The work produces documents, not shipped code. The small prototype mod built alo
 - [x] Requester approves the revised documents (roadmap "Workflow per node", step 2), which sets PLAT-01 to `planned`.
 - [x] Requester starts the implementation session (the launcher records `in-progress`).
 - [x] (2026-12-14) Implementation session started; `main` records PLAT-01 as `in-progress`, so the two approval items above have happened.
-- [ ] Implementer merges `main` into the node branch and records the contract revision. Stopped: the sandbox refused the merge (see Surprises & Discoveries). Waiting for the requester to run it.
+- [x] (2026-12-14) `main` (`590adfd`) merged into the node branch (`2a62d1c`; run by the requester, since the session cannot) and contract revision recorded.
 - [ ] Milestone 1: candidate inventory and shortlist.
 - [ ] Milestone 2: representative-mod and ecosystem survey.
 - [ ] Milestone 3: toolchain and resource-interface evidence per shortlisted candidate.
