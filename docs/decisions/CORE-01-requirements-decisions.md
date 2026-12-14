@@ -2,13 +2,9 @@
 
 Roadmap node: CORE-01 (status in `docs/roadmap.md`). Follows `CORE-01-requirements-audit.md`; its findings C1–C4 stand unchanged. Prepared 2026-12-13.
 
-Each decision below is in one of three states:
+All decisions below (P1–P9 and F1) are approved by the requester. P4, P8 and P9 were approved in the resolution request; P1, P2, P3, P5, P6 (including rejecting `minimumDistanceFraction < 1e-6` and adding `accuracyGuaranteed`), P7 and F1 were approved on 2026-12-13 in reply to these proposals. A1–A4 from the audit are approved earlier and unchanged. The binding wording is in the task spec.
 
-- **Approved** by the requester: P4, P8, P9.
-- **Proposed**, awaiting approval: P1, P2, P3, P5, P6, P7, and the new finding F1.
-- **Approved earlier and unchanged:** A1–A4 from the audit.
-
-Nothing here changes production code or acceptance tests. The proposed contract is in `docs/tasks/001-orbital-simulator.md`.
+Nothing here changes production code or acceptance tests. The binding contract is in `docs/tasks/001-orbital-simulator.md`.
 
 ## References used
 
@@ -55,7 +51,7 @@ All error measures compare against the exact solution for the represented inputs
 | L | Chained 1/20 s steps | At 1 s, 1 min, 1 h and 1 day, the same limits as one call of that duration; 30 days reported | 20 ticks per second, chained between saves. | 1 day: 2.2e-5 m against a 0.15 m limit; 30 days: 2.8e-3 m (reported). | Per-tick propagation of active craft. Documentation recommends anchoring to saved epochs. |
 | M | Performance | Workload: the 2000-case envelope, single-threaded, mean time per call. Ceiling 2.5 µs. Regression threshold 1.5 × idle baseline (P9). Also report a game-representative mix. | 1000 craft × 20 ticks/s using 5% of a 50 ms tick gives 2.5 µs per call. The envelope is a worst-case mix and not game-like, hence the extra report. | Measured envelope mean is about 0.4 µs, 6× under the ceiling (P9 below). | On-rails time warp of many inactive craft; per-tick stepping of active ones. |
 
-Approving P1 means approving rows A–M as written, including F1 (row E) and the recommendation on H.
+P1 approves rows A–M as written, including F1 (row E) and the recommendation on H (30 days required; ±1 year a possible later tightening).
 
 ## P2: acceptance allowances come from the reference, not the candidate
 

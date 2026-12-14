@@ -2,7 +2,7 @@
 
 Roadmap node: CORE-01. Status is recorded only in `docs/roadmap.md`.
 
-Requirements in this document are **binding** unless they are marked **PENDING**. A PENDING item states the recommended rule, which awaits the requester's decision; the decision is listed in [Pending decisions](#pending-decisions). Until it is decided, acceptance tests should not fail an implementation on a PENDING item alone.
+All requirements in this document are **binding**. Decisions P1–P9 and finding F1 were approved by the requester on 2026-12-13; see [Decisions](#decisions).
 
 ## Reconciliation record (2026-12-13)
 
@@ -13,7 +13,7 @@ This revision reconciles the original specification with the requester's recorde
   - Energy drift is divided by `μ / min(|r₀|, |r_f|)` instead of `μ/|r₀|` (planning, 10:24).
   - The angular-momentum drift limit gains an output-rounding term (implementation, 11:02).
   - The position and velocity limits gain a conditioning allowance, `8κ` (implementation, 11:02).
-- **PENDING confirmation: approved only as part of the whole ExecPlan** ("Implement ExecPlan 001 as outlined") and not individually:
+- **Approved individually on 2026-12-13 (P1), after originally being approved only as part of the whole ExecPlan** ("Implement ExecPlan 001 as outlined"):
   - the agreed position and velocity targets between 1 and 100 periods, and for orbits without a period;
   - the relative term `1e-14·R`;
   - the supported operating range;
@@ -21,8 +21,7 @@ This revision reconciles the original specification with the requester's recorde
   - the chained-step limits;
   - the performance ceiling and the threshold rule.
 
-  These are written below as the recommended binding text.
-- **PENDING decision: ambiguities found by the audit.** These are marked in place.
+- **Approved 2026-12-13: resolutions of the audit's ambiguities P2–P9 and finding F1** (`docs/decisions/CORE-01-requirements-decisions.md`).
 - The original provisional table is kept, unchanged, in [History](#history-original-provisional-targets).
 
 ## Objective
@@ -33,7 +32,7 @@ Build a bounded, independently testable orbital simulation engine, separate from
 
 - Model Newtonian restricted two-body orbital mechanics in three dimensions.
 - Given an initial state, a central gravitational parameter and a propagation duration, return the resulting physical state and diagnostic information.
-- Support circular, elliptical, parabolic and hyperbolic trajectories. (Original text: parabolic support was conditional on robustness. It is supported; PENDING confirmation.)
+- Support circular, elliptical, parabolic and hyperbolic trajectories. (Original text: parabolic support was conditional on robustness. It is supported, including exactly parabolic double inputs; approved P1.)
 - Support negative propagation durations, returning the state that precedes the initial state by that duration.
 - Apply the same accuracy targets to eccentricities near 1 as to other supported orbits. There is no excluded band around 1.
 - For near-radial trajectories, fail explicitly as unsupported only if the requested time span, including its endpoints, brings the object closer to the centre than `1e-6 × |r₀|`. A closer periapsis outside the requested span is not a reason to fail. See [Near-radial rule](#near-radial-rule) for the exact contract, including which failure reason takes precedence.
@@ -104,7 +103,12 @@ public final class KeplerPropagator {                                   // immut
 
 - Invalid *values* never throw. They return a `Failure`. Null references and invalid `SolverSettings` are programming errors and throw as stated.
 - A `Failure` carries no state.
-- The accuracy and failure guarantees below hold for `SolverSettings.DEFAULT`. PENDING decision P6: the guarantees for non-default settings, and whether `minimumDistanceFraction` may be set below `1e-6`.
+- Guarantees under `SolverSettings` (approved P6):
+  - `maxIterations ≥ 1`: any value. A `Success` carries full guarantees; fewer iterations only make `SOLVER_NOT_CONVERGED` more likely.
+  - `relativeTolerance` in `(0, 2⁻⁵¹]` (the default or tighter): full guarantees.
+  - `relativeTolerance` in `(2⁻⁵¹, 1)`: diagnostic mode. [Result validity](#result-validity) holds; the accuracy targets do not, and `accuracyGuaranteed` is false.
+  - `minimumDistanceFraction` in `[1e-6, 1)`: full guarantees, with the near-radial rule using the configured value.
+  - `minimumDistanceFraction < 1e-6`, including 0, is not supported: the `SolverSettings` constructor throws `IllegalArgumentException`.
 
 Diagnostics on `Success`:
 
@@ -115,6 +119,7 @@ Diagnostics on `Success`:
 - `initial` and `finalInvariants` are the invariants of the input and the returned state.
 - `energyDrift` and `angularMomentumDrift` follow the definitions below, using the returned state.
 - `minimumDistanceInSpan` is ≥ `minimumDistanceFraction × |r₀|`.
+- `accuracyGuaranteed` (approved P6) is true if and only if the inputs are inside the [supported operating range](#supported-operating-range) and the settings give full guarantees. Near the edges of the range it may be decided conservatively (false when uncertain), never true outside it.
 
 Diagnostics on `Failure`:
 
@@ -122,6 +127,7 @@ Diagnostics on `Failure`:
 - `finalInvariants` is null.
 - `energyDrift`, `angularMomentumDrift` and `minimumDistanceInSpan` are NaN.
 - For `INVALID_INPUT`, `conic` and `initial` are null.
+- `accuracyGuaranteed` is false.
 
 Command line: `./gradlew -q :core:run --args="--mu <μ> --r x,y,z --v x,y,z --dt <Δt>"`, plus optional `--max-iterations`, `--tolerance` and `--min-distance-fraction`. It prints one JSON line with these fields:
 
@@ -142,21 +148,23 @@ The checks below apply in this order. The first condition that holds determines 
    - any input component, `μ` or `Δt` is NaN or infinite;
    - `μ ≤ 0`;
    - the position is the zero vector (any combination of `±0.0`);
-   - PENDING decision P5: `|r₀|²` or `|v₀|²` overflows, or `|v₀|²/μ` or `2/|r₀|` overflows.
 
-   The message names the offending input.
-2. `UNSUPPORTED_RADIAL`, if `r₀ × v₀` is exactly the zero vector for the double inputs. Zero velocity is included. Approved (P4): radial means mathematically zero angular momentum for the represented doubles, not a cross product that merely rounds to zero; states that are parallel only to within rounding are subject to the near-radial rule.
-3. `Success` returning the initial state, if `Δt` is `±0.0`. The returned values equal the inputs bit for bit, `elapsedTime` equals `Δt` bit for bit, and the drifts are 0. Approved (P8): a radial state with zero duration returns `UNSUPPORTED_RADIAL`; this precedence is part of the contract.
+   The message names the offending input. Finite inputs are never `INVALID_INPUT` because of their magnitude (approved P5): outside the supported range they are propagated on a best-effort basis with `accuracyGuaranteed` false, and an intermediate quantity that cannot be represented gives `NUMERICAL_FAILURE` naming that quantity. Inside the supported range no intermediate may overflow.
+2. `UNSUPPORTED_RADIAL`, if `r₀ × v₀` is exactly the zero vector for the double inputs, decided exactly (including when products underflow). Zero velocity is included. Radial means mathematically zero angular momentum for the represented doubles, not a cross product that merely rounds to zero; states that are parallel only to within rounding are subject to the near-radial rule (approved P4).
+3. `Success` returning the initial state, if `Δt` is `±0.0`. The returned values equal the inputs bit for bit, `elapsedTime` equals `Δt` bit for bit, and the drifts are 0. A radial state with zero duration returns `UNSUPPORTED_RADIAL`; this precedence is part of the contract (approved P8).
 4. `UNSUPPORTED_MIN_DISTANCE`, under the [near-radial rule](#near-radial-rule). This reason takes precedence over `SOLVER_NOT_CONVERGED` and `NUMERICAL_FAILURE`. A span that meets the rule must fail with this reason, never with a numerical reason, and never succeed.
-5. `SOLVER_NOT_CONVERGED` or `NUMERICAL_FAILURE`. These are allowed only outside the [supported operating range](#supported-operating-range), or when the engine detects that it cannot meet [Result validity](#result-validity). Inside the supported range, every input not covered by 1–4 must succeed.
+5. `SOLVER_NOT_CONVERGED` or `NUMERICAL_FAILURE`. Inside the supported range with full-guarantee settings, every input not covered by 1–4 must succeed; these reasons are allowed only outside the range, under diagnostic settings, or as the engine's refusal of a result that fails [Result validity](#result-validity) (which is itself a defect inside the range).
 
 ### Near-radial rule
 
 Let the closed span be `[min(0, Δt), max(0, Δt)]`, and let `d_min` be the minimum of `|r(t)|` over the span along the exact trajectory. The endpoints are included. If the span contains a periapsis passage, `d_min` is the periapsis distance; otherwise it is the smaller endpoint distance.
 
-- If `d_min < 1e-6 × |r₀|`: `Failure(UNSUPPORTED_MIN_DISTANCE)`.
+Let `c = f × |r₀|` computed exactly, where `f` is the configured `minimumDistanceFraction` (default: the double nearest `1e-6`).
+
+- If `d_min < c` for the represented inputs: `Failure(UNSUPPORTED_MIN_DISTANCE)`. Equality succeeds.
 - Otherwise the propagation must succeed and meet every accuracy target. Near the boundary, the energy normalisation below is what makes this achievable.
-- PENDING decision P3: cases where `d_min` lies within a relative `1e-9` of `1e-6 × |r₀|` may go either way, because the comparison itself is subject to rounding.
+- The comparison is exact for the represented inputs; there is no tolerance band (approved P3). The engine may decide it with a floating-point filter and a rigorous error bound, escalating to higher or exact precision only when the filter cannot decide.
+- Acceptance tests classify each case with an independent tool at ≥ 80 significant digits. Cases may lie arbitrarily close to the boundary; only cases that 80 digits cannot decide are excluded.
 
 ### Accuracy targets
 
@@ -174,32 +182,44 @@ These apply to every successful propagation inside the [supported operating rang
 | Position error, parabolas and hyperbolas | `0.01 m + 1e-14·R + 8·κ_pos` |
 | Velocity error, ellipses | `1e-5 m/s × clamp(N, 1, 100) + 1e-14·V + 8·κ_vel` |
 | Velocity error, parabolas and hyperbolas | `1e-5 m/s + 1e-14·V + 8·κ_vel` |
-| Energy drift `\|E_f − E₀\| / (μ / min(\|r₀\|, \|r_f\|))` | `≤ 1e-10` |
+| Energy drift `\|E_f − E₀\| / (μ / min(\|r₀\|, \|r_f\|))` | `≤ 1e-10 + 1e-14·(\|v_ref\|²·min(\|r₀\|, \|r_ref\|)/μ + 1)` |
 | Angular-momentum drift `\|h_f − h₀\| / \|h₀\|` | `≤ 1e-10 + 1e-14·\|r_ref\|·\|v_ref\| / \|h₀\|` |
 
 Notes:
 
-- The clamp and the non-elliptic limits come from the plan, PENDING confirmation (P1). They give 0.01 m at one period and 1 m at 100 periods, linear in between. Parabolas and hyperbolas keep the one-period limits at every duration, which is stricter than the original text.
-- The `1e-14·R` and `1e-14·V` terms also come from the plan, PENDING confirmation (P1).
+- The clamp and the non-elliptic limits were approved (P1). They give 0.01 m at one period and 1 m at 100 periods, linear in between. Parabolas and hyperbolas keep the one-period limits at every duration, which is stricter than the original text.
+- The `1e-14·R` and `1e-14·V` terms were approved (P1).
+- Every allowance is computed from the inputs and the reference (`r_ref`, `v_ref`, κ), never from the candidate's output (approved P2). The candidate's output enters only as the quantity measured.
+- κ is computed only by the reference tool, at ≥ 40 significant digits. `8κ` is the error budget for input conditioning (a one-ulp componentwise backward error); everything else is the algorithmic budget. Acceptance reports list error, algorithmic budget and `8κ` separately, and flag any pass that uses more than half of `8κ`.
 - `8κ` was explicitly approved. It is negligible for every analytical reference case below. It dominates only where one ulp of input moves the answer by more than the absolute limit: very many revolutions, far-out or near-parabolic hyperbolas, and endpoints at a deep periapsis.
+- The energy rounding term `1e-14·(|v_ref|²·min(|r₀|, |r_ref|)/μ + 1)` was approved (F1): the exact answer rounded to doubles cannot meet `1e-10` alone for some near-radial flybys. It is below `1e-14` for every analytical reference case.
 - The energy denominator was explicitly approved. It equals `μ/|r₀|` whenever `|r_f| ≥ |r₀|`, which includes every analytical reference case. Energy is computed from the returned doubles; evaluating it in higher precision is recommended.
-- The angular-momentum term was explicitly approved in the form `1e-14·|r_f|·|v_f|/|h₀|`. PENDING decision P2: use `|r_ref|·|v_ref|` for tests that have a reference, and `|r_f|·|v_f|` for reference-free conservation checks.
+- The angular-momentum term was explicitly approved and uses the reference values (P2). Reference-free runtime checks use the returned state instead; see [Result validity](#result-validity).
 - Durations up to ±30 days are required. Durations beyond 30 days are not rejected for their length. The error at ±1 year is measured and reported, with no pass limit.
 
 ### Supported operating range
 
-PENDING confirmation (P1). The accuracy targets are required for:
+Approved (P1). The accuracy targets are required for:
 
 - `μ` from `1e-2` to `2e20` m³/s²;
 - `|r₀|` from 10 m to `1.5e13` m;
 - eccentricity from 0 to 10;
 - `|Δt|` up to 30 days.
 
-This includes near-radial spans that stay outside the minimum distance, of every conic type. Mathematically valid inputs outside the range are still propagated; accuracy is not guaranteed there, but [Result validity](#result-validity) still applies.
+This includes near-radial spans that stay outside the minimum distance, of every conic type; verification must sample each conic type with near-radial spans explicitly. Mathematically valid inputs outside the range are still propagated with `accuracyGuaranteed` false; accuracy is not guaranteed there, but [Result validity](#result-validity) still applies.
 
 ### Result validity
 
-Every `Success`, inside or outside the supported range, must be finite. It must also be consistent with its own invariants. PENDING decision P7, recommended test: energy drift `≤ 1e-6`, and angular-momentum drift `≤ 1e-6 + 1e-12·|r_f|·|v_f|/|h₀|`. An engine that cannot meet this must return `NUMERICAL_FAILURE` instead.
+Approved (P7). Every `Success`, under any supported settings and inside or outside the supported range, satisfies, with `k = 16`:
+
+1. the returned state is finite, and `elapsedTime` equals `Δt` bit for bit;
+2. `minimumDistanceInSpan ≥ f × |r₀|`, decided as in the [near-radial rule](#near-radial-rule);
+3. energy drift `≤ k·(1e-10 + 1e-14·(|v_f|²·min(|r₀|, |r_f|)/μ + 1))`;
+4. angular-momentum drift `≤ k·(1e-10 + 1e-14·|r_f|·|v_f|/|h₀|)`.
+
+These thresholds use the returned state because no reference exists at run time; they are runtime thresholds, not acceptance tolerances. The engine must also check that the returned state is consistent with its solved anomaly (radius, radial velocity and Kepler residual within rounding bounds); the bounds are an implementation matter documented in the ExecPlan.
+
+If any check fails, the result is `Failure(NUMERICAL_FAILURE)` with a message naming the check. A result failing these checks is never returned as `Success`. These checks supplement independent trajectory validation and do not replace it.
 
 ### Determinism
 
@@ -209,16 +229,18 @@ Every `Success`, inside or outside the supported range, must be finite. It must 
 
 ### Repeated small steps
 
-Advance the analytical circular, elliptical (e = 0.5) and hyperbolic (e = 1.5) cases in steps of 1/20 s, feeding each result into the next call. At 1 s, 1 min, 1 h and 1 day, the chained result must meet the accuracy targets of a single call of that total duration. PENDING confirmation (P1). Report how the difference from a single call grows.
+Advance the analytical circular, elliptical (e = 0.5) and hyperbolic (e = 1.5) cases in steps of 1/20 s, feeding each result into the next call. At 1 s, 1 min, 1 h and 1 day, the chained result must meet the accuracy targets of a single call of that total duration (approved P1). Also report 30 days. Report how the difference from a single call grows.
 
 ### Solver convergence
 
-As `relativeTolerance` is tightened through `{1e-2, 1e-4, 1e-8, 1e-12, default}`, the position error on a reference case must not increase, and it must meet the targets at the default. Lowering `maxIterations` must either keep the result within targets or produce `SOLVER_NOT_CONVERGED`; it must never produce a silently worse `Success`.
+As `relativeTolerance` is tightened through `{1e-2, 1e-4, 1e-8, 1e-12, default}` (all but the default are diagnostic mode), the position error on a reference case must not increase, and it must meet the targets at the default. Lowering `maxIterations` must either keep the result within targets or produce `SOLVER_NOT_CONVERGED`; it must never produce a silently worse `Success`.
 
 ### Performance
 
 - Measurements must be reproducible from documented instructions: hardware, operating system, JDK, JVM flags, workload, warm-up procedure and command. They must be reported together with the accuracy achieved on the same workload.
-- PENDING confirmation (P1, P9): the mean single-threaded time per propagation on the 2000-case envelope workload is at most 2.5 µs on the reference machine. The regression threshold is 1.5 × the measured baseline, re-measured on an otherwise idle machine.
+- Approved (P1, P9): the mean single-threaded time per propagation on the 2000-case envelope workload is at most 2.5 µs on the reference machine. Also report a game-representative mix.
+- Measure with JMH from the standalone benchmark jar, on an otherwise idle machine: at least 3 forks, warm-up and measurement iterations stated, average time with confidence interval, percentiles, and `-prof gc`. Report workload, hardware, JVM and flags, and the accuracy on the same workload.
+- The baseline B is the larger envelope mean of two such runs at least 10 minutes apart. The regression threshold is 1.5 × B.
 
 ## Verification
 
@@ -266,7 +288,8 @@ Specific orbital energy `v²/2 - μ/|r|` and specific angular momentum `r × v` 
 ### Other tests
 
 - Zero duration returns the initial state.
-- Invalid inputs produce explicit failures with the reasons above.
+- Invalid inputs produce explicit failures with the reasons above; finite out-of-range inputs are not `INVALID_INPUT`.
+- Unsupported settings throw; diagnostic settings report `accuracyGuaranteed` false.
 - Purely radial initial states produce `UNSUPPORTED_RADIAL`.
 - The near-radial rule, as above.
 - Repeated small steps, as above.
@@ -293,26 +316,20 @@ Specific orbital energy `v²/2 - μ/|r|` and specific angular momentum `r × v` 
 - Multiplayer.
 - General N-body simulation.
 
-## Pending decisions
+## Decisions
 
-The evidence is in `docs/decisions/CORE-01-requirements-audit.md`. The proposed resolutions, the consolidated target table (P1) and the new finding F1 (energy rounding floor) are in `docs/decisions/CORE-01-requirements-decisions.md`. The PENDING markers above are replaced by the approved wording once the requester approves those proposals.
+All approved by the requester on 2026-12-13. Evidence: `docs/decisions/CORE-01-requirements-audit.md`. Proposals, rationale and references: `docs/decisions/CORE-01-requirements-decisions.md`.
 
-- **P1.** Confirm targets that were approved only through the whole-plan hand-off:
-  - the clamp between 1 and 100 periods;
-  - the non-elliptic limits;
-  - the `1e-14·R` and `1e-14·V` terms;
-  - the operating range;
-  - parabolic support;
-  - the chained-step limits;
-  - the performance ceiling.
-- **P2.** Angular-momentum rounding term: reference state or returned state.
-- **P3.** Boundary tolerance for the near-radial rule.
-- **P4.** Approved 2026-12-13.
-- **P5.** `INVALID_INPUT` for finite inputs whose magnitudes overflow intermediate quantities.
-- **P6.** Guarantees under non-default `SolverSettings`, and the allowed range of `minimumDistanceFraction`.
-- **P7.** A testable definition of "silently invalid".
-- **P8.** Approved 2026-12-13.
-- **P9.** Approved 2026-12-13; results in the proposals document.
+- **P1.** Targets, relative terms, supported range, parabolic support, chained-step limits and performance workload (rows A–M).
+- **P2.** Acceptance allowances come from the reference; runtime thresholds are separate; `8κ` covers input conditioning.
+- **P3.** Exact boundary classification for the represented inputs, with no tolerance band.
+- **P4.** Radial means exactly zero angular momentum for the represented doubles.
+- **P5.** Out-of-range input, invalid input and internal numerical failure are distinguished.
+- **P6.** Guarantees per setting; `minimumDistanceFraction < 1e-6` rejected; `accuracyGuaranteed` added.
+- **P7.** Success postconditions with runtime checks; failure is `NUMERICAL_FAILURE`.
+- **P8.** Validation precedence as in [Failure behaviour](#failure-behaviour-and-precedence).
+- **P9.** Performance baseline re-measured with JMH on an idle machine.
+- **F1.** Energy limit gains an output-rounding term.
 
 ## History: original provisional targets
 
