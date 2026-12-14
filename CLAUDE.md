@@ -100,6 +100,18 @@ Follow "Version control" in the roadmap. In short:
   acceptance tests you did not write, secrets, build output or
   `.claude/settings.local.json`.
 
+## Git workflow
+
+Perform all development within the assigned Git worktree.
+Do not create additional repository copies or move work
+between directories to circumvent sandbox restrictions.
+
+Commit changes to the assigned branch. Integration
+between branches must use Git.
+
+If sandbox restrictions prevent necessary Git operations,
+report the exact failing command and error.
+
 ## Build and verification
 
 - Use the project's Gradle wrapper.

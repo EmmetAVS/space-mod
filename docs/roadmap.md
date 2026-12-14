@@ -78,7 +78,8 @@ Nodes without a task spec skip the task-spec parts of steps 1–3. `roadmap` and
 ### Version control
 
 - **Status changes go straight to `main`.** Claiming a node (`planning` or `in-progress`), `blocked`, unblocking and `done` are each a small commit to `main` that touches only this file, made before the work starts or as soon as the status changes. This way every agent sees which nodes are taken. If the commit cannot be made cleanly (for example, another agent claimed the node first), do not start the node.
-- **Work happens on a node branch in its own worktree.** Each node gets a branch `node/<ID>-<slug>` (e.g. `node/CORE-02-frames-and-time`) checked out in a separate git worktree, so parallel agents never share a working tree. The planning agent and the implementation agent use the same branch in turn.
+- **Work happens on a node branch in its own worktree.** Each node gets a branch `node/<ID>-<slug>` (e.g. `node/CORE-02-frames-and-time`) checked out in a git worktree at `.claude/worktrees/<ID>-<slug>` inside the repository, never in a separate folder outside it. Create it from local `main` after the claim commit, either through Claude Code's worktree support (then rename its branch to `node/<ID>-<slug>`) or with `git worktree add .claude/worktrees/<ID>-<slug> -b node/<ID>-<slug> main`. One node has one worktree for its whole life: the planning agent and the implementation agent work in it in turn, each in its own session, never two at once.
+- **Acceptance tests are written outside the node worktree.** Their author works in the main checkout (or another worktree) and never opens the node's worktree or branch, so it cannot see the ExecPlan. The planning and implementation agents never read the acceptance tests.
 - **Commit at every checkpoint.** The planning agent commits the draft task spec and ExecPlan. The requester's approval is a commit on the branch, or a merge of the approved planning documents into `main`. The implementation agent commits at the end of each ExecPlan milestone and whenever it stops work. Never leave finished work uncommitted.
 - **Commit messages start with the node ID**, e.g. `CORE-01: universal-variable propagator (M3)` or `roadmap: claim CORE-02 (planning)`.
 - **Acceptance tests are committed only by the requester or the agent that wrote them**, never by the planning or implementation agent.
@@ -701,5 +702,6 @@ Examples of the parallelism the graph allows: after PLAT-01, PLAT-02 and MOVE-01
 
 - 2026-12-13: Initial roadmap.
 - 2026-12-13: Added version-control rules (status commits on `main`, branch and worktree per node, checkpoint commits).
+- 2026-12-13: Version control: node worktrees live in `.claude/worktrees/<ID>-<slug>`, one per node, shared by the planning and implementation sessions in turn; acceptance tests are written outside the node worktree.
 - 2026-12-13: Added workflow per node (planning agent, requester approval, independent acceptance tests, implementation agent, conflict handling).
 - 2026-12-13: Renamed node type `spec` to `design` to avoid confusion with task specs. Added artifacts by node type, the task-spec authorship rule, ID-based naming, `docs/decisions/`, and made this file the only record of node status.
