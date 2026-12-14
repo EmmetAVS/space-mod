@@ -1,17 +1,34 @@
 # Roadmap
 
-Status: initial roadmap (2026-12-13). This is the dependency graph of work from the headless orbital core to the long-term vision. It turns [vision.md](vision.md) and the sequence in [architecture.md §10](architecture.md#10-development-sequence-and-decision-gates) into nodes with explicit dependencies, so that independent work can run in parallel without skipping prerequisites.
+Status: revised 2026-12-14 around playable vertical slices (see the [changelog](#changelog) and [DR-001](decisions/DR-001-revised-product-direction.md)). This is the dependency graph of work from the current foundation to the long-term vision in [vision.md](vision.md). Phases 0–5 are detailed. Phase 6 (planetary missions) and phase 7 (expansion) are deliberately **coarse** and must be detailed by their `RMAP` nodes before work starts.
 
 | Document | Answers |
 | --- | --- |
-| [vision.md](vision.md) | Why and what the player should eventually be able to do. |
-| [architecture.md](architecture.md) | System boundaries, constraints and open decisions. |
-| **roadmap.md** (this file) | Which units of work exist, what each depends on and what state it is in. |
-| `docs/tasks/` | The requirements and acceptance criteria of one node, where the node needs them (see [Artifacts by node type](#artifacts-by-node-type)). |
-| `docs/decisions/` | Design documents and decision records produced by `design` nodes and some `research` nodes. |
-| `docs/exec-plans/` | How one node is being implemented (see [PLANS.md](../PLANS.md)). |
+| [vision.md](vision.md) | What the mod is for and what players should be able to do. |
+| [architecture.md](architecture.md) | System boundaries, constraints, hypotheses and open decisions. |
+| [decisions/DR-001](decisions/DR-001-revised-product-direction.md) | Established product decisions, open architecture hypotheses and deferred gameplay questions. |
+| **roadmap.md** (this file) | Which units of work exist, what each depends on, its status, verification level and model tiers. |
+| `docs/tasks/` | The requirements and acceptance criteria of one node, where it needs them (see [Artifacts by node type](#artifacts-by-node-type)). |
+| `docs/decisions/` | Design documents, decision records and research reports. |
+| [`docs/verification/`](verification/README.md) | Requirements change control and verification policy (canonical), and each node's verification records. |
+| `docs/exec-plans/` | How one node is being carried out (see [PLANS.md](../PLANS.md)). |
 
-Detail is graded: nodes up to the first lunar mission (GATE-4) are fine-grained; later phases are deliberately **coarse** and must be detailed (see `RMAP` nodes) before any work starts on them. Interstellar nodes are placeholders.
+## Phases and demonstrations
+
+Each phase ends in a `DEMO` gate: something a player can see working in Minecraft. A phase is a grouping, not a barrier. A node depends only on what it actually needs, so later-phase nodes start as soon as their own dependencies are done, and minimal versions of cross-cutting systems arrive with the first demonstration that needs them.
+
+| Phase | Demonstration | What it proves |
+| --- | --- | --- |
+| 0 Foundation | (CORE-01 accepted, mod skeleton running) | The orbital core is verified and the mod runs in Minecraft. |
+| 1 Basic playable space | DEMO-1 | Players sit in full-size craft in a void space dimension, look out of the windows and see each other and the sky. |
+| 2 Orbital gameplay | DEMO-2 | The core drives a craft's orbit; burns change it; instruments agree. |
+| 3 Independent encounters | DEMO-3 | Separate craft meet in a shared local region at physically meaningful relative positions; impacts; persistence. **Highest-priority architecture experiment.** |
+| 4 Custom craft and deployment | DEMO-4 | Player-built craft fly with properties from their blocks and deploy into working block environments in safe orbits. |
+| 5 Navigation and time warp | DEMO-5 | Planning, consented multiplayer warp, warp to events, prepared encounters. |
+| 6 Planetary missions (coarse) | DEMO-6 | Launch, transfer, land on the Moon, deploy and return. |
+| 7 Expansion (coarse) | GATE-5 to GATE-8 | Docking, satellites, stations, survival systems, industry, integrations, more planets, interstellar. Long-term ambition, not a release commitment. |
+
+Prototype nodes (`research`) answer one technical question each, with placeholder geometry, predetermined trajectories, creative mode and debug commands where those suffice. Their findings feed the `impl` nodes that follow.
 
 ## How to read and use this roadmap
 
@@ -19,87 +36,112 @@ Detail is graded: nodes up to the first lunar mission (GATE-4) are fine-grained;
 
 | Type | Shape in graph | Meaning |
 | --- | --- | --- |
-| `design` | hexagon | Architectural design or decision, written as a design document or decision record in `docs/decisions/` (possibly backed by small throw-away prototypes). Exists so that the nodes depending on it can proceed **in parallel** against a shared design. |
-| `research` | parallelogram | Spike, prototype or experiment whose output is evidence and a written report, not shipped code. |
+| `design` | hexagon | A design or decision record in `docs/decisions/`. Used only where several nodes need a shared decision that a prototype cannot settle more cheaply. |
+| `research` | parallelogram | A prototype or investigation whose output is evidence and a report. Prototype code may seed the following `impl` node but is not accepted as product code by this node. |
 | `impl` | rectangle | Implementation with tests. |
-| `gate` | stadium | Milestone checkpoint. No work of its own: done when all dependencies are done and the gate's demonstration or check passes. |
-| `roadmap` | double-bordered box | Roadmap-detailing node (`RMAP-n`). Revisit this roadmap for a coarse phase using the evidence from completed work, and replace or refine its coarse nodes with `design` / `research` / `impl` nodes and confirmed dependencies. |
+| `gate` | stadium | A demonstration or checkpoint. No work of its own: done when its dependencies are done and the demonstration passes. |
+| `roadmap` | double-bordered box | A roadmap-detailing node (`RMAP-n`): revisit this file for a coarse phase using evidence from completed work, and replace or refine its coarse nodes. |
 
-**Coarse nodes** (`Coarse` = yes in the tables, dashed outline in the graph) have not been planned in detail. Their scope, split and dependencies are provisional. Every coarse node depends on its phase's `RMAP` node, so the graph itself prevents work on it before the roadmap is revisited. When an `RMAP` node is done, each of its coarse nodes has either been replaced by detailed nodes or confirmed and had its flag removed.
+**Coarse nodes** (`Coarse` = yes, dashed outline) have not been planned in detail; their scope, split, dependencies, level and tiers are provisional. Every coarse node depends on its phase's `RMAP` node, so the graph prevents work on it before the roadmap is revisited.
 
-### Statuses
+### Statuses and lifecycle
 
-| Status | Meaning |
+| Status | Meaning | Who records it |
+| --- | --- | --- |
+| `not-started` | No work yet. | — |
+| `planning` | Planning and requirements clarification under way. | The launcher, when the planner session starts on a ready node. |
+| `planned` | The planning artifacts the node needs are final and the requester has approved them. | The requester, with `space-agent <ID> approve`. |
+| `in-progress` | Execution has begun (implementation, research or design work). | The launcher, when the first implementer session starts on a `planned` node. |
+| `blocked` | Work cannot proceed. State the reason, and the status it resumes at, in the Status cell. | Any agent or the requester, as a roadmap commit. |
+| `done` | Accepted and merged. | The requester, at acceptance. |
+
+A node is **ready** when it is `not-started`, not coarse, and every dependency is `done`. Readiness is derived; the [Ready and active](#ready-and-active) list is generated from the tables.
+
+- **Approval is explicit.** Only the requester's `approve` command moves a node to `planned`; an artifact existing, or an agent saying so, never counts as approval. `approve` publishes the approved task spec and any new contract documents to `main` (where the spec is authoritative), links the artifacts, and records the approved branch commit in the commit message. Agent sessions cannot run it.
+- **Transitions are recorded only for sessions that start.** The launcher records `planning` or `in-progress` after every other check has passed (dependencies, status, branch, worktree, handoff checks, the Claude executable). If Claude then fails to start, it reverts the status in a second commit.
+- **Interrupted sessions** leave the status unchanged. Resume with `space-agent <ID> <role> --resume "<ID> <role>"` (or a fresh session); the worktree, branch and ExecPlan carry the state.
+- **Blocked nodes.** Planner and implementer sessions may still run on a `blocked` node, to gather evidence or prepare a change request; the launcher does not change the status. The requester unblocks it with a roadmap commit back to the status it resumes at.
+- **Reopening or revising an approved plan** is a requester roadmap change back to `planning`.
+
+This roadmap is the **only** place node status is recorded. Task specs, design documents and decision records name their node ID and point here. ExecPlans keep their milestone-level Progress section, as PLANS.md requires.
+
+### Verification levels and model tiers
+
+Every detailed node states a verification **Level** and recommended capability **Tiers**. Both are recommendations of the roadmap; the approved task spec fixes the level for nodes that have one (check M0 compares them).
+
+| Level | Use for |
 | --- | --- |
-| `not-started` | No work yet. |
-| `planning` | Task spec (if needed) being written and approved, or ExecPlan being drafted. |
-| `in-progress` | Implementation or research under way. |
-| `blocked` | Started, but waiting on something else. State the reason in the row. |
-| `done` | Accepted (for nodes with an ExecPlan, the plan has moved to `docs/exec-plans/completed/`). |
+| `V2` | Foundational numerical behaviour where defects are silent and spread (CORE-01). |
+| `V1` | Physics and frames, persistence, region transitions, assembly and deployment, warp and anything that can duplicate, lose or silently corrupt state: an independent suite from the task spec. |
+| `V0` | Ordinary gameplay features, placeholders, tooling: development tests (game tests where behaviour is in-game) plus requester review. |
+| `review` | `design` and `research` nodes: requester review of the report or decision. |
 
-A node is **ready** when it is `not-started`, not coarse, and every dependency is `done`. Readiness is derived, not stored; the [Ready and active](#ready-and-active) list is a convenience copy.
+The [verification policy](verification/README.md#5-verification-levels) defines the levels. CORE-01's unusually strict scientific requirements are not a template: each node's criteria come from observable gameplay, reliability and justified physical requirements.
 
-This roadmap is the **only** place node status is recorded. Task specs, design documents and decision records do not carry a status line; they name their node ID and point here. ExecPlans keep their own milestone-level Progress section as PLANS.md requires, but the node's overall status lives here.
+Tiers name the capability recommended for each role as `plan / exec / verify` (`—` = role not used):
+
+| Tier | For | Current mapping ([tools/harness/tiers.json](../tools/harness/tiers.json)) |
+| --- | --- | --- |
+| `small` | Routine, well-specified, low-risk work. | Haiku |
+| `standard` | Ordinary implementation of a clear plan. | Sonnet, medium effort |
+| `advanced` | Complex engineering, debugging, independent test design. | Sonnet, high effort |
+| `frontier` | Hard architecture, numerical or ambiguous reasoning with costly mistakes. | Opus, high effort |
+
+Tiers are set by uncertainty, complexity, the consequence of mistakes and how well verification will catch them: a well-specified node with a strong independent suite can be executed at a lower tier than it was planned at. Deterministic checks (tests, invariant checks) are tooling, not model work. The launcher uses the node's tier; `--tier`, `--model` and `--effort` override it. Coarse nodes say `provisional`.
+
+**Escalate** one tier, recording why in the ExecPlan's Decision Log, when a session repeats the same failed approach, two consecutive candidates fail on the same defect, or the requester has to intervene twice on the same problem. Do not start every node at the highest tier. At acceptance, the ExecPlan's Outcomes section records the tiers used (`space-agent usage <ID>` lists sessions), the number of candidates and requester interventions; this is the only tracking.
+
+**Concurrency.** Usage limits are shared: run at most two or three sessions at once, and prefer finishing a node over opening another.
 
 ### Artifacts by node type
 
-Each layer has one job. The roadmap holds identity, dependencies and status. A task spec holds requirements and acceptance criteria written by the requester, which the implementer may not change and against which independent acceptance tests are written. An ExecPlan holds the implementer's design, decisions and progress. The ExecPlan restates the requirements it needs (PLANS.md requires it to be self-contained) but names the task spec as the binding authority.
+Each layer has one job. The roadmap holds identity, dependencies, status, level and tiers. A task spec holds requirements and acceptance criteria approved by the requester, which the implementer may not change and against which independent acceptance tests are written. An ExecPlan holds the implementer's design, decisions and progress, names the task spec as the binding authority and records the contract revision it restates ([policy §2](verification/README.md#2-authority-and-requirement-changes)). ExecPlans live on the node branch until acceptance.
 
 | Node type | Task spec in `docs/tasks/` | ExecPlan | Output |
 | --- | --- | --- | --- |
-| `impl` with independent acceptance tests or binding numerical targets | Required | Required | Code and tests |
-| Other `impl` | Optional: the roadmap's "Done when" may be enough | Required if the work is complex (CLAUDE.md) | Code and tests |
-| `design` | Not needed | Optional, for large designs or ones needing prototypes | Design document or decision record in `docs/decisions/` |
-| `research` | Only if it needs its own pass criteria (e.g. MOVE-02 to MOVE-04 use the MOVE-01 protocol instead) | Required for prototypes | Report in `docs/decisions/` |
-| `roadmap` | Not needed | Not needed | Edits to this file and a changelog entry |
-| `gate` | Not needed | Not needed | Demonstration or check recorded in the Artifacts column |
+| `impl` at V1 or V2 | Required | Required | Code and tests |
+| `impl` at V0 | Optional: "Done when" may be enough | Required if the work is complex | Code and tests |
+| `design` | Not needed | Optional | Decision record in `docs/decisions/` |
+| `research` | Only if it needs its own pass criteria | Required for prototypes | Report in `docs/decisions/` |
+| `roadmap`, `gate` | Not needed | Not needed | Edits to this file / demonstration recorded in the Artifacts column |
 
-Rules for task specs:
-
-- Write a task spec just in time, when its node becomes ready, not ahead of time. Phases further out are expected to change.
-- The requester writes or approves the task spec. Normally the planning agent drafts it (see [Workflow per node](#workflow-per-node)). The implementation agent never writes, approves or edits it. The node stays in `planning` until it is approved.
-- A node with a task spec may tighten its "Done when"; it may not loosen it.
+Rules for task specs: written just in time, when the node becomes ready; drafted by the planning agent and approved by the requester; never written or edited by the implementation agent; may tighten "Done when", never loosen it; state the verification level and contain the complete contract (policy).
 
 ### Workflow per node
 
-Each node passes through separate roles. The planning agent and the implementation agent are different agents, so the ExecPlan must be complete enough for a fresh agent to carry out (PLANS.md).
-
-| Step | Who | Does | Node status |
+| Step | Who | Does | Status |
 | --- | --- | --- | --- |
-| 1. Plan | Planning agent | Once the node is ready: researches, may build throw-away prototypes, drafts the task spec (if the node needs one) and the first ExecPlan, then stops. Writes no production code. | `planning` |
-| 2. Approve | Requester | Approves or revises the task spec and the ExecPlan. The task spec is frozen once approved. Approving the plan does not start implementation; the requester explicitly hands it to an implementation agent. | `planning` |
-| 3. Acceptance tests | Requester, or an agent that has not seen the ExecPlan | Writes the independent acceptance tests against the approved task spec, where the node has them. This may run alongside step 4. Neither the planning nor the implementation agent writes them. | `planning` / `in-progress` |
-| 4. Implement | Implementation agent | Owns the ExecPlan from now on. Carries it out and keeps Progress, Surprises & Discoveries and the Decision Log current. May change the design, logging the reason. May not change the task spec or the acceptance tests. | `in-progress` |
-| 5. Conflict | Implementation agent → requester | If the task spec cannot be met as written, records the evidence in the ExecPlan, marks the node `blocked` with the reason and returns the question to the requester. Resumes only after the requester revises the task spec or confirms how to proceed. | `blocked` |
-| 6. Accept | Requester | Accepts when the acceptance tests and the ExecPlan's validation pass. The ExecPlan moves to `docs/exec-plans/completed/`. | `done` |
+| 1. Plan | Planning agent (`space-agent <ID> planner`) | Researches, may prototype, drafts the task spec (if needed) and the first ExecPlan on the node branch, then stops. No production code. | `planning` (recorded on start) |
+| 2. Approve | Requester | Runs the handoff check (`check-invariants <ID> --stage handoff` once the spec is on `main`, otherwise reviews the drafts), then approves with `space-agent <ID> approve`. Approving does not start execution. | `planned` |
+| 3. Verify | Verification agent (`space-agent <ID> verifier`), V1 and V2 only | Designs, validates and freezes the acceptance suite from the approved contract, evaluates candidates and commits reports to `main` ([policy](verification/README.md)). May start once the node is `planned`. | `planned` / `in-progress` |
+| 4. Execute | Implementation agent (`space-agent <ID> implementer`) | Owns the ExecPlan; first records the contract revision in it; implements or carries out the research or design; submits candidates; fixes reported defects. Never reads the acceptance suite or edits the task spec. | `in-progress` (recorded on first start) |
+| 5. Change request | Any agent → requester | Records a change request with evidence and marks the node `blocked`. Never diverges silently ([policy §2](verification/README.md#2-authority-and-requirement-changes)). | `blocked` |
+| 6. Accept | Requester | Accepts on the evidence the level requires (`check-invariants <ID> --stage acceptance`), merges, moves the ExecPlan to `completed/`. | `done` |
 
-Nodes without a task spec skip the task-spec parts of steps 1–3. `roadmap` and `gate` nodes need no ExecPlan.
+Nodes without a task spec skip the task-spec parts. `roadmap` and `gate` nodes are handled in roadmap sessions (`space-agent roadmap`).
 
 ### Version control
 
-- **Status changes go straight to `main`.** Claiming a node (`planning` or `in-progress`), `blocked`, unblocking and `done` are each a small commit to `main` that touches only this file, made before the work starts or as soon as the status changes. This way every agent sees which nodes are taken. If the commit cannot be made cleanly (for example, another agent claimed the node first), do not start the node.
-- **Work happens on a node branch in its own worktree.** Each node gets a branch `node/<ID>-<slug>` (e.g. `node/CORE-02-frames-and-time`) checked out in a git worktree at `.claude/worktrees/<ID>-<slug>` inside the repository, never in a separate folder outside it. Create it from local `main` after the claim commit, either through Claude Code's worktree support (then rename its branch to `node/<ID>-<slug>`) or with `git worktree add .claude/worktrees/<ID>-<slug> -b node/<ID>-<slug> main`. One node has one worktree for its whole life: the planning agent and the implementation agent work in it in turn, each in its own session, never two at once.
-- **Acceptance tests are written outside the node worktree.** Their author works in the main checkout (or another worktree) and never opens the node's worktree or branch, so it cannot see the ExecPlan. The planning and implementation agents never read the acceptance tests.
-- **Commit at every checkpoint.** The planning agent commits the draft task spec and ExecPlan. The requester's approval is a commit on the branch, or a merge of the approved planning documents into `main`. The implementation agent commits at the end of each ExecPlan milestone and whenever it stops work. Never leave finished work uncommitted.
-- **Commit messages start with the node ID**, e.g. `CORE-01: universal-variable propagator (M3)` or `roadmap: claim CORE-02 (planning)`.
-- **Acceptance tests are committed only by the requester or the agent that wrote them**, never by the planning or implementation agent.
-- **A node is `done` only after its branch has been accepted and merged into `main`.** Rebase or merge `main` into the node branch before acceptance, and rerun the tests.
-- **Commit only your own changes.** Stage specific files or hunks; never sweep up another agent's uncommitted work.
-- **Never commit** secrets, build output, virtual environments or `.claude/settings.local.json`.
+- **Status changes go straight to `main`** as small commits touching only this file (plus, for `approve`, the published contract). The launcher makes the `planning` and `in-progress` commits; `approve` makes the `planned` commit; `blocked`, unblocking, `done` and roadmap edits are made in a roadmap session or by the requester. If a status commit cannot be made cleanly, the node does not start.
+- **Work happens on a node branch in its own worktree**: branch `node/<ID>-<slug>`, worktree `.claude/worktrees/<ID>-<slug>` inside the repository, created and reused by the launcher ([tools/harness/README.md](../tools/harness/README.md)). One node, one worktree, one session at a time.
+- **Acceptance suites are committed by the verification agent** under `acceptance/` on `main` and frozen by tag; node worktrees exclude `acceptance/`. Held-out cases stay outside the repository. Verification records go to `main` under `docs/verification/<ID>/`.
+- **Commit at every checkpoint**, with messages starting with the node ID (`CORE-03: frame transforms (M2)`).
+- **A node is `done` only after its branch has been accepted and merged.** Merge `main` into the node branch before the final evaluation; any later commit needs a new final evaluation.
+- **Commit only your own changes**; never secrets, build output, virtual environments or `.claude/settings.local.json`.
 
 ### Naming
 
-New task specs, ExecPlans, design documents and decision records start with their node ID, e.g. `docs/tasks/CORE-02-frames-and-time.md`, `docs/exec-plans/active/CORE-02-frames-and-time.md`, `docs/decisions/MOVE-05-spacecraft-representation.md`. A node may produce several documents. The existing Task 001 files predate this convention and keep their names; they belong to CORE-01.
+New task specs, ExecPlans, design documents and decision records start with their node ID, e.g. `docs/tasks/CORE-03-frames-and-time.md`, `docs/decisions/REGION-03-local-regions.md`. Task 001 predates this convention and belongs to CORE-01. Decisions not tied to a node use `DR-NNN-slug.md`.
 
 ### Rules
 
-1. A node may enter `planning` or `in-progress` only when **every** dependency is `done`. There are no exceptions. If work genuinely needs to begin earlier, the graph is wrong: split the node or correct the edge in this file first, in its own change, and record why in the changelog.
-2. A `coarse` node never enters `planning` or `in-progress`. An agent that reaches one stops and reports that its `RMAP` node must be done first.
-3. Update a node's status in the same change as the work it describes: `planning` when its task spec or ExecPlan is started, `in-progress` when implementation starts, `blocked` (with reason) while waiting, `done` on acceptance. Link the task spec, ExecPlan or decision record in the Artifacts column.
+1. A node may leave `not-started` only when **every** dependency is `done`. If work genuinely needs to begin earlier, the graph is wrong: correct the edge or split the node first, in its own change, and record why in the changelog.
+2. A `coarse` node never leaves `not-started`. An agent that reaches one stops and reports that its `RMAP` node must be done first.
+3. Keep statuses current: through the launcher and `approve` where they apply, otherwise in the same change as the work. Link artifacts in the Artifacts column.
 4. If a `done` node is reopened, set it back to `in-progress` and mark dependants that are in progress as `blocked`.
-5. The tables are canonical. The Mermaid graph mirrors them exactly (same nodes, same edges) and both stay acyclic. An edge `A --> B` in the graph means "B depends on A".
-6. New nodes get new IDs; IDs are never reused. Record additions, splits and removals in the [changelog](#changelog).
-7. When a node exceeds what one task spec can describe, split it into a `design` node followed by parallel `impl` nodes rather than letting one agent design and build everything serially.
+5. The tables are canonical. The Mermaid graph mirrors them exactly and both stay acyclic. `A --> B` means "B depends on A". Run `tools/harness/check-invariants roadmap` after every edit.
+6. New nodes get new IDs; IDs are never reused. Superseded nodes move to the [superseded table](#superseded-nodes) with their replacement. Record every change in the changelog.
+7. Prefer a focused prototype to a standalone design node when it can settle the same question.
 
 ## Graph
 
@@ -111,330 +153,275 @@ flowchart TD
     classDef blocked fill:#ffcdd2,stroke:#c62828,color:#000
     classDef coarse stroke-dasharray: 5 5,color:#555
 
-    subgraph CORE_G["Simulation core"]
+    subgraph P0_G["Phase 0 Foundation"]
         CORE_01["CORE-01 Two-body propagator"]
-        CORE_02{{"CORE-02 Frames, time, IDs, scale conventions"}}
-        CORE_03["CORE-03 Frames & time library"]
-        CORE_04{{"CORE-04 Multi-body propagation & events"}}
-        CORE_05["CORE-05 Patched conics / SOI"]
-        CORE_06["CORE-06 Powered-flight integrator"]
-        CORE_07["CORE-07 Event detection & warp stepping"]
-        CORE_08["CORE-08 Maneuver planning"]
-        CORE_09["CORE-09 Atmosphere & drag"]
-        CORE_10["CORE-10 Scenario runner & telemetry"]
-    end
-
-    subgraph DATA_G["Celestial data"]
-        DATA_01{{"DATA-01 Data pipeline & provenance"}}
-        DATA_02["DATA-02 Earth-Moon data"]
-    end
-
-    subgraph SHIP_G["Spacecraft model (core)"]
-        SHIP_01{{"SHIP-01 Spacecraft domain model"}}
-        SHIP_02["SHIP-02 Mass properties"]
-        SHIP_03["SHIP-03 Propulsion & staging"]
-        SHIP_04["SHIP-04 Attitude dynamics"]
-    end
-
-    subgraph PLAT_G["Platform"]
         PLAT_01[/"PLAT-01 Revalidate platform target"/]
-        PLAT_02{{"PLAT-02 Module layout & boundaries"}}
-        PLAT_03["PLAT-03 Minimal NeoForge adapter"]
-        PLAT_04["PLAT-04 Platform test harness"]
-        PLAT_05[/"PLAT-05 Second-version port experiment"/]
+        PLAT_02["PLAT-02 Mod skeleton & build boundaries"]
+        CORE_02{{"CORE-02 Coordinate, time & identity conventions"}}
     end
 
-    subgraph MOVE_G["Spacecraft representation"]
-        MOVE_01{{"MOVE-01 Evaluation protocol"}}
-        MOVE_02[/"MOVE-02 Backing space + projection"/]
-        MOVE_03[/"MOVE-03 Moving sublevels"/]
-        MOVE_04[/"MOVE-04 Entity-based baseline"/]
-        MOVE_05{{"MOVE-05 Representation decision"}}
+    subgraph P1_G["Phase 1 Basic playable space"]
+        SPACE_01["SPACE-01 Space dimension"]
+        VEH_01[/"VEH-01 Vehicle prototype"/]
+        VEH_02["VEH-02 Placeholder spacecraft"]
+        REND_04["REND-04 Basic celestial rendering"]
+        DEMO_1(["DEMO-1 Basic playable space"])
     end
 
-    subgraph SVC_G["Game-side simulation services"]
-        TIME_01{{"TIME-01 Time-warp policy"}}
-        TIME_02["TIME-02 Time warp in game"]
-        NET_01{{"NET-01 Sync & authority"}}
-        NET_02["NET-02 State sync"]
-        SAVE_01{{"SAVE-01 Persistence schema"}}
-        SAVE_02["SAVE-02 Core serialization"]
-        SAVE_03["SAVE-03 World-save integration"]
+    subgraph P2_G["Phase 2 Orbital gameplay"]
+        PLAT_03["PLAT-03 Core in the mod & astronomical clock"]
+        CORE_03["CORE-03 Frames & time library"]
+        BODY_01["BODY-01 Gameplay body catalog"]
+        CORE_06["CORE-06 Powered flight"]
+        FLY_01["FLY-01 Craft in orbit"]
+        CTRL_01["CTRL-01 Basic flight controls"]
+        UI_02["UI-02 Minimal navigation instruments"]
+        DEMO_2(["DEMO-2 Orbital gameplay"])
     end
 
-    subgraph WORLD_G["Worlds & surfaces"]
-        WORLD_01{{"WORLD-01 First-mission surface model"}}
-        WORLD_02["WORLD-02 Lunar surface world"]
-        WORLD_03["WORLD-03 Earth launch site frame"]
-        WORLD_04["WORLD-04 Ascent transition"]
-        WORLD_05["WORLD-05 Descent & landing transition"]
+    subgraph P3_G["Phase 3 Encounters"]
+        REGION_01[/"REGION-01 Shared moving frame prototype"/]
+        REGION_02[/"REGION-02 Region convergence prototype"/]
+        REND_05[/"REND-05 Out-of-region rendering prototype"/]
+        REGION_03{{"REGION-03 Local-region decision"}}
+        PERSIST_01["PERSIST-01 Persistent universe state"]
+        REGION_04["REGION-04 Local-region manager"]
+        REND_06["REND-06 Distant & fast craft rendering"]
+        CORE_04{{"CORE-04 Prediction & event architecture"}}
+        CORE_07["CORE-07 Event detection"]
+        IMPACT_01["IMPACT-01 Simplified impacts"]
+        DEMO_3(["DEMO-3 Independent encounters"])
     end
 
-    subgraph CRAFT_G["Block-built craft"]
-        CRAFT_01{{"CRAFT-01 Block to component mapping"}}
-        CRAFT_02["CRAFT-02 Assembly properties"]
-        CRAFT_03["CRAFT-03 Engines, tanks, propellant"]
-        CRAFT_04["CRAFT-04 Control hardware"]
-        CRAFT_05["CRAFT-05 Ship motion & collision"]
-        CRAFT_06["CRAFT-06 Piloting"]
-        CRAFT_07["CRAFT-07 Mission recipes"]
+    subgraph P4_G["Phase 4 Custom craft & deployment"]
+        ASSY_01[/"ASSY-01 Assembly prototype"/]
+        ASSY_02["ASSY-02 Block assembly"]
+        CRAFT_02["CRAFT-02 Properties from construction"]
+        CRAFT_03["CRAFT-03 Engines, tanks & propellant"]
+        CRAFT_04["CRAFT-04 Control blocks"]
+        DEPLOY_01[/"DEPLOY-01 Anchored station prototype"/]
+        DEPLOY_02["DEPLOY-02 Orbital deployment"]
+        DEMO_4(["DEMO-4 Custom craft & deployment"])
     end
 
-    subgraph PRES_G["Presentation"]
-        UI_01{{"UI-01 Instrumentation UX"}}
-        UI_02["UI-02 Flight HUD"]
-        UI_03["UI-03 Map & maneuver UI"]
-        REND_01{{"REND-01 Celestial rendering"}}
-        REND_02["REND-02 Sky rendering"]
+    subgraph P5_G["Phase 5 Navigation & warp"]
+        TIME_02["TIME-02 Coasting time warp"]
+        TIME_03["TIME-03 Warp to event"]
+        CORE_08["CORE-08 Manoeuvre planning"]
+        UI_03["UI-03 Map view & planner UI"]
+        TIME_04["TIME-04 Planned powered warp"]
+        DEMO_5(["DEMO-5 Navigation & warp"])
     end
 
-    subgraph GATES_G["Milestones to first lunar mission"]
-        GATE_1(["GATE-1 Headless core accepted"])
-        GATE_2(["GATE-2 Platform & spacecraft risks retired"])
-        GATE_3(["GATE-3 Early spaceflight: stable orbit"])
-        GATE_4(["GATE-4 First lunar mission"])
+    subgraph P6_G["Phase 6 Planetary missions (coarse)"]
+        RMAP_5[["RMAP-5 Detail planetary missions"]]
+        WORLD_01{{"WORLD-01 Surface/space transition model"}}
+        CORE_09["CORE-09 Simplified atmosphere & drag"]
+        CRAFT_05["CRAFT-05 Surface vehicle flight"]
+        WORLD_02["WORLD-02 Lunar surface"]
+        WORLD_04["WORLD-04 Ascent to space"]
+        WORLD_05["WORLD-05 Descent & landing"]
+        CORE_05["CORE-05 Earth–Moon propagation"]
+        DEMO_6(["DEMO-6 First lunar mission"])
     end
 
-    subgraph ORB_G["Orbital infrastructure (coarse)"]
-        RMAP_1[["RMAP-1 Detail orbital & systems phases"]]
+    subgraph P7a_G["Phase 7 Orbital infrastructure (coarse)"]
+        RMAP_1[["RMAP-1 Detail orbital infrastructure"]]
         ORB_01["ORB-01 Rendezvous tools"]
-        ORB_02{{"ORB-02 Docking & merge/split"}}
         ORB_03["ORB-03 Docking"]
-        ORB_04["ORB-04 Stations & inactive craft"]
-        REND_03["REND-03 Observing other craft"]
+        ORB_04["ORB-04 Station building"]
+        SAT_01["SAT-01 Satellites"]
+        SYS_01{{"SYS-01 Survival systems design"}}
+        SYS_02["SYS-02 Power"]
+        SYS_03["SYS-03 Heat, materials & reentry"]
+        SYS_04["SYS-04 Life support & EVA"]
         GATE_5(["GATE-5 Orbital infrastructure"])
     end
 
-    subgraph SYS_G["Spacecraft systems (coarse)"]
-        SYS_01{{"SYS-01 Systems models"}}
-        SYS_02["SYS-02 Power"]
-        SYS_03["SYS-03 Thermal & reentry"]
-        SYS_04["SYS-04 Life support"]
-    end
-
-    subgraph IND_G["Industry & interoperability (coarse)"]
-        RMAP_2[["RMAP-2 Detail industry & interop phase"]]
+    subgraph P7b_G["Phase 7 Industry & interop (coarse)"]
+        RMAP_2[["RMAP-2 Detail industry & interop"]]
+        CRAFT_07["CRAFT-07 Recipes & progression"]
         IND_01{{"IND-01 Resource & interop semantics"}}
         IND_02["IND-02 Standalone machinery"]
         IND_03{{"IND-03 Flight computer design"}}
         IND_04["IND-04 Flight computer"]
+        PLAT_04["PLAT-04 Optional-mod test matrix"]
         INT_01["INT-01 CC: Tweaked"]
         INT_02["INT-02 Create"]
         INT_03["INT-03 Mekanism"]
         INT_04["INT-04 AE2"]
         INT_05["INT-05 Immersive Engineering"]
-        INT_06[/"INT-06 Deep integration aboard craft"/]
+        INT_06[/"INT-06 Machinery in deployed structures"/]
         API_01{{"API-01 Public extension contracts"}}
-        GATE_6(["GATE-6 Standalone industry & integration"])
+        PLAT_05[/"PLAT-05 Second-version port"/]
+        GATE_6(["GATE-6 Industry & integration"])
     end
 
-    subgraph SOL_G["Solar system (coarse)"]
-        RMAP_3[["RMAP-3 Detail solar-system phase"]]
-        SOL_01["SOL-01 Solar-system data"]
-        SOL_02{{"SOL-02 Real-scale planet surfaces"}}
-        SOL_03["SOL-03 Terrain pipeline"]
+    subgraph P7c_G["Phase 7 Solar system (coarse)"]
+        RMAP_3[["RMAP-3 Detail solar system"]]
+        DATA_01{{"DATA-01 Celestial data pipeline"}}
+        SOL_01["SOL-01 Solar-system bodies"]
+        SOL_02{{"SOL-02 Further planet surfaces"}}
+        SOL_03["SOL-03 Terrain generation"]
         SOL_04["SOL-04 Off-Earth extraction & ISRU"]
         SOL_05["SOL-05 Colonies & logistics"]
         SOL_06[/"SOL-06 Higher-fidelity dynamics"/]
         GATE_7(["GATE-7 Solar-system industry"])
     end
 
-    subgraph STAR_G["Interstellar (placeholder)"]
-        RMAP_4[["RMAP-4 Detail interstellar phase"]]
+    subgraph P7d_G["Phase 7 Interstellar (placeholder)"]
+        RMAP_4[["RMAP-4 Detail interstellar"]]
         STAR_01{{"STAR-01 Interstellar environment"}}
         STAR_02["STAR-02 Advanced propulsion"]
-        STAR_03["STAR-03 Settlement of other systems"]
+        STAR_03["STAR-03 Settling other systems"]
         GATE_8(["GATE-8 Interstellar exploration"])
     end
 
-    %% Simulation core
-    CORE_01 --> CORE_02
-    CORE_02 --> CORE_03
-    CORE_01 --> CORE_04
-    CORE_02 --> CORE_04
-    CORE_03 --> CORE_05
-    CORE_04 --> CORE_05
-    DATA_02 --> CORE_05
-    CORE_03 --> CORE_06
-    CORE_04 --> CORE_06
-    CORE_03 --> CORE_07
-    CORE_04 --> CORE_07
-    CORE_05 --> CORE_08
-    CORE_06 --> CORE_08
-    CORE_03 --> CORE_09
-    DATA_01 --> CORE_09
-    CORE_05 --> CORE_10
-    CORE_06 --> CORE_10
-    CORE_07 --> CORE_10
-
-    %% Celestial data
-    CORE_02 --> DATA_01
-    DATA_01 --> DATA_02
-
-    %% Spacecraft model
-    CORE_02 --> SHIP_01
-    SHIP_01 --> SHIP_02
-    SHIP_01 --> SHIP_03
-    SHIP_01 --> SHIP_04
-    CORE_03 --> SHIP_04
-
-    %% Platform
     PLAT_01 --> PLAT_02
+    PLAT_02 --> SPACE_01
+    PLAT_02 --> VEH_01
+    VEH_01 --> VEH_02
+    SPACE_01 --> VEH_02
+    SPACE_01 --> REND_04
+    CORE_02 --> REND_04
+    VEH_02 --> DEMO_1
+    REND_04 --> DEMO_1
     PLAT_02 --> PLAT_03
     CORE_01 --> PLAT_03
-    PLAT_03 --> PLAT_04
-    PLAT_04 --> PLAT_05
-    MOVE_05 --> PLAT_05
-
-    %% Spacecraft representation
-    PLAT_01 --> MOVE_01
-    MOVE_01 --> MOVE_02
-    PLAT_04 --> MOVE_02
-    MOVE_01 --> MOVE_03
-    PLAT_04 --> MOVE_03
-    MOVE_01 --> MOVE_04
-    PLAT_04 --> MOVE_04
-    MOVE_02 --> MOVE_05
-    MOVE_03 --> MOVE_05
-    MOVE_04 --> MOVE_05
-
-    %% Game-side services
-    CORE_04 --> TIME_01
-    MOVE_05 --> TIME_01
-    PLAT_03 --> TIME_01
-    TIME_01 --> TIME_02
+    CORE_02 --> CORE_03
+    CORE_01 --> BODY_01
+    CORE_02 --> BODY_01
+    CORE_01 --> CORE_06
+    CORE_02 --> CORE_06
+    PLAT_03 --> FLY_01
+    CORE_03 --> FLY_01
+    BODY_01 --> FLY_01
+    VEH_02 --> FLY_01
+    REND_04 --> FLY_01
+    FLY_01 --> CTRL_01
+    CORE_06 --> CTRL_01
+    FLY_01 --> UI_02
+    CTRL_01 --> DEMO_2
+    UI_02 --> DEMO_2
+    VEH_01 --> REGION_01
+    SPACE_01 --> REGION_01
+    CORE_02 --> REGION_01
+    REGION_01 --> REGION_02
+    VEH_01 --> REND_05
+    CORE_02 --> REND_05
+    REGION_02 --> REGION_03
+    REND_05 --> REGION_03
+    FLY_01 --> PERSIST_01
+    REGION_03 --> REGION_04
+    FLY_01 --> REGION_04
+    PERSIST_01 --> REGION_04
+    REGION_03 --> REND_06
+    FLY_01 --> REND_06
+    CORE_02 --> CORE_04
+    CORE_04 --> CORE_07
+    CORE_03 --> CORE_07
+    CORE_01 --> CORE_07
+    CORE_07 --> IMPACT_01
+    REGION_04 --> IMPACT_01
+    REGION_04 --> DEMO_3
+    REND_06 --> DEMO_3
+    IMPACT_01 --> DEMO_3
+    PERSIST_01 --> DEMO_3
+    CTRL_01 --> DEMO_3
+    VEH_01 --> ASSY_01
+    ASSY_01 --> ASSY_02
+    VEH_02 --> ASSY_02
+    ASSY_02 --> CRAFT_02
+    ASSY_02 --> CRAFT_03
+    CORE_06 --> CRAFT_03
+    ASSY_02 --> CRAFT_04
+    CTRL_01 --> CRAFT_04
+    ASSY_01 --> DEPLOY_01
+    REGION_01 --> DEPLOY_01
+    DEPLOY_01 --> DEPLOY_02
+    ASSY_02 --> DEPLOY_02
+    REGION_04 --> DEPLOY_02
+    CORE_07 --> DEPLOY_02
+    CRAFT_02 --> DEMO_4
+    CRAFT_03 --> DEMO_4
+    CRAFT_04 --> DEMO_4
+    DEPLOY_02 --> DEMO_4
     CORE_07 --> TIME_02
-    CORE_02 --> NET_01
-    MOVE_05 --> NET_01
-    NET_01 --> NET_02
-    PLAT_03 --> NET_02
-    CORE_02 --> SAVE_01
-    SHIP_01 --> SAVE_01
-    SAVE_01 --> SAVE_02
-    SAVE_02 --> SAVE_03
-    PLAT_03 --> SAVE_03
-
-    %% Worlds & surfaces
-    CORE_02 --> WORLD_01
-    PLAT_03 --> WORLD_01
-    WORLD_01 --> WORLD_02
-    WORLD_01 --> WORLD_03
-    CORE_03 --> WORLD_03
-    DATA_02 --> WORLD_03
-    WORLD_03 --> WORLD_04
-    MOVE_05 --> WORLD_04
-    CORE_07 --> WORLD_04
-    WORLD_02 --> WORLD_05
-    WORLD_04 --> WORLD_05
-    CORE_09 --> WORLD_05
-
-    %% Block-built craft
-    SHIP_01 --> CRAFT_01
-    PLAT_03 --> CRAFT_01
-    CRAFT_01 --> CRAFT_02
-    MOVE_05 --> CRAFT_02
-    SHIP_02 --> CRAFT_02
-    CRAFT_01 --> CRAFT_03
-    SHIP_03 --> CRAFT_03
-    CRAFT_01 --> CRAFT_04
-    SHIP_04 --> CRAFT_04
-    CRAFT_02 --> CRAFT_05
-    CORE_06 --> CRAFT_05
-    CORE_09 --> CRAFT_05
-    MOVE_05 --> CRAFT_05
-    CRAFT_03 --> CRAFT_06
-    CRAFT_04 --> CRAFT_06
-    CRAFT_05 --> CRAFT_06
-    NET_02 --> CRAFT_06
-    CRAFT_03 --> CRAFT_07
-    CRAFT_04 --> CRAFT_07
-
-    %% Presentation
-    CORE_04 --> UI_01
-    SHIP_01 --> UI_01
-    UI_01 --> UI_02
-    NET_02 --> UI_02
-    CRAFT_02 --> UI_02
-    UI_01 --> UI_03
+    PERSIST_01 --> TIME_02
+    PLAT_03 --> TIME_02
+    TIME_02 --> TIME_03
+    REGION_04 --> TIME_03
+    CORE_06 --> CORE_08
+    CORE_07 --> CORE_08
     CORE_08 --> UI_03
-    NET_02 --> UI_03
-    CORE_02 --> REND_01
-    PLAT_03 --> REND_01
-    REND_01 --> REND_02
-    DATA_02 --> REND_02
-    NET_02 --> REND_02
-
-    %% Gates to the first lunar mission
-    CORE_01 --> GATE_1
-    MOVE_05 --> GATE_2
-    PLAT_05 --> GATE_2
-    GATE_1 --> GATE_2
-    GATE_2 --> GATE_3
-    CRAFT_06 --> GATE_3
-    CRAFT_07 --> GATE_3
-    WORLD_04 --> GATE_3
-    TIME_02 --> GATE_3
-    SAVE_03 --> GATE_3
-    UI_02 --> GATE_3
-    REND_02 --> GATE_3
-    GATE_3 --> GATE_4
-    CORE_08 --> GATE_4
-    CORE_05 --> GATE_4
-    UI_03 --> GATE_4
-    WORLD_05 --> GATE_4
-
-    %% Orbital infrastructure
-    GATE_3 --> RMAP_1
+    UI_02 --> UI_03
+    TIME_03 --> TIME_04
+    CORE_08 --> TIME_04
+    TIME_03 --> DEMO_5
+    UI_03 --> DEMO_5
+    DEMO_2 --> RMAP_5
+    REGION_03 --> RMAP_5
+    RMAP_5 --> WORLD_01
+    RMAP_5 --> CORE_09
+    CORE_06 --> CORE_09
+    RMAP_5 --> CRAFT_05
+    ASSY_02 --> CRAFT_05
+    RMAP_5 --> WORLD_02
+    WORLD_01 --> WORLD_02
+    RMAP_5 --> WORLD_04
+    WORLD_01 --> WORLD_04
+    CRAFT_05 --> WORLD_04
+    CORE_09 --> WORLD_04
+    REGION_04 --> WORLD_04
+    RMAP_5 --> WORLD_05
+    WORLD_04 --> WORLD_05
+    WORLD_02 --> WORLD_05
+    RMAP_5 --> CORE_05
+    CORE_07 --> CORE_05
+    BODY_01 --> CORE_05
+    WORLD_05 --> DEMO_6
+    CORE_05 --> DEMO_6
+    DEMO_4 --> DEMO_6
+    DEMO_5 --> DEMO_6
+    DEMO_4 --> RMAP_1
+    DEMO_5 --> RMAP_1
     RMAP_1 --> ORB_01
     CORE_08 --> ORB_01
     UI_03 --> ORB_01
-    RMAP_1 --> ORB_02
-    MOVE_05 --> ORB_02
-    NET_01 --> ORB_02
-    SAVE_01 --> ORB_02
     RMAP_1 --> ORB_03
-    ORB_02 --> ORB_03
-    CRAFT_06 --> ORB_03
+    REGION_04 --> ORB_03
+    DEPLOY_02 --> ORB_03
     RMAP_1 --> ORB_04
-    TIME_02 --> ORB_04
-    SAVE_03 --> ORB_04
-    RMAP_1 --> REND_03
-    REND_02 --> REND_03
-    NET_02 --> REND_03
-    GATE_3 --> GATE_5
+    DEPLOY_02 --> ORB_04
+    RMAP_1 --> SAT_01
+    PERSIST_01 --> SAT_01
+    ASSY_02 --> SAT_01
+    RMAP_1 --> SYS_01
+    RMAP_1 --> SYS_02
+    SYS_01 --> SYS_02
+    RMAP_1 --> SYS_03
+    SYS_01 --> SYS_03
+    RMAP_1 --> SYS_04
+    SYS_01 --> SYS_04
     ORB_01 --> GATE_5
     ORB_03 --> GATE_5
     ORB_04 --> GATE_5
-    REND_03 --> GATE_5
-
-    %% Spacecraft systems
-    RMAP_1 --> SYS_01
-    SHIP_01 --> SYS_01
-    CORE_09 --> SYS_01
-    RMAP_1 --> SYS_02
-    SYS_01 --> SYS_02
-    CRAFT_01 --> SYS_02
-    RMAP_1 --> SYS_03
-    SYS_01 --> SYS_03
-    CRAFT_01 --> SYS_03
-    RMAP_1 --> SYS_04
-    SYS_01 --> SYS_04
-    CRAFT_01 --> SYS_04
-
-    %% Industry & interoperability
-    GATE_3 --> RMAP_2
+    SAT_01 --> GATE_5
+    DEMO_4 --> RMAP_2
+    RMAP_2 --> CRAFT_07
+    CRAFT_03 --> CRAFT_07
+    CRAFT_04 --> CRAFT_07
     RMAP_2 --> IND_01
-    PLAT_02 --> IND_01
-    CRAFT_01 --> IND_01
     RMAP_2 --> IND_02
     IND_01 --> IND_02
     SYS_02 --> IND_02
     RMAP_2 --> IND_03
     CORE_08 --> IND_03
-    CRAFT_01 --> IND_03
     RMAP_2 --> IND_04
     IND_03 --> IND_04
-    CRAFT_06 --> IND_04
+    CRAFT_04 --> IND_04
+    RMAP_2 --> PLAT_04
+    PLAT_02 --> PLAT_04
     RMAP_2 --> INT_01
     IND_04 --> INT_01
     IND_01 --> INT_01
@@ -455,16 +442,19 @@ flowchart TD
     INT_03 --> INT_06
     INT_04 --> INT_06
     INT_05 --> INT_06
-    MOVE_05 --> INT_06
+    DEPLOY_02 --> INT_06
     RMAP_2 --> API_01
     INT_01 --> API_01
     INT_02 --> API_01
     INT_03 --> API_01
     INT_04 --> API_01
     INT_05 --> API_01
-    GATE_4 --> GATE_6
+    RMAP_2 --> PLAT_05
+    PLAT_04 --> PLAT_05
+    DEMO_6 --> GATE_6
     IND_02 --> GATE_6
     IND_04 --> GATE_6
+    CRAFT_07 --> GATE_6
     INT_01 --> GATE_6
     INT_02 --> GATE_6
     INT_03 --> GATE_6
@@ -474,17 +464,14 @@ flowchart TD
     SYS_02 --> GATE_6
     SYS_03 --> GATE_6
     SYS_04 --> GATE_6
-
-    %% Solar system
-    GATE_4 --> RMAP_3
+    DEMO_6 --> RMAP_3
     RMAP_1 --> RMAP_3
     RMAP_2 --> RMAP_3
+    RMAP_3 --> DATA_01
     RMAP_3 --> SOL_01
-    DATA_02 --> SOL_01
+    DATA_01 --> SOL_01
     CORE_05 --> SOL_01
     RMAP_3 --> SOL_02
-    GATE_4 --> SOL_02
-    DATA_01 --> SOL_02
     RMAP_3 --> SOL_03
     SOL_02 --> SOL_03
     RMAP_3 --> SOL_04
@@ -500,9 +487,6 @@ flowchart TD
     GATE_6 --> GATE_7
     SOL_01 --> GATE_7
     SOL_05 --> GATE_7
-    SOL_06 --> GATE_7
-
-    %% Interstellar
     GATE_7 --> RMAP_4
     RMAP_4 --> STAR_01
     RMAP_4 --> STAR_02
@@ -511,192 +495,229 @@ flowchart TD
     STAR_02 --> STAR_03
     STAR_03 --> GATE_8
 
+    class WORLD_01,CORE_09,CRAFT_05,WORLD_02,WORLD_04,WORLD_05,CORE_05,ORB_01,ORB_03,ORB_04,SAT_01,SYS_01,SYS_02,SYS_03,SYS_04,CRAFT_07,IND_01,IND_02,IND_03,IND_04,PLAT_04,INT_01,INT_02,INT_03,INT_04,INT_05,INT_06,API_01,PLAT_05,DATA_01,SOL_01,SOL_02,SOL_03,SOL_04,SOL_05,SOL_06,STAR_01,STAR_02,STAR_03 coarse
     class CORE_01 inprogress
-    class ORB_01,ORB_02,ORB_03,ORB_04,REND_03,SYS_01,SYS_02,SYS_03,SYS_04,IND_01,IND_02,IND_03,IND_04,INT_01,INT_02,INT_03,INT_04,INT_05,INT_06,API_01,SOL_01,SOL_02,SOL_03,SOL_04,SOL_05,SOL_06,STAR_01,STAR_02,STAR_03 coarse
+    class PLAT_01 planning
 ```
 
 ## Nodes
 
-Columns: **Type** as defined above; **Coarse** marks nodes not yet planned in detail; **Depends on** lists every direct dependency; **Done when** is the node's exit criterion (its task spec may tighten it); **Artifacts** links the task spec, ExecPlan, decision record or report.
+Columns: **Type** and **Coarse** as above; **Depends on** lists every direct dependency; **Level** is the recommended verification level; **Tiers** the recommended capability per role; **Done when** is the exit criterion (a task spec may tighten it); **Artifacts** links the task spec, ExecPlan, decision record or report.
 
-### Simulation core
+### Phase 0: Foundation
 
-| ID | Node | Type | Coarse | Depends on | Status | Done when | Artifacts |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| CORE-01 | Headless restricted two-body propagator | impl | no | — | in-progress | Task 001 accepted, including the independent acceptance suite. | [task](tasks/001-orbital-simulator.md), [ExecPlan](exec-plans/active/001-orbital-simulator.md), [engine docs](orbit-engine.md), [decision](decisions/CORE-01-orbital-propagation-method.md) |
-| CORE-02 | Frames, time scales and epochs, stable identifiers, units, scale and floating-origin conventions | design | no | CORE-01 | not-started | Design defines the frame hierarchy (inertial, body-fixed rotating, ship-local, game-local), time representation, identifiers and how block-scale positions coexist with astronomical distances. Resolves the coordinate part of architecture §11. | |
-| CORE-03 | Frames and time library | impl | no | CORE-02 | not-started | Position and velocity transforms (including rotating frames) and time conversions implemented and tested against independent values. | |
-| CORE-04 | Multi-body propagation and event architecture | design | no | CORE-01, CORE-02 | not-started | Design decides patched conics / sphere-of-influence handling, on-rails versus powered propagation, event types (SOI change, periapsis, impact, burn start/end) and the core side of time warp, with evidence for method choices. | |
-| CORE-05 | Patched-conic / SOI propagation | impl | no | CORE-03, CORE-04, DATA-02 | not-started | Earth–Moon trajectories propagate across SOI boundaries within documented error bounds. | |
-| CORE-06 | Powered-flight integrator (thrust, mass flow, drag hook) | impl | no | CORE-03, CORE-04 | not-started | Integrator chosen by measured evidence; verified against analytic burn cases (e.g. rocket equation) and convergence tests. | |
-| CORE-07 | Event detection and warp stepping (core) | impl | no | CORE-03, CORE-04 | not-started | Events are located to stated tolerances; large time steps never skip an event. | |
-| CORE-08 | Maneuver planning (maneuver nodes, Hohmann/Lambert transfers, windows, burn prediction) | impl | no | CORE-05, CORE-06 | not-started | A planned Earth-orbit-to-Moon transfer, executed with finite burns, reaches the target within stated tolerances. | |
-| CORE-09 | Atmosphere and drag approximation (Earth ascent and return) | impl | no | CORE-03, DATA-01 | not-started | Documented atmosphere and drag model with tests; limits stated. | |
-| CORE-10 | Headless scenario runner and telemetry for multi-body and powered cases | impl | no | CORE-05, CORE-06, CORE-07 | not-started | Reproducible scenario files produce telemetry usable for debugging and acceptance. | |
+| ID | Node | Type | Coarse | Depends on | Status | Level | Tiers (plan / exec / verify) | Done when | Artifacts |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| CORE-01 | Headless restricted two-body propagator | impl | no | — | in-progress | V2 | advanced / advanced / advanced | Task 001 accepted, including the independent acceptance suite. | [task](tasks/001-orbital-simulator.md), [ExecPlan](exec-plans/active/001-orbital-simulator.md), [engine docs](orbit-engine.md), [decision](decisions/CORE-01-orbital-propagation-method.md) |
+| PLAT-01 | Revalidate the platform target (Minecraft 1.21.1 / NeoForge, toolchain, current releases of representative tech mods) | research | no | — | in-progress | review | standard / standard / — | Decision record confirms or changes the target with evidence (its task spec tightens this). | [task](tasks/PLAT-01-platform-target.md), [ExecPlan](exec-plans/active/PLAT-01-platform-target.md) |
+| PLAT-02 | Mod skeleton and build boundaries: Gradle multi-project with `core` and one NeoForge mod project; the build stops `core` from seeing game classes | impl | no | PLAT-01 | not-started | V0 | standard / standard / — | The mod starts in a development client and a dedicated server; one GameTest runs headlessly from Gradle; a build check fails if `core` imports game classes. |  |
+| CORE-02 | Coordinate, time and identity conventions | design | no | — | not-started | review | advanced / advanced / — | Short decision record naming the frames (astronomical inertial, body-fixed, local-region, ship-local, native Minecraft), units, the authoritative astronomical clock and stable object identities, and marking which parts are hypotheses for REGION-01 and REGION-02 to test. Builds on CORE-01's approved contract; does not change it. |  |
 
-### Celestial data
+### Phase 1: Basic playable space
 
-| ID | Node | Type | Coarse | Depends on | Status | Done when | Artifacts |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| DATA-01 | Celestial data pipeline: sources, provenance and licences, format, stable IDs, observed / modeled / generated labelling | design | no | CORE-02 | not-started | Design defines a reproducible import process and on-disk format; dataset terms reviewed. | |
-| DATA-02 | Earth–Moon ephemeris and physical properties | impl | no | DATA-01 | not-started | Earth–Moon data imported reproducibly with provenance and verified against the source. | |
+| ID | Node | Type | Coarse | Depends on | Status | Level | Tiers (plan / exec / verify) | Done when | Artifacts |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| SPACE-01 | Space dimension: one shared void dimension without terrain, weather or vanilla sky; debug command to move players there | impl | no | PLAT-02 | not-started | V0 | small / standard / — | Players enter and leave the dimension by command; no chunks are generated beyond those players occupy; it survives restart. |  |
+| VEH-01 | Prototype: a full-size placeholder vehicle built from blocks, moved by debug command, with several seated players, first-person view through its windows and an exterior camera for a seated player; study Create contraptions and one aircraft mod first | research | no | PLAT-02 | not-started | review | advanced / advanced / — | Report in `docs/decisions/` answering: can players ride, look out and switch camera smoothly in multiplayer; what representation the flight configuration should use; what it costs (measured). Prototype code may seed VEH-02. |  |
+| VEH-02 | Placeholder spacecraft: a fixed-design, full-size craft spawned by command, with pilot and passenger seats, cockpit view, exterior camera and debug movement, synchronized by the server | impl | no | VEH-01, SPACE-01 | not-started | V0 | standard / standard / — | Two players in two craft see each other through their windows in the space dimension; leaving and re-entering seats works; game tests cover spawning and seating. |  |
+| REND-04 | Basic celestial rendering in the space dimension: Sun, Earth, Moon and star background drawn from astronomical positions relative to the viewer | impl | no | SPACE-01, CORE-02 | not-started | V0 | standard / standard / — | Bodies appear at the correct direction and angular size for given positions (fixed positions until FLY-01 supplies real ones), without precision artifacts at astronomical distances. |  |
+| DEMO-1 | Demonstration: basic playable space | gate | no | VEH-02, REND-04 | not-started | — | — | Two players, each seated in a placeholder craft in the space dimension, see each other's craft through the cockpit windows, switch to the exterior camera and see Earth, Moon and Sun. |  |
 
-### Spacecraft model (core-side)
+### Phase 2: Orbital gameplay
 
-| ID | Node | Type | Coarse | Depends on | Status | Done when | Artifacts |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| SHIP-01 | Spacecraft domain model: components, mass properties, propulsion, propellant, staging, attitude; data-driven property schema and fallbacks | design | no | CORE-02 | not-started | Design defines game-independent component and assembly representations, units and the data schema used later by CRAFT-01. | |
-| SHIP-02 | Mass properties (mass, centre of mass, inertia tensor) | impl | no | SHIP-01 | not-started | Computed properties verified against analytic shapes. | |
-| SHIP-03 | Propulsion, propellant consumption and staging | impl | no | SHIP-01 | not-started | Thrust, mass flow and staging verified against the rocket equation and conservation checks. | |
-| SHIP-04 | Rigid-body attitude dynamics and control laws | impl | no | SHIP-01, CORE-03 | not-started | Torque-free and controlled rotation verified (energy, angular momentum, stability of controllers). | |
+| ID | Node | Type | Coarse | Depends on | Status | Level | Tiers (plan / exec / verify) | Done when | Artifacts |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| PLAT-03 | Core in the mod: the mod embeds `core`; one authoritative astronomical clock advanced from the server tick and saved with the world | impl | no | PLAT-02, CORE-01 | not-started | V0 | small / standard / — | The clock advances with server ticks, is independent of the day/night cycle, and survives save and restart (game test). |  |
+| CORE-03 | Frames and time library: position and velocity transforms between astronomical inertial, body-centred, moving local-region and ship-local frames; clock and epoch conversions | impl | no | CORE-02 | not-started | V1 | advanced / standard / advanced | Transforms verified against independent values, including moving and rotating frames and round trips at astronomical distances. |  |
+| BODY-01 | Gameplay body catalog: Sun, Earth and Moon with documented constants (gravitational parameter, radius, atmosphere limit) and simple on-rails motion, with provenance | impl | no | CORE-01, CORE-02 | not-started | V0 | small / standard / — | Constants cite their sources; the Moon follows a Keplerian orbit about Earth and Earth about the Sun; tests check positions against the stated model. |  |
+| CORE-06 | Powered flight: finite burns with thrust, mass flow and propellant limits; the same model serves actual flight and prediction | impl | no | CORE-01, CORE-02 | not-started | V1 | advanced / advanced / advanced | Burns agree with the rocket equation and analytic cases within stated tolerances; flight and prediction give the same result for the same inputs. |  |
+| FLY-01 | Craft in orbit: persistent craft identity with an astronomical state propagated by the core while coasting; the craft's flight region moves with it; the sky is drawn from the craft's astronomical position | impl | no | PLAT-03, CORE-03, BODY-01, VEH-02, REND-04 | not-started | V0 | advanced / standard / — | A debug command places a craft in a given orbit; occupants see Earth move consistently with the orbit; targeted tests check the state handed between core and game. |  |
+| CTRL-01 | Basic flight controls: throttle, engine on/off and simplified attitude control (commanded rotation, no rigid-body dynamics) from the pilot seat, with fixed placeholder mass, thrust and fuel | impl | no | FLY-01, CORE-06 | not-started | V0 | standard / standard / — | Burns from the pilot seat change the orbit through CORE-06; fuel runs out; passengers stay seated and see the same motion. |  |
+| UI-02 | Minimal navigation instruments: altitude, speed, apoapsis, periapsis, period, fuel and astronomical position, kept separate from Minecraft coordinates | impl | no | FLY-01 | not-started | V0 | small / standard / — | The HUD values agree with the core's orbit for the piloted craft (game test plus review). |  |
+| DEMO-2 | Demonstration: orbital gameplay | gate | no | CTRL-01, UI-02 | not-started | — | — | A pilot with a passenger raises and lowers a placeholder craft's orbit with burns; the instruments, the view of Earth and the core agree; running out of fuel strands the craft on its current orbit. |  |
 
-### Platform
+### Phase 3: Independent spacecraft encounters
 
-| ID | Node | Type | Coarse | Depends on | Status | Done when | Artifacts |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| PLAT-01 | Revalidate platform target (Minecraft 1.21.1 / NeoForge, toolchain, current releases of representative tech mods) | research | no | — | planning | decision record confirms or changes the target with evidence. | [task](tasks/PLAT-01-platform-target.md) (draft on `node/PLAT-01-platform-target`) |
-| PLAT-02 | Module layout and compile-time boundary enforcement (core / platform / integrations / api, ModDevGradle) | design | no | PLAT-01 | not-started | Design and build skeleton in which the core cannot see game classes, enforced by the build. | |
-| PLAT-03 | Minimal NeoForge adapter | impl | no | PLAT-02, CORE-01 | not-started | Mod loads standalone, embeds the core and advances a simulation clock from the server tick. | |
-| PLAT-04 | Platform test harness (GameTest / headless server, optional-mod present/absent matrix) | impl | no | PLAT-03 | not-started | Game tests run headlessly in CI with and without representative optional mods. | |
-| PLAT-05 | Second-version port experiment (26.1.2) | research | no | PLAT-04, MOVE-05 | not-started | Report measures where the port needed changes and what it implies for architecture. | |
+| ID | Node | Type | Coarse | Depends on | Status | Level | Tiers (plan / exec / verify) | Done when | Artifacts |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| REGION-01 | Prototype: two placeholder craft on predetermined, nearly identical orbits share one region of the space dimension whose origin follows their common motion | research | no | VEH-01, SPACE-01, CORE-02 | not-started | review | frontier / advanced / — | Report: local positions equal relative astronomical positions within a stated tolerance; recentring is invisible to players; players see each other move correctly; limits found (region size, speed, precision). |  |
+| REGION-02 | Prototype: separately allocated regions converge and merge, and split again, with hysteresis; several craft approach at once; a transfer interrupted by a restart recovers | research | no | REGION-01 | not-started | review | frontier / advanced / — | Report with the transfer procedure that preserved identity, position, velocity and occupants, and the cases that failed. |  |
+| REND-05 | Prototype: render a craft that is outside the viewer's interaction region from its authoritative state, including a fast flyby, and hand over to the interactive representation | research | no | VEH-01, CORE-02 | not-started | review | advanced / advanced / — | Report: a passing craft is visible at its correct relative position; the hand-over never shows two copies or none. |  |
+| REGION-03 | Local-region architecture decision from the prototypes: allocation, interaction criteria (separation, size, projected motion, acceleration, capacity), merge and split, identity rules, and which collision path owns which event | design | no | REGION-02, REND-05 | not-started | review | frontier / advanced / — | Decision record with evidence and rejected alternatives; architecture.md §5 hypotheses confirmed or replaced. |  |
+| PERSIST-01 | Persistent universe state: craft and satellite records (identity, astronomical state and epoch, representation, occupants) saved independently of Minecraft entities; unloaded craft keep propagating; disconnection and reconnection | impl | no | FLY-01 | not-started | V1 | advanced / standard / advanced | Restart, unload and disconnection preserve time, identities, states and player association without duplicates or losses; a disconnected player's craft keeps moving and can be hit. |  |
+| REGION-04 | Local-region manager: allocate, recentre, reassign and reclaim flight regions; move craft and occupants between regions | impl | no | REGION-03, FLY-01, PERSIST-01 | not-started | V1 | advanced / advanced / advanced | Transfers preserve identity, position, velocity and occupants; restarts during a transfer recover; regions are reclaimed when empty. |  |
+| REND-06 | Distant and fast craft rendering from authoritative state, handing over to the interactive representation | impl | no | REGION-03, FLY-01 | not-started | V0 | standard / standard / — | As REND-05's report, in the product; no duplicate or missing craft at hand-over (game test). |  |
+| CORE-04 | Trajectory prediction and event architecture: one predictor for navigation, planning, autopilot, warp, collisions, rendezvous and region preparation; event types; detection over intervals; when a craft counts as predictable | design | no | CORE-02 | not-started | review | frontier / advanced / — | Design states the predictor's interface, event types, detection method with evidence, and the predictability rules time warp relies on. |  |
+| CORE-07 | Event detection: apoapsis and periapsis, closest approach, atmosphere and surface entry, and swept-bound impact candidates | impl | no | CORE-04, CORE-03, CORE-01 | not-started | V1 | advanced / advanced / advanced | Events are located within stated tolerances; no event is skipped however large the step; reference cases from independent calculations. |  |
+| IMPACT-01 | Simplified impacts: craft–craft and craft–body collisions found over time intervals from coarse bounds and predicted trajectories and resolved by destruction; slow contact in a shared region uses simple local rules; each event resolved once | impl | no | CORE-07, REGION-04 | not-started | V1 | advanced / standard / advanced | Craft cannot pass through each other or a planet at any warp rate; no unreasonable false impacts in the stated cases; no event is resolved by both paths. |  |
+| DEMO-3 | Demonstration: independent spacecraft encounters | gate | no | REGION-04, REND-06, IMPACT-01, PERSIST-01, CTRL-01 | not-started | — | — | Two players in separate craft on different orbits approach each other, see each other first as distant objects and then in a shared region at physically meaningful relative positions; a high-speed collision destroys a craft; state survives unload, restart and disconnection. |  |
 
-### Spacecraft representation
+### Phase 4: Custom spacecraft and orbital deployment
 
-See [architecture §6](architecture.md#6-spacecraft-representation-major-open-decision).
+| ID | Node | Type | Coarse | Depends on | Status | Level | Tiers (plan / exec / verify) | Done when | Artifacts |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| ASSY-01 | Prototype: assemble a player-built block structure into the flight representation and back, preserving block states, block-entity data and inventories, with machinery suspended while assembled | research | no | VEH-01 | not-started | review | advanced / advanced / — | Report: no duplication, loss or overwriting of existing blocks across assembly, disassembly, unload and restart, for vanilla blocks and one standard-interface machine. |  |
+| ASSY-02 | Block assembly and disassembly: player-built craft with seats and passengers; inventories and state preserved; collision bounds from the geometry | impl | no | ASSY-01, VEH-02 | not-started | V1 | advanced / advanced / advanced | Assembly and disassembly are lossless and refuse to overwrite blocks; interrupted operations recover; passengers stay seated. |  |
+| CRAFT-02 | Physical properties from construction: mass and centre of mass from blocks, with data-driven material defaults and fallbacks for unknown blocks | impl | no | ASSY-02 | not-started | V0 | standard / standard / — | A built craft reports mass and centre of mass derived from its blocks; unknown blocks get diagnosed defaults. |  |
+| CRAFT-03 | Engines, tanks and propellant: engine and tank blocks set thrust, specific impulse and propellant; propellant moves through standard fluid interfaces | impl | no | ASSY-02, CORE-06 | not-started | V0 | standard / standard / — | A custom craft's burns use its engines, tanks and mass; insufficient fuel or thrust leads to failed missions. |  |
+| CRAFT-04 | Control blocks: pilot seat and controls for player-built craft | impl | no | ASSY-02, CTRL-01 | not-started | V0 | small / standard / — | A player-built craft is flown with CTRL-01's controls from its own seat. |  |
+| DEPLOY-01 | Prototype: deploy an assembled craft into an anchored, persistent region of the space dimension; players leave their seats and build; machinery runs; then reassemble | research | no | ASSY-01, REGION-01 | not-started | review | advanced / advanced / — | Report covering a vanilla furnace and hopper and one standard-interface machine, inventories across deploy and reassembly, and an approaching craft joining the station's region. |  |
+| DEPLOY-02 | Orbital deployment and reassembly: safe-orbit check (bound orbit clear of atmosphere and surface with margin, coasting, attitude, clearance); deploy into an anchored region, weightless by default; reassemble to manoeuvre; a structure that leaves a safe orbit suspends its machinery and is resolved | impl | no | DEPLOY-01, ASSY-02, REGION-04, CORE-07 | not-started | V1 | advanced / advanced / advanced | Deployment is refused on unsafe orbits; deployed structures keep their blocks and machinery across restarts; leaving a safe orbit is detected and resolved by reassembly or destruction. |  |
+| DEMO-4 | Demonstration: custom spacecraft and orbital deployment | gate | no | CRAFT-02, CRAFT-03, CRAFT-04, DEPLOY-02 | not-started | — | — | A player builds a craft from blocks; its mass and engines determine its burns; it deploys in a safe orbit where players walk, build and run machinery; it reassembles and flies on with inventories intact. |  |
 
-| ID | Node | Type | Coarse | Depends on | Status | Done when | Artifacts |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| MOVE-01 | Moving-block evaluation protocol | design | no | PLAT-01 | not-started | Shared scenarios, metrics and pass criteria (block entity ticking, persistence, item/fluid/energy exchange, player and automation interaction, representative Create/Mekanism/AE2 machines, unload/reload, rotation, server behaviour) and a survey of existing projects' known failures. | |
-| MOVE-02 | Prototype: stationary backing block space with transformed projection | research | no | MOVE-01, PLAT-04 | not-started | Protocol results reported. | |
-| MOVE-03 | Prototype: independent moving sublevels / reference frames | research | no | MOVE-01, PLAT-04 | not-started | Protocol results reported. | |
-| MOVE-04 | Baseline: entity-based assembly | research | no | MOVE-01, PLAT-04 | not-started | Protocol results reported for comparison. | |
-| MOVE-05 | Spacecraft representation decision | design | no | MOVE-02, MOVE-03, MOVE-04 | not-started | decision record records the choice, the evidence, rejected alternatives and porting burden; architecture.md updated. | |
+### Phase 5: Navigation and time warp
 
-### Game-side simulation services
+| ID | Node | Type | Coarse | Depends on | Status | Level | Tiers (plan / exec / verify) | Done when | Artifacts |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| TIME-02 | Coasting time warp: one authoritative clock; consent modelled on sleeping (one proposal, every online player agrees, joiners are subject to it, offline players do not vote, anyone may request a stop); only predictable craft; Minecraft ticking and the day/night cycle are not accelerated | impl | no | CORE-07, PERSIST-01, PLAT-03 | not-started | V1 | advanced / standard / advanced | Warp follows the consent rules; it stops for events and for actions that break predictability; no machinery, crops or mobs are accelerated. |  |
+| TIME-03 | Warp to event and predicted encounters: warp to the next manoeuvre, apsis, encounter or closest approach; predicted encounters prepare regions in advance; new launches and changed trajectories invalidate predictions and interrupt warp only when needed | impl | no | TIME-02, REGION-04 | not-started | V1 | advanced / advanced / advanced | Warp ends at the requested event; an encounter during warp finds its region ready; unrelated launches do not stop warp. |  |
+| CORE-08 | Manoeuvre planning: manoeuvre nodes, burn timing and predicted results, basic transfers (Hohmann, Lambert for rendezvous) and departure windows | impl | no | CORE-06, CORE-07 | not-started | V1 | advanced / advanced / advanced | Planned manoeuvres executed with finite burns reach their targets within stated tolerances. |  |
+| UI-03 | Map view and manoeuvre planner UI | impl | no | CORE-08, UI-02 | not-started | V0 | standard / standard / — | A player plans a rendezvous and a transfer in the map view and the plan matches the core's prediction. |  |
+| TIME-04 | Planned powered-flight warp: scheduled burns executed under warp, consuming fuel and processing events; warp stops on deviation | impl | no | TIME-03, CORE-08 | not-started | V1 | frontier / advanced / advanced | A planned sequence (coast, burn, coast, correction, insertion) runs under warp with the same result as without warp; fuel depletion or deviation stops warp. |  |
+| DEMO-5 | Demonstration: navigation and time warp | gate | no | TIME-03, UI-03 | not-started | — | — | Players plan a rendezvous in the map view, every online player consents to warp, warp ends at the encounter with the region ready, and the craft meet. |  |
 
-| ID | Node | Type | Coarse | Depends on | Status | Done when | Artifacts |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| TIME-01 | Time-warp and scheduling policy (players, block ticking aboard and off craft, chunk loading, multiplayer) | design | no | CORE-04, MOVE-05, PLAT-03 | not-started | Policy resolves the time-warp open decision in architecture §11. | |
-| TIME-02 | Time warp in game | impl | no | TIME-01, CORE-07 | not-started | Warp follows the policy; events and burns are never skipped. | |
-| NET-01 | Server-authoritative state sync and client prediction | design | no | CORE-02, MOVE-05 | not-started | Design defines snapshots, synchronization and reconciliation needed by gameplay. | |
-| NET-02 | Craft and simulation state sync | impl | no | NET-01, PLAT-03 | not-started | Multiplayer test shows consistent craft state across clients. | |
-| SAVE-01 | Persistent scientific state schema and migrations | design | no | CORE-02, SHIP-01 | not-started | Versioned schema covering identifiers, time, frames and spacecraft state. | |
-| SAVE-02 | Core serialization and migrations | impl | no | SAVE-01 | not-started | Round-trip and migration tests pass headlessly. | |
-| SAVE-03 | World-save integration | impl | no | SAVE-02, PLAT-03 | not-started | Save/reload game tests preserve simulation state exactly. | |
+### Phase 6: Planetary missions (coarse)
 
-### Worlds and surfaces (first-mission scope)
+| ID | Node | Type | Coarse | Depends on | Status | Level | Tiers (plan / exec / verify) | Done when | Artifacts |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| RMAP-5 | Detail the planetary-missions phase | roadmap | no | DEMO-2, REGION-03 | not-started | — | — | Coarse WORLD, CRAFT-05, CORE-05 and CORE-09 nodes replaced or confirmed with detailed dependencies, levels and tiers; changelog updated. |  |
+| WORLD-01 | Surface and space transition model: physical atmospheric threshold (not the build limit), ballistic return, abstracted geography, player-chosen landing region | design | yes | RMAP-5 | not-started | — | provisional | To be defined by RMAP-5. |  |
+| CORE-09 | Simplified atmosphere and drag for ascent and descent | impl | yes | RMAP-5, CORE-06 | not-started | — | provisional | To be defined by RMAP-5. |  |
+| CRAFT-05 | Surface vehicle flight over ordinary terrain, observable by nearby players | impl | yes | RMAP-5, ASSY-02 | not-started | — | provisional | To be defined by RMAP-5. |  |
+| WORLD-02 | Lunar surface world | impl | yes | RMAP-5, WORLD-01 | not-started | — | provisional | To be defined by RMAP-5. |  |
+| WORLD-04 | Ascent: surface flight to astronomical space | impl | yes | RMAP-5, WORLD-01, CRAFT-05, CORE-09, REGION-04 | not-started | — | provisional | To be defined by RMAP-5. |  |
+| WORLD-05 | Descent and landing: valid descent trajectory, landing-region choice, real landing, possible failure | impl | yes | RMAP-5, WORLD-04, WORLD-02 | not-started | — | provisional | To be defined by RMAP-5. |  |
+| CORE-05 | Earth–Moon propagation (patched conics or equivalent) | impl | yes | RMAP-5, CORE-07, BODY-01 | not-started | — | provisional | To be defined by RMAP-5. |  |
+| DEMO-6 | Demonstration: first lunar mission | gate | no | WORLD-05, CORE-05, DEMO-4, DEMO-5 | not-started | — | — | Launch from Earth, transfer, land on the Moon, deploy, and return, with failure possible at each step. |  |
 
-| ID | Node | Type | Coarse | Depends on | Status | Done when | Artifacts |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| WORLD-01 | First-mission surface and transition model | design | no | CORE-02, PLAT-03 | not-started | Research summary of candidate surface models; decision for the first mission (likely a temporary local-world approximation) with its limitations stated explicitly. | |
-| WORLD-02 | Lunar surface world (gravity, basic terrain) | impl | no | WORLD-01 | not-started | A playable lunar surface with correct local gravity. | |
-| WORLD-03 | Earth launch site bound to the rotating body frame | impl | no | WORLD-01, CORE-03, DATA-02 | not-started | Local terrain stays stationary in its frame while the body moves and rotates astronomically. | |
-| WORLD-04 | Ascent transition: surface to space | impl | no | WORLD-03, MOVE-05, CORE-07 | not-started | A craft leaves the launch site and continues as a simulated orbital object without state discontinuity. | |
-| WORLD-05 | Descent and landing transition: space to surface (Moon, Earth return) | impl | no | WORLD-02, WORLD-04, CORE-09 | not-started | A craft lands on the Moon and on Earth from orbit without state discontinuity. | |
+### Phase 7: Orbital infrastructure and survival systems (coarse)
 
-### Block-built craft
+| ID | Node | Type | Coarse | Depends on | Status | Level | Tiers (plan / exec / verify) | Done when | Artifacts |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| RMAP-1 | Detail orbital infrastructure and survival systems | roadmap | no | DEMO-4, DEMO-5 | not-started | — | — | Coarse ORB, SAT and SYS nodes replaced or confirmed; changelog updated. |  |
+| ORB-01 | Rendezvous tools (relative motion, target tracking) | impl | yes | RMAP-1, CORE-08, UI-03 | not-started | — | provisional | To be defined by RMAP-1. |  |
+| ORB-03 | Docking: attachment points, alignment and velocity checks, snapping, persistent attachment keeping craft identities | impl | yes | RMAP-1, REGION-04, DEPLOY-02 | not-started | — | provisional | To be defined by RMAP-1. |  |
+| ORB-04 | Station construction and growth | impl | yes | RMAP-1, DEPLOY-02 | not-started | — | provisional | To be defined by RMAP-1. |  |
+| SAT-01 | Satellite release and retrieval (uncrewed persistent craft); payload functions later | impl | yes | RMAP-1, PERSIST-01, ASSY-02 | not-started | — | provisional | To be defined by RMAP-1. |  |
+| SYS-01 | Survival systems: EVA, life support, artificial gravity, power, heat shields and materials | design | yes | RMAP-1 | not-started | — | provisional | To be defined by RMAP-1. |  |
+| SYS-02 | Power | impl | yes | RMAP-1, SYS-01 | not-started | — | provisional | To be defined by RMAP-1. |  |
+| SYS-03 | Thermal effects, reentry, heat shields and material suitability | impl | yes | RMAP-1, SYS-01 | not-started | — | provisional | To be defined by RMAP-1. |  |
+| SYS-04 | Life support and EVA | impl | yes | RMAP-1, SYS-01 | not-started | — | provisional | To be defined by RMAP-1. |  |
+| GATE-5 | Orbital infrastructure: rendezvous, dock, build stations, deploy satellites | gate | no | ORB-01, ORB-03, ORB-04, SAT-01 | not-started | — | — | Vision milestone "Orbital infrastructure" demonstrated. |  |
 
-| ID | Node | Type | Coarse | Depends on | Status | Done when | Artifacts |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| CRAFT-01 | Block-to-component mapping: data-driven properties, tags, unknown-block fallbacks and diagnostics | design | no | SHIP-01, PLAT-03 | not-started | Data schema with precedence rules and fallbacks; unknown blocks get sensible properties and diagnostics. | |
-| CRAFT-02 | Assembly scan to physical properties | impl | no | CRAFT-01, MOVE-05, SHIP-02 | not-started | A built craft reports mass, centre of mass and inertia derived from its blocks. | |
-| CRAFT-03 | Engines, tanks and propellant fluids | impl | no | CRAFT-01, SHIP-03 | not-started | Propulsion blocks exchange propellant through standard fluid interfaces and feed the propulsion model. | |
-| CRAFT-04 | Control hardware (control seat, gyroscopes, RCS) | impl | no | CRAFT-01, SHIP-04 | not-started | Control blocks provide torque and input to the attitude model. | |
-| CRAFT-05 | Ship motion from simulation and terrain collision | impl | no | CRAFT-02, CORE-06, CORE-09, MOVE-05 | not-started | Simulated motion drives the chosen representation; collisions with terrain behave sensibly. | |
-| CRAFT-06 | Piloting (input, throttle, SAS, staging, server authority) | impl | no | CRAFT-03, CRAFT-04, CRAFT-05, NET-02 | not-started | A player can fly a craft in single- and multiplayer. | |
-| CRAFT-07 | Minimal mission recipes and placeholder progression | impl | no | CRAFT-03, CRAFT-04 | not-started | Mission components and propellant are obtainable in survival without other mods. | |
+### Phase 7: Standalone industry and interoperability (coarse)
 
-### Presentation
+| ID | Node | Type | Coarse | Depends on | Status | Level | Tiers (plan / exec / verify) | Done when | Artifacts |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| RMAP-2 | Detail standalone industry and interoperability | roadmap | no | DEMO-4 | not-started | — | — | Coarse IND, INT, API, CRAFT-07, PLAT-04 and PLAT-05 nodes replaced or confirmed; supported versions of target mods rechecked; changelog updated. |  |
+| CRAFT-07 | Survival recipes and placeholder progression | impl | yes | RMAP-2, CRAFT-03, CRAFT-04 | not-started | — | provisional | To be defined by RMAP-2. |  |
+| IND-01 | Resource and interoperability semantics (units, simulate/commit, tags, capability translation, optional-integration isolation) | design | yes | RMAP-2 | not-started | — | provisional | To be defined by RMAP-2. |  |
+| IND-02 | Standalone machinery (propellant production, power, manufacturing, storage) | impl | yes | RMAP-2, IND-01, SYS-02 | not-started | — | provisional | To be defined by RMAP-2. |  |
+| IND-03 | Programmable flight computer design | design | yes | RMAP-2, CORE-08 | not-started | — | provisional | To be defined by RMAP-2. |  |
+| IND-04 | Programmable flight computer | impl | yes | RMAP-2, IND-03, CRAFT-04 | not-started | — | provisional | To be defined by RMAP-2. |  |
+| PLAT-04 | Optional-mod test matrix (game tests with and without representative mods) | impl | yes | RMAP-2, PLAT-02 | not-started | — | provisional | To be defined by RMAP-2. |  |
+| INT-01 | CC: Tweaked integration (optional) | impl | yes | RMAP-2, IND-04, IND-01 | not-started | — | provisional | To be defined by RMAP-2. |  |
+| INT-02 | Create integration (optional) | impl | yes | RMAP-2, IND-01, PLAT-04 | not-started | — | provisional | To be defined by RMAP-2. |  |
+| INT-03 | Mekanism integration (optional) | impl | yes | RMAP-2, IND-01, PLAT-04 | not-started | — | provisional | To be defined by RMAP-2. |  |
+| INT-04 | Applied Energistics 2 integration (optional) | impl | yes | RMAP-2, IND-01, PLAT-04 | not-started | — | provisional | To be defined by RMAP-2. |  |
+| INT-05 | Immersive Engineering integration (optional) | impl | yes | RMAP-2, IND-01, PLAT-04 | not-started | — | provisional | To be defined by RMAP-2. |  |
+| INT-06 | Third-party machinery in deployed structures and across assembly (validation) | research | yes | RMAP-2, INT-02, INT-03, INT-04, INT-05, DEPLOY-02 | not-started | — | provisional | To be defined by RMAP-2. |  |
+| API-01 | Public extension contracts derived from real integration cases | design | yes | RMAP-2, INT-01, INT-02, INT-03, INT-04, INT-05 | not-started | — | provisional | To be defined by RMAP-2. |  |
+| PLAT-05 | Second-version port experiment | research | yes | RMAP-2, PLAT-04 | not-started | — | provisional | To be defined by RMAP-2. |  |
+| GATE-6 | Standalone industry and integration | gate | no | DEMO-6, IND-02, IND-04, CRAFT-07, INT-01, INT-02, INT-03, INT-04, INT-05, INT-06, SYS-02, SYS-03, SYS-04 | not-started | — | — | Complete standalone progression proven; claimed integration levels tested per game version. |  |
 
-| ID | Node | Type | Coarse | Depends on | Status | Done when | Artifacts |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| UI-01 | Instrumentation and assistance UX (HUD, attitude indicator, map view, maneuver editor, assistance levels) | design | no | CORE-04, SHIP-01 | not-started | UX design understandable without expert aerospace knowledge; assistance never silently discards orbital mechanics. | |
-| UI-02 | Flight HUD and telemetry | impl | no | UI-01, NET-02, CRAFT-02 | not-started | HUD shows the telemetry required by UI-01. | |
-| UI-03 | Map view and maneuver planner UI | impl | no | UI-01, CORE-08, NET-02 | not-started | A player can plan a lunar transfer in the map view. | |
-| REND-01 | Celestial rendering from simulation (true positions, floating origin, interpolation) | design | no | CORE-02, PLAT-03 | not-started | Design for rendering bodies from simulated state rather than scripted animations. | |
-| REND-02 | Sky and celestial body rendering | impl | no | REND-01, DATA-02, NET-02 | not-started | Earth, Moon and Sun render at simulated positions from the surface and from orbit. | |
+### Phase 7: Solar system (coarse)
 
-### Milestones to the first lunar mission
+| ID | Node | Type | Coarse | Depends on | Status | Level | Tiers (plan / exec / verify) | Done when | Artifacts |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| RMAP-3 | Detail the solar-system phase | roadmap | no | DEMO-6, RMAP-1, RMAP-2 | not-started | — | — | Coarse SOL and DATA nodes replaced or confirmed; changelog updated. |  |
+| DATA-01 | Celestial data pipeline: sources, provenance and licences, format, observed / modelled / generated labels | design | yes | RMAP-3 | not-started | — | provisional | To be defined by RMAP-3. |  |
+| SOL-01 | Solar-system ephemerides and body catalog | impl | yes | RMAP-3, DATA-01, CORE-05 | not-started | — | provisional | To be defined by RMAP-3. |  |
+| SOL-02 | Surfaces for further planets and moons | design | yes | RMAP-3 | not-started | — | provisional | To be defined by RMAP-3. |  |
+| SOL-03 | Terrain dataset pipeline and generation | impl | yes | RMAP-3, SOL-02 | not-started | — | provisional | To be defined by RMAP-3. |  |
+| SOL-04 | Off-Earth resource extraction and in-situ propellant | impl | yes | RMAP-3, IND-02, SOL-03 | not-started | — | provisional | To be defined by RMAP-3. |  |
+| SOL-05 | Colonies and automated logistics | impl | yes | RMAP-3, SOL-04, ORB-04, IND-04 | not-started | — | provisional | To be defined by RMAP-3. |  |
+| SOL-06 | Higher-fidelity dynamics (N-body, perturbations), only where gameplay justifies it | research | yes | RMAP-3, SOL-01 | not-started | — | provisional | To be defined by RMAP-3. |  |
+| GATE-7 | Solar-system industry | gate | no | GATE-5, GATE-6, SOL-01, SOL-05 | not-started | — | — | Vision milestone "Solar-system industry" demonstrated. |  |
 
-| ID | Node | Type | Coarse | Depends on | Status | Done when | Artifacts |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| GATE-1 | Headless core accepted | gate | no | CORE-01 | not-started | Architecture §10 step 1 complete. | |
-| GATE-2 | Platform and spacecraft risks retired | gate | no | MOVE-05, PLAT-05, GATE-1 | not-started | Spacecraft representation chosen with evidence; port feasibility measured; architecture.md updated. | |
-| GATE-3 | Early spaceflight: a block-built craft launches to a stable orbit | gate | no | GATE-2, CRAFT-06, CRAFT-07, WORLD-04, TIME-02, SAVE-03, UI-02, REND-02 | not-started | Survival-mode demonstration without other gameplay mods, persisted across save/reload, with time warp. | |
-| GATE-4 | First lunar mission: transfer, land and return | gate | no | GATE-3, CORE-08, CORE-05, UI-03, WORLD-05 | not-started | The early gameplay milestone in vision.md, with known limitations of scale, terrain and atmosphere documented. | |
+### Phase 7: Interstellar (placeholder)
 
-### Orbital infrastructure (coarse)
+| ID | Node | Type | Coarse | Depends on | Status | Level | Tiers (plan / exec / verify) | Done when | Artifacts |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| RMAP-4 | Detail the interstellar phase | roadmap | no | GATE-7 | not-started | — | — | Coarse STAR nodes replaced or confirmed; changelog updated. |  |
+| STAR-01 | Stellar and interstellar environment | design | yes | RMAP-4 | not-started | — | provisional | To be defined by RMAP-4. |  |
+| STAR-02 | Advanced propulsion and long-duration voyages | impl | yes | RMAP-4, STAR-01 | not-started | — | provisional | To be defined by RMAP-4. |  |
+| STAR-03 | Settlement of other systems | impl | yes | RMAP-4, STAR-02 | not-started | — | provisional | To be defined by RMAP-4. |  |
+| GATE-8 | Interstellar exploration | gate | no | STAR-03 | not-started | — | — | Vision milestone "Interstellar exploration" demonstrated. |  |
 
-| ID | Node | Type | Coarse | Depends on | Status | Done when | Artifacts |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| RMAP-1 | Detail the orbital-infrastructure and spacecraft-systems phases | roadmap | no | GATE-3 | not-started | Coarse ORB, REND-03 and SYS nodes replaced or confirmed with detailed dependencies; changelog updated. | |
-| ORB-01 | Rendezvous tools (relative motion, closest approach, target tracking) | impl | yes | RMAP-1, CORE-08, UI-03 | not-started | To be defined by RMAP-1. | |
-| ORB-02 | Docking and structure merge/split | design | yes | RMAP-1, MOVE-05, NET-01, SAVE-01 | not-started | To be defined by RMAP-1. | |
-| ORB-03 | Docking | impl | yes | RMAP-1, ORB-02, CRAFT-06 | not-started | To be defined by RMAP-1. | |
-| ORB-04 | Persistent stations and inactive craft | impl | yes | RMAP-1, TIME-02, SAVE-03 | not-started | To be defined by RMAP-1. | |
-| REND-03 | Observing other craft at a distance | impl | yes | RMAP-1, REND-02, NET-02 | not-started | To be defined by RMAP-1. | |
-| GATE-5 | Orbital infrastructure: plan burns, rendezvous, dock, build stations, reuse craft | gate | no | GATE-3, ORB-01, ORB-03, ORB-04, REND-03 | not-started | Vision milestone "Orbital infrastructure" demonstrated. | |
+## Superseded nodes
 
-### Spacecraft systems (coarse)
+These nodes were removed in the 2026-12-14 revision. They have no status and their IDs are not reused. Their history stays in git.
 
-| ID | Node | Type | Coarse | Depends on | Status | Done when | Artifacts |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| SYS-01 | Power, thermal and reentry heating, life support models, and realism/assistance settings | design | yes | RMAP-1, SHIP-01, CORE-09 | not-started | To be defined by RMAP-1. | |
-| SYS-02 | Power | impl | yes | RMAP-1, SYS-01, CRAFT-01 | not-started | To be defined by RMAP-1. | |
-| SYS-03 | Thermal management and reentry heating | impl | yes | RMAP-1, SYS-01, CRAFT-01 | not-started | To be defined by RMAP-1. | |
-| SYS-04 | Life support | impl | yes | RMAP-1, SYS-01, CRAFT-01 | not-started | To be defined by RMAP-1. | |
+| Former ID | Former node | Why | Replaced by |
+| --- | --- | --- | --- |
+| GATE-1 | Headless core accepted | Redundant with CORE-01's own acceptance. | CORE-01 |
+| GATE-2 | Platform and spacecraft risks retired | Risks are now retired by prototypes inside each phase. | VEH-01, REGION-01 to REGION-03, ASSY-01, DEPLOY-01 |
+| GATE-3 | Early spaceflight: stable orbit | Split into smaller demonstrations. | DEMO-2, DEMO-4 |
+| GATE-4 | First lunar mission | Same milestone, new phase structure. | DEMO-6 |
+| CORE-10 | Headless scenario runner and telemetry | Tooling is added inside the nodes that need it. | (none) |
+| DATA-02 | Earth–Moon ephemeris import | Gameplay needs documented constants and on-rails motion first; data pipelines come with the solar system. | BODY-01, DATA-01 (phase 7) |
+| SHIP-01 | Spacecraft domain model design | Properties now come from the built craft and the powered-flight model directly. | CORE-06, CRAFT-02, CRAFT-03 |
+| SHIP-02 | Mass properties (with inertia tensor) | Mass and centre of mass suffice while attitude is simplified. | CRAFT-02 |
+| SHIP-03 | Propulsion, propellant and staging | Split between the core burn model and the blocks. | CORE-06, CRAFT-03 |
+| SHIP-04 | Rigid-body attitude dynamics | Attitude dynamics are simplified for now. | CTRL-01 (commanded rotation) |
+| MOVE-01 | Moving-block evaluation protocol | Third-party machinery no longer runs aboard actively flying craft; machinery runs in deployed structures. | VEH-01, ASSY-01, DEPLOY-01 |
+| MOVE-02 | Prototype: backing space with projection | As MOVE-01. The question it asked survives in REGION-01 and DEPLOY-01 (anchored regions). | REGION-01, DEPLOY-01 |
+| MOVE-03 | Prototype: moving sublevels | As MOVE-01. | REGION-01 |
+| MOVE-04 | Baseline: entity-based assembly | Now the main path for flight configuration. | VEH-01, ASSY-01 |
+| MOVE-05 | Spacecraft representation decision | Decided by VEH-01's report and REGION-03. | VEH-01, REGION-03 |
+| TIME-01 | Time-warp policy design | The requester set the policy (DR-001); details go into the warp nodes' task specs. | TIME-02 to TIME-04 |
+| NET-01 | Sync and authority design | Server authority is a constraint (architecture §9); each node synchronizes what it needs. | VEH-02, FLY-01, REGION-04 |
+| NET-02 | Craft state sync | As NET-01. | VEH-02, FLY-01 |
+| SAVE-01 | Persistence schema design | Merged into one persistence node. | PERSIST-01 |
+| SAVE-02 | Core serialization | As SAVE-01. | PERSIST-01 |
+| SAVE-03 | World-save integration | As SAVE-01. | PERSIST-01 |
+| WORLD-03 | Launch site bound to the rotating Earth frame | Surfaces and space use separate, simplified representations; exact geography is not required. | WORLD-01 |
+| CRAFT-01 | Block-to-component mapping design | Folded into the implementation. | CRAFT-02 |
+| CRAFT-06 | Piloting | Split into placeholder controls and control blocks. | CTRL-01, CRAFT-04 |
+| UI-01 | Instrumentation UX design | Instruments are built directly, minimal first. | UI-02, UI-03 |
+| REND-01 | Celestial rendering design | Built directly. | REND-04 |
+| REND-02 | Sky rendering | As REND-01. | REND-04 |
+| REND-03 | Observing other craft at a distance | Moved forward into the encounter phase. | REND-05, REND-06 |
+| ORB-02 | Docking and merge/split design | Docking is a simple attachment relationship, designed when needed. | ORB-03 |
 
-### Standalone industry and interoperability (coarse)
+## Pending CORE-01 acceptance
 
-| ID | Node | Type | Coarse | Depends on | Status | Done when | Artifacts |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| RMAP-2 | Detail the standalone-industry and interoperability phase | roadmap | no | GATE-3 | not-started | Coarse IND, INT and API nodes replaced or confirmed with detailed dependencies; supported versions of target mods rechecked; changelog updated. | |
-| IND-01 | Resource and interoperability semantics (units, simulate/commit, tags, capability translation, optional-integration isolation) | design | yes | RMAP-2, PLAT-02, CRAFT-01 | not-started | To be defined by RMAP-2. | |
-| IND-02 | Standalone machinery (propellant production, power generation, manufacturing, storage) | impl | yes | RMAP-2, IND-01, SYS-02 | not-started | To be defined by RMAP-2. | |
-| IND-03 | Programmable flight computer design | design | yes | RMAP-2, CORE-08, CRAFT-01 | not-started | To be defined by RMAP-2. | |
-| IND-04 | Programmable flight computer | impl | yes | RMAP-2, IND-03, CRAFT-06 | not-started | To be defined by RMAP-2. | |
-| INT-01 | CC: Tweaked integration (optional) | impl | yes | RMAP-2, IND-04, IND-01 | not-started | To be defined by RMAP-2. | |
-| INT-02 | Create integration (optional) | impl | yes | RMAP-2, IND-01, PLAT-04 | not-started | To be defined by RMAP-2. | |
-| INT-03 | Mekanism integration (optional) | impl | yes | RMAP-2, IND-01, PLAT-04 | not-started | To be defined by RMAP-2. | |
-| INT-04 | Applied Energistics 2 integration (optional) | impl | yes | RMAP-2, IND-01, PLAT-04 | not-started | To be defined by RMAP-2. | |
-| INT-05 | Immersive Engineering integration (optional) | impl | yes | RMAP-2, IND-01, PLAT-04 | not-started | To be defined by RMAP-2. | |
-| INT-06 | Deep integration aboard moving craft (validation) | research | yes | RMAP-2, INT-02, INT-03, INT-04, INT-05, MOVE-05 | not-started | To be defined by RMAP-2. | |
-| API-01 | Public extension contracts derived from real integration cases | design | yes | RMAP-2, INT-01, INT-02, INT-03, INT-04, INT-05 | not-started | To be defined by RMAP-2. | |
-| GATE-6 | Standalone industry and integration | gate | no | GATE-4, IND-02, IND-04, INT-01, INT-02, INT-03, INT-04, INT-05, INT-06, SYS-02, SYS-03, SYS-04 | not-started | Complete standalone progression proven; claimed integration levels tested per game version. | |
+CORE-01's implementation (latest candidate work `40fb9ad` and later on `node/CORE-01-two-body-propagator`) and its independent verification are still running; this revision did not touch them. After the verifier finishes, the requester:
 
-### Solar system (coarse)
+1. Reconciles the acceptance suite with the approved P2–P7 and F1 decisions (verifier, under policy §6; a frozen suite changes only with requester approval).
+2. Establishes the idle-machine performance baseline B and records the resulting threshold 1.5 × B as the spec requires.
+3. Confirms the suite is committed under `acceptance/` on `main` and tagged, and that `suite.md` names the current contract revision (b8754ed or later).
+4. Has the implementer merge `main` into the node branch, set `Contract revision:` in the ExecPlan (M2), run the development tests and commit `CORE-01: candidate C1` (no candidate commit exists yet); the verifier runs the final evaluation of that exact commit. The merge conflicts in four files (trial merge, 2026-12-14):
 
-| ID | Node | Type | Coarse | Depends on | Status | Done when | Artifacts |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| RMAP-3 | Detail the solar-system phase | roadmap | no | GATE-4, RMAP-1, RMAP-2 | not-started | Coarse SOL nodes replaced or confirmed with detailed dependencies; changelog updated. | |
-| SOL-01 | Solar-system ephemerides and body catalog | impl | yes | RMAP-3, DATA-02, CORE-05 | not-started | To be defined by RMAP-3. | |
-| SOL-02 | Real-scale planet surface representation and terrain datasets | design | yes | RMAP-3, GATE-4, DATA-01 | not-started | To be defined by RMAP-3. | |
-| SOL-03 | Terrain dataset pipeline and generation | impl | yes | RMAP-3, SOL-02 | not-started | To be defined by RMAP-3. | |
-| SOL-04 | Off-Earth resource extraction and in-situ propellant | impl | yes | RMAP-3, IND-02, SOL-03 | not-started | To be defined by RMAP-3. | |
-| SOL-05 | Colonies and automated logistics | impl | yes | RMAP-3, SOL-04, ORB-04, IND-04 | not-started | To be defined by RMAP-3. | |
-| SOL-06 | Higher-fidelity dynamics evaluation (N-body, perturbations) | research | yes | RMAP-3, SOL-01 | not-started | To be defined by RMAP-3. | |
-| GATE-7 | Solar-system industry | gate | no | GATE-5, GATE-6, SOL-01, SOL-05, SOL-06 | not-started | Vision milestone "Solar-system industry" demonstrated. | |
+   | File | Resolution |
+   | --- | --- |
+   | `docs/tasks/001-orbital-simulator.md` | Take `main`'s version: it is the approved contract, and the branch's pre-publication text is what fails M1. |
+   | `docs/architecture.md` | Take `main`'s version, then add the link to `decisions/CORE-01-orbital-propagation-method.md` to §4's coasting/powered-flight bullet (the branch's sentence was in the removed "First increment" subsection). |
+   | `docs/roadmap.md` | Take `main`'s version. |
+   | `.gitignore` | Keep the lines from both sides. |
+5. Runs `tools/harness/check-invariants CORE-01 --stage acceptance` and reviews S1–S3.
+6. Accepts, merges the exact verified candidate, moves the ExecPlan to `completed/` and sets CORE-01 `done`.
 
-### Interstellar (placeholder)
-
-| ID | Node | Type | Coarse | Depends on | Status | Done when | Artifacts |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| RMAP-4 | Detail the interstellar phase | roadmap | no | GATE-7 | not-started | Coarse STAR nodes replaced or confirmed; changelog updated. | |
-| STAR-01 | Stellar and interstellar environment (catalogs, procedural systems, galactic-scale coordinates) | design | yes | RMAP-4 | not-started | To be defined by RMAP-4. | |
-| STAR-02 | Advanced propulsion and long-duration voyages | impl | yes | RMAP-4, STAR-01 | not-started | To be defined by RMAP-4. | |
-| STAR-03 | Settlement of other systems | impl | yes | RMAP-4, STAR-02 | not-started | To be defined by RMAP-4. | |
-| GATE-8 | Interstellar exploration | gate | no | STAR-03 | not-started | Vision milestone "Interstellar exploration" demonstrated. | |
+The legacy suite branch is preserved as `archive/CORE-01-acceptance` (`bb27893`), outside the `node/` namespace.
 
 ## Ready and active
 
-Keep this list in sync with the tables.
+Generated from the tables by the launcher; `check-invariants roadmap` (R8) checks it.
 
-- In planning: PLAT-01.
-- In progress: CORE-01.
-- Ready: none.
-- Opens when CORE-01 is done: CORE-02, PLAT-03 (once PLAT-02 is also done), GATE-1.
-
-Examples of the parallelism the graph allows: after PLAT-01, PLAT-02 and MOVE-01 run in parallel; MOVE-02, MOVE-03 and MOVE-04 are three parallel prototypes behind the MOVE-01 protocol; after CORE-02, CORE-03, CORE-04, DATA-01, SHIP-01 and SAVE-01 all open; SHIP-02 to SHIP-04 run in parallel behind SHIP-01; CRAFT-02 to CRAFT-04 behind CRAFT-01.
+<!-- ready:start -->
+- Ready to plan: CORE-02.
+- Planning: none.
+- Planned (approved, awaiting execution): none.
+- In progress: CORE-01, PLAT-01.
+- Blocked: none.
+- Gates ready to check: none.
+<!-- ready:end -->
 
 ## Changelog
 
@@ -705,3 +726,7 @@ Examples of the parallelism the graph allows: after PLAT-01, PLAT-02 and MOVE-01
 - 2026-12-13: Version control: node worktrees live in `.claude/worktrees/<ID>-<slug>`, one per node, shared by the planning and implementation sessions in turn; acceptance tests are written outside the node worktree.
 - 2026-12-13: Added workflow per node (planning agent, requester approval, independent acceptance tests, implementation agent, conflict handling).
 - 2026-12-13: Renamed node type `spec` to `design` to avoid confusion with task specs. Added artifacts by node type, the task-spec authorship rule, ID-based naming, `docs/decisions/`, and made this file the only record of node status.
+- 2026-12-13: Replaced the relay-based acceptance workflow with the generator–evaluator workflow in `docs/verification/README.md`: contract in the approved task spec, frozen suite outside this repository, reports committed to `main` for implementers to read directly, verification levels V0–V2.
+- 2026-12-13: Added requirements change control to the policy (spec authority, change requests, propagation, consistency checks). Step 5 "Conflict" became "Change request"; steps 2 and 6 include consistency checks.
+- 2026-12-13: Sessions start through `tools/harness/space-agent`; acceptance suites are versioned in this repository with node worktrees excluding them; held-out cases are content-addressed snapshots outside it.
+- 2026-12-14: Revised around playable vertical slices (phases 0–7, DEMO-1 to DEMO-6) after the product direction changed ([DR-001](decisions/DR-001-revised-product-direction.md)). Retained with revised scope or dependencies: CORE-01, CORE-02 (now only conventions, no dependency), CORE-04 (prediction and events), CORE-05, CORE-06 (no drag), CORE-07, CORE-08, CORE-09, PLAT-01, PLAT-02 (skeleton plus a headless GameTest), PLAT-03 (clock), UI-02, UI-03, CRAFT-02 to CRAFT-05, CRAFT-07, TIME-02 (coasting warp and consent), WORLD-01, WORLD-02, WORLD-04, WORLD-05, ORB-01, ORB-03, ORB-04, SYS-01 to SYS-04, IND, INT, API, SOL, STAR, RMAP-1 to RMAP-4, GATE-5 to GATE-8. Deferred to coarse phase 7: PLAT-04 (optional-mod matrix), PLAT-05 (second-version port), DATA-01. New: SPACE-01, VEH-01, VEH-02, REND-04 to REND-06, BODY-01, FLY-01, CTRL-01, REGION-01 to REGION-04, PERSIST-01, IMPACT-01, ASSY-01, ASSY-02, DEPLOY-01, DEPLOY-02, TIME-03, TIME-04, SAT-01, RMAP-5, DEMO-1 to DEMO-6. Superseded: see the table. Added the `planned` status and launcher-recorded transitions, the Level and Tiers columns, and the generated Ready and active list.

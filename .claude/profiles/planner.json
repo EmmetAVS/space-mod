@@ -1,0 +1,14 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./acceptance/**)",
+      "Edit(./acceptance/**)",
+      "Read(/${REPO}/acceptance/**)",
+      "Edit(/${REPO}/acceptance/**)",
+      "Edit(./docs/verification/**)",
+      "Read(/${HELDOUT}/**)",
+      "Edit(/${HELDOUT}/**)",
+      "Bash(*space-agent* approve*)"
+    ]
+  }
+}

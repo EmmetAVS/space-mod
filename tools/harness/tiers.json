@@ -1,0 +1,15 @@
+{
+  "_comment": "Capability tiers used by space-agent. The roadmap's Tiers column names a tier per role; this file maps tiers to models. Change the mapping here only. effort null omits --effort.",
+  "tiers": {
+    "small":    {"model": "haiku",  "effort": null},
+    "standard": {"model": "sonnet", "effort": "medium"},
+    "advanced": {"model": "sonnet", "effort": "high"},
+    "frontier": {"model": "opus",   "effort": "high"}
+  },
+  "role_defaults": {
+    "planner": "advanced",
+    "implementer": "standard",
+    "verifier": "advanced",
+    "roadmap": "standard"
+  }
+}

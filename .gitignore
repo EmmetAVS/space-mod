@@ -6,3 +6,4 @@ tools/reference/.venv/
 *.class
 .gradle-home/
 .claude/worktrees/
+__pycache__/

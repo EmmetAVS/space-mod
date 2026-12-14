@@ -1,88 +1,115 @@
 # Project vision
 
-Status: initial product direction. This document defines what the project is trying to achieve, not a commitment to implement every feature in the first release.
+Status: revised product direction (2026-12-14), superseding the initial vision of 2026-12-13. The established decisions behind this revision, with the questions still open, are in [DR-001](decisions/DR-001-revised-product-direction.md). This document says what the project is trying to achieve. It is not a commitment to build every feature in the first release.
 
 ## Purpose
 
-Build an original, standalone Minecraft space simulation mod in which players can progress from terrestrial industry to a spacefaring civilization. Spaceflight should involve engineering spacecraft, planning trajectories, managing resources and establishing infrastructure rather than selecting a destination from a menu.
+Build an original, standalone Minecraft mod that makes realistic spaceflight possible. It is a mod for Minecraft, not a space simulator built inside it.
 
-Minecraft supplies the construction, exploration and survival experience. The mod supplies a coherent astronomical and physical environment in which that experience can extend beyond Earth.
+Minecraft remains responsible for construction, ordinary player interaction, blocks, inventories, machinery and local environments. The mod provides a persistent, physically coherent astronomical universe in which those things can exist. Space is a real, playable environment, not a cutscene, an animation between places or a destination menu.
+
+## The core experience
+
+- Build a full-size spacecraft from Minecraft blocks, walk around inside it and sit in a pilot or passenger seat.
+- Launch, fly and reach a physically meaningful orbit.
+- Look out of the cockpit windows at planets, moons, stars and other players' spacecraft. Switch to an exterior camera while still physically aboard.
+- Plan trajectories, manoeuvres and transfers, and use time acceleration instead of waiting through long journeys.
+- In a safe orbit, turn the spacecraft back into a working block environment: leave the seat, build and run machinery.
+- Build stations, launch satellites, visit other craft, and eventually establish infrastructure beyond Earth.
+
+For example, two players can launch separately, manoeuvre into similar orbits, approach each other and see each other's craft through their windows at physically meaningful relative positions. That experience comes before niche simulation fidelity.
 
 ## Design principles
 
-### Physics-driven gameplay
+### Selective realism
 
-- Spacecraft are constructed from blocks. Their mass, propulsion, fuel, attitude and other physical properties should follow from their construction.
-- Orbit, interception, rendezvous and interplanetary transfer should depend on position, velocity, gravity and time. Pointing a ship at a destination should not substitute for trajectory planning.
-- Launch windows, delta-v, thrust, staging, landing and eventually reentry, thermal management, power and life support should create meaningful engineering trade-offs.
-- Progression should primarily emerge from engineering capability and resources, not arbitrary planet-access or rocket-tier restrictions.
-- Realism should remain playable through understandable instrumentation, planning tools, automation and time acceleration. Assistance may simplify planning without silently discarding the underlying orbital mechanics.
+Realism goes where it creates gameplay:
 
-### A scientifically grounded universe
+- orbital mechanics;
+- astronomical distances and scales;
+- celestial motion;
+- positions, velocities and reference frames;
+- thrust, mass, fuel and trajectory planning;
+- persistent spacecraft and satellites;
+- physically meaningful launch, orbital insertion, transfer and descent.
 
-- Long-term ambition: reproduce the observable astronomical universe as faithfully as feasible, at real scale where practical.
-- Use real astronomical observations and physical properties when reliable data exists: planetary and lunar positions, orbital parameters, stellar catalogs and planetary terrain datasets.
-- Clearly distinguish observed data, modeled approximations and procedurally generated content. An exact replica of the entire universe is impossible; unknown regions should be plausible, deterministic approximations rather than presented as observations.
-- Generate detailed terrain and other expensive representations only where needed. Preserve the relationship between local block-scale environments and astronomical distances.
-- Begin with the Earth–Moon system, expand to the solar system, then consider stellar and interstellar environments. Do not require a galaxy simulation for the first playable release.
+The following are simplified:
 
-### A continuous, persistent universe
+- structural mechanics;
+- collision response;
+- attitude dynamics (where appropriate);
+- atmosphere and heat;
+- planetary surface geography;
+- industrial progression;
+- docking contact;
+- local gravity.
 
-The universe should feel like a continuous, persistent physical environment rather than a collection of disconnected dimensions. These are long-term requirements, not requirements for the initial milestone.
+Precision should be what reliable gameplay needs, not aerospace-grade, unless a specific need justifies more.
 
-- Planets, moons, asteroids, spacecraft and stations have continuously evolving astronomical positions.
-- Players can observe other objects moving relative to them, rendezvous with spacecraft, dock and interact physically.
-- Players can control spacecraft manually or through programmable flight computers. The mod provides these computers itself; CC: Tweaked is an optional integration.
-- Celestial rendering reflects the underlying simulation rather than independently scripted animations.
-- Minecraft terrain can remain stationary in its local reference frame while its corresponding celestial body moves astronomically.
-- Aim for seamless spatial continuity wherever technically feasible, with dimension transitions only where necessary.
+### Spacecraft are real block structures, and design matters
+
+A spacecraft exists independently, at full size, built from ordinary blocks. Players never become the rocket or a rocket model. A craft has three operational configurations:
+
+- **Surface deployed:** ordinary blocks. Machinery, inventories and construction all work.
+- **Flight:** the craft is assembled into a movable form that keeps its block geometry and the block data it needs. Players stay seated. Propulsion, tanks, controls and navigation work; ordinary machinery is suspended.
+- **Orbital deployed:** in a genuinely safe orbit, the craft becomes a working block environment again. Manoeuvring requires reassembly. Stations are structures that stay deployed.
+
+Mass, thrust, propellant, engine efficiency, controls and collision bounds follow from what was built. Missions can fail: too little fuel or thrust, a wrong trajectory, unsuitable materials or a poor landing can strand or destroy a craft rather than being prevented. Assembly and deployment never duplicate, lose or overwrite blocks or inventories.
+
+### A sparse, persistent, shared universe
+
+- The universe is three-dimensional and astronomically scaled. Minecraft's native coordinates keep their ordinary meaning for building, commands and machinery; astronomical navigation is shown separately.
+- Spacecraft, satellites and stations keep existing and moving whether or not anyone is near them, and whether or not their owners are online. A disconnected player's craft can still be met, or destroyed.
+- Minecraft environments are created only where gameplay happens. Empty space needs no chunks.
+- Objects are visible where they really are. Objects close enough and slow enough relative to each other share an ordinary Minecraft environment in which players can interact.
+- Time warp is part of the game: players should not wait an hour to reach orbit or months to reach another planet. In multiplayer, everyone online agrees to warp, as with sleeping. Warp moves the astronomical universe, not crops, mobs or machinery.
+
+### Planets
+
+Planetary surfaces remain ordinary Minecraft terrain. Reaching space requires a real ascent: crossing a physical threshold is not reaching orbit, and an elytra is not a spacecraft. Arriving at a planet requires a physically valid descent, after which the player chooses where to land and must actually land. The project does not require spherical planets or an exact mapping between orbital position and Minecraft geography.
 
 ### Standalone and interoperable
 
-The mod must be playable without installing another gameplay mod. It should also fit naturally into an existing industrial modpack. Players should be able to extend their existing factories, energy systems, resource networks and computers into space rather than rebuild an entirely separate technological progression.
+The mod must be playable without any other gameplay mod, and it should fit naturally into existing industrial modpacks. Players should be able to extend their factories, energy systems, resource networks and computers into space.
 
-Prioritize interoperability with widely used industrial and automation mods, including Create, Mekanism, Applied Energistics 2, CC: Tweaked and Immersive Engineering, where their supported versions and APIs permit it.
-
-Support three progressively harder levels of compatibility:
-
-1. Coexistence: mods can run together without known critical conflicts.
-2. Interoperability: machinery and components exchange supported resources and information through shared interfaces.
-3. Deep integration: third-party machinery functions aboard moving ships, space stations and in extraterrestrial environments where feasible.
-
-Use established interoperability standards and shared resource tags first. Add specialized optional integrations where shared standards are insufficient. Unknown blocks should have sensible, data-driven fallback physical properties. Do not claim universal compatibility or imply that every third-party block is safe aboard a moving spacecraft without testing.
+- Use standard item, fluid and energy interfaces and shared resource tags first. Add specialised optional integrations (for example Create, Mekanism, Applied Energistics 2, CC: Tweaked, Immersive Engineering) where real use cases justify them.
+- Deep compatibility focuses on deployed structures and stations, and on safely preserving machinery through assembly, flight and deployment. Arbitrary third-party machinery does not run aboard a manoeuvring craft.
+- Unknown blocks get sensible, data-driven fallback properties. Never claim compatibility that has not been tested.
 
 ### Original, maintainable implementation
 
-Study existing space mods, moving-block systems, simulation engines and their documented limitations. Develop an original implementation rather than copying or making another gameplay mod the foundation of the project. Respect third-party licenses, attribution and dataset terms. General-purpose libraries and standard platform APIs may be used where they reduce unnecessary work.
+Study existing mods, simulation engines and their documented limitations, and respect their licences. Build an original implementation; general-purpose libraries and standard platform APIs are welcome. Keep the scientific core independent of Minecraft so that game integration stays replaceable. Favour long-lived modding targets; portability is a goal, not a promise.
 
-Favor long-lived, widely adopted Minecraft modding targets. Keep scientific logic and game-independent rules separate from version-sensitive game integration so future ports are practical. Compatibility and portability are design goals, not guarantees that every game version or mod loader will be supported.
-
-## Intended player experience
+## Milestones
 
 | Milestone | Player capabilities |
 | --- | --- |
-| Early spaceflight | Manufacture propellant and spacecraft components, launch satellites, reach stable orbit. |
-| Orbital infrastructure | Plan burns, rendezvous, dock, construct stations, operate reusable craft. |
-| Lunar operations | Transfer to the Moon, land, establish infrastructure and return or sustain operations. |
-| Solar-system industry | Extract resources, manufacture propellant off Earth, establish colonies and automate logistics. |
-| Interstellar exploration | Investigate physically motivated advanced propulsion, long-duration voyages and settlement of other systems. |
+| Playable space | Sit in full-size craft in space, look out of the windows, see other players' craft and the sky. |
+| Orbital flight | Burn to change orbit, read instruments, run out of fuel. |
+| Encounters | Meet other players' craft in orbit; see fast craft pass; collide. |
+| Custom craft and stations | Build your own craft, fly it with its real properties, deploy it in a safe orbit and work inside. |
+| Navigation and warp | Plan transfers and rendezvous; warp together to events. |
+| First lunar mission | Launch, transfer, land on the Moon, deploy and return. |
+| Expansion | Docking, satellites, stations, survival systems, industry, integrations, further planets, eventually other star systems. |
 
-These are product milestones, not prescribed technology trees. The ordering may evolve as implementation and playtesting reveal what works.
+The first playable release aims at the first lunar mission. The expansion milestones are long-term ambitions, not commitments. The [roadmap](roadmap.md) turns the milestones into demonstrations and work.
 
-## Initial scope and success criteria
+## Long-term ambitions
 
-The first engineering deliverable is a headless, independently testable orbital simulation core. This is not yet a playable mod. A useful early gameplay milestone is an original block-built spacecraft that can launch, establish orbit, plan a lunar transfer, land and return, with a manageable time-acceleration experience.
-
-Before expanding content substantially, demonstrate that the core is physically coherent within documented approximations, that the spacecraft representation can support ordinary block behavior and selected third-party machinery, and that a minimal platform port is feasible. These are risk-reduction milestones, not prerequisites for writing the first simulation code.
-
-A successful early release should be fun to use, understandable without expert aerospace knowledge, verifiable against independent expectations and sufficiently maintainable to extend without replacing its foundations.
+- Grow from the Earth–Moon system to the solar system and, much later, stellar and interstellar environments.
+- Use real astronomical data where it is reliable, keeping observed, modelled and generated content clearly apart.
+- Provide programmable flight computers of the mod's own, with CC: Tweaked as an optional integration.
+- Make resource extraction, off-world manufacturing and logistics part of play.
 
 ## Non-goals for the first release
 
-- Exhaustive modeling of every celestial body or astrophysical process.
-- Full general relativity, fluid dynamics or structural finite-element simulation.
-- Universal support for every Minecraft version, mod loader and third-party mod.
-- Complete interstellar progression or a fully developed industrial economy.
-- Mandatory dependence on Create, a moving-block gameplay mod or another space mod.
+- Aerospace-grade precision, N-body dynamics, structural, fluid or thermal simulation, and general rigid-body contact simulation.
+- Spherical planets or accurate global geography.
+- Free movement inside a craft during active flight, and arbitrary third-party machinery running aboard a manoeuvring craft.
+- Independent player timelines, or advancing astronomical time while the server is stopped.
+- Universal support for every Minecraft version, mod loader or third-party mod, or a second supported version.
+- Mandatory dependence on Create, another moving-block mod or another space mod.
 
-See [architecture.md](architecture.md) for system boundaries, implementation hypotheses and the order in which technical risks should be retired. Task-specific specifications live in `docs/tasks/`.
+## Superseded
+
+The initial vision (2026-12-13) made a headless orbital simulation the first deliverable and required moving-block compatibility with third-party machinery aboard flying craft before gameplay. Both are superseded. CORE-01's headless propagator remains in use as the orbital core, and its approved contract is unchanged.
