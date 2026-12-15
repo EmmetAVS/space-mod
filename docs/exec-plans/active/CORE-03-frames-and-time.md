@@ -18,11 +18,12 @@ Nothing changes in the game. You see it working by running `./gradlew :core:test
 
 
 - [x] (2026-12-15) Planning: read the contract inputs and existing `core` code; prototyped the formulas in scratch code to size the tolerances; drafted the task spec and this plan.
-- [ ] Requester approves the spec and plan (`space-agent CORE-03 approve`).
-- [ ] M1: time conversions, `Rotation`, `NativeAxes`, the four state records, with tests.
-- [ ] M2: `BodyTree`, `BodyFrames`, `BodyFixedFrame`, with tests.
-- [ ] M3: `ShipFrame` and `RegionFrame`, including the direct ship/native and region/region paths, with tests.
-- [ ] M4: error-bound sweeps against a high-precision reference, round-trip tests, full build, `candidate C1`.
+- [x] (2026-12-15) Requester approved the spec and plan; contract revision `99bf3eca424b129bc1cb2c0f0e6825b4c78a21e4`.
+- [x] (2026-12-15) M1: time conversions, `Rotation`, `NativeAxes`, the four state records, with tests.
+- [x] (2026-12-15) M2: `BodyTree`, `BodyFrames`, `BodyFixedFrame`, with tests.
+- [x] (2026-12-15) M3: `ShipFrame` and `RegionFrame`, including the direct ship/native and region/region paths, with tests.
+- [x] (2026-12-15) M4: error-bound sweeps against a high-precision reference, round-trip tests, full build; submitted as `candidate C1`.
+- [ ] Independent evaluation on `verify/CORE-03` and requester acceptance.
 
 
 ## Surprises & Discoveries
@@ -48,6 +49,11 @@ Nothing changes in the game. You see it working by running `./gradlew :core:test
 - Observation: documentation gap. CORE-02's "Consequences" section says BODY-01 supplies the body-fixed constants (spin axis, rate, reference direction, angle at t = 0). BODY-01's approved spec did not include them and `core/src/main/java/spacemod/bodies/BodyCatalog.java` has none. This does not block CORE-03, whose `BodyFixedFrame` takes them as constructor arguments, but no node is currently recorded as owning Earth's or the Moon's spin values. Raised to the requester at planning hand-off; not fixed here, since it is outside this node.
 
 
+- Observation: the planned implementation met every bound without adjustment. The development sweeps (1,500 seeded cases per row of both R9 tables, against a 110-digit `BigDecimal` reference in `core/src/test/java/spacemod/frames/Exact.java`) and all six round trips passed on their first run, in a few seconds.
+
+- Observation: in the implementer sandbox `~/.gradle` and the default Java temp directory are not writable. The commands below ran unmodified apart from `--no-daemon --offline` and this environment: `GRADLE_USER_HOME` set to a directory under `$TMPDIR` (with copies of `~/.gradle/wrapper/dists` and `~/.gradle/caches/neoformruntime`), `GRADLE_RO_DEP_CACHE=$HOME/.gradle/caches`, and `-Djava.io.tmpdir=$TMPDIR` appended to `JAVA_TOOL_OPTIONS` (without it one existing mod test cannot create an ImageIO temp file).
+
+
 ## Decision Log
 
 
@@ -62,10 +68,19 @@ Nothing changes in the game. You see it working by running `./gradlew :core:test
 - Decision: new frame code goes in a new package `spacemod.frames`; time conversions join the existing `spacemod.time`; `UniverseClock` is untouched; vectors reuse `spacemod.orbit.Vector3` and `StateVector`. Rationale: existing conventions, no second vector type in `core`. The mod's own `SkyVector` and `Quat` are left alone; switching them is for the nodes that wire this library in. Date/Author: 2026-12-15, planner.
 
 
+- Decision: trigonometry uses `StrictMath.sin` and `StrictMath.cos`. Rationale: R1 requires bit-identical results for the same call on the same runtime, and `Math.sin`/`Math.cos` are permitted to differ between implementations, including JIT intrinsics. Performance is out of scope. Date/Author: 2026-12-15, implementer.
+
+- Decision: the "within 1e-6" acceptance checks for quaternions, spin axes and reference directions are decided in doubles, falling back to exact `BigDecimal` arithmetic only within 1e-12 of the limit. Rationale: the spec states the limits in real arithmetic, and this makes the accept/reject boundary exact at negligible cost. Date/Author: 2026-12-15, implementer.
+
+- Decision: `Rotation.advanced` scales the angular velocity by a power of two (exact) before taking its norm. Rationale: a plain norm underflows to zero for subnormal rates (giving NaN axes) and overflows for huge ones even when the time difference is zero. Date/Author: 2026-12-15, implementer.
+
+- Decision: `BodyFrames.convert` returns the input before consulting the tree when `toBody` equals the state's body. Rationale: R4 states that case unconditionally, and no conversion is needed. Otherwise both parent chains are walked and length-checked before any `stateInParent` call. Date/Author: 2026-12-15, implementer.
+
+
 ## Outcomes & Retrospective
 
 
-Nothing implemented yet. Planning produced the task spec and this plan.
+All four milestones are implemented as planned, with no change requests and no deviations from the planned structure. One limitation: finiteness of results is checked on the values computed in doubles, so far outside the supported range (magnitudes near `Double.MAX_VALUE`, or a rotation angle that overflows) an intermediate overflow raises `ArithmeticException` even if the exact result would be representable. R8 is met and R9 promises nothing there.
 
 
 ## Context and Orientation
@@ -149,3 +164,5 @@ No new dependencies. The public signatures are normative in the task spec's "Pub
 ---
 
 Revision note (2026-12-15, planner): first version, written with the task spec.
+
+Revision note (2026-12-15, implementer): recorded completion of M1-M4, implementation decisions, the sandbox build environment and the known out-of-range limitation, for candidate C1.
