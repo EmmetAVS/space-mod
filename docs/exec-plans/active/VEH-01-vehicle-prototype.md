@@ -16,11 +16,12 @@ The mod's players will one day sit in spacecraft they built from blocks, look ou
 - [x] (2026-12-14) Contract revision recorded.
 - [x] (2026-12-14) Milestone 1: study written into the report draft (claims re-checked against the sources at the recorded commits); standalone build runs GameTests.
 - [x] (2026-12-14) Milestone 2, server side: capture, spawn data, saving, seats, translation, commands; 9 GameTests pass (a deliberately broken pose calculation makes the worked-example test fail).
-- [ ] Milestone 2/3, client side: the code is written and compiles but has never been run; no window can be opened in the agent sandbox. Mesh building, drawing, cameras, tilted models and the recorder are first exercised in the requester's session.
+- [x] (2026-12-15) Milestone 2/3, client side: first run in the requester's session. Mesh building, drawing, cockpit and exterior cameras, tilted models and the recorder all worked on the first run; no crash.
 - [x] (2026-12-14) Milestone 4 (headless part): all four sizes capture, encode, save and decode (GameTests); display-entity comparison and headless measurements logged and in the report draft section 2. Drawing the sizes is untested until the session.
 - [x] (2026-12-14) Milestone 5: recorder, delay proxy, analysis script (8 Python tests), `TEST-SESSION.md`. Committed; stopped for the requester.
-- [ ] Requester: test session (R5).
-- [ ] Milestone 6: analysis, report, architecture update, candidate C1.
+- [x] (2026-12-15) Requester: test session (R5). Eight core runs and the 10,000 and 50,000-block sizes done; 2,000 blocks partly; display comparison at 2,000 done. Not run: 200 blocks live, frame-time views at 200 and 2,000.
+- [x] (2026-12-15) Milestone 6: analysis run, report written, `docs/architecture.md` §6 and §14 updated, exterior camera centred on the craft, delay proxy and analysis fixes, 12 GameTests and 10 Python tests pass.
+- [ ] Merge `main` (needs the launcher; the agent sandbox cannot write `docs/tasks/`), rerun the root build, then candidate C1.
 
 ## Surprises & Discoveries
 
@@ -48,9 +49,9 @@ Found in the test session (requester's run 1, 2026-12-15, two windows, 2,000-blo
 - Observation: the first live run drew correctly. Both hulls, the glass windows with sky and ground behind them, the other rider seated with a name tag, and the F5 exterior view all appeared; the requester found the views steady and smooth. Recordings `one-s1-d0-PlayerA.csv` and `one-s1-d0-PlayerB.csv` and all seven server demo phases exist. Not yet analysed.
   Evidence: screenshots in `prototypes/VEH-01/run/client{A,B}/screenshots/`, requester's report.
 
-- Observation: the test proxy listens on `127.0.0.1` only, and Minecraft resolves `localhost` to `::1`, so `localhost:25566` was refused (`Connection refused ... localhost/[0:0:0:0:0:0:0:1]:25566` in the client log). Run 1 therefore went directly to port 25565 and `proxy.csv` holds only its header, so run 1 has no traffic data. Workaround for the session: connect to `127.0.0.1:25566`. To fix after the session: listen on both address families, or say `127.0.0.1` in `TEST-SESSION.md`.
+- Observation: the test proxy listens on `127.0.0.1` only, and Minecraft resolves `localhost` to `::1`, so `localhost:25566` was refused (`Connection refused ... localhost/[0:0:0:0:0:0:0:1]:25566` in the client log). Run 1 therefore went directly to port 25565 and `proxy.csv` holds only its header, so run 1 has no traffic data. Workaround for the session: connect to `127.0.0.1:25566`. Fixed afterwards: the proxy listens on both address families, with a test (2026-12-15).
 
-- Requester feedback (after the session, not changed during it, so all runs use one build): the F5 exterior camera should centre on the craft body rather than on the rider's seat, which suits a rocket. Cockpit view stays on the seat. To do after the session: orbit about the craft's centre (`CameraHandlers`, with `CalculateDetachedCameraDistanceEvent` already sized from the craft), add a test of the camera target, and record the decision.
+- Requester feedback (after the session, not changed during it, so all runs use one build): the F5 exterior camera should centre on the craft body rather than on the rider's seat, which suits a rocket. Cockpit view stays on the seat. Done afterwards (not yet seen in a window): orbit about the craft's centre (`CameraHandlers`, with `CalculateDetachedCameraDistanceEvent` already sized from the craft), add a test of the camera target, and record the decision.
 
 ## Decision Log
 
@@ -94,9 +95,23 @@ Found in the test session (requester's run 1, 2026-12-15, two windows, 2,000-blo
   Rationale: the camera is then the craft's rotation combined with the look angles, which handles roll. Create instead adds the vehicle's yaw change to the player's yaw each frame, which cannot express roll. The cost, that the server's idea of where the player looks is wrong while the craft is turned, is a finding for the report.
   Date/Author: 2026-12-14, planning agent.
 
+- Decision: recommend S1 (position packets plus a synced rotation, client blend over three ticks) and the single craft entity; reject S2, block displays, block rewriting and sub-levels.
+  Rationale: see the report, sections 0 and 4. S1 was the most even for another player's craft (0.02 m rms against 0.30 m with no delay; 0.48 against 0.72 m with 100 ms and 30 ms jitter) and S2, as built, saves no traffic because the server still sends position packets. The requester judged all core runs smooth, so the choice rests on the recorded numbers and simplicity.
+  Date/Author: 2026-12-15, implementer.
+
+- Decision: after the session, move the exterior camera's centre from the rider's eyes to the craft's centre, using the first event after `Camera.setup` (`ViewportEvent.ComputeFov`), an access transformer for `Camera.setPosition`, and no clipping against terrain.
+  Rationale: the requester asked for it (a rocket should be viewed about its body). The cockpit view stays on the seat. `Camera.setup` fires `ComputeCameraAngles` before it places the camera and nothing else runs before the frustum is built, so this is the earliest hook. The change has not been seen in a window.
+  Date/Author: 2026-12-15, implementer.
+
+- Decision: the analysis counts a rider's camera as having jumped when it is more than 1 cm from the seat, and reports those frames apart from steady-motion statistics.
+  Rationale: the first analysis showed maxima of 5 to 21 m in the "still" kind; they were one or two ticks after the demo restored the craft's pose, not continuous motion, and hid that continuous motion stays within 1.3 mm.
+  Date/Author: 2026-12-15, implementer.
+
 ## Outcomes & Retrospective
 
 Stopped after milestone 5, as the plan says, before the requester's test session. Done and checked by automation: the standalone build, the craft entity, commands, 11 GameTests (including a worked example from this plan, and a mutant that breaks the pose calculation and makes the example fail), the Python tools, and the root `./gradlew build` (exit 0). Not done: everything that needs a window. The client code (mesh, drawing, cameras, tilted models, recorder) compiles against the real game classes and was reviewed against the game's sources, but has not run once. The first thing the session may find is a plain crash there. Open: the merge of `main` into this branch (see Artifacts and Notes). Remaining work: the session (R5), analysis, the report's findings and recommendation, the architecture update (R7), candidate C1.
+
+After the session (2026-12-15). The prototype ran on the first try: the hull, glass, seated players, cockpit and exterior views and the recorder all worked, and the requester found every core scenario smooth, with no delay and with 100 ms each way and 30 ms jitter. The recorded numbers agree for continuous motion (a rider's camera stays within 1.3 mm of the seat). The report answers R5 for two players on one machine and lists what is untested. What the session taught that the plan did not expect: the exterior camera orbited the eyes, not the craft; the test proxy refused `localhost`; the first analysis double counted log lines and mixed pose resets into steady motion; S2 as built has no traffic advantage; rider traffic follows how far the seat moves. Mistakes in running the session (a repeated recording command, a proxy left at 100 ms) cost one run's recordings, and the demo and the recorder should name their output uniquely and refuse to overwrite. The requester also suggested driving the server side of a session from a script, which would have saved effort; a client-side auto-record would be needed to complete it. For VEH-02: see the report, section 6.
 
 ## Context and Orientation
 
@@ -226,3 +241,5 @@ No dependency beyond NeoForge 21.1.268 (which includes JOML for vectors and quat
 Revision note (2026-12-14, implementer): progress, discoveries, decisions, outcomes and artifacts updated through milestone 5; the plan of work is unchanged.
 
 Revision note (2026-12-14): first version, written by the planning agent from the roadmap, the requester's three choices and a source study.
+
+Revision note (2026-12-15, implementer): progress, decisions and outcomes updated after the requester's test session and the analysis; the plan of work is unchanged.

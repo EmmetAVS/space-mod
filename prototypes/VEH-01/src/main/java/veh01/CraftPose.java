@@ -39,6 +39,14 @@ public record CraftPose(Vector3dc position, Quaterniondc rotation, Vector3dc ref
         };
     }
 
+    /**
+     * Where the exterior camera sits so that the craft's centre is straight ahead of it: {@code distance}
+     * behind the centre along the (unit) look direction.
+     */
+    public static Vector3d exteriorCamera(Vector3dc centre, double lookX, double lookY, double lookZ, double distance) {
+        return new Vector3d(centre.x() - lookX * distance, centre.y() - lookY * distance, centre.z() - lookZ * distance);
+    }
+
     /** A rotation from Minecraft-style angles in degrees: yaw, then pitch (nose down), then roll. */
     public static Quaterniond orientation(double yaw, double pitch, double roll) {
         return new Quaterniond().rotationYXZ(-Math.toRadians(yaw), Math.toRadians(pitch), Math.toRadians(roll));

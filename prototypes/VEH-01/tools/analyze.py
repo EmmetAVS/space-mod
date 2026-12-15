@@ -15,6 +15,9 @@ import sys
 
 # A new motion description needs a moment to reach the client and blend in.
 SETTLE_SECONDS = 0.5
+# A cockpit camera further than this from the seat eye point is counted as a jump. Steady motion stays
+# well under it; a craft whose pose is set abruptly (a command, a restore) leaves the rider behind for a tick.
+JUMP_METRES = 0.01
 
 
 def percentile(values, q):
@@ -89,7 +92,8 @@ def rider_shift(frames):
             continue
         kind = f["crafts"][f["own"]]["motion"]
         shifts.setdefault(kind, []).append(math.dist(f["camera"], f["eye"]))
-    return {kind: {"frames": len(v), "max_m": max(v), "rms_m": rms(v)} for kind, v in shifts.items()}
+    return {kind: {"frames": len(v), "max_m": max(v), "rms_m": rms(v),
+                   "jumps": sum(1 for d in v if d > JUMP_METRES)} for kind, v in shifts.items()}
 
 
 def segments(frames, number):
@@ -143,13 +147,13 @@ def report(path, out=sys.stdout):
           + f"; sync {'+'.join(syncs) or 'none'}", file=out)
     for kind, s in rider_shift(frames).items():
         print(f"  own craft, {kind}: camera shift from seat max {s['max_m']:.4f} m, rms {s['rms_m']:.4f} m "
-              f"({s['frames']} frames)", file=out)
+              f"({s['frames']} frames, {s['jumps']} over {JUMP_METRES * 100:.0f} cm)", file=out)
     owners = {f["own"] for f in frames}
     for number in sorted({n for f in frames for n in f["crafts"]} - owners):
         for kind, u in unevenness(frames, number).items():
             print(f"  craft {number}, {kind}: off steady motion max {u['max_m']:.3f} m rms {u['rms_m']:.3f} m, "
                   f"turn max {u['max_deg']:.3f} deg rms {u['rms_deg']:.3f} deg; "
-                  f"not drawn in {u['not_drawn']} of {u['frames']} frames", file=out)
+                  f"outside the camera's view in {u['not_drawn']} of {u['frames']} frames", file=out)
 
 
 PHASE_LINE = re.compile(r"VEH01_DEMO craft=(\d+) phase=(\S+) time_ms=(\d+)")
@@ -186,12 +190,24 @@ def traffic(phases, rows):
     return found
 
 
-def report_traffic(directory, out=sys.stdout):
-    lines = []
+def server_lines(directory):
+    """VEH01_ lines of every server log, each once: the game also writes debug logs and archives that
+    repeat the same lines, and a line carries its own millisecond time stamp."""
+    seen, lines = set(), []
     for log in sorted(directory.rglob("server/logs/*.log*")):
+        if log.name.startswith("debug"):
+            continue
         opener = gzip.open if log.suffix == ".gz" else open
         with opener(log, "rt", errors="replace") as file:
-            lines += [line for line in file if "VEH01_" in line]
+            for line in file:
+                if "VEH01_" in line and line not in seen:
+                    seen.add(line)
+                    lines.append(line)
+    return lines
+
+
+def report_traffic(directory, out=sys.stdout):
+    lines = server_lines(directory)
     for line in lines:
         if "VEH01_METRIC perf" in line:
             print("  " + line[line.index("VEH01_METRIC"):].strip(), file=out)

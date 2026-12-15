@@ -96,7 +96,7 @@ REGION-03 records the decision.
 | Configuration | Representation | What works |
 | --- | --- | --- |
 | Surface deployed | Ordinary blocks in a surface dimension | Everything: walking, building, machinery, fuelling, modification. |
-| Flight | An assembled, movable representation that keeps the block geometry and the block-entity data it needs (hypothesis: an entity carrying captured block data, similar to Create's contraptions; VEH-01, ASSY-01) | Seated players with cockpit view and optional exterior camera; propulsion, tanks, controls, navigation. Ordinary machinery is suspended; arbitrary third-party block entities do not tick. |
+| Flight | An assembled, movable representation that keeps the block geometry and the block-entity data it needs: one craft entity carrying the captured block states, sent once in compact spawn data (about 4 bytes a block, 200 KB for 50,000 blocks) and drawn by mod code from level render stages; seats numbered apart from the passenger list; motion decided by the server and synchronized by the game's position packets plus a synced rotation, blended by the client (recommended by the VEH-01 prototype, [report](decisions/VEH-01-flight-representation.md), tested with two players only; block-entity data comes with ASSY-01) | Seated players with cockpit view and optional exterior camera; propulsion, tanks, controls, navigation. Ordinary machinery is suspended; arbitrary third-party block entities do not tick. |
 | Orbital deployed | Ordinary blocks in an anchored region of the space dimension (hypothesis; DEPLOY-01) | Walking, building, machinery. Allowed only when coasting in a genuinely safe orbit with suitable attitude and clearance; a bound orbit that meets a planet or atmosphere is not safe. Manoeuvring requires reassembly. |
 
 - **Assembly and disassembly** preserve blocks, block-entity data and inventories, with no duplication, loss or overwriting of existing structures, including across interruptions and restarts (ASSY-02, V1).
@@ -175,7 +175,7 @@ Release claims rest on tests of the claimed feature, version and integration; te
 ## 14. Open decisions
 
 - Local-region allocation, interaction criteria, merge and split, and transfer procedure (REGION-01 to REGION-03).
-- The flight-configuration representation and its synchronization cost (VEH-01), and the assembly procedure (ASSY-01).
+- The assembly procedure (ASSY-01). The flight representation and its synchronization were settled for two players by VEH-01 ([report](decisions/VEH-01-flight-representation.md), §6); what remains open from it is behaviour with more players, a real network and slower frame rates, and how riders are moved when a craft's pose is set in one step (docking, teleporting).
 - Prediction interface, event-detection method and the predictability rules for warp (CORE-04).
 - The safe-orbit margin and what happens to deployed structures that leave a safe orbit (DEPLOY-02).
 - How a deployed structure's attitude is reconciled with the block grid (DEPLOY-01; [CORE-02](decisions/CORE-02-coordinate-time-identity.md), open questions).

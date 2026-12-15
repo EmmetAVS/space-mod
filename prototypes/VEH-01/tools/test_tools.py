@@ -49,6 +49,8 @@ class AnalyzeTest(unittest.TestCase):
         out = io.StringIO()
         analyze.report(path, out)
         self.assertIn("camera shift from seat max 0.3000 m", out.getvalue())
+        self.assertEqual(analyze.rider_shift(frames)["linear"]["jumps"], 1)
+        self.assertIn("1 over 1 cm", out.getvalue())
 
     def test_segments_split_on_epoch_and_skip_the_settling_time(self):
         frames = [{"time": i / 100, "crafts": analyze.parse_crafts(craft(2, i, epoch=1 if i < 150 else 2))}
@@ -77,8 +79,59 @@ class TrafficTest(unittest.TestCase):
                  "delay_ms": "0"} for s in range(8, 32) for d in ("to_client", "to_server")]
         self.assertEqual([t["bytes_per_second"] for t in analyze.traffic(phases, rows)], [1000.0, 3000.0])
 
+    def test_server_lines_are_read_once_and_debug_logs_are_left_out(self):
+        import gzip
+        logs = pathlib.Path(tempfile.mkdtemp()) / "server" / "logs"
+        logs.mkdir(parents=True)
+        line = "[t] VEH01_DEMO craft=1 phase=still time_ms=1000\n"
+        other = "[t] VEH01_METRIC perf label=spin-2000 mean_tick_ms=1.5 worst_tick_ms=2 ticks=600\n"
+        (logs / "latest.log").write_text(line + "unrelated\n")
+        (logs / "debug.log").write_text(line + other)
+        with gzip.open(logs / "2026-12-15-1.log.gz", "wt") as file:
+            file.write(line)
+        self.assertEqual(analyze.server_lines(logs.parent.parent), [line])
+
 
 class ProxyTest(unittest.TestCase):
+    def test_accepts_connections_on_ipv6_loopback_too(self):
+        import socket
+        try:
+            probe = socket.socket(socket.AF_INET6)
+            probe.bind(("::1", 0))
+            port = probe.getsockname()[1]
+            probe.close()
+        except OSError:
+            self.skipTest("no IPv6 loopback on this machine")
+
+        async def run():
+            async def echo(reader, writer):
+                writer.write(await reader.read(1024))
+                await writer.drain()
+                writer.close()
+
+            target = await asyncio.start_server(echo, "127.0.0.1", 0)
+            log = pathlib.Path(tempfile.mkdtemp()) / "proxy.csv"
+            args = delayproxy.parser().parse_args(
+                ["--listen", str(port), "--target", str(target.sockets[0].getsockname()[1]),
+                 "--delay-ms", "0", "--log", str(log)])
+            ready = asyncio.get_running_loop().create_future()
+            proxy = asyncio.create_task(delayproxy.serve(args, ready))
+            await ready
+            reader, writer = await asyncio.open_connection("::1", port)
+            writer.write(b"hi")
+            await writer.drain()
+            echoed = await asyncio.wait_for(reader.readexactly(2), 5)
+            writer.close()
+            proxy.cancel()
+            try:
+                await proxy
+            except asyncio.CancelledError:
+                pass
+            target.close()
+            return echoed
+
+        self.assertEqual(asyncio.run(run()), b"hi")
+
     def test_release_keeps_order_and_stays_within_jitter(self):
         rng = random.Random(1)
         previous = 0.0

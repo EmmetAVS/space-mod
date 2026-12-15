@@ -253,4 +253,23 @@ public final class CraftGameTests {
         check(helper, Math.abs(turned[0] - 90) < 1e-3, "Yaw " + turned[0]);
         helper.succeed();
     }
+
+    @GameTest(template = "empty")
+    public static void exteriorCameraLooksAtTheCraftCentre(GameTestHelper helper) {
+        // The craft's centre has to stay straight ahead of the exterior camera whatever the camera angles.
+        Vector3d centre = new Vector3d(10, 20, 30);
+        Vector3d at = CraftPose.exteriorCamera(centre, 0, 0, -1, 15);
+        check(helper, at.distance(new Vector3d(10, 20, 45)) < 1e-9, "Behind the centre: " + at);
+        for (int i = 0; i < 200; i++) {
+            float yaw = i * 29 % 360 - 180;
+            float pitch = i * 17 % 179 - 89;
+            Quaterniond camera = new Quaterniond().rotationYXZ(Math.PI - Math.toRadians(yaw), -Math.toRadians(pitch), 0);
+            Vector3d look = camera.transform(new Vector3d(0, 0, -1));
+            Vector3d placed = CraftPose.exteriorCamera(centre, look.x, look.y, look.z, 40);
+            Vector3d ahead = new Vector3d(centre).sub(placed);
+            check(helper, Math.abs(ahead.length() - 40) < 1e-9 && ahead.normalize().distance(look) < 1e-9,
+                    "Centre is not straight ahead for case " + i);
+        }
+        helper.succeed();
+    }
 }

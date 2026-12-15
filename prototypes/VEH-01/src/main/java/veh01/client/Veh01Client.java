@@ -26,6 +26,7 @@ public final class Veh01Client {
         NeoForge.EVENT_BUS.addListener((RenderLevelStageEvent event) -> CraftDrawing.render(event));
         NeoForge.EVENT_BUS.addListener((ViewportEvent.ComputeCameraAngles event) -> CameraHandlers.angles(event));
         NeoForge.EVENT_BUS.addListener((CalculateDetachedCameraDistanceEvent event) -> CameraHandlers.distance(event));
+        NeoForge.EVENT_BUS.addListener((ViewportEvent.ComputeFov event) -> CameraHandlers.centreExterior(event));
         NeoForge.EVENT_BUS.addListener((RenderLivingEvent.Pre<?, ?> event) -> CameraHandlers.tiltRider(event));
         NeoForge.EVENT_BUS.addListener((RenderLivingEvent.Post<?, ?> event) -> CameraHandlers.restoreRider(event));
         NeoForge.EVENT_BUS.addListener((RegisterClientCommandsEvent event) ->
