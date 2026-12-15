@@ -1,18 +1,20 @@
 # CORE-01 acceptance suite — freeze record
 
-Suite revision: acceptance/CORE-01/v1
+Suite revision: acceptance/CORE-01/v2
 Contract revision: b8754eddff35c9e1721250a4cdd5c6d5419f2cbf
 
 - Node: CORE-01 (Task 001, headless two-body orbital propagator). Spec:
   `docs/tasks/001-orbital-simulator.md`. Verification level V2. Contract documents: none.
-- Tag `acceptance/CORE-01/v1` on commit `821073f7ee82d89dcfca58124105cac4f0f8a7ec` (`main`).
-- Suite manifest: `acceptance/MANIFEST.sha256`, SHA-256 of the manifest file `646d336fbe29f21d018b84611272f3ad512beca539346eba025474feb30cc4cb`.
+- Tag `acceptance/CORE-01/v2` on commit `dae57f2371501d3aa5ca6347e2180b35a5c82007` (`main`).
+- Suite manifest: `acceptance/MANIFEST.sha256`, SHA-256 of the manifest file `3ce71dbd33bcd45dba64b3158c38409c4622de4b03b67c8864814d23ba2dd504`.
+- Earlier revision: tag `acceptance/CORE-01/v1` on commit `821073f7ee82d89dcfca58124105cac4f0f8a7ec`,
+  manifest SHA-256 `646d336fbe29f21d018b84611272f3ad512beca539346eba025474feb30cc4cb` (reports R001, R002).
   Verify with `cd acceptance && shasum -a 256 -c MANIFEST.sha256`.
 - Held-out snapshot: ID `1734079c16a53b99`, manifest SHA-256
   `1734079c16a53b99ce464ae3c47397f88493b67f0e2b361844d980b6c022ae39`, 360 cases. Verify with
   `tools/harness/heldout verify CORE-01 1734079c16a53b99`. Run with
   `./gradlew :acceptance:test -Pacceptance.heldout=<snapshot dir>`.
-- Frozen 2026-12-14 by the verification agent (session verify-CORE-01).
+- v1 frozen 2026-12-14; v2 frozen 2026-12-14 (CR-V1), both by the verification agent (session verify-CORE-01).
 
 ## Case counts
 
@@ -56,7 +58,7 @@ Spec sections → case groups. Details are in `acceptance/README.md` (Coverage).
   document and v1 does not rely on it.
 - Public signatures of the engine's API classes via `javap -public` on the build output of
   the node branch head `32192db` (no sources).
-- Commit subjects and messages on `node/CORE-01-orbital-simulator`.
+- Commit subjects and messages on `node/CORE-01-two-body-propagator`.
 - `CLAUDE.md`, `docs/roadmap.md`, `docs/verification/README.md`, `tools/harness/README.md`.
 
 Not read: the ExecPlan, engine sources, development tests, decision records, the engine's
@@ -115,6 +117,25 @@ reference tooling.
   `SolverSettingsTest` (4), `InvalidInputTest` (3). Two suite corrections followed from review,
   neither touching an expected value or contract tolerance (README change log).
 
+- v2 validation (CR-V1). The requester asked that only the affected scope be re-run. The
+  v2 suite was run against candidate C2 (`8279ed07`), the engine used as baseline, with the
+  six mutants that act on the minimum-distance check or the diagnostics:
+
+  | Mutant | Verdict | New failing cases | Detected by |
+  | --- | --- | --- | --- |
+  | NoMinDistanceCheck | DETECTED | 154 | InvalidInput, NearRadial, SolverSettings |
+  | MinDistanceAsNumerical | DETECTED | 152 | InvalidInput, NearRadial, SolverSettings |
+  | MinDistanceWholeOrbit | DETECTED | 892 | InvalidInput, NearRadial, ReferenceFixture, SolverSettings, ZeroAndTinyDuration |
+  | MinDistanceBand | DETECTED | 29 | InvalidInput, NearRadial, ReferenceFixture, SolverSettings |
+  | FractionIgnored | DETECTED | 3 | NearRadial |
+  | LyingDiagnostics | DETECTED | 25 | NearRadial, ReferenceFixture |
+
+  Baseline: 0 failing cases. The other 23 mutants were not re-run. CR-V1 changes the
+  verdict only for a result whose minimum distance is +Infinity; for every other value the
+  check is the same as in v1. Their v1 detections can therefore change only through cases
+  where a mutant reports +Infinity, and that was not re-checked. Counts
+  differ from v1 because the baseline engine differs (C2, not `32192db`). Run time 1 h 24 min.
+
 ## Ambiguities raised (A1–A12)
 
 Listed in `acceptance/README.md`. Those that need a requester decision:
@@ -129,5 +150,12 @@ Listed in `acceptance/README.md`. Those that need a requester decision:
 
 ## Change log
 
-- v1 (this record): first frozen suite for CORE-01. v0 was never frozen (branch
+- v1: first frozen suite for CORE-01. v0 was never frozen (branch
   `archive/CORE-01-acceptance`).
+- v2 (CR-V1, contract `b8754ed`). Change request against the suite, justified from the
+  contract alone (policy §2.7) and approved by the requester.
+  - Affected: Result validity item 2 and Diagnostics on Success (`minimumDistanceInSpan ≥ f·|r₀|`).
+  - Problem: v1 was stricter than the contract. It also required a finite value, so it
+    rejected +Infinity, the correctly rounded exact minimum when |r₀| exceeds the largest double.
+  - Change: `Checks.atLeastFractionOfR0` accepts +Infinity and still rejects NaN and −Infinity.
+    No expected value, fixture or tolerance changed. Recorded as a suite defect in R001 and R002.

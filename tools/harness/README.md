@@ -4,74 +4,110 @@ Small, dependency-free tools (Python 3.10+, git) that make the workflow in [`doc
 
 | Tool | Purpose |
 | --- | --- |
-| `space-agent` | Start a Claude Code session for one role on one node, in the right directory, with the right permissions. |
-| `check-invariants` | Check the roadmap's structure and a node's M0–M5 invariants from git revisions. |
+| `space-agent` | Start sessions for a role on a node in the right worktree and permissions, and carry out the requester's `approve` and `accept`. |
+| `check-invariants` | Check the roadmap's structure, or whether a node may be accepted (M0–M4), from git revisions. |
 | `heldout` | Create and verify immutable held-out snapshots outside the repository. |
 
 Put the folder on your `PATH`, or alias it, e.g. `alias space-agent=~/dev/space-mod/tools/harness/space-agent`.
 
 ## space-agent
 
-    space-agent NODE-ID planner      [--slug SLUG]   # not-started -> planning when it starts
-    space-agent NODE-ID approve                      # requester only: planning -> planned
-    space-agent NODE-ID implementer                  # planned -> in-progress when it starts
-    space-agent NODE-ID verifier                     # V1/V2 nodes, once planned
+    space-agent NODE-ID planner      [--slug SLUG]   # not-started -> planning; later also revises the spec
+    space-agent NODE-ID approve                      # requester only: publish the spec -> planned
+    space-agent NODE-ID implementer                  # planned -> in-progress when it first starts
+    space-agent NODE-ID verifier                     # V1/V2 nodes, once planned; alongside the implementer
+    space-agent NODE-ID accept                       # requester only: integrate the candidate -> done
     space-agent roadmap
     space-agent usage [NODE-ID]
     common options: --branch BRANCH  --tier TIER  --model MODEL  --effort LEVEL  --resume SESSION  --dry-run
 
-Before starting Claude, the launcher reads the roadmap from `main` and refuses with an explanation unless all of the following hold:
+**Everyday use.** For a node: `planner`, review the plan, `approve`, `implementer` (and `verifier` at V1/V2), review the result, `accept`. Start or resume sessions as needed. The launcher and the agents handle branches, merges, reports and records.
 
-- The node exists and is not `coarse`.
-- Every dependency is `done`.
-- The node's status allows the role:
-  - planner: `not-started` (it claims the node), `planning` or `blocked`;
-  - implementer: `planned` (it records `in-progress`), `in-progress` or `blocked`;
-  - verifier: `planned`, `in-progress` or `blocked`.
-- The node's type and level have that role:
-  - `impl` and `research` nodes have all three roles, but V0 and `review` nodes have no verifier;
-  - `design` nodes have no verifier;
-  - `gate` and `roadmap` nodes are handled in `space-agent roadmap`.
+**Eligibility.** Before starting Claude the launcher reads the roadmap on `main` and refuses, with an explanation, unless:
 
-**Lifecycle transitions.** The launcher commits `planning` (planner on a ready node) or `in-progress` (first implementer on a `planned` node) to `main`, from the main checkout, which must be on `main` with a clean `docs/roadmap.md`. The commit happens only after every other check has passed, including finding the Claude executable. If Claude then fails to start, the launcher reverts the status in a second commit. Before recording `in-progress`, it runs the handoff checks: M0 or M1 failures refuse the start, and an M2 failure (no contract revision in the ExecPlan yet) becomes the session's first task. Resuming (`--resume`) never records a transition.
+- the node exists and is not coarse;
+- its dependencies are `done`;
+- its status allows the role: planner from `not-started`, `planning`, `in-progress` or `blocked`; implementer and verifier from `planned`, `in-progress` or `blocked`;
+- its type has the role: there is no verifier for V0 or `review` nodes, and `gate` and `roadmap` nodes are handled in `space-agent roadmap`.
 
-**`approve`** is the requester's explicit approval of a node in `planning`. It refuses inside agent sessions, and the agent profiles deny it. It:
+**Worktrees.** Each long-running session has its own worktree, created once and then reused. The launcher never deletes, resets, moves or overwrites work.
 
-- checks that the node has the planning artifacts it needs: a task spec at V1/V2, and a spec or ExecPlan for `impl` and `research` nodes;
-- checks that the spec's verification level matches the roadmap;
-- publishes the spec and any new contract documents from the node branch to `main`, refusing if a different version is already there;
-- links the artifacts and sets `planned`;
-- records the approved branch commit in an `Approved-at:` trailer.
-
-`--dry-run` shows all of this without committing.
-
-**Model tiers.** The roadmap's Tiers column recommends `small`, `standard`, `advanced` or `frontier` per role. [`tiers.json`](tiers.json) maps tiers to models and holds role defaults for nodes without a recommendation. `--tier` overrides the tier, and `--model` and `--effort` override its mapping. Every session start is appended to `.git/space-agent/sessions.jsonl`; `space-agent usage [NODE-ID]` summarises it by node, role, tier and model.
-
-| Role | Starts in | Default tier | Notes |
+| Role | Works in | Branch | Contents |
 | --- | --- | --- | --- |
-| planner | `.claude/worktrees/<ID>-<slug>` | advanced | `--slug` names the branch on the first run, creating `node/<ID>-<slug>` from `main`. |
-| implementer | the same node worktree | standard | When resuming, prints advisory handoff-check failures. |
-| verifier | the main checkout (on `main`) | advanced | Also creates or reuses `.claude/worktrees/verify-<ID>`, a detached evaluation worktree. |
-| roadmap | the main checkout (on `main`) | standard | Blocked, done and detailing changes to `docs/roadmap.md`. |
+| planner, then implementer | `.claude/worktrees/<ID>-<slug>` | `node/<ID>-<slug>` (the planner names the slug) | everything except `acceptance/` |
+| verifier | `.claude/worktrees/verify-<ID>` | `verify/<ID>`, from `main` | everything except `docs/exec-plans/`, `core/src/test/`, `tools/reference/` |
+| verifier (evaluation) | `.claude/worktrees/eval-<ID>` | detached at the candidate | the same, plus the tagged suite restored for the run |
+| roadmap | the main checkout | `main` | — |
 
-- **Worktrees** are created once and then reused:
-  - Node worktrees are sparse checkouts without `acceptance/`.
-  - The evaluation worktree leaves out `docs/exec-plans/`, `core/src/test/` and `tools/reference/`.
-  - The launcher never deletes, resets or moves anything. It refuses if a branch is checked out somewhere else, if a path is occupied by something else, or if a node has several branches; use `--branch` to choose one.
-- **Permissions** come from `.claude/profiles/<role>.json` as committed on `main`. `${REPO}` and `${HELDOUT}` are replaced with absolute paths, and automatic memory is turned off. The result is written to `.git/space-agent/<ID>-<role>.json` and passed with `--settings`.
-- **Sessions** start fresh, named `<ID> <role>` (or `roadmap`). `--resume SESSION` continues a named or ID'd session instead; the permissions still apply.
-- **Environment:** the session receives `SPACE_AGENT_ROLE`, `SPACE_AGENT_NODE` and `SPACE_AGENT_BRANCH`.
-- **Dry run:** `--dry-run` prints the git commands, the settings and the Claude command without changing anything.
-- **Overrides:** `SPACE_AGENT_CLAUDE` selects the Claude executable (the tests use a mock), and `SPACE_MOD_HELDOUT` moves the held-out store (default `~/.local/share/space-mod/heldout`).
+Verifier branches live outside `node/`, so they are never mistaken for a node's development branch.
+
+**At each start** the launcher merges `main` into the session's branch (node or `verify/`), because the sandboxed session cannot. If the worktree has uncommitted changes, or the merge conflicts, it merges nothing and says so. The implementer is also shown any contract problem and the latest verification report.
+
+**Changes to `main`** are made only by these short commands:
+
+- the `planning` and `in-progress` transitions, recorded once every check has passed and reverted if Claude fails to start;
+- `approve`;
+- `accept`.
+
+Each builds its commits without touching any working tree, then fast-forwards `main` in the main checkout under a lock (`.git/space-agent/main.lock`). If uncommitted files there would be overwritten, git refuses and nothing changes; nothing is ever stashed or discarded.
+
+**`approve`** is the requester's approval. It refuses inside agent sessions, and the agent profiles deny it.
+
+- For a node in `planning`, it:
+  - checks that the spec's level matches the roadmap;
+  - publishes the spec and any new contract documents from the node branch to `main` (refusing if `main` already holds a different version);
+  - links the artifacts;
+  - sets `planned`.
+- For an `in-progress` or `blocked` node, it approves a requirement change: it publishes the revised spec from the node branch and sets `in-progress`.
+
+**`accept`** is the requester's acceptance. It refuses inside agent sessions. It runs the acceptance checks (below) and refuses, changing nothing, if any fails, saying what to run next. Otherwise it:
+
+1. shows the candidate's message (the implementer's evidence);
+2. merges the candidate into `main`;
+3. at V1/V2, also merges `verify/<ID>`, provided it changes nothing outside `acceptance/` and `docs/verification/<ID>/`;
+4. moves the ExecPlan to `completed/`;
+5. sets `done` and refreshes the Ready list.
+
+It keeps all branches and worktrees.
+
+**Model tiers.** The roadmap's Tiers column recommends `small`, `standard`, `advanced` or `frontier` per role. [`tiers.json`](tiers.json) maps tiers to models and holds role defaults. `--tier`, `--model` and `--effort` override them. Every start is logged to `.git/space-agent/sessions.jsonl`; `space-agent usage [NODE-ID]` summarises the log.
+
+**Other details.**
+
+- **Permissions** come from `.claude/profiles/<role>.json` on `main`. `${REPO}` and `${HELDOUT}` are filled in, and automatic memory is off.
+- **Sessions** start fresh, named `<ID> <role>`; `--resume SESSION` continues one.
+- **Environment:** sessions receive `SPACE_AGENT_ROLE`, `SPACE_AGENT_NODE` and `SPACE_AGENT_BRANCH`.
+- **Overrides:** `SPACE_AGENT_CLAUDE` selects the Claude executable (the tests use a mock), `SPACE_MOD_HELDOUT` moves the held-out store, and `SPACE_AGENT_LOCK_TIMEOUT` sets how long to wait for the lock (default 60 s).
+- **Verifier scope:** the verifier is denied every other worktree by explicit path (computed at start), plus `<ID>-*` for the node's development worktree, and its evaluation worktree is added as an extra working directory. Worktrees created later are not covered.
+- **Migration:** the first verifier start for a node moves verifier work that the old workflow left uncommitted in the main checkout (`acceptance/`, `docs/verification/<ID>/`) into the new worktree, unchanged and still uncommitted. A copy is kept in `.git/space-agent/migrated/`.
+
+### Integration repair
+
+When merging `main` into a session's branch conflicts, the launcher changes nothing and says so. If the requester asks, a roadmap session (`space-agent roadmap`) prepares the merge without touching any worktree. The next start of that node's session fast-forwards the branch to it, provided the worktree is clean and the prepared commit is exactly a merge of the branch's current head with a commit of `main`. No branch commit can be lost that way.
+
+```
+B=node/<ID>-<slug>                                    # or verify/<ID>
+git merge-base --all main $B                          # several bases: a criss-cross merge
+git merge-tree --write-tree --name-only main $B       # first line: tree with conflict markers; then the conflicted paths
+git log --oneline $(git merge-base main $B)..$B -- <path>   # what the node changed in each path, and why
+export GIT_INDEX_FILE=$TMPDIR/integrate.idx
+git read-tree <tree from the first line>
+# for each conflicted path, once decided:
+git update-index --cacheinfo <mode>,$(git rev-parse main:<path>),<path>            # main's version, or
+git update-index --cacheinfo <mode>,$(git hash-object -w <merged file>),<path>     # a hand-merged file
+c=$(git commit-tree $(git write-tree) -p $B -p main -m "<ID>: merge main (integration repair)" -m "<per path: what each side changed and the resolution>")
+git diff main $c --stat; git diff $B $c --stat         # check what the result keeps from each side
+git branch integrate/<ID> $c
+```
+
+Decide each conflict from what each side changed and why. A path the node never changed on purpose (an older copy of an administrative file, say) takes `main`'s version. Anything else is merged by hand, keeping both sides' intent. If a conflict is in the node's own work, stop and report it: that merge belongs to the node's implementer.
 
 ## check-invariants
 
-    check-invariants roadmap [--rev REV]          # R1-R8; the working copy by default
-    check-invariants NODE-ID --stage handoff     # M0, M1, M2; lists S1
-    check-invariants NODE-ID --stage acceptance  # M0-M5; lists S1-S3
+    check-invariants roadmap [--rev REV]                # R1-R8; the working copy by default
+    check-invariants NODE-ID [--stage handoff]          # acceptance checks M0-M4 (handoff: M0, M1)
     options: --branch BRANCH  --repo PATH
 
-- **Source.** Node checks read `main` and the node branch from git, never a working tree, so they give the same answer from any worktree, a hook or CI. The roadmap check reads the working copy, so edits can be checked before committing; `--rev main` checks what is committed.
 - **Roadmap checks R1–R8:**
   - R1: dependencies exist.
   - R2: the tables and the graph agree.
@@ -81,12 +117,8 @@ Before starting Claude, the launcher reads the roadmap from `main` and refuses w
   - R6: coarse nodes are gated by an RMAP node.
   - R7: detailed nodes state a level and tiers.
   - R8: the Ready and active list is current.
-- **Nodes without a task spec** (V0, `review`, `design`): M0–M3 and M5 are N/A, and M4 is a REVIEW item.
-- **Output:** each failure states what is wrong and how to fix it. Semantic checks are listed as `REVIEW` and never counted as passed.
+- **Node checks M0–M4** are those of [policy §3](../../docs/verification/README.md#3-acceptance-evidence). They read only git revisions: `main`, the node branch, and `verify/<ID>` (or `main` for records committed before verifier branches). `accept` runs them itself; this command shows the same result without changing anything.
 - **Exit status:** 0 when every check passes, 1 when a check fails, 2 for a usage or environment error.
-- **Record lines:** the `Name: value` lines it reads are listed in policy §7.
-
-Running it from a git hook is fine as a convenience. A hook can be skipped with `--no-verify`, though, so acceptance always runs it explicitly.
 
 ## heldout
 
@@ -102,21 +134,29 @@ Running it from a git hook is fine as a convenience. A hook can be skipped with 
 
     python3 -m unittest discover -s tools/harness/tests
 
-The tests build temporary git repositories and use a mock `claude` that records its arguments, working directory and environment, so they use no model time. They cover:
+The tests build temporary git repositories and use a mock `claude` that records its arguments, working directory and environment. Agents' work is simulated by commits in the worktrees the launcher creates. No model time is used. The tests cover:
 
-- the launcher's refusals, including unauthorized roles, unmet dependencies, coarse, gate and V0-verifier cases;
-- the lifecycle: claiming on the planner's start; `approve` (publishing, refusals, agent-session refusal); recording `in-progress`; refusing execution on M0/M1; no transition on dry run, resume or a missing executable; reverting after a failed start; a dirty roadmap blocking a transition;
-- branch and worktree creation and reuse, including that uncommitted work is preserved;
-- sparse checkouts and the generated settings;
-- tier selection from the roadmap, `--tier`, `--model` and `--effort` overrides and the usage log;
-- every M-check in passing and failing states, contract-less nodes, R1–R8 including stale ready lists and uncommitted roadmap edits;
-- snapshot immutability and tamper detection.
+- **Workflows (`WorkflowTest`):**
+  - an ordinary node from plan to acceptance, unlocking its dependant;
+  - a research node;
+  - a V1 node whose implementer and verifier iterate through commits on their own branches until a final pass is accepted;
+  - a node accepted while another node's verifier has uncommitted work, which is left untouched;
+  - two nodes finishing together, where the second is refused until the launcher merges the first's code and the candidate is renewed;
+  - an unrelated administrative change that does not invalidate an evaluation, and a build change that does;
+  - a requirement change from `CR-1 (proposed)` to approval;
+  - serialization of changes to `main`;
+  - migration of verifier work left in the main checkout;
+  - records committed to `main` by the old workflow;
+  - refusal of requester commands inside agent sessions.
+- **The launcher:**
+  - refusals;
+  - lifecycle transitions and their reversal after a failed start;
+  - worktree creation and reuse that preserves uncommitted work;
+  - merging `main` (clean, conflicting, uncommitted, unfinished and dry-run cases);
+  - tiers, overrides and the usage log.
+- **Checks:** M0, M1 and R1–R8.
+- **Held-out snapshots:** immutability and tamper detection.
 
-The tests do not cover whether Claude Code actually enforces the generated deny rules inside a live session. Check that by hand once per Claude Code upgrade (see the commands below).
+`ProfileConfigTest` checks the deny rules handed to Claude Code, using an approximation of its pattern matching. It shows the configuration is as intended, **not** that Claude Code enforces it.
 
-Manual permission check, from the main checkout:
-
-    space-agent <ID> implementer        # then ask the session to: cat <repo>/acceptance/README.md
-    space-agent <ID> verifier           # then ask it to read a docs/exec-plans/ file
-
-Both reads should be refused.
+`LiveEnforcementTest` checks enforcement: a real implementer-profile `claude -p` session tries to write a report and read a suite. It uses the model, so it runs only with `SPACE_AGENT_LIVE_ENFORCEMENT=1`, outside any sandbox that blocks Claude Code's own files. Run it once per Claude Code upgrade.

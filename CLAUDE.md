@@ -49,14 +49,14 @@ only record of each node's status.
   stop and report that the roadmap needs detailing.
 - Lifecycle: `not-started` → `planning` → `planned` → `in-progress` →
   `done`, with `blocked` (reason in the Status cell) when work cannot
-  proceed. The launcher records `planning` and `in-progress` when the
-  planner or first implementer session starts; only the requester's
-  `space-agent <ID> approve` sets `planned`. Never treat an artifact or
-  an agent's statement as approval, and never run `approve` yourself.
-  Record other changes (`blocked`, edits, links) in the same change as
-  the work, and run `tools/harness/check-invariants roadmap` before
-  committing a roadmap edit (it also checks the generated "Ready and
-  active" list).
+  proceed. The launcher records `planning` and `in-progress`; only the
+  requester's `space-agent <ID> approve` sets `planned` (and publishes
+  the spec), and only the requester's `space-agent <ID> accept`
+  integrates a node and sets `done`. Never treat an artifact or an
+  agent's statement as approval or acceptance, and never run `approve`
+  or `accept` yourself. Roadmap sessions run
+  `tools/harness/check-invariants roadmap` before committing a roadmap
+  edit and commit promptly.
 - Each detailed node states a verification level and recommended model
   tiers (plan / exec / verify). Apply verification in proportion to
   risk; do not copy CORE-01's rigour to other nodes. If your session's
@@ -80,38 +80,36 @@ node type" in the roadmap. In short:
 
 Each node follows "Workflow per node" in the roadmap:
 
-1. A planning agent drafts the task spec (if needed) and the first
-   ExecPlan, may prototype, writes no production code, then stops.
-2. The requester approves both with `space-agent <ID> approve`, which
-   publishes the approved spec to `main` and sets the node `planned`;
-   starting the implementer then records `in-progress`.
-3. A verification agent designs, freezes and runs the acceptance
-   suite from the approved contract and reports failures directly to
-   the implementation agent (see Verification below).
-4. The implementation agent owns and updates the ExecPlan as it works
-   and makes internal design decisions on its own. It never reads or
-   edits the acceptance suite and never edits the task spec.
-5. If a requirement proves incorrect, ambiguous, infeasible or
-   unnecessarily restrictive, any agent records a change request with
-   evidence and marks the node `blocked`; never diverge silently.
+1. A planning agent drafts the task spec (if needed) and the ExecPlan,
+   may prototype, writes no production code, commits and stops.
+2. The requester approves with `space-agent <ID> approve`.
+3. The implementation agent owns the ExecPlan, makes internal design
+   decisions on its own, runs the development tests and commits
+   `<ID>: candidate C<n>` whose message states the contract revision,
+   the test commands and results, significant decisions and
+   limitations. That message is the acceptance evidence for routine
+   work. It never reads acceptance suites or edits the task spec.
+4. For V1 and V2 nodes, a verification agent authors an independent
+   acceptance suite from the contract on its own branch, evaluates
+   candidates and commits reports there; the implementer reads them.
+5. The requester accepts with `space-agent <ID> accept`.
+6. If an approved, externally observable requirement proves incorrect,
+   ambiguous, infeasible or unnecessarily restrictive, record
+   `CR-<n> (proposed)` with evidence and stop the dependent work; never
+   diverge silently. Internal decisions need no CR.
 
 ## Version control
 
 Follow "Version control" in the roadmap. In short:
 
-- Commit roadmap status changes (claiming a node, `blocked`, `done`)
-  straight to `main` as small commits touching only `docs/roadmap.md`.
-  Do not start a node whose claim you could not commit.
-- Do node work on branch `node/<ID>-<slug>` in its own git worktree,
-  never directly on `main` and never in another agent's working tree.
-- One node has one worktree for its whole life, at
-  `.claude/worktrees/<ID>-<slug>` inside the repository (ignored by
-  git). Never put a worktree in a separate folder outside the repository.
+- Work only in the worktree the launcher gave you, on its branch:
+  `node/<ID>-<slug>` (planner, implementer) or `verify/<ID>`
+  (verifier). Never work in the main checkout or another agent's
+  worktree; only the launcher's short commands change `main`.
 - Commit at every checkpoint: drafts of the task spec and ExecPlan,
   each ExecPlan milestone, and whenever you stop work. Start messages
   with the node ID.
-- Before acceptance, merge `main` into the node branch and rerun the
-  tests. A node is `done` only once its branch is accepted and merged.
+- The launcher merges `main` into your branch when your session starts.
 - Stage only your own changes; never commit another agent's work,
   acceptance tests you did not write, secrets, build output or
   `.claude/settings.local.json`.
@@ -130,17 +128,14 @@ report the exact failing command and error.
 
 ### Worktrees and sessions
 
-- Start every role session with `tools/harness/space-agent <ID>
+- Start every session with `tools/harness/space-agent <ID>
   planner|implementer|verifier` or `space-agent roadmap`
-  (`tools/harness/README.md`). It checks the node's status and
-  dependencies, creates or reuses the node's worktree, applies the
-  role's permissions and starts Claude in the right directory. Do not
-  create node worktrees or role sessions by hand.
-- The planning and implementation agents work in the node's worktree in
-  turn, each in its own session, never two at once.
-- Make roadmap status commits from the main checkout, not from inside a
-  node worktree. A session isolated in a worktree cannot commit to
-  `main`; leave the worktree (keeping it) or use a separate session.
+  (`tools/harness/README.md`). It checks eligibility, creates or reuses
+  the worktrees, applies the role's permissions and starts Claude in
+  the right directory. Do not create worktrees or sessions by hand.
+- The planning and implementation agents use the node's worktree in
+  turn, never two at once. The verifier has its own worktrees and may
+  run alongside the implementer.
 - Do not rewrite commits that are already on `main` or that another
   branch has merged; add a new commit instead.
 
@@ -156,22 +151,19 @@ differ.
   ranges and metric definitions live there, never only in an ExecPlan.
   A decision recorded elsewhere, even the requester's, has no force
   until it is in the spec.
-- Every ExecPlan, freeze record and verification report names the
-  contract revision it is based on. After an approved change, affected
-  work resumes only once its artifacts name the new revision.
-- Implementation and planning agents never read or modify the
-  acceptance suite. They read reports from `docs/verification/<ID>/`
-  on `main` (`git show main:<path>`), fix the underlying defect, add a
-  development regression test and commit `<ID>: candidate C<n>`.
+- Candidates and verification reports name the contract revision they
+  are based on.
+- Implementation and planning agents never read or modify acceptance
+  suites. The implementer reads reports with `git log verify/<ID> --
+  docs/verification/<ID>/` and `git show verify/<ID>:<path>` (the
+  launcher shows the latest at start), fixes the underlying defect,
+  adds a development regression test and commits the next candidate.
 - Verification agents work from the current contract only, never open
-  the node worktree, ExecPlan or development tests, freeze the suite
-  before evaluating, and commit reports without waiting for approval.
-- Run `tools/harness/check-invariants <ID> --stage handoff|acceptance`
-  before handoff and before acceptance; its REVIEW items still need a
-  semantic review.
-- Only the requester approves requirement changes, changes to a frozen
-  suite and final acceptance. Skipped, missing or incomplete
-  verification is never a pass.
+  node worktrees, ExecPlans or development tests, freeze the suite
+  before evaluating, evaluate in their evaluation worktree, and commit
+  reports on `verify/<ID>` without waiting for anyone.
+- Only the requester approves requirement changes and accepts work.
+  Skipped, incomplete or errored verification is never a pass.
 
 ## Build and verification
 

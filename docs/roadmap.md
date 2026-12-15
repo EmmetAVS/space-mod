@@ -109,24 +109,28 @@ Rules for task specs: written just in time, when the node becomes ready; drafted
 
 ### Workflow per node
 
+The requester makes two decisions per node: approving the plan and accepting the result. Everything between is done by agents and the launcher ([policy](verification/README.md)).
+
 | Step | Who | Does | Status |
 | --- | --- | --- | --- |
-| 1. Plan | Planning agent (`space-agent <ID> planner`) | Researches, may prototype, drafts the task spec (if needed) and the first ExecPlan on the node branch, then stops. No production code. | `planning` (recorded on start) |
-| 2. Approve | Requester | Runs the handoff check (`check-invariants <ID> --stage handoff` once the spec is on `main`, otherwise reviews the drafts), then approves with `space-agent <ID> approve`. Approving does not start execution. | `planned` |
-| 3. Verify | Verification agent (`space-agent <ID> verifier`), V1 and V2 only | Designs, validates and freezes the acceptance suite from the approved contract, evaluates candidates and commits reports to `main` ([policy](verification/README.md)). May start once the node is `planned`. | `planned` / `in-progress` |
-| 4. Execute | Implementation agent (`space-agent <ID> implementer`) | Owns the ExecPlan; first records the contract revision in it; implements or carries out the research or design; submits candidates; fixes reported defects. Never reads the acceptance suite or edits the task spec. | `in-progress` (recorded on first start) |
-| 5. Change request | Any agent → requester | Records a change request with evidence and marks the node `blocked`. Never diverges silently ([policy §2](verification/README.md#2-authority-and-requirement-changes)). | `blocked` |
-| 6. Accept | Requester | Accepts on the evidence the level requires (`check-invariants <ID> --stage acceptance`), merges, moves the ExecPlan to `completed/`. | `done` |
+| 1. Plan | Planning agent (`space-agent <ID> planner`) | Researches, may prototype, drafts the task spec (if needed) and the ExecPlan on the node branch, then stops. No production code. | `planning` (recorded on start) |
+| 2. Approve | Requester (`space-agent <ID> approve`) | Reviews the plan; approving publishes the spec to `main`. | `planned` |
+| 3. Execute | Implementation agent (`space-agent <ID> implementer`) | Implements or carries out the research or design, runs the development tests and commits `<ID>: candidate C<n>` with its evidence (tests, significant decisions, limitations). Never reads acceptance suites or edits the task spec. | `in-progress` (recorded on first start) |
+| 3′. Verify (V1, V2 only) | Verification agent (`space-agent <ID> verifier`), alongside step 3 | Authors and freezes the acceptance suite from the contract on its own branch, evaluates candidates and commits reports there. The implementer reads them at its next start. | — |
+| 4. Accept | Requester (`space-agent <ID> accept`) | Reviews the candidate's evidence (and the final report at V1/V2); accepting integrates it, moves the ExecPlan to `completed/` and refreshes the ready list. | `done` |
 
-Nodes without a task spec skip the task-spec parts. `roadmap` and `gate` nodes are handled in roadmap sessions (`space-agent roadmap`).
+A requirement that must change is raised as `CR-<n> (proposed)`, with evidence, and blocks acceptance until the requester decides ([policy §2](verification/README.md#2-authority-and-requirement-changes)). `roadmap` and `gate` nodes are handled in roadmap sessions (`space-agent roadmap`).
 
 ### Version control
 
-- **Status changes go straight to `main`** as small commits touching only this file (plus, for `approve`, the published contract). The launcher makes the `planning` and `in-progress` commits; `approve` makes the `planned` commit; `blocked`, unblocking, `done` and roadmap edits are made in a roadmap session or by the requester. If a status commit cannot be made cleanly, the node does not start.
-- **Work happens on a node branch in its own worktree**: branch `node/<ID>-<slug>`, worktree `.claude/worktrees/<ID>-<slug>` inside the repository, created and reused by the launcher ([tools/harness/README.md](../tools/harness/README.md)). One node, one worktree, one session at a time.
-- **Acceptance suites are committed by the verification agent** under `acceptance/` on `main` and frozen by tag; node worktrees exclude `acceptance/`. Held-out cases stay outside the repository. Verification records go to `main` under `docs/verification/<ID>/`.
+- **Only short launcher commands change `main`**: status transitions, `approve` and `accept`. They are serialized by a lock and fast-forward `main` in the main checkout, so they never overwrite anyone's uncommitted files. Roadmap sessions also commit roadmap edits there, and should commit promptly.
+- **Every long-running session has its own worktree**, created and reused by the launcher ([tools/harness/README.md](../tools/harness/README.md)):
+  - node branch `node/<ID>-<slug>`, in `.claude/worktrees/<ID>-<slug>`, used by the planner and then the implementer (no `acceptance/`);
+  - verifier branch `verify/<ID>`, in `.claude/worktrees/verify-<ID>`, holding the suite, freeze records and reports;
+  - `.claude/worktrees/eval-<ID>`, a detached checkout for evaluating candidates.
+- **Candidates and reports travel as commits on their branches**, and reach `main` together when the node is accepted. Held-out cases stay outside the repository.
+- **The launcher merges `main` into a session's branch when the session starts**, so work picks up contract changes and other nodes' integrations without the requester.
 - **Commit at every checkpoint**, with messages starting with the node ID (`CORE-03: frame transforms (M2)`).
-- **A node is `done` only after its branch has been accepted and merged.** Merge `main` into the node branch before the final evaluation; any later commit needs a new final evaluation.
 - **Commit only your own changes**; never secrets, build output, virtual environments or `.claude/settings.local.json`.
 
 ### Naming
@@ -509,7 +513,7 @@ Columns: **Type** and **Coarse** as above; **Depends on** lists every direct dep
 | ID | Node | Type | Coarse | Depends on | Status | Level | Tiers (plan / exec / verify) | Done when | Artifacts |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | CORE-01 | Headless restricted two-body propagator | impl | no | — | in-progress | V2 | advanced / advanced / advanced | Task 001 accepted, including the independent acceptance suite. | [task](tasks/001-orbital-simulator.md), [ExecPlan](exec-plans/active/001-orbital-simulator.md), [engine docs](orbit-engine.md), [decision](decisions/CORE-01-orbital-propagation-method.md) |
-| PLAT-01 | Revalidate the platform target (Minecraft 1.21.1 / NeoForge, toolchain, current releases of representative tech mods) | research | no | — | planning | review | standard / standard / — | Decision record confirms or changes the target with evidence (its task spec tightens this). | [task](tasks/PLAT-01-platform-target.md) (draft on `node/PLAT-01-platform-target`) |
+| PLAT-01 | Revalidate the platform target (Minecraft 1.21.1 / NeoForge, toolchain, current releases of representative tech mods) | research | no | — | done | review | standard / standard / — | Decision record confirms or changes the target with evidence (its task spec tightens this). | [task](tasks/PLAT-01-platform-target.md), [ExecPlan](exec-plans/completed/PLAT-01-platform-target.md) |
 | PLAT-02 | Mod skeleton and build boundaries: Gradle multi-project with `core` and one NeoForge mod project; the build stops `core` from seeing game classes | impl | no | PLAT-01 | not-started | V0 | standard / standard / — | The mod starts in a development client and a dedicated server; one GameTest runs headlessly from Gradle; a build check fails if `core` imports game classes. |  |
 | CORE-02 | Coordinate, time and identity conventions | design | no | — | not-started | review | advanced / advanced / — | Short decision record naming the frames (astronomical inertial, body-fixed, local-region, ship-local, native Minecraft), units, the authoritative astronomical clock and stable object identities, and marking which parts are hypotheses for REGION-01 and REGION-02 to test. Builds on CORE-01's approved contract; does not change it. |  |
 
@@ -688,31 +692,27 @@ These nodes were removed in the 2026-12-14 revision. They have no status and the
 
 ## Pending CORE-01 acceptance
 
-CORE-01's implementation (latest candidate work `40fb9ad` and later on `node/CORE-01-two-body-propagator`) and its independent verification are still running; this revision did not touch them. After the verifier finishes, the requester:
+CORE-01 is in progress at level V2 under its approved spec (contract revision `b8754ed`, P1–P9 and F1), which the harness changes do not touch.
 
-1. Reconciles the acceptance suite with the approved P2–P7 and F1 decisions (verifier, under policy §6; a frozen suite changes only with requester approval).
-2. Establishes the idle-machine performance baseline B and records the resulting threshold 1.5 × B as the spec requires.
-3. Confirms the suite is committed under `acceptance/` on `main` and tagged, and that `suite.md` names the current contract revision (b8754ed or later).
-4. Has the implementer merge `main` into the node branch, set `Contract revision:` in the ExecPlan (M2), run the development tests and commit `CORE-01: candidate C1` (no candidate commit exists yet); the verifier runs the final evaluation of that exact commit. The merge conflicts in four files (trial merge, 2026-12-14):
+- **Evidence so far:**
+  - C2 (`8279ed0`) passed the disclosed suite v1 in R002 (not a final evaluation).
+  - Suite v2 (`acceptance/CORE-01/v2`, CR-V1) corrects the suite defect R002 found. Its freeze record names contract `b8754ed`, keeps held-out snapshot `1734079c16a53b99`, and states the scope of its mutation re-validation.
+- **Integration:** merging `main` into the node branch conflicted only in `.gitignore` (the same ignore patterns in another order, none negated, so ignore behaviour is identical) and `docs/roadmap.md` (an older copy the node never edited). The requester-authorized repair is prepared as `integrate/CORE-01` and takes `main`'s version of both. The next implementer start applies it.
+- **Remaining:**
+  - the implementer reruns the development tests and submits C3;
+  - the verifier runs the final evaluation of C3 with suite v2 and the held-out set;
+  - the idle-machine performance baseline B and threshold 1.5 × B the spec requires.
+- **Then** the requester accepts with `space-agent CORE-01 accept`.
 
-   | File | Resolution |
-   | --- | --- |
-   | `docs/tasks/001-orbital-simulator.md` | Take `main`'s version: it is the approved contract, and the branch's pre-publication text is what fails M1. |
-   | `docs/architecture.md` | Take `main`'s version, then add the link to `decisions/CORE-01-orbital-propagation-method.md` to §4's coasting/powered-flight bullet (the branch's sentence was in the removed "First increment" subsection). |
-   | `docs/roadmap.md` | Take `main`'s version. |
-   | `.gitignore` | Keep the lines from both sides. |
-5. Runs `tools/harness/check-invariants CORE-01 --stage acceptance` and reviews S1–S3.
-6. Accepts, merges the exact verified candidate, moves the ExecPlan to `completed/` and sets CORE-01 `done`.
-
-The legacy suite branch is preserved as `archive/CORE-01-acceptance` (`bb27893`), outside the `node/` namespace.
+The legacy suite branch is preserved as `archive/CORE-01-acceptance` (`bb27893`), outside the `node/` and `verify/` namespaces.
 
 ## Ready and active
 
 Generated from the tables by the launcher; `check-invariants roadmap` (R8) checks it.
 
 <!-- ready:start -->
-- Ready to plan: CORE-02.
-- Planning: PLAT-01.
+- Ready to plan: PLAT-02, CORE-02.
+- Planning: none.
 - Planned (approved, awaiting execution): none.
 - In progress: CORE-01.
 - Blocked: none.
@@ -729,4 +729,6 @@ Generated from the tables by the launcher; `check-invariants roadmap` (R8) check
 - 2026-12-13: Replaced the relay-based acceptance workflow with the generator–evaluator workflow in `docs/verification/README.md`: contract in the approved task spec, frozen suite outside this repository, reports committed to `main` for implementers to read directly, verification levels V0–V2.
 - 2026-12-13: Added requirements change control to the policy (spec authority, change requests, propagation, consistency checks). Step 5 "Conflict" became "Change request"; steps 2 and 6 include consistency checks.
 - 2026-12-13: Sessions start through `tools/harness/space-agent`; acceptance suites are versioned in this repository with node worktrees excluding them; held-out cases are content-addressed snapshots outside it.
+- 2026-12-14: Harness simplified: two requester decisions per node (`approve`, `accept`); the review session, M6 and mandatory consistency records removed; verifiers work on `verify/<ID>` in their own worktree; only short launcher commands change `main`. No nodes changed.
+- 2026-12-14: Acceptance step revised: a fresh review session (`space-agent roadmap --review <ID>`) records the semantic checks in `consistency.md`, checked by M6; the requester accepts with `space-agent <ID> accept`, which merges and records `done`. No nodes changed.
 - 2026-12-14: Revised around playable vertical slices (phases 0–7, DEMO-1 to DEMO-6) after the product direction changed ([DR-001](decisions/DR-001-revised-product-direction.md)). Retained with revised scope or dependencies: CORE-01, CORE-02 (now only conventions, no dependency), CORE-04 (prediction and events), CORE-05, CORE-06 (no drag), CORE-07, CORE-08, CORE-09, PLAT-01, PLAT-02 (skeleton plus a headless GameTest), PLAT-03 (clock), UI-02, UI-03, CRAFT-02 to CRAFT-05, CRAFT-07, TIME-02 (coasting warp and consent), WORLD-01, WORLD-02, WORLD-04, WORLD-05, ORB-01, ORB-03, ORB-04, SYS-01 to SYS-04, IND, INT, API, SOL, STAR, RMAP-1 to RMAP-4, GATE-5 to GATE-8. Deferred to coarse phase 7: PLAT-04 (optional-mod matrix), PLAT-05 (second-version port), DATA-01. New: SPACE-01, VEH-01, VEH-02, REND-04 to REND-06, BODY-01, FLY-01, CTRL-01, REGION-01 to REGION-04, PERSIST-01, IMPACT-01, ASSY-01, ASSY-02, DEPLOY-01, DEPLOY-02, TIME-03, TIME-04, SAT-01, RMAP-5, DEMO-1 to DEMO-6. Superseded: see the table. Added the `planned` status and launcher-recorded transitions, the Level and Tiers columns, and the generated Ready and active list.

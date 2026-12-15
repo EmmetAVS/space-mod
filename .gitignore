@@ -5,5 +5,5 @@ build/
 tools/reference/.venv/
 *.class
 .gradle-home/
-__pycache__/
 .claude/worktrees/
+__pycache__/
