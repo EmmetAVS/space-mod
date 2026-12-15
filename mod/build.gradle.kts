@@ -7,6 +7,17 @@ java {
     toolchain { languageVersion = JavaLanguageVersion.of(21) }
 }
 
+repositories { mavenCentral() }
+
+dependencies {
+    // Unit tests of the Minecraft-free packages (spacemod.sky); they load no Minecraft classes.
+    testImplementation(platform(libs.junit.bom))
+    testImplementation(libs.junit.jupiter)
+    testRuntimeOnly(libs.junit.platform.launcher)
+}
+
+tasks.test { useJUnitPlatform() }
+
 val modId = providers.gradleProperty("mod_id").get()
 
 neoForge {
@@ -40,10 +51,14 @@ tasks.withType<JavaExec>().matching { it.name == "runServer" }.configureEach {
 
 // The GameTest server exits with code 0 when it has no tests to run (NeoForge 21.1.268), so the
 // task also requires this run's log to report at least one completed test.
-val gameTestLog = neoForge.runs.getByName("gameTestServer").gameDirectory.file("logs/latest.log")
+// The world is deleted too: saved chunks would hide a change to how a dimension generates them.
+val gameTestDirectory = neoForge.runs.getByName("gameTestServer").gameDirectory
+val gameTestLog = gameTestDirectory.file("logs/latest.log")
+val gameTestWorld = gameTestDirectory.dir("world")
 tasks.named { it == "runGameTestServer" }.configureEach {
     val log = gameTestLog
-    doFirst { delete(log) }
+    val world = gameTestWorld
+    doFirst { delete(log, world) }
     doLast {
         val file = log.get().asFile
         val completed = Regex("""\b[1-9]\d* GAME TESTS COMPLETE\b""")
