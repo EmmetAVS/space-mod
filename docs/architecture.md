@@ -50,7 +50,7 @@ The dependency direction points towards the core. The core never imports game ty
 
 - **Precision.** Selective realism (vision): orbital motion, scales, frames, thrust, mass, fuel and planning are physical. Precision is what reliable gameplay needs; a specific need justifies more. CORE-01's contract (restricted two-body, its tolerances and its method choice) stays binding until changed by change request.
 - **Units.** SI units internally and double precision for local calculations. Never represent block-scale detail in one global double-precision position across astronomical distances (§5).
-- **Coasting and powered flight.** Coasting craft propagate analytically (CORE-01). Powered flight (CORE-06) integrates thrust and mass flow; actual flight and prediction use the same model, so a planned burn does what the plan showed.
+- **Coasting and powered flight.** Coasting craft propagate analytically (CORE-01; [method decision](decisions/CORE-01-orbital-propagation-method.md)). Powered flight (CORE-06) integrates thrust and mass flow; actual flight and prediction use the same model, so a planned burn does what the plan showed.
 - **Bodies.** Bodies start with documented constants and simple on-rails motion (BODY-01). Patched conics for Earth–Moon travel come with planetary missions (CORE-05); higher fidelity only where gameplay justifies it (SOL-06).
 - **Attitude.** Attitude starts as commanded rotation, without rigid-body dynamics (CTRL-01).
 - **Atmosphere and heat.** Atmosphere, drag and heat are simplified and arrive with planetary missions.
