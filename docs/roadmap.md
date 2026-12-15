@@ -515,13 +515,13 @@ Columns: **Type** and **Coarse** as above; **Depends on** lists every direct dep
 | CORE-01 | Headless restricted two-body propagator | impl | no | — | done | V2 | advanced / advanced / advanced | Task 001 accepted, including the independent acceptance suite. | [task](tasks/001-orbital-simulator.md), [ExecPlan](exec-plans/completed/001-orbital-simulator.md), [engine docs](orbit-engine.md), [decision](decisions/CORE-01-orbital-propagation-method.md) |
 | PLAT-01 | Revalidate the platform target (Minecraft 1.21.1 / NeoForge, toolchain, current releases of representative tech mods) | research | no | — | done | review | standard / standard / — | Decision record confirms or changes the target with evidence (its task spec tightens this). | [task](tasks/PLAT-01-platform-target.md), [ExecPlan](exec-plans/completed/PLAT-01-platform-target.md) |
 | PLAT-02 | Mod skeleton and build boundaries: Gradle multi-project with `core` and one NeoForge mod project; the build stops `core` from seeing game classes | impl | no | PLAT-01 | done | V0 | standard / standard / — | The mod starts in a development client and a dedicated server; one GameTest runs headlessly from Gradle; a build check fails if `core` imports game classes. | [task](tasks/PLAT-02-mod-skeleton.md), [ExecPlan](exec-plans/completed/PLAT-02-mod-skeleton.md) |
-| CORE-02 | Coordinate, time and identity conventions | design | no | — | not-started | review | advanced / advanced / — | Short decision record naming the frames (astronomical inertial, body-fixed, local-region, ship-local, native Minecraft), units, the authoritative astronomical clock and stable object identities, and marking which parts are hypotheses for REGION-01 and REGION-02 to test. Builds on CORE-01's approved contract; does not change it. |  |
+| CORE-02 | Coordinate, time and identity conventions | design | no | — | planned | review | advanced / advanced / — | Short decision record naming the frames (astronomical inertial, body-fixed, local-region, ship-local, native Minecraft), units, the authoritative astronomical clock and stable object identities, and marking which parts are hypotheses for REGION-01 and REGION-02 to test. Builds on CORE-01's approved contract; does not change it. | [task](tasks/CORE-02-coordinate-time-identity.md), [ExecPlan](exec-plans/active/CORE-02-coordinate-time-identity.md) |
 
 ### Phase 1: Basic playable space
 
 | ID | Node | Type | Coarse | Depends on | Status | Level | Tiers (plan / exec / verify) | Done when | Artifacts |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| SPACE-01 | Space dimension: one shared void dimension without terrain, weather or vanilla sky; debug command to move players there | impl | no | PLAT-02 | planning | V0 | small / standard / — | Players enter and leave the dimension by command; no chunks are generated beyond those players occupy; it survives restart. |  |
+| SPACE-01 | Space dimension: one shared void dimension without terrain, weather or vanilla sky; debug command to move players there | impl | no | PLAT-02 | in-progress | V0 | small / standard / — | Players enter and leave the dimension by command; no chunks are generated beyond those players occupy; it survives restart. | [task](tasks/SPACE-01-initial-space-dimension.md), [ExecPlan](exec-plans/active/SPACE-01-initial-space-dimension.md) |
 | VEH-01 | Prototype: a full-size placeholder vehicle built from blocks, moved by debug command, with several seated players, first-person view through its windows and an exterior camera for a seated player; study Create contraptions and one aircraft mod first | research | no | PLAT-02 | not-started | review | advanced / advanced / — | Report in `docs/decisions/` answering: can players ride, look out and switch camera smoothly in multiplayer; what representation the flight configuration should use; what it costs (measured). Prototype code may seed VEH-02. |  |
 | VEH-02 | Placeholder spacecraft: a fixed-design, full-size craft spawned by command, with pilot and passenger seats, cockpit view, exterior camera and debug movement, synchronized by the server | impl | no | VEH-01, SPACE-01 | not-started | V0 | standard / standard / — | Two players in two craft see each other through their windows in the space dimension; leaving and re-entering seats works; game tests cover spawning and seating. |  |
 | REND-04 | Basic celestial rendering in the space dimension: Sun, Earth, Moon and star background drawn from astronomical positions relative to the viewer | impl | no | SPACE-01, CORE-02 | not-started | V0 | standard / standard / — | Bodies appear at the correct direction and angular size for given positions (fixed positions until FLY-01 supplies real ones), without precision artifacts at astronomical distances. |  |
@@ -711,10 +711,10 @@ The legacy suite branch is preserved as `archive/CORE-01-acceptance` (`bb27893`)
 Generated from the tables by the launcher; `check-invariants roadmap` (R8) checks it.
 
 <!-- ready:start -->
-- Ready to plan: CORE-02, VEH-01, PLAT-03.
-- Planning: SPACE-01.
-- Planned (approved, awaiting execution): none.
-- In progress: none.
+- Ready to plan: VEH-01, PLAT-03.
+- Planning: none.
+- Planned (approved, awaiting execution): CORE-02.
+- In progress: SPACE-01.
 - Blocked: none.
 - Gates ready to check: none.
 <!-- ready:end -->
