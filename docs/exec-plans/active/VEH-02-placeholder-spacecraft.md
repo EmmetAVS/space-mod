@@ -11,7 +11,8 @@ Today a player can be sent to an empty dimension with a sky (`/spacemod space en
 ## Progress
 
 - [x] (2026-12-15) Planning: task spec and this ExecPlan drafted. No code written or prototyped.
-- [ ] M1: design description, pose maths, motion maths, seat ray maths, with unit tests.
+- [x] (2026-12-15) Implementation started against contract revision `d3a0d4806218a4261ca183197d9b32977364ad95`.
+- [x] (2026-12-15) M1: design description, pose maths, motion maths, seat ray maths, with unit tests.
 - [ ] M2: craft entity, commands, server-side seating and movement, with game tests.
 - [ ] M3: client drawing, lighting, cockpit view, exterior camera, right-click seating.
 - [ ] M4: lifecycle and persistence cases, two-client run configuration, candidate C1.
