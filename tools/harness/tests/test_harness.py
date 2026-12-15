@@ -886,7 +886,11 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn("acceptance/Suite.java", r.git("status", "--porcelain", cwd=vwt), "still uncommitted")
         backups = list((r.root / ".git/space-agent/migrated").iterdir())
         self.assertEqual(len(backups), 1)
-        self.verifier_session()  # a later start moves nothing and keeps the work
+        (r.root / "acceptance/Suite.java").write_text("edited again in the main checkout\n")
+        self.run_ok("V-01", "implementer")  # an implementer start never moves suite files
+        self.assertEqual((r.root / "acceptance/Suite.java").read_text(), "edited again in the main checkout\n")
+        self.assertFalse((r.root / ".claude/worktrees/V-01-x/acceptance").exists())
+        self.verifier_session()  # a later verifier start moves nothing and keeps the work
         self.assertEqual((vwt / "acceptance/New.java").read_text(), "new file\n")
 
     def test_records_committed_to_main_before_verifier_branches_still_count(self):

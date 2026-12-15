@@ -737,6 +737,10 @@ def main(argv: list[str]) -> int:
             print("space-agent: dry run; nothing was changed.")
             for action in plan.actions:
                 print("  would run: " + shlex.join(["git", *(action if action[0] == "-C" else ["-C", str(repo), *action])]))
+            if plan.role == "verifier" and plan.new_worktree and git(
+                    repo, "status", "--porcelain", "--", "acceptance", f"docs/verification/{plan.node.id}"):
+                print(f"  would move uncommitted verifier work from {repo} into {plan.cwd}:\n" + git(
+                    repo, "status", "--porcelain", "--", "acceptance", f"docs/verification/{plan.node.id}"))
             if plan.transition:
                 print(f"  would commit on {MAIN}: roadmap: {plan.node.id} {plan.transition[1]}")
             print(f"  would write {settings_path}:\n" + json.dumps(settings, indent=2))
@@ -750,7 +754,7 @@ def main(argv: list[str]) -> int:
             git(repo, *action)
         if plan.role in ("implementer", "verifier"):
             seen = len(plan.notes)
-            if plan.new_worktree:
+            if plan.role == "verifier" and plan.new_worktree:  # never into a node worktree, which has no suites
                 adopt_main_changes(repo, plan)
             merge_main(repo, plan, dry_run=False)  # before recording a transition, so a conflict records nothing
             for note in plan.notes[seen:]:
