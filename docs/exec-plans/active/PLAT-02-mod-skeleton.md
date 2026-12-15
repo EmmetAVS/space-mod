@@ -4,7 +4,7 @@ This ExecPlan is a living document. The sections `Progress`, `Surprises & Discov
 
 It implements roadmap node PLAT-02 (`docs/roadmap.md`). The binding requirements are in `docs/tasks/PLAT-02-mod-skeleton.md`, cited here as R1 to R8. That file wins over this one. The implementer never edits it; a requirement that proves wrong or infeasible is recorded here as `CR-<n> (proposed)` with evidence, and dependent work stops.
 
-Contract revision: not yet published. The implementer fills it in (see Concrete Steps).
+Contract revision: `c0b51dd08d5ef6a19dde303bc8d00bca2847bc34`.
 
 ## Purpose / Big Picture
 
@@ -13,8 +13,8 @@ Today the repository holds only a plain Java library, `core`, for orbital mechan
 ## Progress
 
 - [x] (2026-12-14) Planning: task spec and this ExecPlan drafted.
-- [ ] Contract revision recorded.
-- [ ] Milestone 1: `mod` project builds and a dedicated server loads the mod.
+- [x] (2026-12-14) Contract revision recorded.
+- [x] (2026-12-14) Milestone 1: `mod` project builds and a dedicated server loads the mod.
 - [ ] Milestone 2: core boundary check, with both violations demonstrated.
 - [ ] Milestone 3: GameTest runs headlessly, with a failing test and a zero-test run demonstrated.
 - [ ] Milestone 4: full run, evidence, candidate commit.
