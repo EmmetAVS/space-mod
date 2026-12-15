@@ -1,26 +1,28 @@
 package spacemod.gametest;
 
 import com.mojang.authlib.GameProfile;
-import com.mojang.brigadier.exceptions.CommandSyntaxException;
-import io.netty.channel.embedded.EmbeddedChannel;
-import java.util.UUID;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.network.Connection;
-import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.phys.Vec3;
+import static spacemod.gametest.TestSupport.check;
+import static spacemod.gametest.TestSupport.join;
+import static spacemod.gametest.TestSupport.newProfile;
+import static spacemod.gametest.TestSupport.remove;
+import static spacemod.gametest.TestSupport.run;
+import static spacemod.gametest.TestSupport.runs;
+import static spacemod.gametest.TestSupport.server;
+import static spacemod.gametest.TestSupport.space;
+
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import spacemod.SpaceMod;
@@ -31,8 +33,6 @@ import spacemod.space.SpaceEnvironment;
 @GameTestHolder(SpaceMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class SpaceGameTests {
-    private static int players;
-
     // R1, and the server-side half of R3.
     @GameTest(template = "empty")
     public static void spaceDimensionIsLoaded(GameTestHelper helper) {
@@ -175,66 +175,12 @@ public final class SpaceGameTests {
         }
     }
 
-    private static GameProfile newProfile() {
-        return new GameProfile(
-                UUID.randomUUID(), "test" + Integer.toHexString(++players));
-    }
-
-    /** Logs a player in as a connecting client would, loading any data saved for the profile. */
-    private static ServerPlayer join(GameTestHelper helper, GameProfile profile) {
-        MinecraftServer server = server(helper);
-        ServerPlayer player = new ServerPlayer(
-                server, helper.getLevel(), profile, ClientInformation.createDefault());
-        Connection connection = new Connection(PacketFlow.SERVERBOUND);
-        new EmbeddedChannel(connection);
-        server.getPlayerList().placeNewPlayer(
-                connection, player, CommonListenerCookie.createInitial(profile, false));
-        return player;
-    }
-
-    private static MinecraftServer server(GameTestHelper helper) {
-        return helper.getLevel().getServer();
-    }
-
-    private static ServerLevel space(GameTestHelper helper) {
-        ServerLevel space = server(helper).getLevel(SpaceDimension.KEY);
-        check(helper, space != null, "space dimension is not loaded");
-        return space;
-    }
-
-    private static void check(GameTestHelper helper, boolean condition, String message) {
-        helper.assertTrue(condition, message);
-    }
-
     private static void checkAt(
             GameTestHelper helper, ServerPlayer player, ServerLevel level, Vec3 position) {
         check(helper, player.level() == level,
                 "player is in " + player.level().dimension().location());
         check(helper, player.position().distanceTo(position) < 1.0e-6,
                 "player is at " + player.position() + ", not " + position);
-    }
-
-    private static boolean runs(
-            MinecraftServer server, CommandSourceStack source, String command) {
-        try {
-            server.getCommands().getDispatcher().execute(command, source);
-            return true;
-        } catch (CommandSyntaxException rejected) {
-            return false;
-        }
-    }
-
-    private static int run(GameTestHelper helper, CommandSourceStack source, String command) {
-        try {
-            return server(helper).getCommands().getDispatcher().execute(command, source);
-        } catch (CommandSyntaxException rejected) {
-            helper.fail(command + ": " + rejected.getMessage());
-            return -1;
-        }
-    }
-
-    private static void remove(GameTestHelper helper, ServerPlayer player) {
-        server(helper).getPlayerList().remove(player);
     }
 
     private SpaceGameTests() {}

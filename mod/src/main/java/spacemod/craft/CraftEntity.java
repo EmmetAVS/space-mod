@@ -1,0 +1,448 @@
+package spacemod.craft;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.DoubleTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
+import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.entity.IEntityWithComplexSpawn;
+import org.joml.Quaternionf;
+import spacemod.craft.math.CraftMotion;
+import spacemod.craft.math.CraftPose;
+import spacemod.craft.math.Quat;
+import spacemod.craft.math.Vec;
+
+/**
+ * One spawned spacecraft. The entity's position is the craft's centre. The server computes the pose
+ * from a {@link CraftMotion}; clients blend towards the position packets and the synced rotation.
+ *
+ * <p>Saved: craft ID, position and rotation. Deliberately not saved: velocity, spin and seats, so a
+ * craft comes back from a restart stopped and empty.
+ */
+public final class CraftEntity extends Entity implements IEntityWithComplexSpawn {
+    private static final EntityDataAccessor<Quaternionf> ROTATION =
+            SynchedEntityData.defineId(CraftEntity.class, EntityDataSerializers.QUATERNION);
+    /** Seat number to the UUID of the player in it. */
+    private static final EntityDataAccessor<CompoundTag> SEATS =
+            SynchedEntityData.defineId(CraftEntity.class, EntityDataSerializers.COMPOUND_TAG);
+    private static final int LERP_STEPS = 3;
+
+    private UUID craftId = UUID.randomUUID();
+
+    // Both sides: the rotation at the previous and current tick.
+    private Quat rotation = Quat.IDENTITY;
+    private Quat previousRotation = Quat.IDENTITY;
+
+    // Server.
+    private CraftMotion motion = CraftMotion.still(new CraftPose(Vec.ZERO, Quat.IDENTITY));
+    private long motionTicks;
+    private int pendingSeat = -1;
+    /** The seat each former rider had, for choosing where they get up. */
+    private final Map<UUID, Integer> leftSeats = new HashMap<>();
+
+    // Client: blending towards what was last received.
+    private Vec3 lerpTarget = Vec3.ZERO;
+    private int lerpSteps;
+    private Quat rotationTarget = Quat.IDENTITY;
+    private int rotationSteps;
+
+    public CraftEntity(EntityType<? extends CraftEntity> type, Level level) {
+        super(type, level);
+        noPhysics = true;
+        setNoGravity(true);
+    }
+
+    /** A new craft at {@code pose}, not yet added to the level. */
+    public static CraftEntity create(Level level, CraftPose pose) {
+        CraftEntity craft = new CraftEntity(CraftEntities.CRAFT.get(), level);
+        craft.setPos(pose.position().x(), pose.position().y(), pose.position().z());
+        craft.setMotion(CraftMotion.still(pose));
+        craft.previousRotation = craft.rotation;
+        return craft;
+    }
+
+    public UUID craftId() {
+        return craftId;
+    }
+
+    public String shortId() {
+        return craftId.toString().substring(0, 8);
+    }
+
+    public CraftPose pose() {
+        return new CraftPose(new Vec(getX(), getY(), getZ()), rotation);
+    }
+
+    /** The pose between the previous and the current tick, for drawing and cameras. */
+    public CraftPose pose(float partialTick) {
+        Vec3 p = getPosition(partialTick);
+        return new CraftPose(new Vec(p.x, p.y, p.z), previousRotation.slerp(rotation, partialTick));
+    }
+
+    // Motion. Server only.
+
+    public CraftMotion motion() {
+        return motion;
+    }
+
+    private void setMotion(CraftMotion newMotion) {
+        motion = newMotion;
+        motionTicks = 0;
+        rotation = newMotion.start().rotation();
+        entityData.set(ROTATION, toJoml(rotation));
+    }
+
+    public void setVelocity(Vec velocity) {
+        setMotion(motion.withVelocity(motionTicks, velocity));
+    }
+
+    public void setSpin(CraftMotion.Axis axis, double degreesPerSecond) {
+        setMotion(motion.withSpin(motionTicks, axis, degreesPerSecond));
+    }
+
+    public void stopMoving() {
+        setMotion(motion.stopped(motionTicks));
+    }
+
+    private static Quaternionf toJoml(Quat q) {
+        return new Quaternionf((float) q.x(), (float) q.y(), (float) q.z(), (float) q.w());
+    }
+
+    @Override
+    public void tick() {
+        // No super.tick(): a craft needs no fluid, portal, fire or void handling.
+        firstTick = false;
+        previousRotation = rotation;
+        if (level().isClientSide) {
+            clientTick();
+            return;
+        }
+        motionTicks++;
+        CraftPose pose = motion.poseAt(motionTicks);
+        setPos(pose.position().x(), pose.position().y(), pose.position().z());
+        rotation = pose.rotation();
+        entityData.set(ROTATION, toJoml(rotation));
+    }
+
+    private void clientTick() {
+        if (lerpSteps > 0) {
+            Vec3 next = position().add(lerpTarget.subtract(position()).scale(1.0 / lerpSteps));
+            setPos(next.x, next.y, next.z);
+            lerpSteps--;
+        }
+        if (rotationSteps > 0) {
+            rotation = rotation.slerp(rotationTarget, 1.0 / rotationSteps);
+            rotationSteps--;
+        }
+    }
+
+    @Override
+    public void lerpTo(double x, double y, double z, float yRot, float xRot, int steps) {
+        lerpTarget = new Vec3(x, y, z);
+        lerpSteps = LERP_STEPS;
+    }
+
+    // Rotation-only packets pass these back to lerpTo; keep a blend that is still under way.
+    @Override
+    public double lerpTargetX() {
+        return lerpSteps > 0 ? lerpTarget.x : getX();
+    }
+
+    @Override
+    public double lerpTargetY() {
+        return lerpSteps > 0 ? lerpTarget.y : getY();
+    }
+
+    @Override
+    public double lerpTargetZ() {
+        return lerpSteps > 0 ? lerpTarget.z : getZ();
+    }
+
+    @Override
+    public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
+        super.onSyncedDataUpdated(key);
+        if (ROTATION.equals(key) && level().isClientSide) {
+            Quaternionf q = entityData.get(ROTATION);
+            rotationTarget = new Quat(q.x, q.y, q.z, q.w).normalized();
+            rotationSteps = LERP_STEPS;
+        }
+    }
+
+    // Seats.
+
+    /** The player in a seat, or null. */
+    public UUID occupant(int seat) {
+        CompoundTag seats = entityData.get(SEATS);
+        String key = Integer.toString(seat);
+        return seats.contains(key) ? seats.getUUID(key) : null;
+    }
+
+    /** The seat {@code entity} is in, or -1. */
+    public int seatOf(Entity entity) {
+        for (int seat = 0; seat < CraftDesign.SEATS.size(); seat++) {
+            if (entity.getUUID().equals(occupant(seat))) {
+                return seat;
+            }
+        }
+        return -1;
+    }
+
+    private void setSeat(int seat, UUID rider) {
+        CompoundTag seats = entityData.get(SEATS).copy();
+        if (rider == null) {
+            seats.remove(Integer.toString(seat));
+        } else {
+            seats.putUUID(Integer.toString(seat), rider);
+        }
+        entityData.set(SEATS, seats);
+    }
+
+    /**
+     * Seats {@code player} in {@code seat}, from any distance. This and {@link #request} are the only
+     * ways into a seat. Server only.
+     *
+     * @return null on success, otherwise why not; a refusal changes nothing
+     */
+    public String board(ServerPlayer player, int seat) {
+        if (isRemoved()) {
+            return "that craft no longer exists";
+        }
+        if (seat < 0 || seat >= CraftDesign.SEATS.size()) {
+            return "there is no seat " + seat;
+        }
+        if (player.level() != level()) {
+            return player.getScoreboardName() + " is not in the craft's dimension";
+        }
+        if (player.isRemoved() || !player.isAlive()) {
+            return player.getScoreboardName() + " is not alive";
+        }
+        if (occupant(seat) != null) {
+            return "seat " + seat + " is occupied";
+        }
+        if (player.getVehicle() == this) {
+            int old = seatOf(player);
+            if (old >= 0) {
+                setSeat(old, null);
+            }
+            setSeat(seat, player.getUUID());
+            positionRider(player);
+            return null;
+        }
+        if (player.isPassenger()) {
+            player.stopRiding();
+            if (player.isPassenger()) {
+                return player.getScoreboardName() + " cannot leave what they are riding";
+            }
+        }
+        float yaw = player.getYRot();
+        float pitch = player.getXRot();
+        // A seated player's look is relative to the craft: start them facing the nose.
+        player.setYRot(0);
+        player.setXRot(0);
+        player.setYHeadRot(0);
+        pendingSeat = seat;
+        // Forced, so that the cooldown after getting up does not block sitting down again.
+        boolean riding = player.startRiding(this, true);
+        pendingSeat = -1;
+        if (!riding) {
+            player.setYRot(yaw);
+            player.setXRot(pitch);
+            player.setYHeadRot(yaw);
+            return player.getScoreboardName() + " could not be seated";
+        }
+        return null;
+    }
+
+    /** As {@link #board}, for a player asking for a seat themselves. */
+    public String request(ServerPlayer player, int seat) {
+        if (player.isSpectator()) {
+            return "spectators cannot sit";
+        }
+        if (player.level() != level() || seat < 0 || seat >= CraftDesign.SEATS.size()) {
+            return board(player, seat);
+        }
+        Vec3 eyes = player.getEyePosition();
+        Vec eye = pose().toLocal(new Vec(eyes.x, eyes.y, eyes.z));
+        Vec low = CraftDesign.SEATS.get(seat);
+        AABB box = new AABB(low.x(), low.y(), low.z(), low.x() + 1, low.y() + 1, low.z() + 1);
+        if (!(box.distanceToSqr(new Vec3(eye.x(), eye.y(), eye.z())) <= MAX_REQUEST_DISTANCE * MAX_REQUEST_DISTANCE)) {
+            return "seat " + seat + " is too far away";
+        }
+        return board(player, seat);
+    }
+
+    private static final double MAX_REQUEST_DISTANCE = 6;
+
+    /** Whether {@link #board} is in the middle of seating someone; other mounts are refused. */
+    boolean isBoarding() {
+        return pendingSeat >= 0;
+    }
+
+    @Override
+    protected void addPassenger(Entity passenger) {
+        super.addPassenger(passenger);
+        if (!level().isClientSide && pendingSeat >= 0) {
+            leftSeats.remove(passenger.getUUID());
+            setSeat(pendingSeat, passenger.getUUID());
+        }
+    }
+
+    @Override
+    protected void removePassenger(Entity passenger) {
+        super.removePassenger(passenger);
+        if (!level().isClientSide) {
+            int seat = seatOf(passenger);
+            if (seat >= 0) {
+                setSeat(seat, null);
+                leftSeats.put(passenger.getUUID(), seat);
+            }
+        }
+    }
+
+    @Override
+    protected boolean canAddPassenger(Entity passenger) {
+        return passenger instanceof Player;
+    }
+
+    /**
+     * Never: vanilla treats a vehicle with exactly one player in it as that player's own, saving it
+     * into their player data instead of its chunk and removing it from the world when they log out.
+     */
+    @Override
+    public boolean hasExactlyOnePlayerPassenger() {
+        return false;
+    }
+
+    @Override
+    protected void positionRider(Entity passenger, Entity.MoveFunction move) {
+        int seat = seatOf(passenger);
+        if (seat < 0) {
+            return;
+        }
+        Vec eye = pose().toWorld(CraftDesign.eye(seat));
+        move.accept(passenger, eye.x(), eye.y() - passenger.getEyeHeight(), eye.z());
+    }
+
+    @Override
+    public Vec3 getDismountLocationForPassenger(LivingEntity passenger) {
+        Integer seat = leftSeats.remove(passenger.getUUID());
+        if (seat == null) {
+            return passenger.position();
+        }
+        // Their look was relative to the craft; keep them looking the same way in the world.
+        Vec look = rotation.apply(Vec.look(passenger.getYRot(), passenger.getXRot()));
+        float yaw = (float) Math.toDegrees(Math.atan2(-look.x(), look.z()));
+        passenger.setYRot(yaw);
+        passenger.setYHeadRot(yaw);
+        passenger.setXRot((float) Math.toDegrees(Math.atan2(-look.y(), Math.hypot(look.x(), look.z()))));
+        passenger.setDeltaMovement(Vec3.ZERO);
+        Vec body = pose().toWorld(CraftDesign.standing(seat));
+        return new Vec3(body.x(), body.y() - 0.9, body.z());
+    }
+
+    /** Unseats everyone and removes the craft from the world. Server only. */
+    @Override
+    public void remove(Entity.RemovalReason reason) {
+        List<Entity> riders = List.copyOf(getPassengers());
+        if (level() instanceof ServerLevel && reason.shouldDestroy()) {
+            // Before the craft counts as removed, so riders get the ordinary way out.
+            riders.forEach(Entity::stopRiding);
+            // The entity tracker, which normally tells a player where they got up, is going away.
+            for (Entity rider : riders) {
+                if (rider instanceof ServerPlayer player && player.connection != null) {
+                    player.connection.teleport(
+                            player.getX(), player.getY(), player.getZ(), player.getYRot(), player.getXRot());
+                }
+            }
+        }
+        super.remove(reason);
+    }
+
+    // Bounds. The entity's own box stays small; drawing uses the craft's true extent.
+
+    @Override
+    public AABB getBoundingBoxForCulling() {
+        CraftPose pose = pose();
+        AABB box = null;
+        for (int corner = 0; corner < 8; corner++) {
+            Vec p = pose.toWorld(new Vec(
+                    (corner & 1) == 0 ? 0 : CraftDesign.WIDTH,
+                    (corner & 2) == 0 ? 0 : CraftDesign.HEIGHT,
+                    (corner & 4) == 0 ? 0 : CraftDesign.LENGTH));
+            AABB point = new AABB(p.x(), p.y(), p.z(), p.x(), p.y(), p.z());
+            box = box == null ? point : box.minmax(point);
+        }
+        return box;
+    }
+
+    @Override
+    public boolean shouldRenderAtSqrDistance(double distance) {
+        return true;
+    }
+
+    // Spawn data and saving.
+
+    @Override
+    protected void defineSynchedData(SynchedEntityData.Builder builder) {
+        builder.define(ROTATION, new Quaternionf());
+        builder.define(SEATS, new CompoundTag());
+    }
+
+    @Override
+    public void writeSpawnData(RegistryFriendlyByteBuf buffer) {
+        buffer.writeUUID(craftId);
+        buffer.writeDouble(rotation.x());
+        buffer.writeDouble(rotation.y());
+        buffer.writeDouble(rotation.z());
+        buffer.writeDouble(rotation.w());
+    }
+
+    @Override
+    public void readSpawnData(RegistryFriendlyByteBuf buffer) {
+        craftId = buffer.readUUID();
+        rotation = new Quat(buffer.readDouble(), buffer.readDouble(), buffer.readDouble(), buffer.readDouble())
+                .normalized();
+        previousRotation = rotation;
+        rotationTarget = rotation;
+        rotationSteps = 0;
+    }
+
+    @Override
+    protected void addAdditionalSaveData(CompoundTag tag) {
+        tag.putUUID("CraftId", craftId);
+        ListTag q = new ListTag();
+        for (double value : new double[] {rotation.x(), rotation.y(), rotation.z(), rotation.w()}) {
+            q.add(DoubleTag.valueOf(value));
+        }
+        tag.put("CraftRotation", q);
+    }
+
+    @Override
+    protected void readAdditionalSaveData(CompoundTag tag) {
+        if (tag.hasUUID("CraftId")) {
+            craftId = tag.getUUID("CraftId");
+        }
+        ListTag q = tag.getList("CraftRotation", Tag.TAG_DOUBLE);
+        Quat saved = q.size() == 4
+                ? new Quat(q.getDouble(0), q.getDouble(1), q.getDouble(2), q.getDouble(3)).normalized()
+                : Quat.IDENTITY;
+        setMotion(CraftMotion.still(new CraftPose(new Vec(getX(), getY(), getZ()), saved)));
+        previousRotation = rotation;
+    }
+}
