@@ -500,8 +500,8 @@ flowchart TD
     STAR_03 --> GATE_8
 
     class WORLD_01,CORE_09,CRAFT_05,WORLD_02,WORLD_04,WORLD_05,CORE_05,ORB_01,ORB_03,ORB_04,SAT_01,SYS_01,SYS_02,SYS_03,SYS_04,CRAFT_07,IND_01,IND_02,IND_03,IND_04,PLAT_04,INT_01,INT_02,INT_03,INT_04,INT_05,INT_06,API_01,PLAT_05,DATA_01,SOL_01,SOL_02,SOL_03,SOL_04,SOL_05,SOL_06,STAR_01,STAR_02,STAR_03 coarse
-    class CORE_01 inprogress
-    class PLAT_01 planning
+    class CORE_01,PLAT_01,PLAT_02,CORE_02,SPACE_01,VEH_01,REND_04 done
+    class VEH_02 planning
 ```
 
 ## Nodes
@@ -523,7 +523,7 @@ Columns: **Type** and **Coarse** as above; **Depends on** lists every direct dep
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | SPACE-01 | Space dimension: one shared void dimension without terrain, weather or vanilla sky; debug command to move players there | impl | no | PLAT-02 | done | V0 | small / standard / — | Players enter and leave the dimension by command; no chunks are generated beyond those players occupy; it survives restart. | [task](tasks/SPACE-01-initial-space-dimension.md), [ExecPlan](exec-plans/completed/SPACE-01-initial-space-dimension.md) |
 | VEH-01 | Prototype: a full-size placeholder vehicle built from blocks, moved by debug command, with several seated players, first-person view through its windows and an exterior camera for a seated player; study Create contraptions and one aircraft mod first | research | no | PLAT-02 | done | review | advanced / advanced / — | Report in `docs/decisions/` answering: can players ride, look out and switch camera smoothly in multiplayer; what representation the flight configuration should use; what it costs (measured). Prototype code may seed VEH-02. | [task](tasks/VEH-01-vehicle-prototype.md), [ExecPlan](exec-plans/completed/VEH-01-vehicle-prototype.md) |
-| VEH-02 | Placeholder spacecraft: a fixed-design, full-size craft spawned by command, with pilot and passenger seats, cockpit view, exterior camera and debug movement, synchronized by the server | impl | no | VEH-01, SPACE-01 | not-started | V0 | standard / standard / — | Two players in two craft see each other through their windows in the space dimension; leaving and re-entering seats works; game tests cover spawning and seating. |  |
+| VEH-02 | Placeholder spacecraft: a fixed-design, full-size craft spawned by command, with pilot and passenger seats, cockpit view, exterior camera and debug movement, synchronized by the server | impl | no | VEH-01, SPACE-01 | planned | V0 | standard / standard / — | Two players in two craft see each other through their windows in the space dimension; leaving and re-entering seats works; game tests cover spawning and seating. | [task](tasks/VEH-02-placeholder-spacecraft.md), [ExecPlan](exec-plans/active/VEH-02-placeholder-spacecraft.md) |
 | REND-04 | Basic celestial rendering in the space dimension: Sun, Earth, Moon and star background drawn from astronomical positions relative to the viewer | impl | no | SPACE-01, CORE-02 | done | V0 | standard / standard / — | Bodies appear at the correct direction and angular size for given positions (fixed positions until FLY-01 supplies real ones), without precision artifacts at astronomical distances. | [task](tasks/REND-04-initial-celestial-rendering.md), [ExecPlan](exec-plans/completed/REND-04-initial-celestial-rendering.md) |
 | DEMO-1 | Demonstration: basic playable space | gate | no | VEH-02, REND-04 | not-started | — | — | Two players, each seated in a placeholder craft in the space dimension, see each other's craft through the cockpit windows, switch to the exterior camera and see Earth, Moon and Sun. |  |
 
@@ -690,30 +690,14 @@ These nodes were removed in the 2026-12-14 revision. They have no status and the
 | REND-03 | Observing other craft at a distance | Moved forward into the encounter phase. | REND-05, REND-06 |
 | ORB-02 | Docking and merge/split design | Docking is a simple attachment relationship, designed when needed. | ORB-03 |
 
-## Pending CORE-01 acceptance
-
-CORE-01 is in progress at level V2 under its approved spec (contract revision `b8754ed`, P1–P9 and F1), which the harness changes do not touch.
-
-- **Evidence so far:**
-  - C2 (`8279ed0`) passed the disclosed suite v1 in R002 (not a final evaluation).
-  - Suite v2 (`acceptance/CORE-01/v2`, CR-V1) corrects the suite defect R002 found. Its freeze record names contract `b8754ed`, keeps held-out snapshot `1734079c16a53b99`, and states the scope of its mutation re-validation.
-- **Integration:** merging `main` into the node branch conflicted only in `.gitignore` (the same ignore patterns in another order, none negated, so ignore behaviour is identical) and `docs/roadmap.md` (an older copy the node never edited). The requester-authorized repair is prepared as `integrate/CORE-01` and takes `main`'s version of both. The next implementer start applies it.
-- **Remaining:**
-  - the implementer reruns the development tests and submits C3;
-  - the verifier runs the final evaluation of C3 with suite v2 and the held-out set;
-  - the idle-machine performance baseline B and threshold 1.5 × B the spec requires.
-- **Then** the requester accepts with `space-agent CORE-01 accept`.
-
-The legacy suite branch is preserved as `archive/CORE-01-acceptance` (`bb27893`), outside the `node/` and `verify/` namespaces.
-
 ## Ready and active
 
 Generated from the tables by the launcher; `check-invariants roadmap` (R8) checks it.
 
 <!-- ready:start -->
-- Ready to plan: VEH-02, PLAT-03, CORE-03, BODY-01, CORE-06, REGION-01, REND-05, CORE-04, ASSY-01.
+- Ready to plan: PLAT-03, CORE-03, BODY-01, CORE-06, REGION-01, REND-05, CORE-04, ASSY-01.
 - Planning: none.
-- Planned (approved, awaiting execution): none.
+- Planned (approved, awaiting execution): VEH-02.
 - In progress: none.
 - Blocked: none.
 - Gates ready to check: none.

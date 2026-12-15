@@ -119,6 +119,8 @@ Decide each conflict from what each side changed and why. A path the node never 
   - R6: coarse nodes are gated by an RMAP node.
   - R7: detailed nodes state a level and tiers.
   - R8: the Ready and active list is current.
+
+  Whenever the launcher changes a status it also rebuilds the graph's status colours from the tables (`planned` shares the `planning` colour). A hand edit of a status needs the matching `class` line edited too.
 - **Node checks M0–M4** are those of [policy §3](../../docs/verification/README.md#3-acceptance-evidence). They read only git revisions: `main`, the node branch, and `verify/<ID>` (or `main` for records committed before verifier branches). `accept` runs them itself; this command shows the same result without changing anything.
 - **Exit status:** 0 when every check passes, 1 when a check fails, 2 for a usage or environment error.
 
