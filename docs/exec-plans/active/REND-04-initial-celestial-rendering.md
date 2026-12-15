@@ -97,7 +97,7 @@ Today the space dimension is plain black. After this work a player there sees th
 
 ## Outcomes & Retrospective
 
-Candidate C1 delivers R1 to R9 as code and data. Unit tests (`./gradlew :mod:test`, 27 tests) cover the scene numbers, the mesh, the stars and the data files; `./gradlew build`, `:mod:runGameTestServer` (8 tests) and `:mod:runServer -PsmokeStop` pass. `runClient` could not be run in the agent sandbox (no window, no game assets), so the shaders, the face winding of the mesh (counter-clockwise from outside, tested numerically but not seen with culling on), the look of the stars and the requester checks 1 to 7 are unverified in a game. If a body shows its inside or nothing, the first suspects are the winding and the `w = 0` projection.
+Candidate C1 delivers R1 to R9 as code and data. Unit tests (`./gradlew :mod:test`, 23 tests) cover the scene numbers, the mesh, the stars and the data files; `./gradlew build`, `:mod:runGameTestServer` (8 tests) and `:mod:runServer -PsmokeStop` pass. `runClient` could not be run in the agent sandbox (no window, no game assets), so the shaders, the face winding of the mesh (counter-clockwise from outside, tested numerically but not seen with culling on), the look of the stars and the requester checks 1 to 7 are unverified in a game. If a body shows its inside or nothing, the first suspects are the winding and the `w = 0` projection.
 
 ## Context and Orientation
 
