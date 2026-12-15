@@ -4,6 +4,9 @@ plugins {
     alias(libs.plugins.jmh)
 }
 
+// The mod embeds this jar (jar-in-jar), which needs a version; it is released with the mod.
+version = providers.gradleProperty("mod_version").get()
+
 java {
     toolchain {
         languageVersion = JavaLanguageVersion.of(21)

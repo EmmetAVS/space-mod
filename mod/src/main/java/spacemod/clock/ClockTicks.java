@@ -1,0 +1,25 @@
+package spacemod.clock;
+
+import net.minecraft.server.MinecraftServer;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import spacemod.SpaceMod;
+
+/** The only place the world clock advances. */
+@EventBusSubscriber(modid = SpaceMod.MOD_ID)
+public final class ClockTicks {
+    // Post, because runsNormally() is refreshed by tickRateManager.tick(), which runs after Pre
+    // and then holds for the rest of the tick. Levels and entities have ticked by now, so they
+    // all saw one value; LOWEST keeps that true for other Post listeners of default priority.
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    static void afterTick(ServerTickEvent.Post event) {
+        MinecraftServer server = event.getServer();
+        if (server.tickRateManager().runsNormally()) {
+            WorldClock.of(server).advanceOneTick();
+        }
+    }
+
+    private ClockTicks() {}
+}
