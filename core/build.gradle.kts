@@ -58,3 +58,5 @@ tasks.register<Test>("comparisonTest") {
     useJUnitPlatform { includeTags("comparison") }
     testLogging { showStandardStreams = true }
 }
+
+apply(from = rootProject.file("gradle/core-boundary.gradle.kts"))

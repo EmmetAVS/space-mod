@@ -15,7 +15,7 @@ Today the repository holds only a plain Java library, `core`, for orbital mechan
 - [x] (2026-12-14) Planning: task spec and this ExecPlan drafted.
 - [x] (2026-12-14) Contract revision recorded.
 - [x] (2026-12-14) Milestone 1: `mod` project builds and a dedicated server loads the mod.
-- [ ] Milestone 2: core boundary check, with both violations demonstrated.
+- [x] (2026-12-14) Milestone 2: core boundary check, with both violations demonstrated.
 - [ ] Milestone 3: GameTest runs headlessly, with a failing test and a zero-test run demonstrated.
 - [ ] Milestone 4: full run, evidence, candidate commit.
 - [ ] Requester: client check (R4).
@@ -37,6 +37,10 @@ None during implementation yet. Facts inherited from PLAT-01's throw-away server
 - Decision: the boundary check is a Gradle task in its own script, `gradle/core-boundary.gradle.kts`, applied by one line at the end of `core/build.gradle.kts`. No bytecode analysis library.
   Rationale: CORE-01 is in progress and changes the middle of `core/build.gradle.kts`; a one-line addition at the end merges cleanly. The compiler already rejects game classes that are not on the classpath, so the check mainly guards the dependency list and gives a clear message.
   Date/Author: 2026-12-14, planning agent.
+
+- Decision: the boundary check covers every source set and declared configuration, not only `main`, `test` and `jmh`, and also looks for game class files inside resolved non-project artifacts. The comment stripper skips string and character literals.
+  Rationale: R3 says "any source set" and "the artifacts that provide them". A game jar added with `files(...)` or republished under other coordinates has no game group; a literal such as `"http://..."` would otherwise hide the rest of its line. References written with unicode escapes are not detected by the source scan.
+  Date/Author: 2026-12-14, implementation agent.
 
 - Decision: the server smoke run stops itself when the Java system property `spacemod.smoke.autostop` is `true`, set only by passing `-PsmokeStop` to Gradle.
   Rationale: Gradle does not forward typed input to the server by default, so an agent cannot type `stop`. PLAT-01 used the same method.
