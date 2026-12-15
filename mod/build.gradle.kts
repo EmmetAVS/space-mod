@@ -10,6 +10,11 @@ java {
 repositories { mavenCentral() }
 
 dependencies {
+    // The simulation core ships inside the mod jar (jar-in-jar). On 1.21.1 a library that is not a
+    // mod must also be listed separately for the development runs to see it.
+    implementation(project(":core"))
+    jarJar(project(":core"))
+
     // Unit tests of the Minecraft-free packages (spacemod.sky); they load no Minecraft classes.
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
@@ -52,6 +57,10 @@ neoForge {
     mods {
         create(modId) { sourceSet(sourceSets.main.get()) }
     }
+}
+
+dependencies {
+    "additionalRuntimeClasspath"(project(":core"))
 }
 
 // Gradle does not forward typed input by default; without it `stop` never reaches the server.
