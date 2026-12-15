@@ -21,7 +21,7 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
  * Comparison only: the same hull as one block-display entity per block, all at the centre, each
  * turned by setting its own transformation. No riders, no linear motion.
  */
-final class DisplayCraft {
+public final class DisplayCraft {
     private static final List<Display.BlockDisplay> DISPLAYS = new ArrayList<>();
     private static final List<Vector3f> OFFSETS = new ArrayList<>();
     private static double degreesPerSecond;
@@ -30,7 +30,7 @@ final class DisplayCraft {
 
     private DisplayCraft() {}
 
-    static int spawn(ServerLevel level, BlockPos origin, int count) {
+    public static int spawn(ServerLevel level, BlockPos origin, int count) {
         remove();
         int[] d = HullGenerator.dimensions(count);
         Vector3f ref = new Vector3f(d[0] / 2f, d[1] / 2f, d[2] / 2f);
@@ -56,18 +56,23 @@ final class DisplayCraft {
         return DISPLAYS.size();
     }
 
-    static void setSpin(double newDegreesPerSecond) {
+    public static void setSpin(double newDegreesPerSecond) {
         degreesPerSecond = newDegreesPerSecond;
     }
 
-    static void remove() {
+    public static void remove() {
         DISPLAYS.forEach(Display.BlockDisplay::discard);
         DISPLAYS.clear();
         OFFSETS.clear();
         degreesPerSecond = 0;
     }
 
-    private static void turn() {
+    public static List<Display.BlockDisplay> displays() {
+        return DISPLAYS;
+    }
+
+    /** One tick of turning; also run by the server tick listener. */
+    public static void turn() {
         if (degreesPerSecond == 0 || DISPLAYS.isEmpty()) {
             return;
         }

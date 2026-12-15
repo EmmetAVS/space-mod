@@ -69,7 +69,9 @@ class TrafficTest(unittest.TestCase):
     def test_bytes_are_averaged_inside_each_phase(self):
         lines = ["x VEH01_DEMO craft=1 phase=yaw time_ms=10000", "y VEH01_DEMO craft=1 phase=pitch time_ms=20000",
                  "z VEH01_DEMO craft=1 phase=end time_ms=30000"]
-        phases = analyze.demo_phases(lines)
+        lines = lines[:1] + ["q VEH01_DEMO craft=0 phase=perf_spin-2000 time_ms=40000",
+                             "q VEH01_DEMO craft=0 phase=end time_ms=70000"] + lines[1:]
+        phases = [p for p in analyze.demo_phases(lines) if p[0] == 1]
         self.assertEqual(phases, [(1, "yaw", 10.0, 20.0), (1, "pitch", 20.0, 30.0)])
         rows = [{"unix_second": str(s), "connection": "7", "direction": d, "bytes": "1000" if s < 20 else "3000",
                  "delay_ms": "0"} for s in range(8, 32) for d in ("to_client", "to_server")]

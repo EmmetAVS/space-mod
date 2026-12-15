@@ -152,7 +152,7 @@ def report(path, out=sys.stdout):
                   f"not drawn in {u['not_drawn']} of {u['frames']} frames", file=out)
 
 
-PHASE_LINE = re.compile(r"VEH01_DEMO craft=(\d+) phase=(\w+) time_ms=(\d+)")
+PHASE_LINE = re.compile(r"VEH01_DEMO craft=(\d+) phase=(\S+) time_ms=(\d+)")
 
 
 def demo_phases(lines):

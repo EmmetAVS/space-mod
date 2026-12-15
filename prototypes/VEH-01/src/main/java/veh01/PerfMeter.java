@@ -25,6 +25,8 @@ public final class PerfMeter {
         worst = 0;
         ticks = 0;
         started = 0;
+        // Marks the window, so that the analysis can line proxy traffic up with it.
+        LOG.info("VEH01_DEMO craft=0 phase=perf_{} time_ms={}", newLabel, System.currentTimeMillis());
     }
 
     static void start() {
@@ -45,6 +47,7 @@ public final class PerfMeter {
                     label, total / 1e6 / ticks, worst / 1e6, ticks);
             server.getPlayerList().broadcastSystemMessage(net.minecraft.network.chat.Component.literal(
                     "perf " + label + " done: mean tick " + String.format("%.3f", total / 1e6 / ticks) + " ms"), false);
+            LOG.info("VEH01_DEMO craft=0 phase=end time_ms={}", System.currentTimeMillis());
             label = null;
         }
     }
