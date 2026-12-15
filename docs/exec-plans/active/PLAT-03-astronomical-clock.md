@@ -18,11 +18,12 @@ Nothing is visible to ordinary players yet. The proof is the command, the game t
 - [x] (2026-12-15) Merged main into the node branch, fast-forward, to pick up the launcher's `planning` status record (roadmap commit 040f269).
 - [x] (2026-12-15) Drafted the task spec docs/tasks/PLAT-03-astronomical-clock.md (V0).
 - [x] (2026-12-15) Drafted this ExecPlan.
-- [ ] Requester approves with `space-agent PLAT-03 approve`. (Not an agent step.)
-- [ ] Milestone M1: core clock type and its unit tests.
-- [ ] Milestone M2: the mod embeds core; the jar and the dedicated server are checked.
-- [ ] Milestone M3: the world clock is saved with the world and advances from the server tick; game tests pass.
-- [ ] Milestone M4: `/spacemod clock`, the freeze and step checks, the restart procedure, and the candidate commit.
+- [x] (2026-12-15) Requester approved the spec (main commit 6f079a1).
+- [x] (2026-12-15) M1: `UniverseClock` and 7 unit tests; boundary check shown failing with a game import and passing without it.
+- [x] (2026-12-15) M2: core embedded with jar-in-jar; dedicated server starts and exits 0.
+- [x] (2026-12-15) M3: `WorldClock` saved with the world, advanced from `ServerTickEvent.Post`; game tests pass.
+- [x] (2026-12-15) M4: `/spacemod clock`; freeze and step covered by a game test; freeze, step and a real restart also run on a dedicated server; candidate C1 committed.
+- [ ] Requester accepts with `space-agent PLAT-03 accept`. (Not an agent step.)
 
 ## Surprises & Discoveries
 
@@ -35,7 +36,22 @@ Nothing is visible to ordinary players yet. The proof is the command, the game t
 - Observation (a hazard to verify in M3): the tick order inside Minecraft decides which value of `runsNormally()` a hook sees. CORE-02 §2 says the flag is refreshed by `tickRateManager.tick()`, which runs after `ServerTickEvent.Pre`. The flag may also be decremented by `tick()` when a stepped tick runs. If so, reading `runsNormally()` after `tick()` could report false for a tick that did run.
   Evidence: none yet. M3 must read the 1.21.1 `MinecraftServer.tickServer` and `TickRateManager` code from the ModDevGradle cache, and record the result here.
 
+- Observation: the hazard above resolves in favour of `ServerTickEvent.Post`. In 1.21.1 `MinecraftServer.tickServer` runs `fireServerTickPre`, `tickRateManager.tick()`, `tickChildren`, the autosave check, then `fireServerTickPost`. `TickRateManager.tick()` sets `runGameElements = !isFrozen || frozenTicksToRun > 0` and only then decrements `frozenTicksToRun`, so `runsNormally()` is true for the whole of the last stepped tick.
+  Evidence: neoforge-21.1.268-sources.jar; confirmed by `freezeStopsItAndStepAdvancesIt` and by a dedicated server run.
+- Observation: the autosave runs before `ServerTickEvent.Post`, so an autosave holds the value that the tick's level and entity work saw, without that tick's advance. A shutdown save includes the last advance.
+- Observation: the GameTest ticker runs only while `runsNormally()` is true, but server tick events keep firing while frozen. A game test can therefore cover freeze and step by driving them from a `ServerTickEvent.Pre` listener.
+- Observation: the 1.21.1 `SavedData` API is `save(CompoundTag, HolderLookup.Provider)`, `setDirty()` and `SavedData.Factory(constructor, deserializer)`. Writes go through NeoForge's IO worker, so a test must call `IOUtilities.waitUntilIOWorkerComplete()` before reading the file.
+- Observation: `DimensionDataStorage.readSavedData` catches any load error, logs it and returns null, after which `computeIfAbsent` creates a new instance. An unreadable clock file therefore restarts the clock at zero.
+
 ## Decision Log
+
+- Decision: The mod's classes are in `spacemod.clock`, not `spacemod.time` as this plan first suggested.
+  Rationale: the embedded core jar is loaded as its own Java module, and two modules cannot contain the same package. The spec only places the core type in `spacemod.time`.
+  Date/Author: 2026-12-15, implementer.
+
+- Decision: Confirmed `ServerTickEvent.Post`, at `EventPriority.LOWEST`.
+  Rationale: see the tick order in Surprises. LOWEST keeps other Post listeners of default priority on the value the rest of the tick saw.
+  Date/Author: 2026-12-15, implementer.
 
 - Decision: The mod embeds `core` as a jar-in-jar dependency (NeoForge's `jarJar` mechanism, configured by ModDevGradle 2.0.150), and does not shade or copy the classes.
   Rationale: the spec requires the built mod jar to contain the core classes (R1), and NeoForge's jar-in-jar keeps `core` as a separate, testable jar while the mod loads it. Shading would merge Gradle outputs by hand and is the fallback only if jar-in-jar does not work with this ModDevGradle version. `core` remains a plain Java library with no game code (R8).
@@ -67,7 +83,9 @@ Nothing is visible to ordinary players yet. The proof is the command, the game t
 
 ## Outcomes & Retrospective
 
-Not started. At completion, record the candidate SHA, the commands and results, the tick event chosen and why, the jar-in-jar result, any manual checks that the requester ran, and any limitation (such as a freeze check that had to be done by hand).
+All four milestones are done and submitted as candidate C1 (the commit with that subject carries the full evidence). Jar-in-jar worked with ModDevGradle 2.0.150, with `additionalRuntimeClasspath` for the development runs; no shading was needed. The freeze and step check did not need its manual fallback.
+
+Not checked by the implementer: the development client starting (no display in the sandbox), and the built jar running on a production (non-development) NeoForge install. For PERSIST-01: an unreadable clock file silently restarts the clock at zero (see Surprises).
 
 ## Context and Orientation
 
@@ -154,7 +172,16 @@ If the jar-in-jar setup breaks the mod build, remove the `jarJar` line, add the 
 
 ## Artifacts and Notes
 
-The task spec is docs/tasks/PLAT-03-astronomical-clock.md. The contract revision for the candidate is the latest main commit touching that spec and docs/decisions/CORE-02-coordinate-time-identity.md. Record the candidate commit's evidence here as it is produced: the core test counts, the jar listing line, the game-test log lines, and the four manual readings.
+On the C1 code, 2026-12-15: `clean build` passed (core 344 and mod 49 unit tests, none skipped or failing); `:mod:runServer -PsmokeStop` exited 0; `:mod:runGameTestServer` reported "All 27 required tests passed". The mod jar contains `META-INF/jarjar/space-mod.core-0.1.0.jar`, which contains `spacemod/time/UniverseClock.class`.
+
+Dedicated server readings (`:mod:runServer`, console input, new world):
+
+    frozen                     178500000 µs
+    still frozen, 10 s later   178500000 µs
+    after /tick step 20        179500000 µs
+    before stop (then ~3 s)    185500000 µs
+    after restart, ~171 s up   359700000 µs
+    8 s later                  367700000 µs
 
 ## Interfaces and Dependencies
 
@@ -168,6 +195,6 @@ The core project gains `spacemod.time.UniverseClock` in `core/src/main/java/spac
         public void advance(long stepMicros);         // throws on step <= 0, or on overflow with no change
     }
 
-The mod gains `spacemod.time.WorldClock`, a subclass of `net.minecraft.world.level.saveddata.SavedData` that holds one `UniverseClock`, and a static accessor `WorldClock.of(net.minecraft.server.MinecraftServer)` that returns the instance attached to the overworld. It also gains `spacemod.time.ClockTicks`, the tick handler, and `spacemod.time.ClockCommands`, the `/spacemod clock` command. The exact method names of the `SavedData` API in NeoForge 21.1.268 (the factory, the codec hook, and the dirty flag) must be confirmed from the sources in M3 and recorded in Surprises & Discoveries; this plan does not guess them.
+The mod gains `spacemod.clock.WorldClock`, a subclass of `net.minecraft.world.level.saveddata.SavedData` that holds one `UniverseClock`, and a static accessor `WorldClock.of(net.minecraft.server.MinecraftServer)` that returns the instance attached to the overworld. It also gains `spacemod.clock.ClockTicks`, the tick handler, and `spacemod.clock.ClockCommands`, the `/spacemod clock` command. The exact method names of the `SavedData` API in NeoForge 21.1.268 (the factory, the codec hook, and the dirty flag) must be confirmed from the sources in M3 and recorded in Surprises & Discoveries; this plan does not guess them.
 
 The dependencies are NeoForge 21.1.268 on Minecraft 1.21.1, with ModDevGradle 2.0.150 (versions as in gradle/libs.versions.toml). The mod must not depend on any other mod. The core project uses only JUnit, as now.
