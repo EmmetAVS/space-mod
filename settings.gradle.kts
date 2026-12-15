@@ -1,3 +1,10 @@
+pluginManagement {
+    repositories {
+        gradlePluginPortal()
+        maven("https://maven.neoforged.net/releases")
+    }
+}
+
 plugins {
     id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
 }
@@ -5,6 +12,7 @@ plugins {
 rootProject.name = "space-mod"
 
 include("core")
+include("mod")
 
 // The independent acceptance suite is maintained separately (see CLAUDE.md).
 // Include it only when it provides its own build script; never edit it here.

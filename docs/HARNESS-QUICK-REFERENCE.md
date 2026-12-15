@@ -1,0 +1,117 @@
+# Space Mod — Harness Quick Reference
+
+## 1. Mental model
+
+One Git repository, one development worktree per node, separate Claude Code sessions for planning and execution. V1/V2 nodes also have a verifier worktree and an evaluation worktree.
+
+**My job:** choose nodes, approve requirements, review results, accept completed work. Agents handle implementation, tests, commits and reports. The launcher handles worktree creation, model selection, permissions, status changes and normal integration.
+
+## 2. Setup (once)
+
+In `~/.zshrc`:
+
+```sh
+alias sa="$HOME/dev/space-mod/tools/harness/space-agent"
+```
+
+Run `source ~/.zshrc` in the current terminal. `type sa` should identify the alias, not macOS's built-in `sa` command. Run commands from the main repository checkout (`~/dev/space-mod`). Without the alias, use `tools/harness/space-agent`.
+
+## 3. Normal workflow
+
+Check `docs/roadmap.md` → **Ready and active** to find eligible nodes. Dependencies must be done.
+
+```sh
+sa NODE planner       # Creates/reuses the node worktree; drafts plan
+# Review the plan and requirements; ask planner to revise if needed
+sa NODE approve       # Publishes approved requirements to main
+sa NODE implementer   # Executes in the same worktree, fresh session
+# Review completed deliverable and evidence
+sa NODE accept        # Checks, integrates, marks done, unlocks dependencies
+```
+
+For **V1/V2 only**, also start this in a separate terminal after approval:
+
+```sh
+sa NODE verifier
+```
+
+Verifier and implementer may work in parallel. Implementer commits candidates; verifier independently writes tests, evaluates candidates and commits reports. Resume the relevant agent as needed until final verification passes. No intermediate candidate approval or manual report transfer is required. Agents do not automatically wake each other.
+
+### Which workflow does a node use?
+
+| Type / level | Deliverable / evidence | Verifier? |
+|---|---|---|
+| Research / review | Research report or prototype evidence (PLAT-01) | No |
+| Design / review | Architecture or decision record (CORE-02) | No |
+| Implementation / V0 | Code, development tests (PLAT-02, SPACE-01) | No |
+| Implementation / V1 | Code, independent acceptance tests (CORE-03) | Yes |
+| Implementation / V2 | V1 plus held-out cases (CORE-01) | Yes |
+| Gate | Demonstrate integrated functionality (DEMO-1); record result via `sa roadmap` | No separate session |
+| Roadmap | Detail or revise future nodes via `sa roadmap` (RMAP nodes) | No |
+
+`implementer` means executor for research/design too. The node prefix is a subsystem name, not a verification level. Use the roadmap's Type and Level columns.
+
+## 4. Commands I may need
+
+| Command | Purpose |
+|---|---|
+| `sa NODE planner` | Start planning or revise a proposed requirement change |
+| `sa NODE approve` | Approve plan / revised requirements (human only) |
+| `sa NODE implementer` | Start execution |
+| `sa NODE verifier` | Start independent verification (V1/V2 only) |
+| `sa NODE accept` | Accept and integrate (human only) |
+| `sa NODE accept --dry-run` | Preview acceptance, no changes |
+| `sa NODE implementer --resume "NODE implementer"` | Resume a session by name; works for other roles too |
+| `sa NODE verifier --dry-run` | Preview launch settings and worktree operations |
+| `sa NODE implementer --tier advanced` | Override automatic model tier if justified |
+| `sa roadmap` | Roadmap maintenance, gates, dependency changes |
+| `sa usage` | Inspect session/tier launch history (not token billing) |
+| `tools/harness/check-invariants NODE` | Diagnose acceptance checks without integrating |
+| `tools/harness/check-invariants roadmap` | Validate roadmap structure and ready list |
+
+Replace `NODE` with the actual ID. Default model tiers are selected from the roadmap. Launch a fresh session after permission or major instruction changes, rather than resuming an old conversation.
+
+## 5. Where work lives
+
+| Workspace | Git branch | Purpose |
+|---|---|---|
+| Main checkout | `main` | Approved contracts, accepted code, roadmap |
+| `.claude/worktrees/NODE-slug/` | `node/NODE-slug` | Planner then implementer; never both at once |
+| `.claude/worktrees/verify-NODE/` | `verify/NODE` | Independent suite and reports |
+| `.claude/worktrees/eval-NODE/` | Detached at candidate | Run frozen suite against exact candidate |
+
+The launcher normally merges `main` into the role branch on startup. Short launcher updates to `main` are serialized. Roadmap sessions are an exception: they work on `main` and should commit promptly. Worktrees and branches are retained after acceptance.
+
+**Candidate:** a normal commit named `NODE: candidate C1` (then C2, etc.) with evidence in the message. **Report:** `docs/verification/NODE/R001.md` on the verifier branch. **Frozen suite:** tagged `acceptance/NODE/v1`, etc. Final verification must match the candidate, approved contract and frozen suite. These are agent-managed artifacts.
+
+## 6. Permissions — why, not how
+
+- **Planner:** reads project context, writes proposed spec and plan. Does not implement production code.
+- **Implementer:** reads approved requirements, writes implementation and development tests; cannot change the contract or inspect independent test cases.
+- **Verifier:** reads approved contract, writes independent tests and reports, builds/runs candidate; avoids ExecPlans and development tests so it does not inherit the implementer's assumptions.
+- **Me:** approve requirements and accept completed nodes. Agents cannot make these decisions.
+
+Sparse checkouts, role instructions and Claude Code permission/sandbox rules reduce accidental leakage and interference. This is **not** a hard security boundary: Git objects and the OS user are shared. Live permission behavior needs actual testing; mocked harness tests alone do not prove it.
+
+## 7. What to review / when to intervene
+
+- **Approve:** Does the spec define the right behavior and success criteria? Is the plan sensible?
+- **Accept:** Does the delivered result meet the goal? Review test evidence, major decisions and limitations; for V1/V2 require a final passing report. `accept` checks contract integrity, candidate freshness, required verification and open findings automatically.
+- **Requirement change:** Agent raises a proposed change with evidence. Decide whether to approve it. If approved, planner updates the spec and I run `sa NODE approve` again. Internal design choices do not need approval.
+- **Interrupted work:** Stop the old session at a safe checkpoint; resume or relaunch through `sa`. Never run two agents in the same worktree simultaneously.
+- **Blocked launch/accept:** Read the specific error. If it is a permission bug or merge conflict, preserve work and have it investigated; never blindly stash, reset, overwrite or weaken permissions. Relevant changes on `main` may require a renewed candidate and tests.
+
+## 8. Source of truth
+
+| File | What to look for |
+|---|---|
+| `docs/roadmap.md` | Ready nodes, dependencies, status, type, level, tiers |
+| `docs/tasks/` | What must be built (approved spec) |
+| `docs/exec-plans/` | How it is being built, decisions and progress |
+| `docs/decisions/` | Research and architectural decisions |
+| `docs/verification/README.md` | Verification and requirement-change policy |
+| `tools/harness/README.md` | Full command reference and troubleshooting |
+| `CLAUDE.md` | Shared project instructions for agents |
+| `.claude/profiles/` | Permission implementation (normally no need to edit) |
+
+**Remember:** plan → approve → execute (+ verify if V1/V2) → accept. Only two routine human approval decisions. Everything else is either agent work or an exceptional blocker.
