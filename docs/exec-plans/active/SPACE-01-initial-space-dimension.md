@@ -4,7 +4,7 @@ This ExecPlan is a living document. The sections `Progress`, `Surprises & Discov
 
 It implements roadmap node SPACE-01 (`docs/roadmap.md`). The binding requirements are in `docs/tasks/SPACE-01-initial-space-dimension.md`, cited here as R1 to R10. That file wins over this one. The implementer never edits it; a requirement that proves wrong or infeasible is recorded here as `CR-<n> (proposed)` with evidence, and dependent work stops.
 
-Contract revision: not yet recorded. The task spec reaches `main` only when the requester runs `space-agent SPACE-01 approve`; the implementer records the contract revision in its candidate message then.
+Contract revision: `a3c083a5466c8fd5b63f89316ec6f638df6b97f5` (the approval commit on `main`).
 
 ## Purpose / Big Picture
 
@@ -13,17 +13,32 @@ After this work the mod has one shared dimension, `spacemod:space`, that is empt
 ## Progress
 
 - [x] (2026-12-14) Planning: task spec and this ExecPlan drafted.
-- [ ] Requester: approve (`space-agent SPACE-01 approve`).
-- [ ] Milestone 1: the dimension loads on a dedicated server, has no blocks and no spawn chunks, and has no vanilla sky server-side (R1, R2, R4).
-- [ ] Milestone 2: client sky is plain black in the dimension (R3).
-- [ ] Milestone 3: enter and leave commands (R5, R6).
-- [ ] Milestone 4: weightlessness, applied and removed on arrival, leave and login (R7, R8).
-- [ ] Milestone 5: game tests, validation commands, evidence, candidate C1 (R9, R10).
+- [x] Requester: approve (contract revision `a3c083a`).
+- [x] (2026-12-14) Milestones 1 to 5: dimension data, black sky, commands, weightlessness, weather reset and game tests; committed as `84f1e1a` (one commit, not one per milestone).
+- [x] (2026-12-14) Validation from a clean build and negative controls.
+- [ ] Candidate C1.
 - [ ] Requester: client and restart checks (R3, R8, R5 to R7 in a window).
+- [ ] Requester: accept.
 
 ## Surprises & Discoveries
 
-None yet.
+- Observation: the GameTest server never loads datapack dimensions. `GameTestServer.create` calls `bake` on the flat world preset with an empty dimension registry.
+  Evidence: the first game test run reported "space dimension is not loaded" in every space test, while `runServer` saves `spacemod:space`.
+
+- Observation: a level takes the overworld's saved rain and thunder flags when it is constructed (`Level.prepareWeather`), and `advanceWeatherCycle` does nothing without skylight, so a server that starts in rain leaves the space dimension raining.
+  Evidence: with the reset disabled, `weather rain`, `stop`, restart, then `execute in spacemod:space if predicate {condition:"minecraft:weather_check",raining:true}` printed SPACE-RAINING; with it enabled the same commands printed SPACE-DRY.
+
+- Observation: NeoForge 21.1.268 posts `LevelEvent.Load` with a null level for datapack dimensions, because `MinecraftServer.createLevels` looks up `levels.get(...)` with a `LevelStem` key.
+  Evidence: MinecraftServer.java line 425 in the NeoForge sources jar.
+
+- Observation: the GameTest world persisted between runs, so saved all-air chunks hid a terrain change.
+  Evidence: a stone layer added to the dimension file passed `spaceIsAllAir` until the world was deleted first; after that it failed with "blocks in chunk [-16, -16]".
+
+- Observation: the vanilla flying kick does not apply to a player with zero gravity, so no mod code is needed for it.
+  Evidence: `ServerGamePacketListenerImpl.getMaximumFlyingTicks` returns `Integer.MAX_VALUE` below 1e-5.
+
+- Observation: vanilla keeps no spawn chunks and no forced chunks in the space dimension.
+  Evidence: `spaceKeepsNoChunks` passes with no release code, and fails when the spawn chunk is forced.
 
 ## Decision Log
 
@@ -63,9 +78,29 @@ None yet.
   Rationale: the dimension has no content, so there is nothing to update. Keeps the cost at zero when nobody is there.
   Date/Author: 2026-12-14, planning agent.
 
+- Decision: weather flags inherited from the overworld are cleared once, at `ServerStartingEvent`. There is no per-tick weather code.
+  Rationale: replaces the plan's per-tick fallback, since a level without skylight never updates them again. `LevelEvent.Load` is unusable here (see above). The same handler logs "Space dimension spacemod:space loaded" for the smoke run.
+  Date/Author: 2026-12-14, implementer.
+
+- Decision: the dimension type also sets `fixed_time` to 18000.
+  Rationale: vanilla blends the biome's sky colour into the background, scaled by the time of day. At midnight the scale is zero, so the background is black without a custom biome.
+  Date/Author: 2026-12-14, implementer.
+
+- Decision: weightlessness is a transient modifier that multiplies total gravity by zero, set or removed in one `EntityJoinLevelEvent` handler. This replaces the planned saved, additive modifier with separate dimension-change and login handlers.
+  Rationale: a transient modifier is never written to player data, so R7 after a restart needs no cleanup; login, teleport, portal and respawn all pass through this event; multiplying gives zero whatever other modifiers exist.
+  Date/Author: 2026-12-14, implementer.
+
+- Decision: on the GameTest server only, `spacemod.gametest.SpaceTestLevel` builds the space level from the mod's dimension JSON and adds it to the server. It reads the private `storageSource` field by reflection and refuses to run if the level already exists.
+  Rationale: the spec requires game tests run by `runGameTestServer`, which ignores datapack dimensions. The alternatives were a mixin into a synthetic lambda or an access transformer for test-only code. The game tests therefore check the dimension's definition and behaviour; that a real server loads it on every start (R1) is shown by the smoke run.
+  Date/Author: 2026-12-14, implementer.
+
+- Decision: `runGameTestServer` deletes its world before each run.
+  Rationale: see the persisted-world observation.
+  Date/Author: 2026-12-14, implementer.
+
 ## Outcomes & Retrospective
 
-Not yet.
+(2026-12-14) R1 to R10 are implemented. Eight game tests, the build, the core check and the server smoke run pass in the agent sandbox. The sky in a client (R3), the feel of weightlessness, and a restart with a real player (R8) are unchecked until the requester runs a client. The inherited weather and the null load event would both have failed silently.
 
 ## Context and Orientation
 
@@ -114,7 +149,7 @@ The requester's manual checks, in a development client: the sky is black; enter 
 
 ## Idempotence and Recovery
 
-The JSON files and the Java classes can be re-applied or edited safely; the game tests create no persistent state in the overworld. The gametest run directory is deleted before each run by the build. The dedicated-server run directory (`mod/run`) keeps its world between runs, so a restart check can be repeated; to reset it, delete `mod/run/world` (never the worktree itself).
+The JSON files and the Java classes can be re-applied or edited safely; the game tests create no persistent state in the overworld. The build deletes the gametest world (`mod/run/gametest/world`) and log before each run. The dedicated-server run directory (`mod/run`) keeps its world between runs, so a restart check can be repeated; to reset it, delete `mod/run/world` (never the worktree itself).
 
 ## Artifacts and Notes
 
@@ -129,3 +164,5 @@ Public names this node introduces, for later nodes to use:
 - Command: `/spacemod space enter|leave <players>`.
 
 Dependencies: NeoForge 21.1.268 and Minecraft 1.21.1 APIs listed above. No new library. `core` is not used by this node.
+
+Revision note (2026-12-14, implementer): recorded the contract revision, progress, discoveries and the changed weather, weightlessness and test-level decisions. The Plan of Work above is left as planned; where it differs, the later Decision Log entries hold. In an agent sandbox, Gradle runs through the wrapper described under "Concrete Steps" in `docs/exec-plans/completed/PLAT-02-mod-skeleton.md`; the server jar download can exceed its 300 second limit and can be resumed with `curl -C -`.
