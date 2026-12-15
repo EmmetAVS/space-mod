@@ -16,7 +16,7 @@ After this work the mod has one shared dimension, `spacemod:space`, that is empt
 - [x] Requester: approve (contract revision `a3c083a`).
 - [x] (2026-12-14) Milestones 1 to 5: dimension data, black sky, commands, weightlessness, weather reset and game tests; committed as `84f1e1a` (one commit, not one per milestone).
 - [x] (2026-12-14) Validation from a clean build and negative controls.
-- [ ] Candidate C1.
+- [x] (2026-12-14) Candidate C1; its commit message holds the evidence.
 - [ ] Requester: client and restart checks (R3, R8, R5 to R7 in a window).
 - [ ] Requester: accept.
 
