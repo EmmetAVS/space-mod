@@ -4,7 +4,7 @@ This ExecPlan is a living document. The sections `Progress`, `Surprises & Discov
 
 It implements roadmap node VEH-01 (`docs/roadmap.md`), a `research` node. The binding requirements are in `docs/tasks/VEH-01-vehicle-prototype.md`, cited here as R1 to R7. That file wins over this one. The implementer never edits it; a requirement that proves wrong or infeasible is recorded here as `CR-<n> (proposed)` with evidence, and dependent work stops.
 
-Contract revision: not yet published. After the requester approves, run `git log -1 --format=%H main -- docs/tasks/VEH-01-vehicle-prototype.md` and record the result here.
+Contract revision: `5039a82183bc8572784288c7923e8a5acfbdac6d` (`git log -1 --format=%H main -- docs/tasks/VEH-01-vehicle-prototype.md`, 2026-12-14).
 
 ## Purpose / Big Picture
 
@@ -13,10 +13,10 @@ The mod's players will one day sit in spacecraft they built from blocks, look ou
 ## Progress
 
 - [x] (2026-12-14) Planning: task spec and this ExecPlan drafted; Create, Immersive Aircraft and the game's entity, camera and tracking code studied.
-- [ ] Contract revision recorded.
-- [ ] Milestone 1: study written into the report draft; standalone build runs one GameTest.
-- [ ] Milestone 2: capture, spawn, seats and translation; a small craft can be ridden.
-- [ ] Milestone 3: three-axis rotation, both cameras, tilted player models, both motion sync methods.
+- [x] (2026-12-14) Contract revision recorded.
+- [x] (2026-12-14) Milestone 1: study written into the report draft (claims re-checked against the sources at the recorded commits); standalone build runs GameTests.
+- [x] (2026-12-14) Milestone 2, server side: capture, spawn data, saving, seats, translation, commands; 9 GameTests pass (a deliberately broken pose calculation makes the worked-example test fail).
+- [ ] Milestone 2/3, client side: the code is written and compiles but has never been run; no window can be opened in the agent sandbox. Mesh building, drawing, cameras, tilted models and the recorder are first exercised in the requester's session.
 - [ ] Milestone 4: all four sizes, display-entity comparison, headless server measurements.
 - [ ] Milestone 5: recording, delay proxy, analysis script, written test session. Stop for the requester.
 - [ ] Requester: test session (R5).
@@ -33,6 +33,15 @@ Vanilla finds entities by the 16-block section holding their position and only w
 A client receives an entity only while the horizontal distance to the entity's position is within both its tracking range and the player's view distance (`ChunkMap.TrackedEntity.updatePlayer`). A long craft appears and vanishes according to its centre.
 
 The server already moves a passenger's chunk loading with them: for a passenger, `ServerGamePacketListenerImpl.handleMovePlayer` keeps only the look angles and calls `getChunkSource().move(player)`.
+
+- Observation: `LevelRenderer.renderLevel` skips an entity unless the chunk section holding its position is compiled (`isSectionCompiled`), however much of it is in view.
+  Evidence: `LevelRenderer.java` line 1005 in the sources jar. A craft whose centre section is out of the viewer's frustum would vanish.
+
+- Observation: with `Entity.startRiding(vehicle, true)` the vehicle's `canAddPassenger` is not consulted, so seat capacity has to be checked in `CraftEntity.board`.
+
+- Observation: when a lone rider disconnects, `PlayerList.remove` saves the vehicle into the player's data and removes it from the world; `Veh01` dismounts riders on logout to avoid this.
+
+- Observation: the agent sandbox's connection is slow (about 200 KB/s) and cuts long downloads; the Gradle wrapper's 10 s read timeout fails on its own distribution, and `seed.py` restarts every file. Resumable `curl -C -` downloads (Gradle zip, Minecraft jars) with the pinned checksums worked. Nothing of this is committed.
 
 ## Decision Log
 
@@ -55,6 +64,22 @@ The server already moves a passenger's chunk loading with them: for a passenger,
 - Decision: compare two ways of synchronizing motion, position packets (S1) and a motion description evaluated by each client (S2).
   Rationale: orbits and burns are computed from time (`docs/decisions/CORE-02-coordinate-time-identity.md` §2), so the product could send trajectories instead of positions; which looks better under network delay should be measured now.
   Date/Author: 2026-12-14, planning agent.
+
+- Decision: all craft are drawn from `RenderLevelStageEvent` (solid layers after entities, translucent after translucent blocks), not from the entity renderer, which draws nothing.
+  Rationale: the `isSectionCompiled` check above; stage drawing also removes the sorting problem between solid and translucent layers. Culling uses the craft's own bounding box against the frustum.
+  Date/Author: 2026-12-14, implementer.
+
+- Decision: the demo's pitch and roll phases turn about the craft's own axes (its rotation at that moment), yaw about the craft's up axis.
+  Rationale: after the yaw phase a world-axis pitch would be a roll of the craft. The recorder names a phase by the craft's own axis.
+  Date/Author: 2026-12-14, implementer.
+
+- Decision: the delay proxy varies each delay by plus or minus the jitter (uniform), never reordering.
+  Rationale: the task spec says 100 ms each way with 30 ms of variation, the convention of network emulators; the plan's wording ("plus a random part") would give a mean of 115 ms.
+  Date/Author: 2026-12-14, implementer.
+
+- Decision: the display-entity comparison keeps all displays at the centre and turns them with transformations; no riding and no linear motion. It needs an access transformer for four private `Display` setters, in the prototype only.
+  Rationale: an armor stand takes one passenger; the comparison only needs spawn traffic, tick time and frame time.
+  Date/Author: 2026-12-14, implementer.
 
 - Decision: while seated, a player's stored yaw and pitch mean a direction relative to the craft.
   Rationale: the camera is then the craft's rotation combined with the look angles, which handles roll. Create instead adds the vehicle's yaw change to the player's yaw each frame, which cannot express roll. The cost, that the server's idea of where the player looks is wrong while the craft is turned, is a finding for the report.
