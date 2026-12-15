@@ -19,7 +19,7 @@ Today the space dimension is plain black. After this work a player there sees th
 - [x] (2026-12-14) Milestone 2: data files (`tools/sky/prepare_sky_data.py`, stars/maps/notice), `SphereMesh`, `StarCatalog` and tests (8 920 stars; mesh closed; reference points; maps >= 2048x1024). The script was run twice with identical output.
 - [x] (2026-12-14) Milestone 3: client rendering (`celestial` and `celestial_star` shaders, `SkyRenderer`, `SkyTexture`, `SkyState`, `StarField`, `StarColour`, `SpaceSkyEffects.renderSky`). Compiles; not seen in a window.
 - [x] (2026-12-14) Milestone 4: `/spacemodsky` client command (`SkyCommands`).
-- [ ] Milestone 5: validation and candidate C1.
+- [x] (2026-12-14) Milestone 5: validation and candidate C1 (`./gradlew build`, GameTest server and server smoke pass; the picture was not seen).
 - [ ] Requester: client checks and accept.
 
 ## Surprises & Discoveries
@@ -97,7 +97,7 @@ Today the space dimension is plain black. After this work a player there sees th
 
 ## Outcomes & Retrospective
 
-Nothing implemented yet. The main risk is that the shader and the drawing can only be seen in a game window, which an agent session probably cannot open; unit tests cover the numbers, the mesh and the data, not the picture.
+Candidate C1 delivers R1 to R9 as code and data. Unit tests (`./gradlew :mod:test`, 27 tests) cover the scene numbers, the mesh, the stars and the data files; `./gradlew build`, `:mod:runGameTestServer` (8 tests) and `:mod:runServer -PsmokeStop` pass. `runClient` could not be run in the agent sandbox (no window, no game assets), so the shaders, the face winding of the mesh (counter-clockwise from outside, tested numerically but not seen with culling on), the look of the stars and the requester checks 1 to 7 are unverified in a game. If a body shows its inside or nothing, the first suspects are the winding and the `w = 0` projection.
 
 ## Context and Orientation
 
