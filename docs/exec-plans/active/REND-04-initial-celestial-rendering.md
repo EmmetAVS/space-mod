@@ -16,7 +16,7 @@ Today the space dimension is plain black. After this work a player there sees th
 - [x] (2026-12-14) Planning: revised for real data (requester); sources downloaded to scratch and checked.
 - [x] (2026-12-14) Requester: approve.
 - [x] (2026-12-14) Milestone 1: scene calculations and unit tests (`spacemod.sky.SkyVector/SkyBody/SkyScene`, `SkySceneTest`; breaking M's sign fails 5 tests).
-- [ ] Milestone 2: data files, body mesh and unit tests.
+- [x] (2026-12-14) Milestone 2: data files (`tools/sky/prepare_sky_data.py`, stars/maps/notice), `SphereMesh`, `StarCatalog` and tests (8 920 stars; mesh closed; reference points; maps >= 2048x1024). The script was run twice with identical output.
 - [ ] Milestone 3: client rendering (shader, buffers, sky hook).
 - [ ] Milestone 4: debug command.
 - [ ] Milestone 5: validation and candidate C1.
