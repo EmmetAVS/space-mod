@@ -15,12 +15,19 @@ Today a player can be sent to an empty dimension with a sky (`/spacemod space en
 - [x] (2026-12-15) M1: design description, pose maths, motion maths, seat ray maths, with unit tests.
 - [x] (2026-12-15) M2: craft entity, commands, server-side seating and movement, with game tests (21 game tests pass, five consecutive runs). The server-side lifecycle handling and tests planned for M4 landed here, because the entity had to be written around them.
 - [x] (2026-12-15) M3: client drawing, lighting, cockpit view, exterior camera, right-click seating. Compiled and the server side tested; none of it has been seen in a game window.
-- [ ] M4: lifecycle and persistence cases, two-client run configuration, candidate C1.
+- [x] (2026-12-15) M4: lifecycle and persistence cases, two-client run configuration (`runClient`, `runClient2`), restart checked on a real dedicated server, candidate C1.
+- [ ] Requester: the ten two-client checks of the task spec.
 
 ## Surprises & Discoveries
 
 - Observation: the prototype this work draws on was only ever looked at in a daylit overworld, and the space dimension is dark.
   Evidence: `mod/src/main/resources/data/spacemod/dimension_type/space.json` has `"ambient_light": 0.0`, `"has_skylight": false` and `"fixed_time": 18000`. The prototype's mesh is lit with sky light 15 and block light 0 (`prototypes/VEH-01/src/main/java/veh01/client/CraftMesh.java`, class `View`), and player models take their light from the world. Ported unchanged, craft and riders would likely be near black. This is reasoned from the files; it has not been run.
+
+- Observation: the plan's suspected fix for the one-player-vehicle trap is the right one and is sufficient.
+  Evidence: in 1.21.1 `PlayerList.remove`, `ServerPlayer.addAdditionalSaveData` and `Entity.shouldBeSaved` all branch on `Entity.hasExactlyOnePlayerPassenger()`, which is public and overridable. `CraftEntity` returns false; the game test `logoutAsTheOnlyRider` asserts the craft is saved with its chunk, is not in the player's data, and survives the logout.
+
+- Observation: how many ticks a chunk takes to start ticking entities is not bounded on the game test server, which runs ticks without pausing while chunks load on other threads.
+  Evidence: with a fixed 40-tick wait, 7 of 13 new tests failed; with a player alone and a wait-until, all 13 timed out at 400 ticks. The tests now hold their chunks with a region ticket (not `setChunkForced`, because SPACE-01's `spaceKeepsNoChunks` asserts the level has no forced chunks) and wait until the chunks tick entities.
 
 ## Decision Log
 
@@ -44,9 +51,29 @@ Today a player can be sent to an empty dimension with a sky (`/spacemod space en
   Rationale: the roadmap gives pilot controls to CTRL-01. Recorded in the spec (R5) for the requester to confirm at approval.
   Date/Author: 2026-12-15, planning agent.
 
+- Decision: permission is checked when a craft command runs, not with Brigadier's `requires`.
+  Rationale: the spec requires a refused command to say why. `requires` hides the command, so the player would be told it is unknown. The cost is that players without permission see the command names in completion.
+  Date/Author: 2026-12-15, implementation agent.
+
+- Decision: "teleported away" is detected from NeoForge's `EntityTeleportEvent` family, plus vanilla's own `stopRiding` in `ServerPlayer.teleportTo(level, ...)`, not by comparing the rider's position with the seat.
+  Rationale: the server applies the position of an earlier teleport again when the client acknowledges it, so on a moving craft a position comparison would unseat players who had only just sat down.
+  Date/Author: 2026-12-15, implementation agent.
+
+- Decision: mounting a craft is refused unless the craft itself is assigning a seat (`EntityMountEvent`).
+  Rationale: otherwise `/ride` or another mod's forced mount would add a passenger with no seat, or a non-player.
+  Date/Author: 2026-12-15, implementation agent.
+
+- Decision: in the cockpit view the camera is placed at the craft pose's seat eye point every frame, rather than left on the player's interpolated position as in the prototype.
+  Rationale: the player's position is interpolated linearly between ticks and the craft's rotation spherically. R4 asks for the interior to stay still on screen.
+  Date/Author: 2026-12-15, implementation agent.
+
+- Decision: camera roll is computed as the residual after the chosen yaw and pitch, replacing the prototype's special case within 1e-6 rad of vertical.
+  Rationale: the three angles then compose to the intended rotation however ill-conditioned yaw is, including near but not at vertical. Unit tests check reconstruction over a grid and continuity through both poles.
+  Date/Author: 2026-12-15, implementation agent.
+
 ## Outcomes & Retrospective
 
-Nothing implemented yet. At completion, record what was built, what was not checked, the tiers used (`tools/harness/space-agent usage VEH-02`), the number of candidates and the number of requester interventions.
+Built in one session at the standard tier, as planned, with no change requests and no requester interventions before candidate C1. The server side is covered by 14 new game tests and the maths by unit tests; restart persistence was also checked by hand on a dedicated server. Nothing drawn or clicked has been seen in a game window, so R4, the client half of R3 and R6's smoothness rest on the requester's ten checks. The candidate message lists the limitations.
 
 ## Context and Orientation
 

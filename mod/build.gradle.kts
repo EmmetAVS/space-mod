@@ -23,7 +23,17 @@ val modId = providers.gradleProperty("mod_id").get()
 neoForge {
     version = libs.versions.neoforge.get()
     runs {
-        create("client") { client() }
+        // Two named clients, so both can join one local server with online-mode=false.
+        create("client") {
+            client()
+            programArguments.addAll("--username", "PlayerA")
+        }
+        create("client2") {
+            client()
+            // Its own directory: two clients cannot share logs and options.
+            gameDirectory = layout.projectDirectory.dir("run/client2")
+            programArguments.addAll("--username", "PlayerB")
+        }
         create("server") {
             server()
             programArgument("--nogui")
