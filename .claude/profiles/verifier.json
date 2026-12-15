@@ -6,8 +6,6 @@
       "Read(/${REPO}/**/docs/exec-plans/**)",
       "Read(/${REPO}/**/core/src/test/**)",
       "Read(/${REPO}/**/tools/reference/**)",
-      "Read(/${REPO}/.claude/worktrees/[A-Z]*/**)",
-      "Edit(/${REPO}/.claude/worktrees/[A-Z]*/**)",
       "Edit(./core/**)",
       "Edit(./docs/tasks/**)",
       "Edit(./docs/architecture.md)",

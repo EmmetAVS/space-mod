@@ -78,7 +78,29 @@ It keeps all branches and worktrees.
 - **Sessions** start fresh, named `<ID> <role>`; `--resume SESSION` continues one.
 - **Environment:** sessions receive `SPACE_AGENT_ROLE`, `SPACE_AGENT_NODE` and `SPACE_AGENT_BRANCH`.
 - **Overrides:** `SPACE_AGENT_CLAUDE` selects the Claude executable (the tests use a mock), `SPACE_MOD_HELDOUT` moves the held-out store, and `SPACE_AGENT_LOCK_TIMEOUT` sets how long to wait for the lock (default 60 s).
+- **Verifier scope:** the verifier is denied every other worktree by explicit path (computed at start), plus `<ID>-*` for the node's development worktree, and its evaluation worktree is added as an extra working directory. Worktrees created later are not covered.
 - **Migration:** the first verifier start for a node moves verifier work that the old workflow left uncommitted in the main checkout (`acceptance/`, `docs/verification/<ID>/`) into the new worktree, unchanged and still uncommitted. A copy is kept in `.git/space-agent/migrated/`.
+
+### Integration repair
+
+When merging `main` into a session's branch conflicts, the launcher changes nothing and says so. If the requester asks, a roadmap session (`space-agent roadmap`) prepares the merge without touching any worktree. The next start of that node's session fast-forwards the branch to it, provided the worktree is clean and the prepared commit is exactly a merge of the branch's current head with a commit of `main`. No branch commit can be lost that way.
+
+```
+B=node/<ID>-<slug>                                    # or verify/<ID>
+git merge-base --all main $B                          # several bases: a criss-cross merge
+git merge-tree --write-tree --name-only main $B       # first line: tree with conflict markers; then the conflicted paths
+git log --oneline $(git merge-base main $B)..$B -- <path>   # what the node changed in each path, and why
+export GIT_INDEX_FILE=$TMPDIR/integrate.idx
+git read-tree <tree from the first line>
+# for each conflicted path, once decided:
+git update-index --cacheinfo <mode>,$(git rev-parse main:<path>),<path>            # main's version, or
+git update-index --cacheinfo <mode>,$(git hash-object -w <merged file>),<path>     # a hand-merged file
+c=$(git commit-tree $(git write-tree) -p $B -p main -m "<ID>: merge main (integration repair)" -m "<per path: what each side changed and the resolution>")
+git diff main $c --stat; git diff $B $c --stat         # check what the result keeps from each side
+git branch integrate/<ID> $c
+```
+
+Decide each conflict from what each side changed and why. A path the node never changed on purpose (an older copy of an administrative file, say) takes `main`'s version. Anything else is merged by hand, keeping both sides' intent. If a conflict is in the node's own work, stop and report it: that merge belongs to the node's implementer.
 
 ## check-invariants
 

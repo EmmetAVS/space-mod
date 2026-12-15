@@ -216,6 +216,29 @@ def plan_verifier_worktrees(repo: Path, plan: Plan) -> bool:
     return created
 
 
+def scope_to_own_worktrees(repo: Path, plan: Plan, settings: dict) -> None:
+    """Verifier only: deny every other worktree by its explicit path, and give the evaluation worktree
+    the same access as the working directory.
+
+    Explicit paths, because Claude Code documents only `*` and `**` in path rules (no character classes)
+    and turns Read and Edit denies into sandbox rules, so a broad pattern can deny the session's own
+    files, its .git file included. Worktrees created after the session starts are not covered, apart
+    from the node's development worktree, which is denied by name."""
+    if plan.role != "verifier":
+        return
+    root = repo.resolve() / ".claude" / "worktrees"
+    own = {plan.cwd.resolve(), plan.eval_path.resolve()}
+    listed = git(repo, "worktree", "list", "--porcelain").splitlines()
+    others = {Path(l[len("worktree "):]).resolve() for l in listed if l.startswith("worktree ")}
+    if root.is_dir():
+        others |= {p.resolve() for p in root.iterdir() if p.is_dir()}
+    paths = sorted(str(p) for p in others - own if root in p.parents)
+    paths.append(f"{root}/{plan.node.id}-*")
+    deny = settings.setdefault("permissions", {}).setdefault("deny", [])
+    deny += [f"{kind}(/{p}/**)" for p in paths for kind in ("Read", "Edit")]
+    settings["permissions"].setdefault("additionalDirectories", []).append(str(plan.eval_path.resolve()))
+
+
 def adopt_main_changes(repo: Path, plan: Plan) -> None:
     """One-time migration: move verifier work that the old workflow left uncommitted in the main checkout
     (acceptance/ and the node's records) into the new authoring worktree, unchanged and uncommitted.
@@ -281,14 +304,32 @@ def merge_main(repo: Path, plan: Plan, dry_run: bool) -> None:
         plan.notes.append(f"Did not merge {MAIN}: {wt} has uncommitted changes or an unfinished merge. "
                           "Commit them and start again.")
         return
+    prepared, ignored = f"integrate/{plan.node.id}", ""
+    if git_ok(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{prepared}"):
+        # A merge prepared by a roadmap session at the requester's request: taken only if it is exactly a
+        # merge of this branch's current head with a commit of main, so no branch commit can be lost.
+        parents = git(repo, "rev-list", "--parents", "-n", "1", prepared).split()[1:]
+        if len(parents) == 2 and parents[0] == git(repo, "rev-parse", target) and \
+                git_ok(repo, "merge-base", "--is-ancestor", parents[1], MAIN):
+            git(repo, "-C", wt, "merge", "--ff-only", "--quiet", prepared)
+            git(repo, "branch", "-D", prepared)
+            plan.notes.append(f"Took the prepared integration {prepared} into {target}: "
+                              + git(repo, "log", "-1", "--format=%s", target))
+            if git_ok(repo, "merge-base", "--is-ancestor", MAIN, target):
+                return
+        else:
+            ignored = (f"Ignored {prepared}: it is not a merge of the current {target} head with a commit "
+                       f"of {MAIN}. Have a roadmap session prepare it again.\n")
     proc = subprocess.run(["git", "-C", wt, "merge", "--no-edit", "-m", f"{plan.node.id}: merge {MAIN}", MAIN],
                           capture_output=True, text=True)
     if proc.returncode != 0:
         if merging():
             git(repo, "-C", wt, "merge", "--abort")
-        raise HarnessError(f"Cannot merge {MAIN} into {target}; nothing was changed:\n"
+        raise HarnessError(f"{ignored}Cannot merge {MAIN} into {target}; nothing was changed:\n"
                            f"{(proc.stdout + proc.stderr).strip()}\n"
-                           f"Merge it yourself in {wt} (git merge {MAIN}), commit, and start again.")
+                           f"To have it repaired, ask a roadmap session (space-agent roadmap) to prepare the "
+                           f"integration of {plan.node.id} (tools/harness/README.md, 'Integration repair'); the "
+                           f"next start of this session takes it. Or merge it yourself in {wt} and commit.")
     plan.notes.append(f"Merged {MAIN} into {target}.")
 
 
@@ -610,7 +651,11 @@ def system_prompt(plan: Plan, tier: str) -> str:
         return ("space-agent role: roadmap manager, working in the main checkout on main. You maintain "
                 "docs/roadmap.md (direction, detailing, dependencies, blocked) under CLAUDE.md; you do not "
                 "plan, implement, verify or accept nodes. Commit each edit promptly (the launcher updates main "
-                "through this checkout) after tools/harness/check-invariants roadmap passes." + escalate)
+                "through this checkout) after tools/harness/check-invariants roadmap passes. When the requester "
+                "asks you to repair a node's integration (the launcher reported a conflict merging main), follow "
+                "'Integration repair' in tools/harness/README.md: prepare the merge as branch integrate/<ID> without "
+                "touching any worktree, decide each conflict from what each side changed and why, never by "
+                "taking main's side wholesale, and stop and report any conflict in the node's own work." + escalate)
     n = plan.node
     records = (f"git log verify/{n.id} -- docs/verification/{n.id}/ and git show "
                f"verify/{n.id}:docs/verification/{n.id}/R<nnn>.md")
@@ -724,6 +769,7 @@ def main(argv: list[str]) -> int:
             merge_main(repo, plan, dry_run=True)
         tier, model, effort, source = choose_model(plan, args)
         settings = build_settings(repo, plan.role)
+        scope_to_own_worktrees(repo, plan, settings)
         key = f"{plan.node.id}-{plan.role}" if plan.node else "roadmap"
         settings_path = usage_log(repo).parent / f"{key}.json"
         cmd = claude_command(plan, args, settings_path, model, effort, tier)
