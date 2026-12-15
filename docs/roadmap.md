@@ -500,7 +500,7 @@ flowchart TD
     STAR_03 --> GATE_8
 
     class WORLD_01,CORE_09,CRAFT_05,WORLD_02,WORLD_04,WORLD_05,CORE_05,ORB_01,ORB_03,ORB_04,SAT_01,SYS_01,SYS_02,SYS_03,SYS_04,CRAFT_07,IND_01,IND_02,IND_03,IND_04,PLAT_04,INT_01,INT_02,INT_03,INT_04,INT_05,INT_06,API_01,PLAT_05,DATA_01,SOL_01,SOL_02,SOL_03,SOL_04,SOL_05,SOL_06,STAR_01,STAR_02,STAR_03 coarse
-    class CORE_01,PLAT_01,PLAT_02,CORE_02,SPACE_01,VEH_01,VEH_02,REND_04 done
+    class CORE_01,PLAT_01,PLAT_02,CORE_02,SPACE_01,VEH_01,VEH_02,REND_04,DEMO_1 done
 ```
 
 ## Nodes
@@ -524,7 +524,7 @@ Columns: **Type** and **Coarse** as above; **Depends on** lists every direct dep
 | VEH-01 | Prototype: a full-size placeholder vehicle built from blocks, moved by debug command, with several seated players, first-person view through its windows and an exterior camera for a seated player; study Create contraptions and one aircraft mod first | research | no | PLAT-02 | done | review | advanced / advanced / — | Report in `docs/decisions/` answering: can players ride, look out and switch camera smoothly in multiplayer; what representation the flight configuration should use; what it costs (measured). Prototype code may seed VEH-02. | [task](tasks/VEH-01-vehicle-prototype.md), [ExecPlan](exec-plans/completed/VEH-01-vehicle-prototype.md) |
 | VEH-02 | Placeholder spacecraft: a fixed-design, full-size craft spawned by command, with pilot and passenger seats, cockpit view, exterior camera and debug movement, synchronized by the server | impl | no | VEH-01, SPACE-01 | done | V0 | standard / standard / — | Two players in two craft see each other through their windows in the space dimension; leaving and re-entering seats works; game tests cover spawning and seating. | [task](tasks/VEH-02-placeholder-spacecraft.md), [ExecPlan](exec-plans/completed/VEH-02-placeholder-spacecraft.md) |
 | REND-04 | Basic celestial rendering in the space dimension: Sun, Earth, Moon and star background drawn from astronomical positions relative to the viewer | impl | no | SPACE-01, CORE-02 | done | V0 | standard / standard / — | Bodies appear at the correct direction and angular size for given positions (fixed positions until FLY-01 supplies real ones), without precision artifacts at astronomical distances. | [task](tasks/REND-04-initial-celestial-rendering.md), [ExecPlan](exec-plans/completed/REND-04-initial-celestial-rendering.md) |
-| DEMO-1 | Demonstration: basic playable space | gate | no | VEH-02, REND-04 | not-started | — | — | Two players, each seated in a placeholder craft in the space dimension, see each other's craft through the cockpit windows, switch to the exterior camera and see Earth, Moon and Sun. |  |
+| DEMO-1 | Demonstration: basic playable space | gate | no | VEH-02, REND-04 | done | — | — | Two players, each seated in a placeholder craft in the space dimension, see each other's craft through the cockpit windows, switch to the exterior camera and see Earth, Moon and Sun. | Passed on the requester's attestation (2026-12-15), from their successful manual testing during VEH-02 acceptance (accepted [e4af673](exec-plans/completed/VEH-02-placeholder-spacecraft.md): two-client craft, seating, cockpit and exterior camera checks) and their earlier manual testing of REND-04 (accepted e7aa826: [sky checks](tasks/REND-04-initial-celestial-rendering.md)); no separate combined run was required. No recordings or per-check results are stored in the repository. Known limitations: seated-reconnect drift after a server restart (see PERSIST-01); while seated in a turned craft, the vanilla crosshair target points the wrong way (seat clicks unaffected); a craft whose chunk unloads while moving reloads stopped; no Sun glow and aliased body edges. |
 
 ### Phase 2: Orbital gameplay
 
@@ -699,7 +699,7 @@ Generated from the tables by the launcher; `check-invariants roadmap` (R8) check
 - Planned (approved, awaiting execution): none.
 - In progress: none.
 - Blocked: none.
-- Gates ready to check: DEMO-1.
+- Gates ready to check: none.
 <!-- ready:end -->
 
 ## Changelog
@@ -715,3 +715,4 @@ Generated from the tables by the launcher; `check-invariants roadmap` (R8) check
 - 2026-12-14: Harness simplified: two requester decisions per node (`approve`, `accept`); the review session, M6 and mandatory consistency records removed; verifiers work on `verify/<ID>` in their own worktree; only short launcher commands change `main`. No nodes changed.
 - 2026-12-14: Acceptance step revised: a fresh review session (`space-agent roadmap --review <ID>`) records the semantic checks in `consistency.md`, checked by M6; the requester accepts with `space-agent <ID> accept`, which merges and records `done`. No nodes changed.
 - 2026-12-14: Revised around playable vertical slices (phases 0–7, DEMO-1 to DEMO-6) after the product direction changed ([DR-001](decisions/DR-001-revised-product-direction.md)). Retained with revised scope or dependencies: CORE-01, CORE-02 (now only conventions, no dependency), CORE-04 (prediction and events), CORE-05, CORE-06 (no drag), CORE-07, CORE-08, CORE-09, PLAT-01, PLAT-02 (skeleton plus a headless GameTest), PLAT-03 (clock), UI-02, UI-03, CRAFT-02 to CRAFT-05, CRAFT-07, TIME-02 (coasting warp and consent), WORLD-01, WORLD-02, WORLD-04, WORLD-05, ORB-01, ORB-03, ORB-04, SYS-01 to SYS-04, IND, INT, API, SOL, STAR, RMAP-1 to RMAP-4, GATE-5 to GATE-8. Deferred to coarse phase 7: PLAT-04 (optional-mod matrix), PLAT-05 (second-version port), DATA-01. New: SPACE-01, VEH-01, VEH-02, REND-04 to REND-06, BODY-01, FLY-01, CTRL-01, REGION-01 to REGION-04, PERSIST-01, IMPACT-01, ASSY-01, ASSY-02, DEPLOY-01, DEPLOY-02, TIME-03, TIME-04, SAT-01, RMAP-5, DEMO-1 to DEMO-6. Superseded: see the table. Added the `planned` status and launcher-recorded transitions, the Level and Tiers columns, and the generated Ready and active list.
+- 2026-12-15: DEMO-1 done, on the requester's attestation from manual testing during VEH-02 acceptance and earlier REND-04 testing; evidence and known limitations recorded in its Artifacts cell. No scope or dependency changes.
