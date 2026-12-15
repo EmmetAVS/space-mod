@@ -166,8 +166,29 @@ def render_ready(rm: Roadmap) -> str:
     ])
 
 
+# Mermaid class for each status. 'planned' shares the planning colour; 'not-started' is unstyled.
+STATUS_CLASSES = {"done": "done", "in-progress": "inprogress", "planning": "planning", "planned": "planning",
+                  "blocked": "blocked"}
+
+
+def refresh_graph_classes(text: str) -> str:
+    """Return the roadmap text with the graph's status class lines rebuilt from the node tables."""
+    if "```mermaid" not in text:
+        return text
+    head, rest = text.split("```mermaid", 1)
+    mm, tail = rest.split("```", 1)
+    names = "|".join(sorted(set(STATUS_CLASSES.values())))
+    mm = re.sub(rf"^[ \t]*class [A-Z0-9_,]+ (?:{names})[ \t]*\n", "", mm, flags=re.M)
+    groups: dict[str, list[str]] = {}
+    for n in parse_roadmap(text).nodes.values():
+        if n.status in STATUS_CLASSES:
+            groups.setdefault(STATUS_CLASSES[n.status], []).append(n.id.replace("-", "_"))
+    mm += "".join(f"    class {','.join(ids)} {cls}\n" for cls, ids in groups.items())
+    return head + "```mermaid" + mm + "```" + tail
+
+
 def set_row(text: str, node_id: str, *, status: str | None = None, artifacts: str | None = None) -> str:
-    """Return the roadmap text with one node's Status and/or Artifacts cell replaced, and the ready list refreshed."""
+    """Return the roadmap text with one node's Status and/or Artifacts cell replaced, and the ready list and graph status colours refreshed."""
     out, header, found = [], None, False
     for line in text.splitlines():
         if line.startswith("| "):
@@ -184,6 +205,7 @@ def set_row(text: str, node_id: str, *, status: str | None = None, artifacts: st
     if not found:
         raise HarnessError(f"{node_id} has no row in {ROADMAP_PATH}.")
     new = "\n".join(out) + ("\n" if text.endswith("\n") else "")
+    new = refresh_graph_classes(new)
     if READY_START in new and READY_END in new:
         head, rest = new.split(READY_START, 1)
         _, tail = rest.split(READY_END, 1)

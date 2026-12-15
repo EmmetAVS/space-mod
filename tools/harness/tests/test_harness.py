@@ -516,6 +516,25 @@ class LauncherTest(unittest.TestCase):
         self.assertIsNone(launched)
 
 
+class GraphClassesTest(unittest.TestCase):
+    def test_set_row_rebuilds_status_classes(self):
+        text = roadmap_text(nodes=[("A-01", "impl", "no", [], "done"), ("A-02", "impl", "no", ["A-01"], "planning"),
+                                   ("A-03", "impl", "yes", [], "not-started")])
+        text = text.replace("    class A_03 coarse\n", "    class A_03 coarse\n    class A_01 inprogress\n")
+
+        def classes(status):
+            mm = harness_lib.set_row(text, "A-02", status=status).split("```mermaid", 1)[1].split("```", 1)[0]
+            return [line.strip() for line in mm.splitlines() if line.strip().startswith("class ")]
+
+        kept = ["class A_03 coarse"]
+        self.assertEqual(classes("planning"), kept + ["class A_01 done", "class A_02 planning"])
+        self.assertEqual(classes("planned"), kept + ["class A_01 done", "class A_02 planning"])
+        self.assertEqual(classes("in-progress"), kept + ["class A_01 done", "class A_02 inprogress"])
+        self.assertEqual(classes("blocked"), kept + ["class A_01 done", "class A_02 blocked"])
+        self.assertEqual(classes("done"), kept + ["class A_01,A_02 done"])
+        self.assertEqual(classes("not-started"), kept + ["class A_01 done"])
+
+
 class InvariantsTest(unittest.TestCase):
     """M0-M5 and roadmap checks against a temporary repository."""
 
