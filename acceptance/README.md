@@ -208,3 +208,9 @@ results at freeze are in `suite.md`.
     of cases that expect success (failing cases carry no expected state);
   - `evaluate-mutants.sh` credits a mutant only with failures the baseline does not have,
     including changed messages of aggregate tests.
+- **v2** (contract revision `b8754ed`, change CR-V1). Fixes a test that contradicted the contract.
+  Result validity item 2 and the success diagnostics require only `minimumDistanceInSpan ≥ f·|r₀|`.
+  v1 also required the value to be finite, which rejected +Infinity. +Infinity is the correctly
+  rounded exact minimum when |r₀| exceeds the largest double. v2 accepts +Infinity and still
+  rejects NaN and −Infinity (`Checks.atLeastFractionOfR0`). No expected value, fixture or
+  tolerance changed.

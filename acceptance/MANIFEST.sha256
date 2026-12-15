@@ -1,11 +1,11 @@
 ca9adf2b4a176765924883d0aa5300c6981ace1fa9c618e8911128f2231ee30b  ./build.gradle.kts
 0a94d8a76e270d93db641cf79af68d695636a024d5d4907ef1ab5cb3c350f44d  ./evaluate-mutants.sh
-0e7d7ca570bc90383cb22e2316b1da924337c980a2a6c91e1fb1684308a1f318  ./README.md
+21aa637a027dc393a5fa83c97b914c872d46df0d10c8a8b13360a3e0dab08a55  ./README.md
 e7ce28417e705fd31b0bddddea97ea06116918bac4908a73d999590bda3111ef  ./reference/generate_fixtures.py
 2c24cdf42550f49791258bb8f92a65aa2e4f16df7cf2c52f05795d91542537ff  ./reference/selfcheck.txt
 d219608db690b2151184f3771df5d2efd65577a034ba9b8af71990a65399e3f4  ./src/test/java/task001/Accuracy.java
 a90c30dc6f3c1ba35319f4bb8822bf755fa47f835b836604fa899e50ab25dda8  ./src/test/java/task001/ChainedStepTest.java
-132bc1a716b151fb7942e40e2943c5cdfe5d27b571e7ba2de94b2948b0ca1f0d  ./src/test/java/task001/Checks.java
+ef0ca348fcdcd0a7b5c6bb9497761e8227b7516a3aab209a32e991747a815641  ./src/test/java/task001/Checks.java
 6ff83c2089303ba5d312a733f103a9c746736fa433b811f789301567dbd2ad12  ./src/test/java/task001/CliTest.java
 15cce75b40483220b7fcee2001a1056bae4d9095ee68521fc502cc64d41217da  ./src/test/java/task001/DeterminismProbe.java
 7755e7d63accbf58a471972145df78cbb059ec174a173cef61d6b4cb0111fd75  ./src/test/java/task001/DeterminismTest.java

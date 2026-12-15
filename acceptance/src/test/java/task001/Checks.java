@@ -182,10 +182,21 @@ public final class Checks {
 
     /** minimumDistanceInSpan >= f |r0| (up to the rounding of the reported double, 4 ulp). */
     static void minimumDistance(Diagnostics d, double[] r0, double fraction, String context) {
-        BigDecimal limit = Accuracy.bd(fraction).multiply(Accuracy.norm(r0));
         double md = d.minimumDistanceInSpan();
-        assertTrue(Double.isFinite(md) && Accuracy.bd(md).compareTo(limit.multiply(BigDecimal.ONE.subtract(Accuracy.bd(4 * Accuracy.U)))) >= 0,
-                context + ": minimumDistanceInSpan " + md + " < f |r0| = " + limit.doubleValue());
+        assertTrue(atLeastFractionOfR0(md, r0, fraction),
+                context + ": minimumDistanceInSpan " + md + " < f |r0| = " + Accuracy.bd(fraction).multiply(Accuracy.norm(r0)).doubleValue());
+    }
+
+    /**
+     * The contract's "minimumDistanceInSpan >= f |r0|". +Infinity satisfies it (an exact minimum
+     * above the largest double rounds to +Infinity); NaN and -Infinity do not (v2, CR-V1).
+     */
+    static boolean atLeastFractionOfR0(double md, double[] r0, double fraction) {
+        if (md == Double.POSITIVE_INFINITY) {
+            return true;
+        }
+        BigDecimal limit = Accuracy.bd(fraction).multiply(Accuracy.norm(r0));
+        return Double.isFinite(md) && Accuracy.bd(md).compareTo(limit.multiply(BigDecimal.ONE.subtract(Accuracy.bd(4 * Accuracy.U)))) >= 0;
     }
 
     private static void invariant(Invariants inv, double[] r, double[] v, double mu, String context) {
@@ -226,10 +237,9 @@ public final class Checks {
             return "no diagnostics";
         }
         BigDecimal r0n = Accuracy.norm(r0);
-        BigDecimal limit = Accuracy.bd(fraction).multiply(r0n);
         double md = d.minimumDistanceInSpan();
-        if (!(Double.isFinite(md) && Accuracy.bd(md).compareTo(limit.multiply(BigDecimal.ONE.subtract(Accuracy.bd(4 * Accuracy.U)))) >= 0)) {
-            return "minimumDistanceInSpan " + md + " < f|r0| " + limit.doubleValue();
+        if (!atLeastFractionOfR0(md, r0, fraction)) {
+            return "minimumDistanceInSpan " + md + " < f|r0| " + Accuracy.bd(fraction).multiply(r0n).doubleValue();
         }
         double[] rf = Accuracy.arr(s.state().position());
         double[] vf = Accuracy.arr(s.state().velocity());
