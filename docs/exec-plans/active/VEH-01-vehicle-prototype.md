@@ -17,8 +17,8 @@ The mod's players will one day sit in spacecraft they built from blocks, look ou
 - [x] (2026-12-14) Milestone 1: study written into the report draft (claims re-checked against the sources at the recorded commits); standalone build runs GameTests.
 - [x] (2026-12-14) Milestone 2, server side: capture, spawn data, saving, seats, translation, commands; 9 GameTests pass (a deliberately broken pose calculation makes the worked-example test fail).
 - [ ] Milestone 2/3, client side: the code is written and compiles but has never been run; no window can be opened in the agent sandbox. Mesh building, drawing, cameras, tilted models and the recorder are first exercised in the requester's session.
-- [ ] Milestone 4: all four sizes, display-entity comparison, headless server measurements.
-- [ ] Milestone 5: recording, delay proxy, analysis script, written test session. Stop for the requester.
+- [x] (2026-12-14) Milestone 4 (headless part): all four sizes capture, encode, save and decode (GameTests); display-entity comparison and headless measurements logged and in the report draft section 2. Drawing the sizes is untested until the session.
+- [x] (2026-12-14) Milestone 5: recorder, delay proxy, analysis script (8 Python tests), `TEST-SESSION.md`. Committed; stopped for the requester.
 - [ ] Requester: test session (R5).
 - [ ] Milestone 6: analysis, report, architecture update, candidate C1.
 
@@ -87,7 +87,7 @@ The server already moves a passenger's chunk loading with them: for a passenger,
 
 ## Outcomes & Retrospective
 
-Nothing yet.
+Stopped after milestone 5, as the plan says, before the requester's test session. Done and checked by automation: the standalone build, the craft entity, commands, 11 GameTests (including a worked example from this plan, and a mutant that breaks the pose calculation and makes the example fail), the Python tools, and the root `./gradlew build` (exit 0). Not done: everything that needs a window. The client code (mesh, drawing, cameras, tilted models, recorder) compiles against the real game classes and was reviewed against the game's sources, but has not run once. The first thing the session may find is a plain crash there. Open: the merge of `main` into this branch (see Artifacts and Notes). Remaining work: the session (R5), analysis, the report's findings and recommendation, the architecture update (R7), candidate C1.
 
 ## Context and Orientation
 
@@ -202,12 +202,18 @@ Builds, tests and analysis can be rerun freely. `build` and `capture` change onl
 
 ## Artifacts and Notes
 
-Nothing yet.
+Headless measurements: `prototypes/VEH-01/metrics-headless.txt` and the report draft, section 2.
+
+Blocked in this session: `git merge main` fails in the agent sandbox because it cannot write `docs/tasks/REND-04-initial-celestial-rendering.md` (error: `unable to create file docs/tasks/REND-04-initial-celestial-rendering.md: Operation not permitted`). The failed merge made no commit and I removed the nine files it had half-written (all byte-identical to `main`, none mine). `main` has gained SPACE-01 changes under `mod/`, so the candidate needs the next launcher start (`space-agent VEH-01 implementer`, which merges `main`) before check M2 can pass. Nothing in this branch changes `core/`, `mod/`, `settings.gradle.kts` or `gradle/` relative to the merge base `5039a82`.
+
+For the test session: follow `prototypes/VEH-01/TEST-SESSION.md`.
 
 ## Interfaces and Dependencies
 
 No dependency beyond NeoForge 21.1.268 (which includes JOML for vectors and quaternions) and the Python standard library. At the end of milestone 3 these exist in `prototypes/VEH-01/src/main/java/veh01/`: `CraftPose` (pose arithmetic, no entity types), `CraftBlocks` (palette, encode, decode), `CraftMotion` (the description and its evaluation at tick `n`), `CraftEntity`, `CraftCommands`, `HullGenerator`, `gametest/CraftGameTests`, and under `client/`: `CraftRenderer`, `CraftMesh`, `CameraHandlers`, and in milestone 5 `FrameRecorder`.
 
 ---
+
+Revision note (2026-12-14, implementer): progress, discoveries, decisions, outcomes and artifacts updated through milestone 5; the plan of work is unchanged.
 
 Revision note (2026-12-14): first version, written by the planning agent from the roadmap, the requester's three choices and a source study.
