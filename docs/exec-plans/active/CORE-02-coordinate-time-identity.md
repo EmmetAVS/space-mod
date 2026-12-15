@@ -37,6 +37,9 @@ Several later pieces of the mod will pass positions, velocities, times and objec
 - Observation: CORE-01 succeeds but stops guaranteeing accuracy beyond 30 days. An orbit the size of Earth's is already past the guarantee after 31 days.
   Evidence: `spacemod.orbit.cli.PropagateCli` with `--mu 1.32712440018e20 --r 149597870700,0,0 --v 0,29784.69,0` prints `"accuracyGuaranteed":true` for `--dt 2592000` (30 days) and `false` for `--dt 2678400` (31 days).
 
+- Observation: `runsNormally()` is refreshed by `tickRateManager.tick()`, which runs after the server tick's pre-event.
+  Evidence: the order of calls in `MinecraftServer.tickServer`. PLAT-03 must read the flag after that call (for example in the post-event), or the clock lags a freeze by one tick. The record should say so beside the clock rule.
+
 The Minecraft classes were read from `neoforge-21.1.268-sources.jar`, which a mod build produces under `mod/build/moddev/artifacts/`. Line numbers are not given; search by method name.
 
 
@@ -111,15 +114,15 @@ A coasting object is stored as such an anchor state, and its state at time `t` i
 
 ### Body-fixed frames (decision)
 
-Origin at the body's centre, rotating with it. The body catalog supplies a constant unit spin axis `k`, a constant rotation rate `ω` in rad/s, a unit reference direction `i0` perpendicular to `k`, and the angle `θ0` at `t = 0`; there is no precession. With `θ = θ0 + ω t` (`t` in seconds), the frame's axes in astronomical coordinates are `i = cos θ i0 + sin θ (k × i0)`, `j = k × i` and `k`. For an inertial state `(r, v)`: `r_fixed = (i·r, j·r, k·r)`, and with `w = v - ω (k × r)`, `v_fixed = (i·w, j·w, k·w)`. No node needs latitude and longitude yet; surfaces are not mapped onto it (DR-001 decision 12).
+Origin at the body's centre, rotating with it. The body catalog supplies a constant unit spin axis `k`, a constant rotation rate `ω` in rad/s, a unit reference direction `i0` perpendicular to `k`, and the angle `θ0` at `t = 0`; there is no precession. With `θ = θ0 + ω t` (`t` in seconds), the frame's axes in astronomical coordinates are `i = cos θ i0 + sin θ (k × i0)`, `j = k × i` and `k`. For an inertial state `(r, v)`: `r_fixed = (i·r, j·r, k·r)`, and with `w = v - ω (k × r)`, `v_fixed = (i·w, j·w, k·w)`. The inverse rebuilds `r` and `w` from the same three axes and adds `ω (k × r)` back to `w`. No node needs latitude and longitude yet; surfaces are not mapped onto it (DR-001 decision 12).
 
 ### Native Minecraft frame (decision)
 
-A dimension plus Minecraft's `x`, `y`, `z`, with their ordinary meaning. They are not astronomical coordinates. In the space dimension, astronomical directions map to native directions by one fixed rotation `M`: native x = astronomical X, native y = astronomical Z, native z = minus astronomical Y. `M` has determinant +1, so nothing is mirrored. REND-04 uses it to draw the sky. How surface dimensions relate to astronomical space is left to WORLD-01.
+A dimension plus Minecraft's `x`, `y`, `z`, with their ordinary meaning. They are not astronomical coordinates. In the space dimension, astronomical directions map to native directions by one fixed rotation `M`: native x = astronomical X, native y = astronomical Z, native z = minus astronomical Y. `M` has determinant +1, so nothing is mirrored. REND-04 uses it to draw the sky. `M` itself is a decision; that it stays constant inside a moving region is hypothesis H1 below, and a region that had to rotate would apply its rotation on top of `M`. How surface dimensions relate to astronomical space is left to WORLD-01.
 
-### Local-region frame (decision on the definition, hypotheses on its behaviour)
+### Local-region frame (the description and one invariant are decisions; the mapping and behaviour are hypotheses)
 
-A region is described by an identity, a native anchor point `A` in the space dimension, and an origin state `O(t)` = (central body, position `r_O`, velocity `v_O`). For an object with position `r` and velocity `v` about the same central body (convert first if not) at the same `t`:
+A region is described by an identity, a native anchor point `A` in the space dimension, and an origin state `O(t)` = (central body, position `r_O`, velocity `v_O`). That much is decided. The mapping below assumes non-rotating axes, so the record marks it as resting on H1. For an object with position `r` and velocity `v` about the same central body (convert first if not) at the same `t`:
 
     native position   n = A + M (r - r_O)
     native velocity   u = M (v - v_O)          in blocks per second
@@ -130,7 +133,7 @@ For craft in flight the astronomical state is the truth and the native position 
 
 The following are hypotheses, each to be written with its tester and refutation.
 
-H1 (REGION-01): region axes do not rotate, so there are no Coriolis terms, the stars stand still and the planet moves past the windows. Refuted if players cannot fly or meet comfortably this way.
+H1 (REGION-01): region axes do not rotate, so the mapping above holds, there are no Coriolis terms, the stars stand still and the planet moves past the windows. Refuted if players cannot fly or meet comfortably this way.
 
 H2 (REGION-01): `O(t)` is a coasting reference trajectory computed by the core each tick, not tied to any one craft. Refuted if craft drift out of usable space too fast, or if following one occupant's state proves simpler and as accurate. An anchored station region, where `O` is the station's own state, is DEPLOY-01's test.
 
@@ -148,7 +151,7 @@ H7 (REGION-02): a region has a UUID of its own that is never reused, although it
 
 Block positions within an assembled craft are integers `(i, j, k)` relative to an anchor block; block `(i, j, k)` occupies `i` to `i+1` and so on, and its centre adds 0.5. The axes are the native axes at the moment of assembly. Which block is the anchor is ASSY-02's choice, fixed while the craft stays assembled. The craft's astronomical state belongs to a reference point `p_ref` in this frame, set to the centre of mass at assembly.
 
-Attitude is a unit quaternion `q` (Hamilton convention) that rotates ship-local vectors into astronomical axes. Name the components `w, x, y, z` wherever stored; Minecraft's math library JOML uses the same convention in the order `x, y, z, w`. A point `p` of the craft is at `r_craft + q(p - p_ref)`, and if the craft turns with angular velocity `Ω` (rad/s, astronomical axes), its velocity is `v_craft + Ω × q(p - p_ref)`. A craft assembled in the space dimension starts with the rotation `M^T`, which is `(w, x, y, z) = (√½, √½, 0, 0)`, not the identity.
+Attitude is a unit quaternion `q` (Hamilton convention) that rotates ship-local vectors into astronomical axes. Name the components `w, x, y, z` wherever stored; Minecraft's math library JOML uses the same convention in the order `x, y, z, w`. A point `p` of the craft is at `r_craft + q(p - p_ref)`, and if the craft turns with angular velocity `Ω` (rad/s, astronomical axes), its velocity is `v_craft + Ω × q(p - p_ref)`. While H1 holds, a craft assembled in the space dimension starts with the rotation `M^T`, which is `(w, x, y, z) = (√½, √½, 0, 0)`, not the identity.
 
 ### Identity (decision)
 
