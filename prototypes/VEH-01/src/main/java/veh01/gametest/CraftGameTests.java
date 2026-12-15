@@ -255,6 +255,36 @@ public final class CraftGameTests {
     }
 
     @GameTest(template = "empty")
+    public static void lookingStraightUpOrDownDoesNotShakeTheView(GameTestHelper helper) {
+        // The game clamps pitch to exactly +-90. There the angles must follow the look smoothly:
+        // yaw changes by what the look changed, roll stays 0, and the view is the one asked for.
+        for (Quaterniond craft : new Quaterniond[] {new Quaterniond(), CraftPose.orientation(25, 0, 0),
+                CraftPose.orientation(-140, 0, 0)}) {
+            for (float pitch : new float[] {90f, -90f, 89.9999999f, -89.99999999f}) {
+                float previous = Float.NaN;
+                for (int i = 0; i < 720; i++) {
+                    float yaw = -180 + i * 0.5f;
+                    float[] angles = CraftPose.cameraAngles(craft, yaw, pitch);
+                    Quaterniond camera = new Quaterniond().rotationYXZ(Math.PI - Math.toRadians(angles[0]),
+                            -Math.toRadians(angles[1]), -Math.toRadians(angles[2]));
+                    Quaterniond expected = new Quaterniond(craft).mul(new Quaterniond()
+                            .rotationYXZ(Math.PI - Math.toRadians(yaw), -Math.toRadians(pitch), 0));
+                    check(helper, Math.abs(camera.dot(expected)) > 1 - 1e-9,
+                            "View differs at pitch " + pitch + " yaw " + yaw);
+                    check(helper, Math.abs(angles[2]) < 1e-3, "Roll " + angles[2] + " at pitch " + pitch);
+                    if (!Float.isNaN(previous)) {
+                        float step = Math.abs(((angles[0] - previous + 540) % 360) - 180);
+                        check(helper, Math.abs(step - 0.5f) < 1e-2,
+                                "Yaw jumped by " + step + " for a 0.5 degree look change at pitch " + pitch);
+                    }
+                    previous = angles[0];
+                }
+            }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
     public static void exteriorCameraLooksAtTheCraftCentre(GameTestHelper helper) {
         // The craft's centre has to stay straight ahead of the exterior camera whatever the camera angles.
         Vector3d centre = new Vector3d(10, 20, 30);

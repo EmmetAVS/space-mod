@@ -116,7 +116,8 @@ At 40 m/s, 0.3 m is 7.5 ms of motion and 0.7 m is 18 ms. This is one observer, o
 
 **Defects found and fixed after the session.**
 
-- The exterior (F5) camera orbited the rider's eyes, so the craft was off-centre in the view and swung round while turning. The requester suggested centring on the craft body. After the session the camera was changed to orbit the craft's centre (`CameraHandlers.centreExterior`), with a GameTest of the geometry. **This change has not been seen in a window**: the session ran before it.
+- The exterior (F5) camera orbited the rider's eyes, so the craft was off-centre in the view and swung round while turning. The requester suggested centring on the craft body. After the session the camera was changed to orbit the craft's centre (`CameraHandlers.centreExterior`), with a GameTest of the geometry. The requester then tried it in a singleplayer world, a short run: F5 looked good, including while the craft spun. It has not been seen in multiplayer.
+- Looking straight up or down while seated made the cockpit view shake (reported by the requester in the first runs and again in singleplayer). The camera angles are rebuilt from the craft's rotation and the player's look with an Euler decomposition, which is a gimbal lock at pitch exactly 90°: at pitch 90 a yaw of 0.2° came out as 90.1° and 0.3° as 0.22°. Fixed by reading yaw from the camera's side axis and setting roll to 0 there (`CraftPose.cameraAngles`); a GameTest sweeps yaw at ±90° for three craft rotations and fails against the old code. **Not yet seen in a window.**
 - The delay proxy listened on IPv4 only, so `localhost:25566` was refused (the game tried `::1`); run 1 therefore went straight to the server. Fixed; test added.
 - `analyze.py` counted the server's debug and archived logs as well as the log, so traffic and tick lines appeared more than once. Fixed; test added. Frames outside the camera's view were also reported as "not drawn", which is not a defect; the wording was corrected.
 
@@ -129,7 +130,7 @@ At 40 m/s, 0.3 m is 7.5 ms of motion and 0.7 m is 18 ms. This is one observer, o
 - More than two players, a real network, packet loss, a frame rate near 60, other hardware, other graphics settings, shader packs.
 - 200 blocks live, and 2,000 blocks for tick time only; client frame time with and without the craft at 200 and 2,000; the live saved size at 200 and 2,000; model build at 200.
 - The display comparison at 200 blocks.
-- The exterior camera after centring, anything needing a window after it.
+- The exterior camera after centring in multiplayer (seen once, in singleplayer), and the straight-down fix in any window.
 - Whether the 0.3–0.7 m unevenness of another player's craft is visible to anyone, and what causes S2's.
 - The cause of the traffic figures for riders (section 2).
 

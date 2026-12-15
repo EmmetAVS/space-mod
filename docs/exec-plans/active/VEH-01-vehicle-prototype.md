@@ -20,7 +20,7 @@ The mod's players will one day sit in spacecraft they built from blocks, look ou
 - [x] (2026-12-14) Milestone 4 (headless part): all four sizes capture, encode, save and decode (GameTests); display-entity comparison and headless measurements logged and in the report draft section 2. Drawing the sizes is untested until the session.
 - [x] (2026-12-14) Milestone 5: recorder, delay proxy, analysis script (8 Python tests), `TEST-SESSION.md`. Committed; stopped for the requester.
 - [x] (2026-12-15) Requester: test session (R5). Eight core runs and the 10,000 and 50,000-block sizes done; 2,000 blocks partly; display comparison at 2,000 done. Not run: 200 blocks live, frame-time views at 200 and 2,000.
-- [x] (2026-12-15) Milestone 6: analysis run, report written, `docs/architecture.md` §6 and §14 updated, exterior camera centred on the craft, delay proxy and analysis fixes, 12 GameTests and 10 Python tests pass.
+- [x] (2026-12-15) Milestone 6: analysis run, report written, `docs/architecture.md` §6 and §14 updated, exterior camera centred on the craft, delay proxy and analysis fixes, 13 GameTests and 10 Python tests pass.
 - [ ] Merge `main` (needs the launcher; the agent sandbox cannot write `docs/tasks/`), rerun the root build, then candidate C1.
 
 ## Surprises & Discoveries
@@ -54,6 +54,8 @@ Found in the test session (requester's run 1, 2026-12-15, two windows, 2,000-blo
 - Requester feedback (after the session, not changed during it, so all runs use one build): the F5 exterior camera should centre on the craft body rather than on the rider's seat, which suits a rocket. Cockpit view stays on the seat. Done afterwards (not yet seen in a window): orbit about the craft's centre (`CameraHandlers`, with `CalculateDetachedCameraDistanceEvent` already sized from the craft), add a test of the camera target, and record the decision.
 
 - Observation: the first fix for the proxy's IPv4-only listening (one `start_server` call for both loopback addresses) gave each address its own port when the listen port was 0, so an older test failed about one run in three after the merge of `main`. The proxy now binds IPv4 first and reuses its port for `::1`; the IPv6 test checks both addresses on one port and passed 30 runs in a row, and fails against an IPv4-only proxy (2026-12-15).
+
+- Observation: looking straight up or down while seated made the cockpit view shake (requester, first runs and singleplayer). `getEulerAnglesYXZ` is ill-conditioned at pitch exactly 90 degrees, the value the game clamps to: yaw and roll come out as the angles of a vanishing pair, so a 0.1 degree change of the look moved yaw by tens of degrees. Reproduced with the same maths in a small program (yaw 0.2 gave 90.1, yaw 0.3 gave 0.22), fixed in `CraftPose.cameraAngles` (roll 0, yaw from the camera's x axis within 1e-6 rad of the pole), and covered by a GameTest that fails against the old code (2026-12-15). The earlier "camera angles recompose" test used random angles and never hit the pole.
 
 ## Decision Log
 
@@ -102,7 +104,7 @@ Found in the test session (requester's run 1, 2026-12-15, two windows, 2,000-blo
   Date/Author: 2026-12-15, implementer.
 
 - Decision: after the session, move the exterior camera's centre from the rider's eyes to the craft's centre, using the first event after `Camera.setup` (`ViewportEvent.ComputeFov`), an access transformer for `Camera.setPosition`, and no clipping against terrain.
-  Rationale: the requester asked for it (a rocket should be viewed about its body). The cockpit view stays on the seat. `Camera.setup` fires `ComputeCameraAngles` before it places the camera and nothing else runs before the frustum is built, so this is the earliest hook. The change has not been seen in a window.
+  Rationale: the requester asked for it (a rocket should be viewed about its body). The cockpit view stays on the seat. `Camera.setup` fires `ComputeCameraAngles` before it places the camera and nothing else runs before the frustum is built, so this is the earliest hook. The requester saw it in a singleplayer world (F5 looked good, also while spinning); not in multiplayer.
   Date/Author: 2026-12-15, implementer.
 
 - Decision: the analysis counts a rider's camera as having jumped when it is more than 1 cm from the seat, and reports those frames apart from steady-motion statistics.
