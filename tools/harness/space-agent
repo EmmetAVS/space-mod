@@ -295,6 +295,9 @@ def merge_main(repo: Path, plan: Plan, dry_run: bool) -> None:
     if git_ok(repo, "merge-base", "--is-ancestor", MAIN, target):
         return
     if dry_run:
+        if git_ok(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/integrate/{plan.node.id}"):
+            plan.notes.append(f"Would take the prepared integration integrate/{plan.node.id} if it is a merge of "
+                              f"the current {target} head with {MAIN}.")
         plan.notes.append(f"Would merge {MAIN} into {target}, if the worktree is clean.")
         return
     wt = str(plan.cwd)
