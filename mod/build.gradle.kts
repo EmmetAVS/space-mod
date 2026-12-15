@@ -33,6 +33,11 @@ neoForge {
     }
 }
 
+// Gradle does not forward typed input by default; without it `stop` never reaches the server.
+tasks.withType<JavaExec>().matching { it.name == "runServer" }.configureEach {
+    standardInput = System.`in`
+}
+
 // The GameTest server exits with code 0 when it has no tests to run (NeoForge 21.1.268), so the
 // task also requires this run's log to report at least one completed test.
 val gameTestLog = neoForge.runs.getByName("gameTestServer").gameDirectory.file("logs/latest.log")
