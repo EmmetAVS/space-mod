@@ -7,6 +7,17 @@ java {
     toolchain { languageVersion = JavaLanguageVersion.of(21) }
 }
 
+repositories { mavenCentral() }
+
+dependencies {
+    // Unit tests of the Minecraft-free packages (spacemod.sky); they load no Minecraft classes.
+    testImplementation(platform(libs.junit.bom))
+    testImplementation(libs.junit.jupiter)
+    testRuntimeOnly(libs.junit.platform.launcher)
+}
+
+tasks.test { useJUnitPlatform() }
+
 val modId = providers.gradleProperty("mod_id").get()
 
 neoForge {

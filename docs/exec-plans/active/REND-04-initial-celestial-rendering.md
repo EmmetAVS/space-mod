@@ -15,7 +15,7 @@ Today the space dimension is plain black. After this work a player there sees th
 - [x] (2026-12-14) Planning: task spec and this ExecPlan drafted.
 - [x] (2026-12-14) Planning: revised for real data (requester); sources downloaded to scratch and checked.
 - [x] (2026-12-14) Requester: approve.
-- [ ] Milestone 1: scene calculations and unit tests.
+- [x] (2026-12-14) Milestone 1: scene calculations and unit tests (`spacemod.sky.SkyVector/SkyBody/SkyScene`, `SkySceneTest`; breaking M's sign fails 5 tests).
 - [ ] Milestone 2: data files, body mesh and unit tests.
 - [ ] Milestone 3: client rendering (shader, buffers, sky hook).
 - [ ] Milestone 4: debug command.
@@ -37,6 +37,12 @@ Today the space dimension is plain black. After this work a player there sees th
   Evidence: a one-off Python check on the downloaded `hyg_v44.csv.gz` during planning.
 
 ## Decision Log
+
+- Decision: a viewer exactly 1 km up is accepted despite floating-point rounding (altitude compared with a 1 micrometre tolerance); the angular radius is computed as `atan2(R, sqrt((d-R)(d+R)))`.
+  Rationale: R7 says "less than 1 km" is rejected, and rounding in a square root would otherwise reject a viewer placed exactly on the limit; the atan2 form stays accurate near the surface where `asin` is ill-conditioned.
+  Date/Author: 2026-12-14, implementer.
+
+- Environment note: the sandbox's Gradle wrapper download stalled (10 s timeout); the distribution was fetched with curl into the wrapper dist directory and its SHA-256 matches `gradle-wrapper.properties`.
 
 - Decision: every sky vertex is sent to the graphics card as a direction from the viewer (a point at infinity, written with fourth coordinate `w = 0`), by a small custom shader. No astronomical distance or position reaches the card.
   Rationale: R3. The subtraction of positions happens in `double` on the Java side, and only unit vectors and the ratio `R/d` (at most 1) are passed on, so single precision is ample. With `w = 0` the translation in the projection matrix (view bobbing) has no effect, and there is no near or far distance to clip against. The alternative, scaled spheres at a fixed distance drawn with vanilla shaders, wobbles with view bobbing and clips close to a surface.
