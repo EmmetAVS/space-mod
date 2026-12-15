@@ -1,0 +1,14 @@
+fullscreen:false
+overrideWidth:960
+overrideHeight:540
+enableVsync:false
+maxFps:260
+renderDistance:16
+simulationDistance:12
+graphicsMode:1
+pauseOnLostFocus:false
+onboardAccessibility:false
+tutorialStep:none
+skipMultiplayerWarning:true
+joinedFirstServer:true
+guiScale:2
