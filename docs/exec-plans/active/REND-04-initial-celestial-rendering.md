@@ -2,20 +2,21 @@
 
 This ExecPlan is a living document. The sections `Progress`, `Surprises & Discoveries`, `Decision Log`, and `Outcomes & Retrospective` must be kept up to date as work proceeds. It is maintained in accordance with `PLANS.md` at the repository root.
 
-It implements roadmap node REND-04 (`docs/roadmap.md`). The binding requirements are in `docs/tasks/REND-04-initial-celestial-rendering.md`, cited here as R1 to R8. That file wins over this one. The implementer never edits it; a requirement that proves wrong or infeasible is recorded here as `CR-<n> (proposed)` with evidence, and dependent work stops.
+It implements roadmap node REND-04 (`docs/roadmap.md`). The binding requirements are in `docs/tasks/REND-04-initial-celestial-rendering.md`, cited here as R1 to R9. That file wins over this one. The implementer never edits it; a requirement that proves wrong or infeasible is recorded here as `CR-<n> (proposed)` with evidence, and dependent work stops.
 
 Contract revision: not yet set. The implementer records it here at start with `git log -1 --format=%H main -- docs/tasks/REND-04-initial-celestial-rendering.md docs/decisions/CORE-02-coordinate-time-identity.md`.
 
 ## Purpose / Big Picture
 
-Today the space dimension is plain black. After this work a player there sees the Earth below, with a day side, a night side and surface features, the Sun and Moon as small discs at their true size, and a field of stars. The sky is drawn as seen from a fixed astronomical position (400 km above the Earth by default). A debug command moves that position and reports where each body should appear, so a person can check the picture against numbers. Later, FLY-01 replaces the fixed position with a craft's real orbit, and the same code then shows the Earth moving past the windows.
+Today the space dimension is plain black. After this work a player there sees the Earth below, with a day side, a night side and its real continents and oceans, the Sun and Moon as small discs at their true size, and the real stars and constellations. The sky is drawn as seen from a fixed astronomical position (400 km above the Earth by default). A debug command moves that position and reports where each body should appear, so a person can check the picture against numbers. Later, FLY-01 replaces the fixed position with a craft's real orbit, and the same code then shows the Earth moving past the windows.
 
 ## Progress
 
 - [x] (2026-12-14) Planning: task spec and this ExecPlan drafted.
+- [x] (2026-12-14) Planning: revised for real data (requester); sources downloaded to scratch and checked.
 - [ ] Requester: approve.
 - [ ] Milestone 1: scene calculations and unit tests.
-- [ ] Milestone 2: generated geometry (body mesh, surface patterns, stars) and unit tests.
+- [ ] Milestone 2: data files, body mesh and unit tests.
 - [ ] Milestone 3: client rendering (shader, buffers, sky hook).
 - [ ] Milestone 4: debug command.
 - [ ] Milestone 5: validation and candidate C1.
@@ -29,6 +30,12 @@ Today the space dimension is plain black. After this work a player there sees th
 - Observation: when a dimension's `renderSky` returns true, vanilla skips its own checks that hide the sky under blindness, darkness, lava and powder snow.
   Evidence: `LevelRenderer.renderSky` returns before the `getFluidInCamera` and `doesMobEffectBlockSky` tests.
 
+- Observation: the NASA image host `eoimages.gsfc.nasa.gov` refused the agent sandbox's proxy (502), while `assets.science.nasa.gov`, `svs.gsfc.nasa.gov` and `codeberg.org` work.
+  Evidence: `curl: (56) CONNECT tunnel failed, response 502`; the other three returned 200.
+
+- Observation: HYG v4.4 has 8 920 stars of magnitude 6.5 or brighter besides the Sun, 40 of them without a colour index. Its Sirius position converts to ecliptic longitude 104.082°, latitude −39.605°, matching published values.
+  Evidence: a one-off Python check on the downloaded `hyg_v44.csv.gz` during planning.
+
 ## Decision Log
 
 - Decision: every sky vertex is sent to the graphics card as a direction from the viewer (a point at infinity, written with fourth coordinate `w = 0`), by a small custom shader. No astronomical distance or position reaches the card.
@@ -39,20 +46,28 @@ Today the space dimension is plain black. After this work a player there sees th
   Rationale: this is the real sphere scaled by `1/d` about the viewer, so its outline is exact at every distance, from 1 km altitude to astronomical range, with one static mesh and no level-of-detail switching. Sorting disjoint spheres by `d² − R²` (squared distance to the horizon points) gives the right overlap order without a depth buffer.
   Date/Author: 2026-12-14, planning agent.
 
-- Decision: the mesh is a cube-sphere (each face of a cube divided into a grid and pushed out to the unit sphere), about 96 cells along each edge, with one colour per vertex from deterministic 3D noise.
-  Rationale: it has no poles or texture seam, needs no image file, and its features stay fixed to the astronomical axes (R5). The outline error at 96 cells is far inside R3's 0.5 %. The count may be raised if the Earth looks too coarse from `leo`; record the value used.
+- Decision: the mesh is a latitude–longitude sphere in the body's own axes, 1° cells or finer, with a map coordinate per vertex; the duplicated column at ±180° keeps the map seamless. The Sun is the same mesh with a plain texture.
+  Rationale: an equirectangular map can then be sampled by ordinary texture coordinates, with no seam or derivative trouble in the shader. The outline error of 1° cells is far inside R3's 0.5 %. This replaces the first draft's cube-sphere with vertex colours, which was too coarse for real coastlines.
   Date/Author: 2026-12-14, planning agent.
 
-- Decision: the scene calculations and generators are plain Java in a package `spacemod.sky` with no Minecraft imports, tested with JUnit in the `mod` project. `core` is not used.
+- Decision: the scene calculations, mesh and data parsing are plain Java in a package `spacemod.sky` with no Minecraft imports, tested with JUnit in the `mod` project. `core` is not used.
   Rationale: the rendering calculations can then be tested without a game. Embedding `core` in the mod is PLAT-03's work, so this node does not depend on `core`'s vector type; it defines a minimal record of its own. CORE-03 later owns general frame transforms; this node implements only the fixed rotation `M`.
   Date/Author: 2026-12-14, planning agent.
 
-- Decision: the stars are generated, not taken from a star catalogue.
-  Rationale: no data or licence to manage (architecture §1 keeps real and generated data distinct), and a celestial data pipeline is DATA-01's work. Proposed; the requester confirms at approval.
+- Decision: use a real star catalogue and real Earth and Moon maps.
+  Rationale: the requester's decision on the first draft, which proposed generated stars and invented surfaces.
+  Date/Author: 2026-12-14, requester.
+
+- Decision: the star catalogue is HYG v4.4.
+  Rationale: it is the only candidate found with a clear open licence that allows commercial redistribution (CC BY-SA 4.0). The Yale Bright Star Catalogue states no licence, and the NASA archive that mirrors it says it cannot clear commercial use. ESA's Hipparcos catalogue is CC BY-NC. HYG itself is partly derived from Hipparcos, which is noted in the spec's limitations. Proposed; the requester confirms at approval.
   Date/Author: 2026-12-14, planning agent.
 
-- Decision: the surface patterns are invented, not real continents or lunar maria.
-  Rationale: the vision does not require geographic mapping, and real maps bring data provenance and body rotation with them. Proposed; the requester confirms at approval.
+- Decision: the maps are NASA's Blue Marble: Next Generation (August, topography and bathymetry) and CGI Moon Kit colour map.
+  Rationale: real, cloudless, global equirectangular maps that NASA allows to be reused with credit, including as texture maps; both are centred on 0° longitude. August has little northern sea ice and snow, so coastlines are clear.
+  Date/Author: 2026-12-14, planning agent.
+
+- Decision: commit the derived files (a star CSV of roughly 300 KB and two PNG maps of a few megabytes each), not the sources, plus the script that derives them.
+  Rationale: builds stay offline and reproducible (R9), and the 13.6 MB HYG download and the 5400 × 2700 Earth image stay out of the repository. Minecraft's image loader reads PNG, not JPEG.
   Date/Author: 2026-12-14, planning agent.
 
 - Decision: the debug command is a client command with its own root, `/spacemodsky`.
@@ -65,7 +80,7 @@ Today the space dimension is plain black. After this work a player there sees th
 
 ## Outcomes & Retrospective
 
-Nothing implemented yet. The main risk is that the shader and the drawing can only be seen in a game window, which an agent session probably cannot open; unit tests cover the numbers and the meshes, not the picture.
+Nothing implemented yet. The main risk is that the shader and the drawing can only be seen in a game window, which an agent session probably cannot open; unit tests cover the numbers, the mesh and the data, not the picture.
 
 ## Context and Orientation
 
@@ -79,23 +94,36 @@ Terms. A shader is a small program run by the graphics card: the vertex shader p
 
 The astronomical frame has +Z at ecliptic north and +X toward the J2000 vernal equinox, in metres. In the space dimension it maps to Minecraft axes by `M (X, Y, Z) = (X, Z, −Y)`: native +x east, +y up, +z south. Minecraft's view direction for yaw and pitch in degrees is `(−sin yaw · cos pitch, −sin pitch, cos yaw · cos pitch)`, so for a unit direction `(x, y, z)` the report uses `pitch = −asin(y)` and `yaw = atan2(−x, z)`. These definitions come from `docs/decisions/CORE-02-coordinate-time-identity.md`.
 
+A body's own axes are `k` (spin axis, north), `i0` (toward 0° latitude and longitude) and `j = k × i0` (toward 90° east); the point at latitude φ and east longitude λ is in the direction `cos φ cos λ i0 + cos φ sin λ j + sin φ k`. An equirectangular map is a rectangle whose horizontal position is longitude and vertical position latitude; both NASA maps have 0° longitude in the middle and north at the top, so the map coordinates are `u = 0.5 + λ/360°`, `v = 0.5 − φ/180°`. Apparent magnitude measures a star's brightness, smaller being brighter; the B−V colour index is about 0 for white-blue stars and 1.5 or more for red ones. Mipmaps are pre-shrunk copies of a texture used when it is drawn small, which prevents shimmering.
+
 ## Plan of Work
 
 ### Milestone 1: scene calculations
 
-Add `mod/src/main/java/spacemod/sky/` with no Minecraft or NeoForge imports. `SkyVector` is a record of three doubles with the few operations needed and `toNative()` applying `M`. `SkyBody` is (id string, centre, radius). `SkyScene` is (bodies, viewer position), with the default bodies and presets of R2 as constants, commented as placeholders that BODY-01 and FLY-01 replace; a validating method that rejects viewers as in R7; and `view()`, returning for each body the native unit direction, `ρ = R/d`, angular diameter, distance, yaw and pitch, the unit direction from the body to the Sun (native), ordered farthest first by `d² − R²`.
+Add `mod/src/main/java/spacemod/sky/` with no Minecraft or NeoForge imports. `SkyVector` is a record of three doubles with the few operations needed and `toNative()` applying `M`. `SkyBody` is (id string, centre, radius, and for Earth and Moon the `k` and `i0` of R2). `SkyScene` is (bodies, viewer position), with the default bodies and presets of R2 as constants, commented as placeholders that BODY-01 and FLY-01 replace; a validating method that rejects viewers as in R7; and `view()`, returning for each body the native unit direction, `ρ = R/d`, angular diameter, distance, yaw and pitch, the unit direction from the body to the Sun (native), ordered farthest first by `d² − R²`.
 
 In `mod/build.gradle.kts`, add `repositories { mavenCentral() }` if JUnit does not resolve without it, `testImplementation(platform(libs.junit.bom))`, `testImplementation(libs.junit.jupiter)`, `testRuntimeOnly(libs.junit.platform.launcher)` and `tasks.test { useJUnitPlatform() }`. These tests must not load Minecraft classes, so no Minecraft test dependency is added. Write `mod/src/test/java/spacemod/sky/SkySceneTest.java` covering the spec's first automated criterion. Take the expected numbers from the spec's requester checks and from hand calculation or `java.math.BigDecimal`, not from the code under test. At the end `./gradlew :mod:test` passes, and breaking `M`'s sign makes it fail.
 
-### Milestone 2: geometry
+### Milestone 2: data and geometry
 
-In the same package add `SphereMesh`, producing quads of unit vectors for a cube-sphere with consistent outward winding; `SurfacePattern`, a deterministic noise function from a unit direction (in astronomical axes) to a colour, one palette for the Earth (oceans, land, ice caps) and one for the Moon (highlands and darker patches); and `StarField`, generating at least 1 500 stars from a fixed seed as (astronomical unit direction, angular size about 0.05° to 0.15°, brightness). Uniform directions come from drawing `z` uniformly in [−1, 1] and an azimuth uniformly. Test the second automated criterion. The mesh is closed if every edge is shared by exactly two quads after merging coincident vertices; the outline error is bounded by the smallest distance from the centre to any quad's plane.
+Write `tools/sky/prepare_sky_data.py`, with `tools/sky/requirements.txt` pinning Pillow (the pattern of `tools/reference/`). It takes a download directory, fetches any missing source, checks each SHA-256 and writes the shipped files. The sources, with the hashes observed during planning, are:
+
+    https://codeberg.org/astronexus/hyg/media/branch/main/data/hyg/CURRENT/hyg_v44.csv.gz
+      00b349893b9a53106dd488d8371e8d2fa586043e500bb3cdb8bff3931682197d
+    https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-topography-bathymetry/august/world.topo.bathy.200408.3x5400x2700.jpg
+      f76d7b94445e8975a755c849ddaa93ed07b7e01118fb0b7e6bc5546a68c18d5c
+    https://svs.gsfc.nasa.gov/vis/a000000/a004700/a004720/lroc_color_2k.jpg
+      f7130a1822681fa7512d7dcfd40db8c10b9ba4f06777910348698260ed7a2170
+
+The HYG URL follows the project's main branch, so a later release may change the file; the hash check then fails, and the URL should be pinned to the matching commit. The script writes `mod/src/main/resources/assets/spacemod/sky/stars.csv` (columns HYG id, right ascension in degrees, declination in degrees, magnitude, colour index or empty; rows with `proper` equal to `Sol` dropped; magnitude 6.5 or brighter; HYG gives right ascension in hours, so multiply by 15), `textures/sky/earth.png` (2048 × 1024, downscaled with a Lanczos filter) and `textures/sky/moon.png` (2048 × 1024, format conversion only) under the same assets directory, and `sky/NOTICE.md` there with the content R9 requires (credit lines "NASA Earth Observatory" and "NASA's Scientific Visualization Studio"; for the stars, HYG by the astronexus project, CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/, filtered and reduced to five columns).
+
+In `spacemod.sky` add `SphereMesh`, producing latitude–longitude quads of unit normals with map coordinates and consistent outward winding, oriented by a body's `k` and `i0`; and `StarCatalog`, parsing the CSV into astronomical unit directions (equatorial to these axes: `X = x`, `Y = y cos ε + z sin ε`, `Z = −y sin ε + z cos ε`), magnitude and colour. Test the second automated criterion. The mesh is closed if every edge is shared by exactly two faces after merging coincident vertices (the pole cells are triangles or degenerate quads); the outline error is bounded by the smallest distance from the centre to any face's plane. Expected ecliptic longitude and latitude of the named stars: Sirius 104.08°, −39.61°; Polaris 88.57°, 66.10°; Vega 285.32°, 61.73°; Betelgeuse 88.75°, −16.03°.
 
 ### Milestone 3: rendering
 
-Add shader files `mod/src/main/resources/assets/spacemod/shaders/core/celestial.json`, `.vsh` and `.fsh`, following the form of vanilla's `position_color` shader (vertex format position and colour, uniforms `ModelViewMat`, `ProjMat`, `ColorModulator`). Add uniforms `CentreDir` (vec3), `RadiusRatio` (float), `SunDir` (vec3) and `Unlit` (float). The vertex shader computes `dir = CentreDir + RadiusRatio * Position`, sets `gl_Position = ProjMat * ModelViewMat * vec4(dir, 0.0)` and then `gl_Position.z = 0.0` (mid-depth, so nothing is clipped by depth; points behind the camera have negative `w` and are still clipped). The colour is multiplied by `mix(ambient + (1 − ambient) · max(dot(Position, SunDir), 0), 1.0, Unlit)` with a small ambient such as 0.03, computed per pixel from the interpolated normal. Stars use the same shader with `CentreDir` zero, `RadiusRatio` one and `Unlit` one, each star a tiny quad of unit directions.
+Add shader files `mod/src/main/resources/assets/spacemod/shaders/core/celestial.json`, `.vsh` and `.fsh`, following the form of vanilla's `position_tex` shader (vertex format position and map coordinate, sampler `Sampler0`, uniforms `ModelViewMat`, `ProjMat`, `ColorModulator`), and a second set `celestial_star` following `position_color` for the stars. Give the body shader uniforms `CentreDir` (vec3), `RadiusRatio` (float), `SunDir` (vec3) and `Unlit` (float). The vertex shader computes `dir = CentreDir + RadiusRatio * Position`, sets `gl_Position = ProjMat * ModelViewMat * vec4(dir, 0.0)` and then `gl_Position.z = 0.0` (mid-depth, so nothing is clipped by depth; points behind the camera have negative `w` and are still clipped). The map colour is multiplied by `mix(ambient + (1 − ambient) · max(dot(Position, SunDir), 0), 1.0, Unlit)` with a small ambient such as 0.03, computed per pixel from the interpolated normal. The star shader places each vertex at `vec4(Position, 0.0)` the same way, each star a tiny quad of unit directions whose size and brightness grow as magnitude falls; map B−V to a colour with a small table.
 
-Add `spacemod/client/SkyRenderer.java`, which registers the shader through `RegisterShadersEvent` (mod event bus), builds the three vertex buffers (Earth mesh, Moon mesh, stars; the Sun is a plain-colour sphere) lazily on the render thread, converting astronomical directions to native ones before upload, and draws stars first and then the bodies in `SkyScene.view()` order, with depth test and depth writes off and face culling on, restoring the render state afterwards. In `SpaceSkyEffects`, override `renderSky` to return true after calling the renderer, and draw nothing when `isFoggy`, when `camera.getFluidInCamera()` is lava or powder snow, or when the camera's entity has blindness or darkness (R8). Rebuild nothing per frame.
+Add `spacemod/client/SkyRenderer.java`, which registers the shader through `RegisterShadersEvent` (mod event bus), builds the vertex buffers (Earth, Moon, Sun, stars) lazily on the render thread, converting astronomical directions to native ones before upload, loads the maps with mipmaps (vanilla's plain texture loader makes none, so upload them through a texture class of its own using `MipmapGenerator` or equivalent) and linear filtering, and draws stars first and then the bodies in `SkyScene.view()` order, with depth test and depth writes off and face culling on, restoring the render state afterwards. In `SpaceSkyEffects`, override `renderSky` to return true after calling the renderer, and draw nothing when `isFoggy`, when `camera.getFluidInCamera()` is lava or powder snow, or when the camera's entity has blindness or darkness (R8). Rebuild nothing per frame.
 
 If the `w = 0` approach cannot be made to work in the game, record the evidence here and use instead spheres of radius `D·R/d` at `D·c` with `D = 50`, drawn with a projection matrix that omits the bobbing translation; R3 is unchanged either way.
 
@@ -125,15 +153,15 @@ Each milestone ends with its tests passing, a `Progress` update and a commit sta
 
 ## Validation and Acceptance
 
-`./gradlew build` succeeds and runs the new `spacemod.sky` tests along with `core`'s. The game tests and server smoke run succeed, and the server log has no error about a client class. Temporarily break `M` and confirm a test fails; restore it.
+`python3 tools/sky/prepare_sky_data.py <download dir>` run twice leaves `git status` clean. `./gradlew build` succeeds and runs the new `spacemod.sky` tests along with `core`'s. The game tests and server smoke run succeed, and the server log has no error about a client class. Temporarily break `M` and confirm a test fails; restore it.
 
-Try `./gradlew :mod:runClient` once. If the sandbox refuses to open a window, say so in the candidate and do not claim anything about the picture; in that case check the shader sources carefully against the vanilla `position_color` files in the Minecraft client resources jar under `mod/build/moddev/artifacts/`, because a shader error appears only when a client loads resources. The requester's six client checks are listed in the task spec under "Acceptance criteria"; repeat them in the candidate message with the commands to type.
+Try `./gradlew :mod:runClient` once. If the sandbox refuses to open a window, say so in the candidate and do not claim anything about the picture; in that case check the shader sources carefully against the vanilla `position_color` files in the Minecraft client resources jar under `mod/build/moddev/artifacts/`, because a shader error appears only when a client loads resources. The requester's seven client checks are listed in the task spec under "Acceptance criteria"; repeat them in the candidate message with the commands to type.
 
 Commit the candidate with `git commit --allow-empty` and subject `REND-04: candidate C1`, stating the contract revision, each command and its result, decisions that differ from this plan, and what was not checked.
 
 ## Idempotence and Recovery
 
-All steps can be repeated. The node adds no saved data. Build output and `mod/run/` are ignored by Git. Stage files by name.
+All steps can be repeated; the data script overwrites its outputs deterministically. Put its downloads in `$TMPDIR` or another directory outside the repository. The node adds no saved data. Build output and `mod/run/` are ignored by Git. Stage files by name.
 
 ## Artifacts and Notes
 
@@ -141,6 +169,8 @@ Expected `/spacemodsky report` values for `leo`, computed independently from the
 
 ## Interfaces and Dependencies
 
-At the end these exist: in `spacemod.sky`, `SkyVector`, `SkyBody`, `SkyScene` (with `view()` and the preset constants), `SphereMesh`, `SurfacePattern`, `StarField`; in `spacemod.client`, `SkyRenderer`, `SkyCommands` and the extended `SpaceSkyEffects`; the shader `spacemod:celestial`. FLY-01 will use `SkyScene` to supply real positions. No new library beyond JUnit for tests, which the repository already uses.
+At the end these exist: in `spacemod.sky`, `SkyVector`, `SkyBody`, `SkyScene` (with `view()` and the preset constants), `SphereMesh`, `StarCatalog`; in `spacemod.client`, `SkyRenderer`, `SkyCommands` and the extended `SpaceSkyEffects`; the shaders `spacemod:celestial` and `spacemod:celestial_star`; the assets and notice under `assets/spacemod/`, and `tools/sky/`. FLY-01 will use `SkyScene` to supply real positions. No new library in the mod beyond JUnit for tests, which the repository already uses; the data script needs Pillow, only when data is regenerated.
 
 Revision note (2026-12-14, planning agent): first version.
+
+Revision note (2026-12-14, planning agent): the requester asked for a real star catalogue and real surface data. Added the data sources, script, body orientations and textured mesh; removed the generated stars and surface patterns.
