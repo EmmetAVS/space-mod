@@ -75,6 +75,8 @@ It keeps all branches and worktrees.
 **Other details.**
 
 - **Permissions** come from `.claude/profiles/<role>.json` on `main`. `${REPO}` and `${HELDOUT}` are filled in, and automatic memory is off.
+- **Colors**: the prompt bar is purple for a planner, orange for an implementer, green for a verifier and
+  blue for the roadmap session, set by passing `/color` as the initial prompt (resumed sessions too).
 - **Sessions** start fresh, named `<ID> <role>`; `--resume SESSION` continues one.
 - **Environment:** sessions receive `SPACE_AGENT_ROLE`, `SPACE_AGENT_NODE` and `SPACE_AGENT_BRANCH`.
 - **Overrides:** `SPACE_AGENT_CLAUDE` selects the Claude executable (the tests use a mock), `SPACE_MOD_HELDOUT` moves the held-out store, and `SPACE_AGENT_LOCK_TIMEOUT` sets how long to wait for the lock (default 60 s).

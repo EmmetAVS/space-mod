@@ -235,6 +235,7 @@ class LauncherTest(unittest.TestCase):
         self.assertEqual(argv[argv.index("--model") + 1], "sonnet")
         self.assertEqual(argv[argv.index("--effort") + 1], "high")
         self.assertEqual(argv[argv.index("--name") + 1], "A-02 planner")
+        self.assertEqual(argv[-1], "/color purple")
         self.assertNotIn("--resume", argv)
         self.assertEqual(launched["env"]["SPACE_AGENT_ROLE"], "planner")
         self.assertEqual(launched["env"]["SPACE_AGENT_NODE"], "A-02")
@@ -328,6 +329,7 @@ class LauncherTest(unittest.TestCase):
         argv = launched["argv"]
         self.assertEqual(argv[argv.index("--effort") + 1], "medium")
         self.assertEqual(argv[argv.index("--name") + 1], "roadmap")
+        self.assertEqual(argv[-1], "/color blue")
         self.assertRefused(["roadmap", "planner"], "Usage: space-agent roadmap")
 
     def test_resume_and_overrides(self):

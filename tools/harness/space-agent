@@ -67,6 +67,8 @@ SPARSE_PATTERNS = ["/*", "!/acceptance/"]
 # The verifier's worktrees omit what the verifier must not read.
 VERIFY_SPARSE_PATTERNS = ["/*", "!/docs/exec-plans/", "!/core/src/test/", "!/tools/reference/"]
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
+# Prompt-bar colour per role, so that concurrent sessions can be told apart.
+COLORS = {"planner": "purple", "implementer": "orange", "verifier": "green", "roadmap": "blue"}
 
 
 @dataclass
@@ -739,6 +741,8 @@ def claude_command(plan: Plan, args, settings_path: Path, model: str, effort: st
     cmd += ["--effort", effort] if effort else []
     cmd += ["--append-system-prompt", system_prompt(plan, tier)]
     cmd += ["--resume", args.resume] if args.resume else ["--name", plan.session_name]
+    # No flag or setting sets the colour; a slash command as the initial prompt runs without a model turn.
+    cmd.append(f"/color {COLORS[plan.role]}")
     return cmd
 
 
