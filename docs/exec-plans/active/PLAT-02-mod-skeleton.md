@@ -16,13 +16,15 @@ Today the repository holds only a plain Java library, `core`, for orbital mechan
 - [x] (2026-12-14) Contract revision recorded.
 - [x] (2026-12-14) Milestone 1: `mod` project builds and a dedicated server loads the mod.
 - [x] (2026-12-14) Milestone 2: core boundary check, with both violations demonstrated.
-- [ ] Milestone 3: GameTest runs headlessly, with a failing test and a zero-test run demonstrated.
+- [x] (2026-12-14) Milestone 3: GameTest runs headlessly, with a failing test and a zero-test run demonstrated.
 - [ ] Milestone 4: full run, evidence, candidate commit.
 - [ ] Requester: client check (R4).
 
 ## Surprises & Discoveries
 
-None during implementation yet. Facts inherited from PLAT-01's throw-away server test on this machine (`docs/decisions/PLAT-01-evidence.md` section 4) are in Context and Orientation.
+With no GameTest registered, the GameTest server logs `java.lang.IllegalArgumentException: No test functions were given!` under `Failed to start the minecraft server`, then exits 0, and Gradle reports `BUILD SUCCESSFUL`.
+
+Facts inherited from PLAT-01's throw-away server test on this machine (`docs/decisions/PLAT-01-evidence.md` section 4) are in Context and Orientation.
 
 ## Decision Log
 
@@ -40,6 +42,10 @@ None during implementation yet. Facts inherited from PLAT-01's throw-away server
 
 - Decision: the boundary check covers every source set and declared configuration, not only `main`, `test` and `jmh`, and also looks for game class files inside resolved non-project artifacts. The comment stripper skips string and character literals.
   Rationale: R3 says "any source set" and "the artifacts that provide them". A game jar added with `files(...)` or republished under other coordinates has no game group; a literal such as `"http://..."` would otherwise hide the rest of its line. References written with unicode escapes are not detected by the source scan.
+  Date/Author: 2026-12-14, implementation agent.
+
+- Decision: `runGameTestServer` deletes its log before launching and fails unless the new log reports at least one completed test. The GameTest server runs in its own directory, `mod/run/gametest`.
+  Rationale: with no tests, NeoForge 21.1.268 exits 0 (see Surprises), which R6 forbids. The separate directory keeps other runs from writing the log that is checked.
   Date/Author: 2026-12-14, implementation agent.
 
 - Decision: the server smoke run stops itself when the Java system property `spacemod.smoke.autostop` is `true`, set only by passing `-PsmokeStop` to Gradle.

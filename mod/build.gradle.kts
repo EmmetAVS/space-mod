@@ -23,11 +23,28 @@ neoForge {
         }
         create("gameTestServer") {
             type = "gameTestServer"
+            // Its own directory, so no other run writes to the log checked below.
+            gameDirectory = layout.projectDirectory.dir("run/gametest")
             systemProperty("neoforge.enabledGameTestNamespaces", modId)
         }
     }
     mods {
         create(modId) { sourceSet(sourceSets.main.get()) }
+    }
+}
+
+// The GameTest server exits with code 0 when it has no tests to run (NeoForge 21.1.268), so the
+// task also requires this run's log to report at least one completed test.
+val gameTestLog = neoForge.runs.getByName("gameTestServer").gameDirectory.file("logs/latest.log")
+tasks.named { it == "runGameTestServer" }.configureEach {
+    val log = gameTestLog
+    doFirst { delete(log) }
+    doLast {
+        val file = log.get().asFile
+        val completed = Regex("""\b[1-9]\d* GAME TESTS COMPLETE\b""")
+        if (!file.isFile || !completed.containsMatchIn(file.readText())) {
+            throw GradleException("No GameTest ran: $file does not report a completed test.")
+        }
     }
 }
 
