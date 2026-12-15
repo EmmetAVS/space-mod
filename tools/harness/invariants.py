@@ -1,20 +1,22 @@
-"""Check the mechanically verifiable invariants of docs/verification/README.md §3.
+"""Check the roadmap's structure, or whether a node may be executed or accepted.
 
-    check-invariants roadmap
-    check-invariants NODE-ID --stage handoff|acceptance [--branch BRANCH]
+    check-invariants roadmap [--rev REV]
+    check-invariants NODE-ID [--stage handoff|acceptance] [--branch BRANCH]
 
-Reads only git revisions (main and the node branch), never a working tree,
-so the result is tied to commits and safe to run from any worktree, a hook
-or CI. Exit status: 0 all checks pass, 1 a check failed, 2 usage or
-environment error. Passing does not cover the semantic checks (S1-S3),
-which this tool lists for review but never marks as passed; M6 checks only
-that a review of the exact candidate recorded a result for each applicable one.
+Node checks read only git revisions (main, the node branch and the verifier's
+branch verify/<ID>), never a working tree, so they give the same answer from
+any worktree. `space-agent <ID> accept` runs the acceptance stage (the
+default) itself; this command shows the same result without changing anything.
+Exit status: 0 all checks pass, 1 a check failed, 2 usage or environment error.
+Passing is mechanical: it does not judge whether the work is good, which is
+the requester's decision at acceptance.
 """
 
 from __future__ import annotations
 
 import argparse
 import re
+import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -29,7 +31,7 @@ POLICY = "docs/verification/README.md"
 
 @dataclass
 class Result:
-    status: str  # PASS, FAIL, N/A, REVIEW
+    status: str  # PASS, FAIL, N/A
     check: str
     title: str
     detail: str = ""
@@ -44,11 +46,7 @@ def report(results: list[Result]) -> int:
                 print(f"{'':12}{label if i == 0 else ' ' * len(label)}{line}")
     failed = [r for r in results if r.status == "FAIL"]
     print(f"\n{len(failed)} failed, {sum(r.status == 'PASS' for r in results)} passed, "
-          f"{sum(r.status == 'REVIEW' for r in results)} need review, "
           f"{sum(r.status == 'N/A' for r in results)} not applicable.")
-    if any(r.status == "REVIEW" for r in results):
-        print("Mechanical checks only: REVIEW items are not verified by this tool "
-              f"({POLICY} §3).")
     return 1 if failed else 0
 
 
@@ -142,26 +140,43 @@ def find_cycle(graph: dict[str, list[str]]) -> list[str]:
 
 # -------------------------------------------------------------------------- node
 
-def check_without_contract(repo: Path, node, stage: str, branch: str, head: str) -> list[Result]:
-    """Nodes reviewed by the requester without a task spec (V0 impl, research, design): little to check mechanically."""
-    why = f"{node.id} has no task spec (level {node.level or 'V0'}, {node.type})"
-    out = [Result("N/A", "M0", f"Approved task spec ({why})"),
-           Result("N/A", "M1", "Contract unchanged by the branch (no contract)"),
-           Result("N/A", "M2", "ExecPlan names the contract revision (no contract)")]
-    if stage == "acceptance":
-        out += [Result("N/A", "M3", "Suite (no independent suite)"),
-                Result("REVIEW", "M4", f"Development tests (if any) pass on {branch} at {head[:12]} with {MAIN} merged; "
-                       "the roadmap's 'Done when' is met", "Run them on that revision and record the result."),
-                Result("N/A", "M5", "Change requests (no contract)"),
-                Result("N/A", "M6", "Acceptance review record (optional without a contract; the requester "
-                       "reviews 'Done when')"),
-                Result("N/A", "S1", "ExecPlan restates the spec (no spec)"),
-                Result("N/A", "S2", "Deliverables conform to the contract (no contract)"),
-                Result("N/A", "S3", "Suite covers the contract (no independent suite)")]
-    return out
+# Paths that cannot change how a candidate builds or behaves: process documents, agent configuration,
+# the harness, and acceptance suites (an evaluation always combines the candidate with its own frozen
+# suite). Changes to them on main never make a candidate stale, unless the candidate itself changed
+# the same file. The node's contract is checked separately, by revision.
+ADMINISTRATIVE = ("docs/", ".claude/", ".codex/", "tools/harness/", "acceptance/",
+                  "CLAUDE.md", "AGENTS.md", "PLANS.md")
 
 
-def check_node(repo: Path, node_id: str, stage: str, branch: str | None) -> list[Result]:
+def administrative(path: str) -> bool:
+    return path.startswith(ADMINISTRATIVE)
+
+
+def records_ref(repo: Path, node_id: str) -> str:
+    """Where the node's verification records are read: the verifier's branch if it exists, else main
+    (records committed before verifier branches existed)."""
+    return f"verify/{node_id}" if resolve(repo, f"verify/{node_id}") else MAIN
+
+
+def integration_problems(repo: Path, head: str) -> list[str]:
+    """What merging the candidate into main would change about what was built, tested or verified."""
+    base = git(repo, "merge-base", MAIN, head)
+    touched = set(git(repo, "diff", "--name-only", base, head).splitlines())
+    has_code = any(not administrative(p) for p in touched)
+    proc = subprocess.run(["git", "-C", str(repo), "merge-tree", "--write-tree", "--name-only", MAIN, head],
+                          capture_output=True, text=True)
+    if proc.returncode != 0:
+        files = [l for l in proc.stdout.splitlines()[1:] if l and not l.startswith(("Auto-merging", "CONFLICT"))]
+        return [f"merging it with {MAIN} conflicts in: {', '.join(files[:8]) or '(see git merge-tree)'}"]
+    merged = proc.stdout.splitlines()[0]
+    differs = git(repo, "diff", "--name-only", head, merged).splitlines()
+    stale = [p for p in differs if p in touched or (has_code and not administrative(p))]
+    return [f"{MAIN} changes files the candidate lacks or changed itself: " + ", ".join(stale[:8])
+            + (" ..." if len(stale) > 8 else "")] if stale else []
+
+
+def check_node(repo: Path, node_id: str, stage: str = "acceptance", branch: str | None = None) -> list[Result]:
+    """handoff: M0, M1 (may execution start?). acceptance: M0-M4 (may the requester accept?)."""
     node = get_node(load_roadmap(repo), node_id)
     if branch is None:
         found = node_branches(repo, node_id)
@@ -179,207 +194,107 @@ def check_node(repo: Path, node_id: str, stage: str, branch: str | None) -> list
     spec_path = node.artifact("tasks/")
     spec = show(repo, MAIN, spec_path) if spec_path else None
     level = (field_value(spec, "Verification level") or "").upper()[:2]
+    current, paths = None, []
     if spec is None and not spec_path and (node.level in ("V0", "review") or node.type == "design"):
-        return check_without_contract(repo, node, stage, branch, head)
-    if spec is None:
-        out.append(Result("FAIL", "M0", "Approved task spec is on main",
-                          f"No task spec for {node_id} on {MAIN} "
-                          f"({'no tasks/ link in the roadmap Artifacts column' if not spec_path else spec_path + ' missing'}).",
-                          "The requester commits the approved spec to main and links it in the node's Artifacts column."))
-        return out
-    if node.level in ("V0", "V1", "V2") and level != node.level:
-        out.append(Result("FAIL", "M0", "Task spec and roadmap agree on the verification level",
-                          f"{spec_path} says {level or 'nothing'}; the roadmap Level column says {node.level}.",
-                          "The requester corrects whichever is wrong (the spec only through a change request)."))
-    elif node.level == "review" and level not in ("V0", "V1", "V2"):
-        out.append(Result("PASS", "M0", f"Approved task spec is on main ({spec_path}, requester review)"))
-    elif level not in ("V0", "V1", "V2"):
-        out.append(Result("FAIL", "M0", "Task spec states its verification level",
-                          f"{spec_path} has no 'Verification level: V0|V1|V2' line.",
-                          f"The requester adds the level to the spec on {MAIN} ({POLICY} §5)."))
+        out += [Result("N/A", "M0", f"Approved task spec ({node_id} has none: level {node.level or 'V0'}, {node.type})"),
+                Result("N/A", "M1", "Contract unchanged by the branch (no contract)")]
+    elif spec is None:
+        return [Result("FAIL", "M0", "Approved task spec is on main",
+                       f"No task spec for {node_id} on {MAIN} "
+                       f"({'no tasks/ link in the roadmap Artifacts column' if not spec_path else spec_path + ' missing'}).",
+                       f"The requester approves it: space-agent {node_id} approve")]
     else:
-        out.append(Result("PASS", "M0", f"Approved task spec is on main ({spec_path}, level {level})"))
-
-    paths = [spec_path, *contract_documents(spec)]
-    current = git(repo, "log", "-1", "--format=%H", MAIN, "--", *paths)
-
-    # M1: the branch has not edited the contract.
-    base = git(repo, "merge-base", MAIN, branch)
-    changed = "\n".join(p for p in paths
-                        if show(repo, branch, p) not in (show(repo, MAIN, p), show(repo, base, p)))
-    out.append(Result("FAIL", "M1", "Node branch has not edited the spec or contract documents",
-                      f"{branch} changes: {', '.join(changed.splitlines())}",
-                      f"Undo these edits on {branch} (e.g. git checkout {MAIN} -- <path>; commit). "
-                      "If the requirement must change, record a change request instead "
-                      f"({POLICY} §2).")
-               if changed else Result("PASS", "M1", "Node branch has not edited the spec or contract documents"))
-
-    # M2: the ExecPlan names the current contract revision.
-    plan_path = node.artifact("exec-plans/")
-    plan = None
-    if plan_path:
-        plan = show(repo, branch, plan_path) or show(repo, branch, plan_path.replace("/active/", "/completed/"))
-    if plan is None:
-        out.append(Result("FAIL", "M2", "ExecPlan names the current contract revision",
-                          f"No ExecPlan found on {branch} (roadmap link: {plan_path or 'none'}).",
-                          "Link the ExecPlan in the node's Artifacts column and commit it on the node branch."))
-    else:
-        recorded = field_value(plan, "Contract revision")
-        full = resolve(repo, recorded.split()[0]) if recorded else None
-        if full == current:
-            out.append(Result("PASS", "M2", f"ExecPlan names the current contract revision ({current[:12]})"))
+        if node.level in ("V0", "V1", "V2") and level != node.level:
+            out.append(Result("FAIL", "M0", "Task spec and roadmap agree on the verification level",
+                              f"{spec_path} says {level or 'nothing'}; the roadmap Level column says {node.level}.",
+                              "The requester corrects whichever is wrong."))
+        elif node.level != "review" and level not in ("V0", "V1", "V2"):
+            out.append(Result("FAIL", "M0", "Task spec states its verification level",
+                              f"{spec_path} has no 'Verification level: V0|V1|V2' line.", ""))
         else:
-            since = git(repo, "log", "--oneline", f"{full}..{current}", "--", *paths) if full else ""
-            out.append(Result(
-                "FAIL", "M2", "ExecPlan names the current contract revision",
-                (f"ExecPlan records {recorded!r}" if recorded else "ExecPlan has no 'Contract revision:' line")
-                + f"; current is {current}." + (f"\nContract changes not yet propagated:\n{since}" if since else ""),
-                "Implementation (or planning) agent: restate the approved changes in the ExecPlan, set "
-                f"'Contract revision: {current}' and commit on {branch}."))
-
+            out.append(Result("PASS", "M0", f"Approved task spec is on main ({spec_path}, level {node.level or level})"))
+        paths = [spec_path, *contract_documents(spec)]
+        current = git(repo, "log", "-1", "--format=%H", MAIN, "--", *paths)
+        # M1: the branch has not edited the contract (changes are approved with space-agent approve).
+        base = git(repo, "merge-base", MAIN, branch)
+        changed = [p for p in paths if show(repo, branch, p) not in (show(repo, MAIN, p), show(repo, base, p))]
+        out.append(Result("FAIL", "M1", "Node branch has not edited the spec or contract documents",
+                          f"{branch} changes: {', '.join(changed)}",
+                          "Undo the edits, or, if the requirement must change, the requester approves the "
+                          f"revised spec with space-agent {node_id} approve ({POLICY} §2).")
+                   if changed else Result("PASS", "M1", "Node branch has not edited the spec or contract documents"))
     if stage == "handoff":
-        out.append(Result("REVIEW", "S1", "ExecPlan restates the spec faithfully; no Decision Log entry "
-                          "changes observable behaviour without a change request"))
         return out
 
-    # M3/M4: suite freeze record and final report are current and cover the head.
+    # M2: the branch head is a submitted candidate that is current with main and the contract.
+    subject = git(repo, "log", "-1", "--format=%s", head)
+    problems = []
+    if not re.match(rf"{re.escape(node_id)}: candidate\b", subject):
+        problems.append(f"The head of {branch} ({head[:12]}, '{subject}') is not a '{node_id}: candidate C<n>' "
+                        "commit: the implementer has not submitted it.")
+    if current and not git_ok(repo, "merge-base", "--is-ancestor", current, head):
+        problems.append(f"The candidate does not contain the current contract revision {current[:12]}.")
+    problems += integration_problems(repo, head)
+    renew = (f"space-agent {node_id} implementer (merges {MAIN}; the session reruns the tests and commits a new "
+             "candidate)" + (f", then space-agent {node_id} verifier for a new final evaluation"
+                             if node.level in ("V1", "V2") else ""))
+    out.append(Result("FAIL", "M2", "The branch head is a candidate, current with main and the contract",
+                      "\n".join(problems), renew)
+               if problems else Result("PASS", "M2", f"Candidate {head[:12]} is current ('{subject}')"))
+
+    # M3: independent verification evidence for exactly this candidate (V1 and V2).
+    ref = records_ref(repo, node_id)
     rec_dir = f"docs/verification/{node_id}"
-    if level == "V0" or (node.level == "review" and level not in ("V1", "V2")):
-        out.append(Result("N/A", "M3", f"Suite and final report name the current contract revision ({node.level or 'V0'}: no suite)"))
-        out.append(Result("REVIEW", "M4", f"{node.level or 'V0'}: development tests (if any) pass on {branch} at "
-                          f"{head[:12]} with {MAIN} merged",
-                          "The acceptance review records the result for that revision (consistency.md)."))
-    else:
-        suite = show(repo, MAIN, f"{rec_dir}/suite.md")
-        reports = sorted((n for n in ls_dir(repo, MAIN, rec_dir) if re.fullmatch(r"R\d+\.md", n)),
-                         key=lambda n: int(n[1:-3]))
-        final = next((n for n in reversed(reports)
-                      if (field_value(show(repo, MAIN, f"{rec_dir}/{n}"), "Final evaluation") or "").lower()
-                      .startswith("yes")), None)
-        final_text = show(repo, MAIN, f"{rec_dir}/{final}") if final else None
-
-        stale = []
-        for label, text in (("suite.md", suite), (final or "final report", final_text)):
-            rev = field_value(text, "Contract revision")
-            if text is None:
-                stale.append(f"{label}: missing on {MAIN}")
-            elif not rev or resolve(repo, rev.split()[0]) != current:
-                stale.append(f"{label}: contract revision {rev!r}, current {current[:12]}")
-        out.append(Result("FAIL", "M3", "Suite and final report name the current contract revision",
-                          "\n".join(stale),
-                          "Verification agent: re-freeze the suite against the current contract "
-                          "(new tag and suite.md) and run a new final evaluation.")
-                   if stale else Result("PASS", "M3", "Suite and final report name the current contract revision"))
-
-        problems = []
-        if final_text is None:
-            problems.append(f"No report with 'Final evaluation: yes' in {rec_dir}/ on {MAIN}.")
+    reports = sorted((n for n in ls_dir(repo, ref, rec_dir) if re.fullmatch(r"R\d+\.md", n)),
+                     key=lambda n: int(n[1:-3]))
+    latest = show(repo, ref, f"{rec_dir}/{reports[-1]}") if reports else None
+    if level in ("V1", "V2") and node.level not in ("V0", "review"):
+        suite = show(repo, ref, f"{rec_dir}/suite.md")
+        final_name = next((n for n in reversed(reports) if (field_value(show(repo, ref, f"{rec_dir}/{n}"),
+                           "Final evaluation") or "").lower().startswith("yes")), None)
+        final = show(repo, ref, f"{rec_dir}/{final_name}") if final_name else None
+        p = []
+        suite_rev = field_value(suite, "Suite revision")
+        if suite is None:
+            p.append(f"No frozen suite record ({rec_dir}/suite.md on {ref}).")
+        elif resolve(repo, (field_value(suite, "Contract revision") or "-").split()[0]) != current:
+            p.append(f"suite.md names contract {field_value(suite, 'Contract revision')!r}; current is {current}.")
+        if final is None:
+            p.append(f"No report with 'Final evaluation: yes' in {rec_dir}/ on {ref}.")
         else:
-            verdict = (field_value(final_text, "Verdict") or "").lower()
-            cand = field_value(final_text, "Candidate")
-            cand_full = resolve(repo, cand.split()[0]) if cand else None
+            verdict = (field_value(final, "Verdict") or "").lower()
+            cand, rev = field_value(final, "Candidate"), field_value(final, "Contract revision")
+            used = field_value(final, "Suite revision")
             if verdict != "pass":
-                problems.append(f"{final}: verdict {verdict or 'missing'!r}; only 'pass' counts.")
-            if cand_full != head:
-                problems.append(f"{final}: candidate {cand!r} is not the head of {branch} ({head[:12]}).")
-            # Records are committed to main after the evaluation, so main may be ahead of the
-            # candidate, but only by documentation (records, roadmap status, other specs; contract
-            # changes are caught by M3). Anything else is untested with the candidate.
-            if cand_full:
-                untested = sorted({p for p in git(repo, "log", "--format=", "--name-only",
-                                                  f"{cand_full}..{MAIN}").splitlines()
-                                   if p and not p.startswith("docs/")})
-                if untested:
-                    problems.append(f"{MAIN} has changes the candidate does not contain: "
-                                    + ", ".join(untested[:8]) + (" ..." if len(untested) > 8 else ""))
-        out.append(Result("FAIL", "M4", "Final report passes and covers the revision to be merged",
-                          "\n".join(problems),
-                          f"Merge {MAIN} into {branch}, commit '<ID>: candidate C<n>', and have the "
-                          "verification agent run a final evaluation of that exact commit.")
-                   if problems else Result("PASS", "M4", f"Final report {final} passes for {head[:12]}"))
+                p.append(f"{final_name}: verdict {verdict or 'missing'!r}; only 'pass' counts.")
+            if not cand or resolve(repo, cand.split()[0]) != head:
+                p.append(f"{final_name}: candidate {cand!r} is not the head of {branch} ({head[:12]}).")
+            if not rev or resolve(repo, rev.split()[0]) != current:
+                p.append(f"{final_name}: contract revision {rev!r}; current is {current}.")
+            if not used or resolve(repo, used.split()[0]) is None or used.split()[0] != (suite_rev or "").split()[0]:
+                p.append(f"{final_name}: suite revision {used!r} is missing, not a tag, or not the frozen "
+                         f"suite {suite_rev!r}.")
+        out.append(Result("FAIL", "M3", "A passing final evaluation covers this candidate, contract and suite",
+                          "\n".join(p), f"space-agent {node_id} verifier (evaluates the latest candidate)")
+                   if p else Result("PASS", "M3", f"Final report {final_name} passes for {head[:12]} ({ref})"))
+    else:
+        out.append(Result("N/A", "M3", f"Independent verification (level {node.level or 'V0'}: development "
+                          "tests and the candidate's report)"))
 
-    # M5: nothing still open.
+    # M4: no requirement decision is still open.
+    plan_path = node.artifact("exec-plans/")
+    plan = (show(repo, head, plan_path) or show(repo, head, plan_path.replace("/active/", "/completed/"))
+            if plan_path else None)
     open_items = [f"ExecPlan: {m}" for m in re.findall(r"CR-\d+ \(proposed\)", plan or "")]
-    consistency = show(repo, MAIN, f"{rec_dir}/consistency.md")
-    open_items += ["consistency.md: " + line.strip() for line in (consistency or "").splitlines()
-                   if re.search(r"\bstatus:?\**\s*`?open\b", line, re.I)]
-    out.append(Result("FAIL", "M5", "No change request or consistency finding is open", "\n".join(open_items),
-                      "The requester decides each change request; close each finding by fixing the wrong "
-                      f"artifact or by an approved change request ({POLICY} §2-3).")
-               if open_items else Result("PASS", "M5", "No change request or consistency finding is open"))
-    has_suite = level in ("V1", "V2") and node.level != "review"
-    out += check_review(repo, node_id, consistency, head, current, branch, has_suite)
-    return out
-
-
-# Semantic checks a review session records in consistency.md, by whether the node has an independent suite.
-# S3 needs the suite, which the reviewer may not read: the verifier's freeze record covers it (policy §3).
-REVIEWED = ("S1", "S2")
-REVIEW_TITLES = {
-    "S1": "ExecPlan restates the spec faithfully; no Decision Log entry changes observable behaviour without a CR",
-    "S2": "Implementer documentation and deliverables conform to the contract",
-    "S3": "The suite tests the contract, all of it and only it",
-}
-
-
-def latest_review(consistency: str | None) -> tuple[str | None, str]:
-    """The last '## ' section of consistency.md that names a candidate: (section text, heading)."""
-    sections = re.split(r"^(?=## )", consistency or "", flags=re.M)
-    for sec in reversed(sections):
-        if field_value(sec, "Candidate"):
-            return sec, sec.splitlines()[0].lstrip("# ").strip()
-    return None, ""
-
-
-def check_review(repo: Path, node_id: str, consistency: str | None, head: str, current: str, branch: str,
-                 has_suite: bool) -> list[Result]:
-    """M6: an acceptance review of exactly this candidate and contract revision, with a result for each
-    applicable semantic check. Pending and failed reviews are reported differently; neither passes."""
-    rec = f"docs/verification/{node_id}/consistency.md"
-    launch = f"tools/harness/space-agent roadmap --review {node_id}"
-    section, heading = latest_review(consistency)
-    title = "Acceptance review is recorded for this candidate and contract revision"
-    if section is None:
-        return [Result("FAIL", "M6", title, f"Review pending: {rec} on {MAIN} has no review entry naming a "
-                       "'Candidate:'." if consistency is not None else f"Review pending: {rec} is missing on {MAIN}.",
-                       f"Start a fresh review session: {launch}")] + \
-               [Result("REVIEW", c, REVIEW_TITLES[c] + " (not yet reviewed)") for c in REVIEWED] + \
-               [Result("REVIEW" if has_suite else "N/A", "S3", REVIEW_TITLES["S3"]
-                       + ("" if has_suite else " (no independent suite)"))]
-    problems, pending, results = [], [], []
-    cand = field_value(section, "Candidate")
-    if resolve(repo, cand.split()[0]) != head:
-        problems.append(f"'{heading}' reviewed {cand}, but the head of {branch} is {head}: the candidate changed "
-                        "after the review, so it needs a renewed review.")
-    rev = field_value(section, "Contract revision")
-    if current and (not rev or resolve(repo, rev.split()[0]) != current):
-        problems.append(f"'{heading}' names contract revision {rev!r}; current is {current}.")
-    for c in REVIEWED:
-        value = (field_value(section, c) or "").strip()
-        word = value.split()[0].strip(".,:;—-").lower() if value else ""
-        if word == "pass":
-            results.append(Result("REVIEW", c, REVIEW_TITLES[c], f"Recorded by the review as: {value}"))
-        elif word in ("finding", "fail", "findings"):
-            problems.append(f"{c}: inconsistency found — {value}")
-            results.append(Result("FAIL", c, REVIEW_TITLES[c], f"Review found an inconsistency: {value}"))
-        elif word in ("n/a", "na"):
-            problems.append(f"{c} is applicable to {node_id} but recorded as not applicable: {value}")
-            results.append(Result("FAIL", c, REVIEW_TITLES[c], f"Wrongly recorded as not applicable: {value}"))
-        else:
-            pending.append(c)
-            results.append(Result("REVIEW", c, REVIEW_TITLES[c] + " (review pending)",
-                                  f"No result recorded in '{heading}'" + (f": {value}" if value else ".")))
-    results.append(Result("REVIEW" if has_suite else "N/A", "S3", REVIEW_TITLES["S3"]
-                          + ("" if has_suite else " (no independent suite)"),
-                          "Covered by the verifier's freeze record; the requester spot-checks." if has_suite else ""))
-    if pending:
-        problems.append(f"Review pending for {', '.join(pending)} in '{heading}' (no 'pass' or 'finding' recorded).")
-    head_result = (Result("FAIL", "M6", title, "\n".join(problems),
-                          "Fix the artifact a finding names (new candidate), then renew the review: " + launch)
-                   if problems else Result("PASS", "M6", f"{title} ({heading}, {head[:12]})"))
-    return [head_result] + results
-
-
+    open_items += [f"{reports[-1]}: {m}" for m in re.findall(r"CR-\d+ \(proposed\)", latest or "")]
+    for where in {MAIN, ref}:
+        rec = show(repo, where, f"{rec_dir}/consistency.md")
+        open_items += [f"consistency.md ({where}): " + line.strip() for line in (rec or "").splitlines()
+                       if re.search(r"\bstatus:?\**\s*`?open\b", line, re.I)]
+    out.append(Result("FAIL", "M4", "No requirement change or finding is still open", "\n".join(open_items),
+                      f"The requester decides; an approved change is published with space-agent {node_id} approve "
+                      f"({POLICY} §2).")
+               if open_items else Result("PASS", "M4", "No requirement change or finding is still open"))
     return out
 
 
@@ -387,7 +302,8 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="check-invariants", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("target", help="'roadmap' or a node ID such as CORE-01")
-    ap.add_argument("--stage", choices=("handoff", "acceptance"), help="required for a node")
+    ap.add_argument("--stage", choices=("handoff", "acceptance"), default="acceptance",
+                    help="handoff: may execution start (M0, M1); acceptance (default): may the node be accepted")
     ap.add_argument("--branch", help="node branch (default: the single node/<ID>-* branch)")
     ap.add_argument("--repo", default=".", help="any path inside the repository")
     ap.add_argument("--rev", help="roadmap only: check the roadmap at this revision instead of the working copy")
@@ -404,8 +320,6 @@ def main(argv: list[str]) -> int:
                 text, where = (top / ROADMAP_PATH).read_text(), f"working copy in {top}"
             print(f"Roadmap invariants ({ROADMAP_PATH}, {where})", flush=True)
             return report(check_roadmap(repo, text))
-        if not args.stage:
-            raise HarnessError("Pass --stage handoff or --stage acceptance for a node.")
         print(f"{args.target} invariants, {args.stage} stage", flush=True)
         return report(check_node(repo, args.target, args.stage, args.branch))
     except HarnessError as e:

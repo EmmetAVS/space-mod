@@ -10,7 +10,6 @@
     "planner": "advanced",
     "implementer": "standard",
     "verifier": "advanced",
-    "roadmap": "standard",
-    "review": "standard"
+    "roadmap": "standard"
   }
 }

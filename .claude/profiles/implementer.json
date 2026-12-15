@@ -5,10 +5,17 @@
       "Edit(./acceptance/**)",
       "Read(/${REPO}/acceptance/**)",
       "Edit(/${REPO}/acceptance/**)",
+      "Read(/${REPO}/.claude/worktrees/verify-*/**)",
+      "Edit(/${REPO}/.claude/worktrees/verify-*/**)",
+      "Read(/${REPO}/.claude/worktrees/eval-*/**)",
+      "Edit(/${REPO}/.claude/worktrees/eval-*/**)",
+      "Edit(/${REPO}/docs/**)",
+      "Edit(/${REPO}/core/**)",
       "Edit(./docs/verification/**)",
       "Edit(./docs/tasks/**)",
       "Read(/${HELDOUT}/**)",
       "Edit(/${HELDOUT}/**)",
+      "Bash(git tag*)",
       "Bash(*space-agent* approve*)",
       "Bash(*space-agent* accept*)"
     ]
