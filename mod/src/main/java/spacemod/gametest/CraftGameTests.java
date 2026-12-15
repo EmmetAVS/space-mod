@@ -41,6 +41,7 @@ import spacemod.SpaceMod;
 import spacemod.craft.CraftDesign;
 import spacemod.craft.CraftEntities;
 import spacemod.craft.CraftEntity;
+import spacemod.craft.SeatRequest;
 import spacemod.craft.math.CraftPose;
 import spacemod.craft.math.Quat;
 import spacemod.craft.math.Vec;
@@ -290,6 +291,27 @@ public final class CraftGameTests {
                     check(helper, !other.startRiding(craft, true), "a player mounted without a seat");
                     Entity stand = EntityType.ARMOR_STAND.create(s.level);
                     check(helper, !stand.startRiding(craft, true), "an armour stand mounted a craft");
+                }))
+                .thenExecute(s::close)
+                .thenSucceed();
+    }
+
+    /** The server's side of a right click: the packet's fields are whatever a client sent. */
+    @GameTest(template = "empty", timeoutTicks = 20000)
+    public static void seatRequestPacket(GameTestHelper helper) {
+        Scene s = new Scene(helper, 14);
+        s.start()
+                .thenExecute(s.step(() -> s.ok(s.operator(), "spawn " + s.coords(0, 0, 0))))
+                .thenIdle(2)
+                .thenExecute(s.step(() -> {
+                    CraftEntity craft = s.craftAt(0);
+                    s.standBy(s.player, craft, 0);
+                    check(helper, !new SeatRequest(Integer.MAX_VALUE, 0).handle(s.player), "unknown entity");
+                    check(helper, !new SeatRequest(s.player.getId(), 0).handle(s.player), "entity that is no craft");
+                    check(helper, !new SeatRequest(craft.getId(), 99).handle(s.player), "seat 99");
+                    check(helper, !s.player.isPassenger(), "a bad request seated the player");
+                    check(helper, new SeatRequest(craft.getId(), 0).handle(s.player), "a good request was refused");
+                    check(helper, craft.seatOf(s.player) == 0, "not in seat 0");
                 }))
                 .thenExecute(s::close)
                 .thenSucceed();
