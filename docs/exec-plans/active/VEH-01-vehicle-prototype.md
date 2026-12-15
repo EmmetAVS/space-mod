@@ -43,6 +43,15 @@ The server already moves a passenger's chunk loading with them: for a passenger,
 
 - Observation: the agent sandbox's connection is slow (about 200 KB/s) and cuts long downloads; the Gradle wrapper's 10 s read timeout fails on its own distribution, and `seed.py` restarts every file. Resumable `curl -C -` downloads (Gradle zip, Minecraft jars) with the pinned checksums worked. Nothing of this is committed.
 
+Found in the test session (requester's run 1, 2026-12-15, two windows, 2,000-block craft, s1, no delay):
+
+- Observation: the first live run drew correctly. Both hulls, the glass windows with sky and ground behind them, the other rider seated with a name tag, and the F5 exterior view all appeared; the requester found the views steady and smooth. Recordings `one-s1-d0-PlayerA.csv` and `one-s1-d0-PlayerB.csv` and all seven server demo phases exist. Not yet analysed.
+  Evidence: screenshots in `prototypes/VEH-01/run/client{A,B}/screenshots/`, requester's report.
+
+- Observation: the test proxy listens on `127.0.0.1` only, and Minecraft resolves `localhost` to `::1`, so `localhost:25566` was refused (`Connection refused ... localhost/[0:0:0:0:0:0:0:1]:25566` in the client log). Run 1 therefore went directly to port 25565 and `proxy.csv` holds only its header, so run 1 has no traffic data. Workaround for the session: connect to `127.0.0.1:25566`. To fix after the session: listen on both address families, or say `127.0.0.1` in `TEST-SESSION.md`.
+
+- Requester feedback (after the session, not changed during it, so all runs use one build): the F5 exterior camera should centre on the craft body rather than on the rider's seat, which suits a rocket. Cockpit view stays on the seat. To do after the session: orbit about the craft's centre (`CameraHandlers`, with `CalculateDetachedCameraDistanceEvent` already sized from the craft), add a test of the camera target, and record the decision.
+
 ## Decision Log
 
 - Decision: the task has a written spec although the roadmap makes it optional for research.
