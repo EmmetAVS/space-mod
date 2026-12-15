@@ -28,7 +28,7 @@ These are conceptual responsibilities, not a required module or package layout. 
 
 | Responsibility | Lives in | Notes |
 | --- | --- | --- |
-| Persistent universe state and stable object identities | core (model), mod (storage) | Craft, satellites and stations exist as compact records whether or not they are loaded (§9). |
+| Persistent universe state and stable object identities | core (model), mod (storage) | Craft, satellites and stations exist as compact records whether or not they are loaded (§9). Identity rules: [CORE-02](decisions/CORE-02-coordinate-time-identity.md) §8. |
 | Physical propagation | core | Coasting propagation (CORE-01), powered flight (CORE-06). |
 | Reference frames and time | core | §5. |
 | Trajectory prediction and event detection | core | One mechanism for every consumer (§8). |
@@ -49,7 +49,7 @@ The dependency direction points towards the core. The core never imports game ty
 ## 4. Scientific simulation
 
 - **Precision.** Selective realism (vision): orbital motion, scales, frames, thrust, mass, fuel and planning are physical. Precision is what reliable gameplay needs; a specific need justifies more. CORE-01's contract (restricted two-body, its tolerances and its method choice) stays binding until changed by change request.
-- **Units.** SI units internally and double precision for local calculations. Never represent block-scale detail in one global double-precision position across astronomical distances (§5).
+- **Units.** SI units internally and double precision for local calculations. Never represent block-scale detail in one global double-precision position across astronomical distances (§5). Units and conversions at the Minecraft boundary: [CORE-02](decisions/CORE-02-coordinate-time-identity.md) §1.
 - **Coasting and powered flight.** Coasting craft propagate analytically (CORE-01; [method decision](decisions/CORE-01-orbital-propagation-method.md)). Powered flight (CORE-06) integrates thrust and mass flow; actual flight and prediction use the same model, so a planned burn does what the plan showed.
 - **Bodies.** Bodies start with documented constants and simple on-rails motion (BODY-01). Patched conics for Earth–Moon travel come with planetary missions (CORE-05); higher fidelity only where gameplay justifies it (SOL-06).
 - **Attitude.** Attitude starts as commanded rotation, without rigid-body dynamics (CTRL-01).
@@ -57,7 +57,7 @@ The dependency direction points towards the core. The core never imports game ty
 
 ## 5. Coordinates, sparse universe and local regions
 
-**Frames.** Keep these explicitly distinct, transforming positions *and* velocities (CORE-02 names them; CORE-03 implements the transforms):
+**Frames.** Keep these explicitly distinct, transforming positions *and* velocities ([CORE-02](decisions/CORE-02-coordinate-time-identity.md) defines their axes, origins and conversions; CORE-03 implements the transforms):
 
 | Frame | Used for |
 | --- | --- |
@@ -72,7 +72,7 @@ The dependency direction points towards the core. The core never imports game ty
 - The native world never spans the solar system.
 - There are no dimensions per craft, player, station or encounter. A small number of dimensions for planetary surfaces is acceptable.
 
-**Local regions (hypothesis, to be validated before generalising).**
+**Local regions (hypothesis, to be validated before generalising).** [CORE-02](decisions/CORE-02-coordinate-time-identity.md) §6 describes a region and its coordinate mapping; its §9 lists what remains a hypothesis (H1–H8) and what would refute each. The entries below are still hypotheses.
 - **Shared space dimension.** One void space dimension holds dynamically allocated regions made of ordinary chunks.
 - **Moving origin.** A flight region's origin follows the common astronomical motion of its occupants. Two craft moving at 7.7 km/s relative to Earth but 2 m/s relative to each other share an ordinary local environment in which only their relative motion appears.
 - **Region lifecycle.** Temporary flight regions are allocated, reassigned, recentred and reclaimed.
@@ -122,13 +122,13 @@ Three separate responsibilities:
 - **Predictability.** A coasting craft is predictable. A craft following a validated, previously planned sequence of burns becomes predictable later (TIME-04); the simulation actually executes those burns, consuming fuel and processing events, and never teleports a craft to its planned destination.
 - **Warp stages.** Coasting warp comes first (TIME-02), then warp to events with encounter preparation (TIME-03), then planned powered-flight warp (TIME-04). New launches and changed trajectories invalidate the predictions they affect, and interrupt warp only when intervention is needed or prediction is no longer safe.
 - **Outside warp, initially:** landing, proximity operations, EVA and manual flight. Bounded physics acceleration or assisted ascent for launches is an open question for phase 6.
-- **Multiplayer warp** uses the sleeping model and one authoritative clock (DR-001 decision 10). Astronomical time is separate from Minecraft ticks and, where practical, the day/night cycle; Minecraft systems are not accelerated.
+- **Multiplayer warp** uses the sleeping model and one authoritative clock (DR-001 decision 10). Astronomical time is separate from Minecraft ticks and, where practical, the day/night cycle; Minecraft systems are not accelerated. The authoritative clock is defined in [CORE-02](decisions/CORE-02-coordinate-time-identity.md) §2.
 
 ## 9. Persistence and multiplayer
 
 - **Independent records.** Craft, satellites and stations persist independently of players and of Minecraft entities (PERSIST-01). Unloaded craft keep propagating. Stations keep moving; their machinery follows Minecraft's normal chunk-ticking rules.
 - **Disconnect and reconnect.** A disconnecting pilot stops giving manual input and the craft continues on its trajectory. An authorized flight plan continues. Reconnection restores the player's association with the craft and their location, or death and respawn if it was destroyed.
-- **Restarts.** A restart preserves astronomical time, identities, states, and deployment and region ownership. Astronomical time does not advance while the server is stopped (current default; DR-001).
+- **Restarts.** A restart preserves astronomical time, identities, states, and deployment and region ownership. Astronomical time does not advance while the server is stopped (current default; DR-001). Time, pause and identity rules: [CORE-02](decisions/CORE-02-coordinate-time-identity.md) §2 and §8.
 - **Schemas.** Version persistent scientific data and migrate as schemas evolve. Never derive persisted state from client or rendering coordinates.
 - **Server authority.** The server owns state. Each feature synchronizes what it needs; there is no separate generic sync framework.
 
@@ -178,6 +178,7 @@ Release claims rest on tests of the claimed feature, version and integration; te
 - The flight-configuration representation and its synchronization cost (VEH-01), and the assembly procedure (ASSY-01).
 - Prediction interface, event-detection method and the predictability rules for warp (CORE-04).
 - The safe-orbit margin and what happens to deployed structures that leave a safe orbit (DEPLOY-02).
+- How a deployed structure's attitude is reconciled with the block grid (DEPLOY-01; [CORE-02](decisions/CORE-02-coordinate-time-identity.md), open questions).
 - Surface/space transition, landing-region selection and launch duration (RMAP-5, WORLD-01).
 - Gameplay questions listed in DR-001.
 

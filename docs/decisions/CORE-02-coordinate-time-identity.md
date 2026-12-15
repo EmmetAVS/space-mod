@@ -99,7 +99,7 @@ Ecliptic north is "up". The sky renderer (REND-04) uses `M`. That `M` stays cons
 
 ## 6. Local-region frame
 
-A local region is a patch of the space dimension standing for the surroundings of a point moving through astronomical space. **Decision (if regions work at all, H5):** a region is described by a native anchor point `A`, which is the frame's native origin, and an origin state `O(t)` = (central body, position `r_O`, velocity `v_O = dr_O/dt`), the astronomical point `A` stands for. The frame's axes are the native axes.
+A local region is a patch of the space dimension standing for the surroundings of a point moving through astronomical space. **Description (rests on H2 and H5):** a region is described by a native anchor point `A`, which is the frame's native origin, and an origin state `O(t)` = (central body, position `r_O`, velocity `v_O = dr_O/dt`), the astronomical point `A` stands for. The frame's axes are the native axes.
 
 **Mapping (rests on H1: the axes do not rotate).** For an object at `(r, v)` about the same central body as `O` (convert first if not), at the same `t`:
 
@@ -155,7 +155,7 @@ To reach native coordinates, compose with §6 (rests on H1); the craft's orienta
 | H2 | `O(t)` is a coasting reference trajectory computed by the core, anchored like any coasting state and not tied to one craft. | REGION-01 | Craft drift out of usable space too fast, or following one occupant's state proves simpler and as accurate. |
 | H3 | The origin can be replaced ("recentred") unnoticed, by shifting every native position by `−M Δr_O` and velocity by `−M Δv_O` in one tick (`Δ` = new minus old at the same `t`). | REGION-01 | Visible jumps, lost riders or disconnects. |
 | H4 | Positions set by the server once per tick, with client interpolation, look smooth at the relative speeds a region allows. | REGION-01 | Visible jitter. |
-| H5 | Many regions fit in one dimension at anchors far apart horizontally, and at most 4064 blocks of height is enough for a region much wider than tall. | REGION-01 | Relative motion along ecliptic north leaves the region in ordinary play, or regions interfere. |
+| H5 | One shared dimension can host many moving-origin regions of ordinary chunks, at anchors far apart horizontally, and at most 4064 blocks of height is enough for a region much wider than tall. | REGION-01 | Craft in a region cannot interact normally, relative motion along ecliptic north leaves it in ordinary play, or regions interfere. |
 | H6 | Moving a craft and its occupants between regions, including across a restart, preserves identity and astronomical state exactly. | REGION-02 | Any duplicate, loss or jump. |
 | H7 | A region has a UUID of its own that is never reused, although its anchor slot may be. | REGION-02 | Regions turn out not to need identity across restarts. |
 | H8 | An anchored region's `O(t)` is the station's own state and its blocks never move, so (under H1) its attitude is fixed relative to the stars. | DEPLOY-01 | Visitors cannot be shown correctly without moving the blocks, or a station must be able to rotate. |
@@ -184,7 +184,7 @@ Each follows from the numbers here.
 
 ## Consequences and open questions
 
-CORE-03 implements §3, §4, §6 and §7 and the time conversions of §2. CORE-04 and CORE-07 work in integer instants and anchored body-centred states, and refer to objects by §8. CORE-06 integrates the state of `p_ref` in the central body's frame, with a craft-fixed thrust direction `d` pointing along `q(d)`. BODY-01 supplies §3 body states and §4 constants. REND-04 draws a body in direction `M (r_body − r_viewer)`, both in a common frame at one `t`. REND-05 places a distant craft the same way, turns it by `M` after `q`, and tags the proxy with the object's ID. REGION-01 tests H1–H5.
+CORE-03 implements §3, §4, §6 and §7 and the time conversions of §2. CORE-04 and CORE-07 work in integer instants and anchored body-centred states, and refer to objects by §8. CORE-06 integrates the state of `p_ref` in the central body's frame, with a craft-fixed thrust direction `d` pointing along `q(d)`. BODY-01 supplies §3 body states, including each body's state at `t = 0`, and §4 constants. REND-04 draws a body in direction `M (r_body − r_viewer)`, both in a common frame at one `t`. REND-05 places a distant craft the same way, turns it by `M` after `q`, and tags the proxy with the object's ID. REGION-01 tests H1–H5.
 
 Left open, with the owning node:
 

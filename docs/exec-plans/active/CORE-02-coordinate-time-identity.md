@@ -19,8 +19,8 @@ Several later pieces of the mod will pass positions, velocities, times and objec
 - [x] (2026-12-14) Planning: read the upstream documents, checked Minecraft 1.21.1 tick, pause and size limits in its source, ran the CORE-01 command line on long durations, drafted the task spec and this plan.
 - [x] (2026-12-14) Requester approved (`space-agent CORE-02 approve`, commit f8d7fad).
 - [x] (2026-12-14) Milestone 1: contract revision recorded; the Surprises facts re-read in the 1.21.1 sources and the CORE-01 30/31-day boundary re-run on the accepted code. None contradicted.
-- [ ] Milestone 2: write the decision record and check its worked examples.
-- [ ] Milestone 3: update `docs/architecture.md`, walk through the consuming nodes, commit the candidate.
+- [x] (2026-12-14) Milestone 2: decision record written (197 lines); region, ship-local, body-fixed, recentring and time examples checked, with inverses, by a throwaway script.
+- [x] (2026-12-14) Milestone 3: `docs/architecture.md` points to the record; walked through the seven consuming nodes; candidate C1 committed.
 
 
 ## Surprises & Discoveries
@@ -80,10 +80,26 @@ These are the conventions this plan proposes. The requester may change any of th
   Rationale: both are formats Java and Minecraft already support. Random IDs need no central counter and cannot collide with a retired one. Body names are written by hand in data files and must be readable.
   Date/Author: 2026-12-14, planning agent.
 
+- Decision: the implementer added conventions the plan did not spell out: ship-local velocity and inverse transforms (with a point's own velocity `ṗ`), how `q` evolves under constant `Ω`, parent/child conversion in both directions through the nearest common ancestor, the seconds-to-microseconds rounding rule, and that craft entities must not be client-controlled.
+  Rationale: R1 requires that CORE-03 implement the transforms without choosing a convention, and §6 of the record makes the server authoritative.
+  Date/Author: 2026-12-14, implementation agent.
+
+- Decision: the region description (anchor and origin state) is marked as resting on H2 and H5, and region identity only on H7; the plan had presented the description, with identity, as decided. The anchored station region became its own hypothesis, H8 (DEPLOY-01).
+  Rationale: task spec R5.
+  Date/Author: 2026-12-14, implementation agent.
+
+- Decision: "the clock never decreases" is limited to a running world; a crash that restores an older save takes the clock back, so PERSIST-01 must save clock and records together.
+  Rationale: the unqualified statement in the plan was false, and records with epochs after the clock are a way to corrupt state silently.
+  Date/Author: 2026-12-14, implementation agent.
+
+- Decision: how a deployed structure's attitude meets the block grid is left open, owned by DEPLOY-01.
+  Rationale: it is a gameplay and region-design choice that no CORE-02 consumer needs.
+  Date/Author: 2026-12-14, implementation agent.
+
 
 ## Outcomes & Retrospective
 
-To be written at completion, including the tiers used, the number of candidates and requester interventions.
+The record `docs/decisions/CORE-02-coordinate-time-identity.md` settles units, the clock, the five frames and identity, and lists eight hypotheses (H1 to H8) with testers and refutations. Candidate C1 was the first submission; the implementer session ran at the roadmap's `advanced` tier with no escalation and no requester intervention. No code changed. The walkthrough found one gap (who sets body states at `t = 0`, now BODY-01) and left the open questions listed at the end of the record.
 
 
 ## Context and Orientation
@@ -129,9 +145,9 @@ Origin at the body's centre, rotating with it. The body catalog supplies a const
 
 A dimension plus Minecraft's `x`, `y`, `z`, with their ordinary meaning. They are not astronomical coordinates. In the space dimension, astronomical directions map to native directions by one fixed rotation `M`: native x = astronomical X, native y = astronomical Z, native z = minus astronomical Y. `M` has determinant +1, so nothing is mirrored. REND-04 uses it to draw the sky. `M` itself is a decision; that it stays constant inside a moving region is hypothesis H1 below, and a region that had to rotate would apply its rotation on top of `M`. How surface dimensions relate to astronomical space is left to WORLD-01.
 
-### Local-region frame (the description and one invariant are decisions; the mapping and behaviour are hypotheses)
+### Local-region frame (the authority rules are decisions; the description, mapping and behaviour rest on hypotheses)
 
-A region is described by an identity, a native anchor point `A` in the space dimension, and an origin state `O(t)` = (central body, position `r_O`, velocity `v_O`). That much is decided. The mapping below assumes non-rotating axes, so the record marks it as resting on H1. For an object with position `r` and velocity `v` about the same central body (convert first if not) at the same `t`:
+A region is described by a native anchor point `A` in the space dimension and an origin state `O(t)` = (central body, position `r_O`, velocity `v_O`). That description rests on H2 and H5; whether a region also has an identity is H7. The mapping below assumes non-rotating axes, so the record marks it as resting on H1. For an object with position `r` and velocity `v` about the same central body (convert first if not) at the same `t`:
 
     native position   n = A + M (r - r_O)
     native velocity   u = M (v - v_O)          in blocks per second
@@ -205,3 +221,6 @@ All steps edit documents and can be repeated. If a requirement in the task spec 
 ## Interfaces and Dependencies
 
 No libraries, types or signatures are added. CORE-03 chooses the Java types that carry these conventions. CORE-02 depends on no other node; CORE-03, BODY-01, CORE-04, CORE-06, REND-04, REND-05 and REGION-01 depend on it.
+
+
+Revision note (2026-12-14, implementation agent): recorded the contract revision, progress, Milestone 1 observations, implementation decisions and outcomes, and relabelled the local-region paragraph of Plan of Work to match the record (task spec R5). Where Plan of Work and the record differ in detail, the record is the deliverable.
