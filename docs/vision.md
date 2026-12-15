@@ -56,6 +56,12 @@ A spacecraft exists independently, at full size, built from ordinary blocks. Pla
 
 Mass, thrust, propellant, engine efficiency, controls and collision bounds follow from what was built. Missions can fail: too little fuel or thrust, a wrong trajectory, unsuitable materials or a poor landing can strand or destroy a craft rather than being prevented. Assembly and deployment never duplicate, lose or overwrite blocks or inventories.
 
+### Spacecraft look like vehicles
+
+A player-built craft should look like one cohesive vehicle, not a collection of individually textured cubes: hull surfaces run continuously across blocks, glass joins into large unobstructed cockpit and observation windows, and engines, tanks, controls and heat shields have their own models. Exhaust and thrusters show what the craft is actually doing, interiors are lit, and entering an atmosphere is something to see. Advanced Rocketry and Create are inspirations; the visual identity and assets are original and stay within Minecraft's block-based aesthetic.
+
+Appearance never restricts construction: there are no predefined vehicle models. Early craft are deliberately placeholders, and visual polish does not hold up the playable demonstrations.
+
 ### A sparse, persistent, shared universe
 
 - The universe is three-dimensional and astronomically scaled. Minecraft's native coordinates keep their ordinary meaning for building, commands and machinery; astronomical navigation is shown separately.
