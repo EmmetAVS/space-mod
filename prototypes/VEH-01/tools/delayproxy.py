@@ -93,20 +93,25 @@ async def serve(args, ready=None):
 
     # The game resolves "localhost" to ::1 first on this machine, so listen on both loopback addresses;
     # with IPv4 only, a client typing localhost:<port> was refused.
+    # IPv4 first, so that "--listen 0" picks one port and the IPv6 socket can reuse it.
+    server = await asyncio.start_server(handle, "127.0.0.1", args.listen)
+    port = server.sockets[0].getsockname()[1]
     try:
-        server = await asyncio.start_server(handle, ["127.0.0.1", "::1"], args.listen)
+        server6 = await asyncio.start_server(handle, "::1", port)
     except OSError:
-        server = await asyncio.start_server(handle, "127.0.0.1", args.listen)
-    print(f"listening on {args.listen}, forwarding to {args.target}, "
+        server6 = None  # no IPv6 loopback, or the port is taken there
+    print(f"listening on {port}, forwarding to {args.target}, "
           f"delay {args.delay_ms} ms, jitter {args.jitter_ms} ms each way", flush=True)
     if ready is not None:
-        ready.set_result(server.sockets[0].getsockname()[1])
+        ready.set_result(port)
     try:
         async with server:
             while True:
                 await asyncio.sleep(1)
                 meter.flush(args.delay_ms, args.jitter_ms)
     finally:
+        if server6 is not None:
+            server6.close()
         meter.flush(args.delay_ms, args.jitter_ms, everything=True)
         meter.file.close()
 

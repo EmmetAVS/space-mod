@@ -96,9 +96,9 @@ class ProxyTest(unittest.TestCase):
     def test_accepts_connections_on_ipv6_loopback_too(self):
         import socket
         try:
+            socket.socket(socket.AF_INET6).close()
             probe = socket.socket(socket.AF_INET6)
             probe.bind(("::1", 0))
-            port = probe.getsockname()[1]
             probe.close()
         except OSError:
             self.skipTest("no IPv6 loopback on this machine")
@@ -110,27 +110,33 @@ class ProxyTest(unittest.TestCase):
                 writer.close()
 
             target = await asyncio.start_server(echo, "127.0.0.1", 0)
-            log = pathlib.Path(tempfile.mkdtemp()) / "proxy.csv"
-            args = delayproxy.parser().parse_args(
-                ["--listen", str(port), "--target", str(target.sockets[0].getsockname()[1]),
-                 "--delay-ms", "0", "--log", str(log)])
-            ready = asyncio.get_running_loop().create_future()
-            proxy = asyncio.create_task(delayproxy.serve(args, ready))
-            await ready
-            reader, writer = await asyncio.open_connection("::1", port)
-            writer.write(b"hi")
-            await writer.drain()
-            echoed = await asyncio.wait_for(reader.readexactly(2), 5)
-            writer.close()
-            proxy.cancel()
+            proxy = None
             try:
-                await proxy
-            except asyncio.CancelledError:
-                pass
-            target.close()
-            return echoed
+                log = pathlib.Path(tempfile.mkdtemp()) / "proxy.csv"
+                args = delayproxy.parser().parse_args(
+                    ["--listen", "0", "--target", str(target.sockets[0].getsockname()[1]),
+                     "--delay-ms", "0", "--log", str(log)])
+                ready = asyncio.get_running_loop().create_future()
+                proxy = asyncio.create_task(delayproxy.serve(args, ready))
+                port = await ready
+                # The same port answers on both loopback addresses.
+                for host in ("127.0.0.1", "::1"):
+                    reader, writer = await asyncio.open_connection(host, port)
+                    writer.write(b"hi")
+                    await writer.drain()
+                    self.assertEqual(await asyncio.wait_for(reader.readexactly(2), 5), b"hi", host)
+                    writer.close()
+            finally:
+                if proxy is not None:
+                    proxy.cancel()
+                    try:
+                        await proxy
+                    except asyncio.CancelledError:
+                        pass
+                target.close()
+                await target.wait_closed()
 
-        self.assertEqual(asyncio.run(run()), b"hi")
+        asyncio.run(run())
 
     def test_release_keeps_order_and_stays_within_jitter(self):
         rng = random.Random(1)
