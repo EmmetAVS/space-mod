@@ -56,6 +56,8 @@ This propagator is the orbital core of the mod (`docs/vision.md`; CORE-01 in `do
   - The full reference regeneration (2026-12-14, 99 minutes on a busy machine) reproduces every committed fixture byte for byte, and its self-checks pass: `self-check: spec tables OK (8 rows, worst 1.13e-08 m, 2.79e-12 m/s), odefun cross-check OK (30 rows, worst relative 8.13e-42)`.
 - [x] (2026-12-14) Merged `main` into the node branch (D35) and submitted candidate C1.
 - [x] (2026-12-14) Verification report R001 (C1 failed: 829 cases, five defects). Fixed all five (D36), added `VerificationR001Test`, and submitted candidate C2.
+- [x] (2026-12-14) Verification report R002: C2 passes the disclosed suite v1 apart from one suite defect; not a final evaluation. The verifier has since frozen suite v2 for that defect.
+- [ ] Merge the current `main` and submit candidate C3. Merging `main` into C2 conflicts in `.gitignore` and `docs/roadmap.md` (the node branch has no changes of its own there; take `main`'s versions), so acceptance check M2 fails for C2. The implementer sandbox cannot write some merged paths, so the requester runs the merge.
 - [ ] Verifier: run the final evaluation of the candidate (`docs/verification/README.md` §6). Requester: record the idle-machine JMH baseline (P9) and accept.
 - [ ] After acceptance: move this file to `docs/exec-plans/completed/`.
 
