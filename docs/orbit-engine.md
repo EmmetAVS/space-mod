@@ -125,7 +125,7 @@ The decision is exact for the represented double inputs, with no tolerance band 
 1. Whether the periapsis is inside c: a sign test of a polynomial in the inputs, filtered in double interval arithmetic and decided exactly in `BigDecimal` when the filter cannot.
 2. If so, whether a periapsis passage window (t_k − τ_c, t_k + τ_c) meets the span, with the anomalies measured from the nearer apse. This is done in double interval arithmetic, escalating to `BigDecimal` intervals of 50 to 3200 digits.
 
-Typical calls never leave the double filter. The slowest call measured, on spans placed within a few ulps of the boundary, took 17 ms.
+Typical calls never leave the double filter. The slowest call measured, on spans placed within a few ulps of the boundary, took 17 ms; the independent verification measured up to 24 ms on calls at or near the boundary (report R003).
 
 ## Determinism
 
@@ -135,11 +135,12 @@ Identical inputs on the same build and runtime give bit-identical results. All t
 
 **The numbers below predate ExecPlan Milestones 7–11 and are superseded.** The approved threshold (P9) is 1.5 × B, where B is the larger `envelope` mean of two JMH runs on an otherwise idle machine, at least 10 minutes apart, measured by the requester. A provisional run after Milestone 11 is recorded in the ExecPlan.
 
-Reproduce with:
+Reproduce with the standalone benchmark jar and the allocation profiler, on a JDK 21 `java`:
 
-    ./gradlew :core:jmh
+    ./gradlew :core:jmhJar
+    java -jar core/build/libs/core-jmh.jar -prof gc
 
-Results go to `core/build/results/jmh/results.txt`. The benchmark is `core/src/jmh/java/spacemod/orbit/bench/PropagatorBenchmark.java`. Each benchmark runs 3 forks, each with 5 warm-up iterations of 1 s and 10 measured iterations of 1 s, in average-time and sample-time modes, single-threaded.
+Results are printed to the console; add `-rf text -rff <file>` to save the table. The benchmark is `core/src/jmh/java/spacemod/orbit/bench/PropagatorBenchmark.java`. Each benchmark runs 3 forks, each with 5 warm-up iterations of 1 s and 10 measured iterations of 1 s, in average-time and sample-time modes, single-threaded.
 
 Its workloads read the same fixture files as the accuracy report (`./gradlew :core:slowTest`, `AccuracyReport`):
 

@@ -58,7 +58,9 @@ This propagator is the orbital core of the mod (`docs/vision.md`; CORE-01 in `do
 - [x] (2026-12-14) Verification report R001 (C1 failed: 829 cases, five defects). Fixed all five (D36), added `VerificationR001Test`, and submitted candidate C2.
 - [x] (2026-12-14) Verification report R002: C2 passes the disclosed suite v1 apart from one suite defect; not a final evaluation. The verifier has since frozen suite v2 for that defect.
 - [x] (2026-12-14) The current `main` is merged into the node branch (the merge that conflicted was made outside the implementer sandbox). Engine and build files are identical to C2; all three test tasks were rerun on the merged head (337 fast, 4 slow, 1 comparison, all passing) and candidate C3 submitted.
-- [ ] Verifier: run the final evaluation of the candidate (`docs/verification/README.md` §6). Requester: record the idle-machine JMH baseline (P9) and accept.
+- [x] (2026-12-14) Verification report R003: C3 passes suite v2 and the held-out set; verdict `incomplete` only for the JMH measurement (A10).
+- [x] (2026-12-14) PLAT-02 reached `main` with build changes, which made C3 stale. Merged `main` (run by the requester), made the benchmark instructions in `docs/orbit-engine.md` match the spec (standalone jar, `-prof gc`), and submitted candidate C4.
+- [ ] Verifier: run the final evaluation of C4. Requester: record the idle-machine JMH baseline (P9) and accept.
 - [ ] After acceptance: move this file to `docs/exec-plans/completed/`.
 
 
