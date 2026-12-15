@@ -515,8 +515,7 @@ flowchart TD
     STAR_03 --> GATE_8
 
     class WORLD_01,CORE_09,CRAFT_05,WORLD_02,WORLD_04,WORLD_05,CORE_05,REND_09,ORB_01,ORB_03,ORB_04,SAT_01,SYS_01,SYS_02,SYS_03,SYS_04,CRAFT_07,IND_01,IND_02,IND_03,IND_04,PLAT_04,INT_01,INT_02,INT_03,INT_04,INT_05,INT_06,API_01,PLAT_05,DATA_01,SOL_01,SOL_02,SOL_03,SOL_04,SOL_05,SOL_06,STAR_01,STAR_02,STAR_03 coarse
-    class CORE_01,PLAT_01,PLAT_02,CORE_02,SPACE_01,VEH_01,VEH_02,REND_04,DEMO_1,BODY_01 done
-    class PLAT_03 inprogress
+    class CORE_01,PLAT_01,PLAT_02,CORE_02,SPACE_01,VEH_01,VEH_02,REND_04,DEMO_1,PLAT_03,BODY_01 done
 ```
 
 ## Nodes
@@ -546,7 +545,7 @@ Columns: **Type** and **Coarse** as above; **Depends on** lists every direct dep
 
 | ID | Node | Type | Coarse | Depends on | Status | Level | Tiers (plan / exec / verify) | Done when | Artifacts |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| PLAT-03 | Core in the mod: the mod embeds `core`; one authoritative astronomical clock advanced from the server tick and saved with the world | impl | no | PLAT-02, CORE-01 | in-progress | V0 | small / standard / — | The clock advances with server ticks, is independent of the day/night cycle, and survives save and restart (game test). | [task](tasks/PLAT-03-astronomical-clock.md), [ExecPlan](exec-plans/active/PLAT-03-astronomical-clock.md) |
+| PLAT-03 | Core in the mod: the mod embeds `core`; one authoritative astronomical clock advanced from the server tick and saved with the world | impl | no | PLAT-02, CORE-01 | done | V0 | small / standard / — | The clock advances with server ticks, is independent of the day/night cycle, and survives save and restart (game test). | [task](tasks/PLAT-03-astronomical-clock.md), [ExecPlan](exec-plans/completed/PLAT-03-astronomical-clock.md) |
 | CORE-03 | Frames and time library: position and velocity transforms between astronomical inertial, body-centred, moving local-region and ship-local frames; clock and epoch conversions | impl | no | CORE-02 | not-started | V1 | advanced / standard / advanced | Transforms verified against independent values, including moving and rotating frames and round trips at astronomical distances. |  |
 | BODY-01 | Gameplay body catalog: Sun, Earth and Moon with documented constants (gravitational parameter, radius, atmosphere limit) and simple on-rails motion, with provenance | impl | no | CORE-01, CORE-02 | done | V0 | small / standard / — | Constants cite their sources; the Moon follows a Keplerian orbit about Earth and Earth about the Sun; tests check positions against the stated model. | [task](tasks/BODY-01-body-catalog.md), [ExecPlan](exec-plans/completed/BODY-01-body-catalog.md) |
 | CORE-06 | Powered flight: finite burns with thrust, mass flow and propellant limits; the same model serves actual flight and prediction | impl | no | CORE-01, CORE-02 | not-started | V1 | advanced / advanced / advanced | Burns agree with the rocket equation and analytic cases within stated tolerances; flight and prediction give the same result for the same inputs. |  |
@@ -716,7 +715,7 @@ Generated from the tables by the launcher; `check-invariants roadmap` (R8) check
 - Ready to plan: CORE-03, CORE-06, REGION-01, REND-05, CORE-04, ASSY-01.
 - Planning: none.
 - Planned (approved, awaiting execution): none.
-- In progress: PLAT-03.
+- In progress: none.
 - Blocked: none.
 - Gates ready to check: none.
 <!-- ready:end -->
