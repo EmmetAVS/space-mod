@@ -17,8 +17,8 @@ Today the space dimension is plain black. After this work a player there sees th
 - [x] (2026-12-14) Requester: approve.
 - [x] (2026-12-14) Milestone 1: scene calculations and unit tests (`spacemod.sky.SkyVector/SkyBody/SkyScene`, `SkySceneTest`; breaking M's sign fails 5 tests).
 - [x] (2026-12-14) Milestone 2: data files (`tools/sky/prepare_sky_data.py`, stars/maps/notice), `SphereMesh`, `StarCatalog` and tests (8 920 stars; mesh closed; reference points; maps >= 2048x1024). The script was run twice with identical output.
-- [ ] Milestone 3: client rendering (shader, buffers, sky hook).
-- [ ] Milestone 4: debug command.
+- [x] (2026-12-14) Milestone 3: client rendering (`celestial` and `celestial_star` shaders, `SkyRenderer`, `SkyTexture`, `SkyState`, `StarField`, `StarColour`, `SpaceSkyEffects.renderSky`). Compiles; not seen in a window.
+- [x] (2026-12-14) Milestone 4: `/spacemodsky` client command (`SkyCommands`).
 - [ ] Milestone 5: validation and candidate C1.
 - [ ] Requester: client checks and accept.
 
@@ -83,6 +83,17 @@ Today the space dimension is plain black. After this work a player there sees th
 - Decision: the sky source is a single value object (`SkyScene`) that the renderer reads each frame.
   Rationale: FLY-01 only has to supply a different scene. No interface or registry is added for it now.
   Date/Author: 2026-12-14, planning agent.
+
+- Decision: the shaders set `gl_Position.z = 0.001` instead of 0.
+  Rationale: with z = 0 the near clip plane falls at w = 0, so a triangle crossing it is clipped to a vertex at infinity. With a small positive constant the clip falls at w = 0.001, which is 89.99 degrees off the view axis and never visible; every visible point still has depth inside the clip volume. Depth test and depth writes are off, so the value is otherwise unused.
+  Date/Author: 2026-12-14, implementer.
+
+- Decision: stars are quads of directions with a radial fade in the fragment shader and additive blending (`POSITION_TEX_COLOR`), not hard-edged squares; size and peak brightness are monotone in magnitude (`StarField`).
+  Rationale: R6 only requires that a smaller magnitude looks no fainter; round soft points look like stars, and monotone formulas are unit-testable.
+  Date/Author: 2026-12-14, implementer.
+
+- Decision: the sky is hidden also when vanilla's `isFoggy` argument is true (boss fog or foggy-at), as vanilla's own `renderSky` does.
+  Date/Author: 2026-12-14, implementer.
 
 ## Outcomes & Retrospective
 
