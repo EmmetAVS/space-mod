@@ -533,7 +533,7 @@ Columns: **Type** and **Coarse** as above; **Depends on** lists every direct dep
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | PLAT-03 | Core in the mod: the mod embeds `core`; one authoritative astronomical clock advanced from the server tick and saved with the world | impl | no | PLAT-02, CORE-01 | planning | V0 | small / standard / — | The clock advances with server ticks, is independent of the day/night cycle, and survives save and restart (game test). |  |
 | CORE-03 | Frames and time library: position and velocity transforms between astronomical inertial, body-centred, moving local-region and ship-local frames; clock and epoch conversions | impl | no | CORE-02 | not-started | V1 | advanced / standard / advanced | Transforms verified against independent values, including moving and rotating frames and round trips at astronomical distances. |  |
-| BODY-01 | Gameplay body catalog: Sun, Earth and Moon with documented constants (gravitational parameter, radius, atmosphere limit) and simple on-rails motion, with provenance | impl | no | CORE-01, CORE-02 | planning | V0 | small / standard / — | Constants cite their sources; the Moon follows a Keplerian orbit about Earth and Earth about the Sun; tests check positions against the stated model. |  |
+| BODY-01 | Gameplay body catalog: Sun, Earth and Moon with documented constants (gravitational parameter, radius, atmosphere limit) and simple on-rails motion, with provenance | impl | no | CORE-01, CORE-02 | planned | V0 | small / standard / — | Constants cite their sources; the Moon follows a Keplerian orbit about Earth and Earth about the Sun; tests check positions against the stated model. | [task](tasks/BODY-01-body-catalog.md), [ExecPlan](exec-plans/active/BODY-01-body-catalog.md) |
 | CORE-06 | Powered flight: finite burns with thrust, mass flow and propellant limits; the same model serves actual flight and prediction | impl | no | CORE-01, CORE-02 | not-started | V1 | advanced / advanced / advanced | Burns agree with the rocket equation and analytic cases within stated tolerances; flight and prediction give the same result for the same inputs. |  |
 | FLY-01 | Craft in orbit: persistent craft identity with an astronomical state propagated by the core while coasting; the craft's flight region moves with it; the sky is drawn from the craft's astronomical position | impl | no | PLAT-03, CORE-03, BODY-01, VEH-02, REND-04 | not-started | V0 | advanced / standard / — | A debug command places a craft in a given orbit; occupants see Earth move consistently with the orbit; targeted tests check the state handed between core and game. |  |
 | CTRL-01 | Basic flight controls: throttle, engine on/off and simplified attitude control (commanded rotation, no rigid-body dynamics) from the pilot seat, with fixed placeholder mass, thrust and fuel | impl | no | FLY-01, CORE-06 | not-started | V0 | standard / standard / — | Burns from the pilot seat change the orbit through CORE-06; fuel runs out; passengers stay seated and see the same motion. |  |
@@ -696,8 +696,8 @@ Generated from the tables by the launcher; `check-invariants roadmap` (R8) check
 
 <!-- ready:start -->
 - Ready to plan: CORE-03, CORE-06, REGION-01, REND-05, CORE-04, ASSY-01.
-- Planning: PLAT-03, BODY-01.
-- Planned (approved, awaiting execution): none.
+- Planning: PLAT-03.
+- Planned (approved, awaiting execution): BODY-01.
 - In progress: none.
 - Blocked: none.
 - Gates ready to check: none.
