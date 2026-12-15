@@ -21,6 +21,7 @@ Several later pieces of the mod will pass positions, velocities, times and objec
 - [x] (2026-12-14) Milestone 1: contract revision recorded; the Surprises facts re-read in the 1.21.1 sources and the CORE-01 30/31-day boundary re-run on the accepted code. None contradicted.
 - [x] (2026-12-14) Milestone 2: decision record written (197 lines); region, ship-local, body-fixed, recentring and time examples checked, with inverses, by a throwaway script.
 - [x] (2026-12-14) Milestone 3: `docs/architecture.md` points to the record; walked through the seven consuming nodes; candidate C1 committed.
+- [x] (2026-12-14) Reworded the recovery instruction that tripped check M4 and committed candidate C2.
 
 
 ## Surprises & Discoveries
@@ -99,7 +100,7 @@ These are the conventions this plan proposes. The requester may change any of th
 
 ## Outcomes & Retrospective
 
-The record `docs/decisions/CORE-02-coordinate-time-identity.md` settles units, the clock, the five frames and identity, and lists eight hypotheses (H1 to H8) with testers and refutations. Candidate C1 was the first submission; the implementer session ran at the roadmap's `advanced` tier with no escalation and no requester intervention. No code changed. The walkthrough found one gap (who sets body states at `t = 0`, now BODY-01) and left the open questions listed at the end of the record.
+The record `docs/decisions/CORE-02-coordinate-time-identity.md` settles units, the clock, the five frames and identity, and lists eight hypotheses (H1 to H8) with testers and refutations. Candidate C1 failed check M4 only because this plan quoted the change-request marker literally in its recovery instructions, which the checker matches anywhere in the file; no change request was ever raised. The sentence was reworded and C2 submitted with the record unchanged. The implementer session ran at the roadmap's `advanced` tier with no escalation and no requester intervention. No code changed. The walkthrough found one gap (who sets body states at `t = 0`, now BODY-01) and left the open questions listed at the end of the record.
 
 
 ## Context and Orientation
@@ -209,7 +210,7 @@ There are no tests to run because nothing executable changes. Acceptance is the 
 
 ## Idempotence and Recovery
 
-All steps edit documents and can be repeated. If a requirement in the task spec proves wrong or impossible, add `CR-1 (proposed)` here with the section, evidence and proposed wording, commit, and stop. A disagreement with a convention proposed in this plan is not a change request: decide it, and record why in the Decision Log. If it needs CORE-01's contract to change, that is a matter for the requester; stop and report it.
+All steps edit documents and can be repeated. If a requirement in the task spec proves wrong or impossible, raise a numbered change request here, marked proposed in the form `docs/verification/README.md` section 2 gives, with the section, evidence and proposed wording, commit, and stop. A disagreement with a convention proposed in this plan is not a change request: decide it, and record why in the Decision Log. If it needs CORE-01's contract to change, that is a matter for the requester; stop and report it.
 
 
 ## Artifacts and Notes
