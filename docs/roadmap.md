@@ -515,7 +515,7 @@ Columns: **Type** and **Coarse** as above; **Depends on** lists every direct dep
 | CORE-01 | Headless restricted two-body propagator | impl | no | — | done | V2 | advanced / advanced / advanced | Task 001 accepted, including the independent acceptance suite. | [task](tasks/001-orbital-simulator.md), [ExecPlan](exec-plans/completed/001-orbital-simulator.md), [engine docs](orbit-engine.md), [decision](decisions/CORE-01-orbital-propagation-method.md) |
 | PLAT-01 | Revalidate the platform target (Minecraft 1.21.1 / NeoForge, toolchain, current releases of representative tech mods) | research | no | — | done | review | standard / standard / — | Decision record confirms or changes the target with evidence (its task spec tightens this). | [task](tasks/PLAT-01-platform-target.md), [ExecPlan](exec-plans/completed/PLAT-01-platform-target.md) |
 | PLAT-02 | Mod skeleton and build boundaries: Gradle multi-project with `core` and one NeoForge mod project; the build stops `core` from seeing game classes | impl | no | PLAT-01 | done | V0 | standard / standard / — | The mod starts in a development client and a dedicated server; one GameTest runs headlessly from Gradle; a build check fails if `core` imports game classes. | [task](tasks/PLAT-02-mod-skeleton.md), [ExecPlan](exec-plans/completed/PLAT-02-mod-skeleton.md) |
-| CORE-02 | Coordinate, time and identity conventions | design | no | — | not-started | review | advanced / advanced / — | Short decision record naming the frames (astronomical inertial, body-fixed, local-region, ship-local, native Minecraft), units, the authoritative astronomical clock and stable object identities, and marking which parts are hypotheses for REGION-01 and REGION-02 to test. Builds on CORE-01's approved contract; does not change it. |  |
+| CORE-02 | Coordinate, time and identity conventions | design | no | — | planning | review | advanced / advanced / — | Short decision record naming the frames (astronomical inertial, body-fixed, local-region, ship-local, native Minecraft), units, the authoritative astronomical clock and stable object identities, and marking which parts are hypotheses for REGION-01 and REGION-02 to test. Builds on CORE-01's approved contract; does not change it. |  |
 
 ### Phase 1: Basic playable space
 
@@ -711,8 +711,8 @@ The legacy suite branch is preserved as `archive/CORE-01-acceptance` (`bb27893`)
 Generated from the tables by the launcher; `check-invariants roadmap` (R8) checks it.
 
 <!-- ready:start -->
-- Ready to plan: CORE-02, VEH-01, PLAT-03.
-- Planning: SPACE-01.
+- Ready to plan: VEH-01, PLAT-03.
+- Planning: CORE-02, SPACE-01.
 - Planned (approved, awaiting execution): none.
 - In progress: none.
 - Blocked: none.
