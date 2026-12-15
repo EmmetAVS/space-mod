@@ -4,7 +4,7 @@ This ExecPlan is a living document. The sections `Progress`, `Surprises & Discov
 
 It implements roadmap node REND-04 (`docs/roadmap.md`). The binding requirements are in `docs/tasks/REND-04-initial-celestial-rendering.md`, cited here as R1 to R9. That file wins over this one. The implementer never edits it; a requirement that proves wrong or infeasible is recorded here as `CR-<n> (proposed)` with evidence, and dependent work stops.
 
-Contract revision: not yet set. The implementer records it here at start with `git log -1 --format=%H main -- docs/tasks/REND-04-initial-celestial-rendering.md docs/decisions/CORE-02-coordinate-time-identity.md`.
+Contract revision: `e9675d979b852d5a172f70c82f0e955492ee1119` (`git log -1 --format=%H main -- docs/tasks/REND-04-initial-celestial-rendering.md docs/decisions/CORE-02-coordinate-time-identity.md`).
 
 ## Purpose / Big Picture
 
@@ -14,7 +14,7 @@ Today the space dimension is plain black. After this work a player there sees th
 
 - [x] (2026-12-14) Planning: task spec and this ExecPlan drafted.
 - [x] (2026-12-14) Planning: revised for real data (requester); sources downloaded to scratch and checked.
-- [ ] Requester: approve.
+- [x] (2026-12-14) Requester: approve.
 - [ ] Milestone 1: scene calculations and unit tests.
 - [ ] Milestone 2: data files, body mesh and unit tests.
 - [ ] Milestone 3: client rendering (shader, buffers, sky hook).
