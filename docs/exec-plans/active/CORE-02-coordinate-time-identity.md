@@ -6,7 +6,7 @@ Roadmap node: CORE-02 in `docs/roadmap.md` (type `design`, level `review`). The 
 
 The implementer records the contract revision here, from `git log -1 --format=%H main -- docs/tasks/CORE-02-coordinate-time-identity.md`:
 
-Contract revision: (not yet recorded)
+Contract revision: f8d7fad48c2a8ffe38d036d3cb2ba4f51cb7c6f9
 
 
 ## Purpose / Big Picture
@@ -17,8 +17,8 @@ Several later pieces of the mod will pass positions, velocities, times and objec
 ## Progress
 
 - [x] (2026-12-14) Planning: read the upstream documents, checked Minecraft 1.21.1 tick, pause and size limits in its source, ran the CORE-01 command line on long durations, drafted the task spec and this plan.
-- [ ] Requester approves (`space-agent CORE-02 approve`).
-- [ ] Milestone 1: record the contract revision and re-check the facts this plan relies on.
+- [x] (2026-12-14) Requester approved (`space-agent CORE-02 approve`, commit f8d7fad).
+- [x] (2026-12-14) Milestone 1: contract revision recorded; the Surprises facts re-read in the 1.21.1 sources and the CORE-01 30/31-day boundary re-run on the accepted code. None contradicted.
 - [ ] Milestone 2: write the decision record and check its worked examples.
 - [ ] Milestone 3: update `docs/architecture.md`, walk through the consuming nodes, commit the candidate.
 
@@ -39,6 +39,15 @@ Several later pieces of the mod will pass positions, velocities, times and objec
 
 - Observation: `runsNormally()` is refreshed by `tickRateManager.tick()`, which runs after the server tick's pre-event.
   Evidence: the order of calls in `MinecraftServer.tickServer`. PLAT-03 must read the flag after that call (for example in the post-event), or the clock lags a freeze by one tick. The record should say so beside the clock rule.
+
+- Observation (Milestone 1): under `/tick freeze`, players and entities that carry players keep ticking.
+  Evidence: `TickRateManager.isEntityFrozen` returns false for a `Player` or an entity with player passengers. A seated craft therefore still ticks while the clock stands still, so its position must be computed from the clock and never integrated per tick.
+
+- Observation (Milestone 1): vanilla limits what native velocity and authority can express.
+  Evidence: the `ClientboundSetEntityMotionPacket` constructor clamps each component to 3.9 blocks per tick (78 m/s). `ServerGamePacketListenerImpl.handleMoveVehicle` accepts the vehicle position from the client whose player is its controlling passenger.
+
+- Observation (Milestone 1): a craft deployed with an arbitrary attitude does not line up with the native block grid under one fixed sky rotation.
+  Evidence: blocks are axis-aligned, so in an anchored region ship-local axes are native axes and the attitude can only be `M^T`. The record leaves this to DEPLOY-01 instead of choosing.
 
 The Minecraft classes were read from `neoforge-21.1.268-sources.jar`, which a mod build produces under `mod/build/moddev/artifacts/`. Line numbers are not given; search by method name.
 
