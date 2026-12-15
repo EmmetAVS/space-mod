@@ -2,6 +2,8 @@
 junit = "6.1.3"
 jmh = "1.37"
 jmhPlugin = "0.7.4"
+moddev = "2.0.150"
+neoforge = "21.1.268"
 
 [libraries]
 junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
@@ -10,3 +12,4 @@ junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher
 
 [plugins]
 jmh = { id = "me.champeau.jmh", version.ref = "jmhPlugin" }
+moddev = { id = "net.neoforged.moddev", version.ref = "moddev" }
