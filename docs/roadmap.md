@@ -28,6 +28,8 @@ Each phase ends in a `DEMO` gate: something a player can see working in Minecraf
 | 6 Planetary missions (coarse) | DEMO-6 | Launch, transfer, land on the Moon, deploy and return. |
 | 7 Expansion (coarse) | GATE-5 to GATE-8 | Docking, satellites, stations, survival systems, industry, integrations, more planets, interstellar. Long-term ambition, not a release commitment. |
 
+Spacecraft visual polish (REND-07 to REND-09) is scheduled alongside the features it decorates but deliberately sits outside the demonstrations: no `DEMO` gate, and no dependency of one, waits for it.
+
 Prototype nodes (`research`) answer one technical question each, with placeholder geometry, predetermined trajectories, creative mode and debug commands where those suffice. Their findings feed the `impl` nodes that follow.
 
 ## How to read and use this roadmap
@@ -180,6 +182,7 @@ flowchart TD
         FLY_01["FLY-01 Craft in orbit"]
         CTRL_01["CTRL-01 Basic flight controls"]
         UI_02["UI-02 Minimal navigation instruments"]
+        REND_07["REND-07 Exhaust & thruster effects"]
         DEMO_2(["DEMO-2 Orbital gameplay"])
     end
 
@@ -205,6 +208,7 @@ flowchart TD
         CRAFT_04["CRAFT-04 Control blocks"]
         DEPLOY_01[/"DEPLOY-01 Anchored station prototype"/]
         DEPLOY_02["DEPLOY-02 Orbital deployment"]
+        REND_08["REND-08 Spacecraft visual polish"]
         DEMO_4(["DEMO-4 Custom craft & deployment"])
     end
 
@@ -226,6 +230,7 @@ flowchart TD
         WORLD_04["WORLD-04 Ascent to space"]
         WORLD_05["WORLD-05 Descent & landing"]
         CORE_05["CORE-05 Earth–Moon propagation"]
+        REND_09["REND-09 Atmospheric entry effects"]
         DEMO_6(["DEMO-6 First lunar mission"])
     end
 
@@ -305,6 +310,7 @@ flowchart TD
     FLY_01 --> CTRL_01
     CORE_06 --> CTRL_01
     FLY_01 --> UI_02
+    CTRL_01 --> REND_07
     CTRL_01 --> DEMO_2
     UI_02 --> DEMO_2
     VEH_01 --> REGION_01
@@ -346,6 +352,11 @@ flowchart TD
     ASSY_02 --> DEPLOY_02
     REGION_04 --> DEPLOY_02
     CORE_07 --> DEPLOY_02
+    ASSY_02 --> REND_08
+    CRAFT_03 --> REND_08
+    CRAFT_04 --> REND_08
+    DEPLOY_02 --> REND_08
+    REND_07 --> REND_08
     CRAFT_02 --> DEMO_4
     CRAFT_03 --> DEMO_4
     CRAFT_04 --> DEMO_4
@@ -383,6 +394,10 @@ flowchart TD
     RMAP_5 --> CORE_05
     CORE_07 --> CORE_05
     BODY_01 --> CORE_05
+    RMAP_5 --> REND_09
+    WORLD_04 --> REND_09
+    WORLD_05 --> REND_09
+    REND_07 --> REND_09
     WORLD_05 --> DEMO_6
     CORE_05 --> DEMO_6
     DEMO_4 --> DEMO_6
@@ -499,7 +514,7 @@ flowchart TD
     STAR_02 --> STAR_03
     STAR_03 --> GATE_8
 
-    class WORLD_01,CORE_09,CRAFT_05,WORLD_02,WORLD_04,WORLD_05,CORE_05,ORB_01,ORB_03,ORB_04,SAT_01,SYS_01,SYS_02,SYS_03,SYS_04,CRAFT_07,IND_01,IND_02,IND_03,IND_04,PLAT_04,INT_01,INT_02,INT_03,INT_04,INT_05,INT_06,API_01,PLAT_05,DATA_01,SOL_01,SOL_02,SOL_03,SOL_04,SOL_05,SOL_06,STAR_01,STAR_02,STAR_03 coarse
+    class WORLD_01,CORE_09,CRAFT_05,WORLD_02,WORLD_04,WORLD_05,CORE_05,REND_09,ORB_01,ORB_03,ORB_04,SAT_01,SYS_01,SYS_02,SYS_03,SYS_04,CRAFT_07,IND_01,IND_02,IND_03,IND_04,PLAT_04,INT_01,INT_02,INT_03,INT_04,INT_05,INT_06,API_01,PLAT_05,DATA_01,SOL_01,SOL_02,SOL_03,SOL_04,SOL_05,SOL_06,STAR_01,STAR_02,STAR_03 coarse
     class CORE_01,PLAT_01,PLAT_02,CORE_02,SPACE_01,VEH_01,VEH_02,REND_04,DEMO_1,BODY_01 done
     class PLAT_03 inprogress
 ```
@@ -538,6 +553,7 @@ Columns: **Type** and **Coarse** as above; **Depends on** lists every direct dep
 | FLY-01 | Craft in orbit: persistent craft identity with an astronomical state propagated by the core while coasting; the craft's flight region moves with it; the sky is drawn from the craft's astronomical position | impl | no | PLAT-03, CORE-03, BODY-01, VEH-02, REND-04 | not-started | V0 | advanced / standard / — | A debug command places a craft in a given orbit; occupants see Earth move consistently with the orbit; targeted tests check the state handed between core and game. |  |
 | CTRL-01 | Basic flight controls: throttle, engine on/off and simplified attitude control (commanded rotation, no rigid-body dynamics) from the pilot seat, with fixed placeholder mass, thrust and fuel | impl | no | FLY-01, CORE-06 | not-started | V0 | standard / standard / — | Burns from the pilot seat change the orbit through CORE-06; fuel runs out; passengers stay seated and see the same motion. |  |
 | UI-02 | Minimal navigation instruments: altitude, speed, apoapsis, periapsis, period, fuel and astronomical position, kept separate from Minecraft coordinates | impl | no | FLY-01 | not-started | V0 | small / standard / — | The HUD values agree with the core's orbit for the piloted craft (game test plus review). |  |
+| REND-07 | Engine exhaust and directional thruster effects for the placeholder craft, client-side and driven by the synchronized propulsion and attitude state; reads that state and changes nothing in physics, persistence or collision. Not required by DEMO-2 or DEMO-3 | impl | no | CTRL-01 | not-started | V0 | small / standard / — | Main-engine exhaust appears only while the engine is actually producing thrust (none when off or out of fuel) and follows the craft's attitude; thruster effects match the direction of commanded rotation; a passenger and an outside observer see the same; a dedicated server loads no client rendering classes. Development tests for the state-to-effect mapping plus requester review in game. |  |
 | DEMO-2 | Demonstration: orbital gameplay | gate | no | CTRL-01, UI-02 | not-started | — | — | A pilot with a passenger raises and lowers a placeholder craft's orbit with burns; the instruments, the view of Earth and the core agree; running out of fuel strands the craft on its current orbit. |  |
 
 ### Phase 3: Independent spacecraft encounters
@@ -567,6 +583,7 @@ Columns: **Type** and **Coarse** as above; **Depends on** lists every direct dep
 | CRAFT-04 | Control blocks: pilot seat and controls for player-built craft | impl | no | ASSY-02, CTRL-01 | not-started | V0 | small / standard / — | A player-built craft is flown with CTRL-01's controls from its own seat. |  |
 | DEPLOY-01 | Prototype: deploy an assembled craft into an anchored, persistent region of the space dimension; players leave their seats and build; machinery runs; then reassemble | research | no | ASSY-01, REGION-01 | not-started | review | advanced / advanced / — | Report covering a vanilla furnace and hopper and one standard-interface machine, inventories across deploy and reassembly, and an approaching craft joining the station's region. |  |
 | DEPLOY-02 | Orbital deployment and reassembly: safe-orbit check (bound orbit clear of atmosphere and surface with margin, coasting, attitude, clearance); deploy into an anchored region, weightless by default; reassemble to manoeuvre; a structure that leaves a safe orbit suspends its machinery and is resolved | impl | no | DEPLOY-01, ASSY-02, REGION-04, CORE-07 | not-started | V1 | advanced / advanced / advanced | Deployment is refused on unsafe orbits; deployed structures keep their blocks and machinery across restarts; leaving a safe orbit is detected and resolved by reassembly or destruction. |  |
+| REND-08 | Spacecraft visual polish, so that player-built craft read as cohesive vehicles (vision, "Spacecraft look like vehicles"; architecture §7): the mod's own hull and structural blocks with connected textures; connected glass for large, unobstructed cockpit and observation windows; custom models and textures for engines, tanks, structural components, heat shields (appearance only; thermal behaviour stays in SYS-03) and control blocks; interior lighting and optional exterior navigation lights; REND-07's effects emitted from the craft's actual engines. Original assets. Not required by DEMO-4 | impl | no | ASSY-02, CRAFT-03, CRAFT-04, DEPLOY-02, REND-07 | not-started | V0 | advanced / standard / — | One player-built craft looks the same as built, in flight and deployed; connections follow adjacency in ship-local geometry, unaffected by the craft's pose or by world blocks next to it; exhaust comes from its own engines; vanilla and third-party blocks keep their normal appearance where practical; the flight mesh stays cached (no per-block entities, no rebuild for motion alone), with build and frame cost measured on a large craft. Development tests for adjacency and cache invalidation plus requester visual review. |  |
 | DEMO-4 | Demonstration: custom spacecraft and orbital deployment | gate | no | CRAFT-02, CRAFT-03, CRAFT-04, DEPLOY-02 | not-started | — | — | A player builds a craft from blocks; its mass and engines determine its burns; it deploys in a safe orbit where players walk, build and run machinery; it reassembles and flies on with inventories intact. |  |
 
 ### Phase 5: Navigation and time warp
@@ -584,7 +601,7 @@ Columns: **Type** and **Coarse** as above; **Depends on** lists every direct dep
 
 | ID | Node | Type | Coarse | Depends on | Status | Level | Tiers (plan / exec / verify) | Done when | Artifacts |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| RMAP-5 | Detail the planetary-missions phase | roadmap | no | DEMO-2, REGION-03 | not-started | — | — | Coarse WORLD, CRAFT-05, CORE-05 and CORE-09 nodes replaced or confirmed with detailed dependencies, levels and tiers; changelog updated. |  |
+| RMAP-5 | Detail the planetary-missions phase | roadmap | no | DEMO-2, REGION-03 | not-started | — | — | Coarse WORLD, CRAFT-05, CORE-05, CORE-09 and REND-09 nodes replaced or confirmed with detailed dependencies, levels and tiers; changelog updated. |  |
 | WORLD-01 | Surface and space transition model: physical atmospheric threshold (not the build limit), ballistic return, abstracted geography, player-chosen landing region | design | yes | RMAP-5 | not-started | — | provisional | To be defined by RMAP-5. |  |
 | CORE-09 | Simplified atmosphere and drag for ascent and descent | impl | yes | RMAP-5, CORE-06 | not-started | — | provisional | To be defined by RMAP-5. |  |
 | CRAFT-05 | Surface vehicle flight over ordinary terrain, observable by nearby players | impl | yes | RMAP-5, ASSY-02 | not-started | — | provisional | To be defined by RMAP-5. |  |
@@ -592,6 +609,7 @@ Columns: **Type** and **Coarse** as above; **Depends on** lists every direct dep
 | WORLD-04 | Ascent: surface flight to astronomical space | impl | yes | RMAP-5, WORLD-01, CRAFT-05, CORE-09, REGION-04 | not-started | — | provisional | To be defined by RMAP-5. |  |
 | WORLD-05 | Descent and landing: valid descent trajectory, landing-region choice, real landing, possible failure | impl | yes | RMAP-5, WORLD-04, WORLD-02 | not-started | — | provisional | To be defined by RMAP-5. |  |
 | CORE-05 | Earth–Moon propagation (patched conics or equivalent) | impl | yes | RMAP-5, CORE-07, BODY-01 | not-started | — | provisional | To be defined by RMAP-5. |  |
+| REND-09 | Atmospheric entry and reentry visual effects, client-side, driven by the simulated flight state; heating and damage stay in SYS-03. Not required by DEMO-6 | impl | yes | RMAP-5, WORLD-04, WORLD-05, REND-07 | not-started | V0 | provisional (standard / standard / —) | To be defined by RMAP-5. |  |
 | DEMO-6 | Demonstration: first lunar mission | gate | no | WORLD-05, CORE-05, DEMO-4, DEMO-5 | not-started | — | — | Launch from Earth, transfer, land on the Moon, deploy, and return, with failure possible at each step. |  |
 
 ### Phase 7: Orbital infrastructure and survival systems (coarse)
@@ -717,3 +735,4 @@ Generated from the tables by the launcher; `check-invariants roadmap` (R8) check
 - 2026-12-14: Acceptance step revised: a fresh review session (`space-agent roadmap --review <ID>`) records the semantic checks in `consistency.md`, checked by M6; the requester accepts with `space-agent <ID> accept`, which merges and records `done`. No nodes changed.
 - 2026-12-14: Revised around playable vertical slices (phases 0–7, DEMO-1 to DEMO-6) after the product direction changed ([DR-001](decisions/DR-001-revised-product-direction.md)). Retained with revised scope or dependencies: CORE-01, CORE-02 (now only conventions, no dependency), CORE-04 (prediction and events), CORE-05, CORE-06 (no drag), CORE-07, CORE-08, CORE-09, PLAT-01, PLAT-02 (skeleton plus a headless GameTest), PLAT-03 (clock), UI-02, UI-03, CRAFT-02 to CRAFT-05, CRAFT-07, TIME-02 (coasting warp and consent), WORLD-01, WORLD-02, WORLD-04, WORLD-05, ORB-01, ORB-03, ORB-04, SYS-01 to SYS-04, IND, INT, API, SOL, STAR, RMAP-1 to RMAP-4, GATE-5 to GATE-8. Deferred to coarse phase 7: PLAT-04 (optional-mod matrix), PLAT-05 (second-version port), DATA-01. New: SPACE-01, VEH-01, VEH-02, REND-04 to REND-06, BODY-01, FLY-01, CTRL-01, REGION-01 to REGION-04, PERSIST-01, IMPACT-01, ASSY-01, ASSY-02, DEPLOY-01, DEPLOY-02, TIME-03, TIME-04, SAT-01, RMAP-5, DEMO-1 to DEMO-6. Superseded: see the table. Added the `planned` status and launcher-recorded transitions, the Level and Tiers columns, and the generated Ready and active list.
 - 2026-12-15: DEMO-1 done, on the requester's attestation from manual testing during VEH-02 acceptance and earlier REND-04 testing; evidence and known limitations recorded in its Artifacts cell. No scope or dependency changes.
+- 2026-12-15: Scheduled spacecraft aesthetics. New: REND-07 (exhaust and thruster effects, after CTRL-01), REND-08 (spacecraft visual polish, phase 4) and REND-09 (atmospheric entry effects, phase 6, coarse; added to RMAP-5's scope). Separate nodes, not extra criteria on CTRL-01, the CRAFT nodes or WORLD-05, because those are on the path to DEMO-2, DEMO-4 or DEMO-6 and the demonstrations must not wait for cosmetics. No existing dependency, level or tier changed.

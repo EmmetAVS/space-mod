@@ -116,6 +116,16 @@ Three separate responsibilities:
 
   Nothing passes through craft or planets during warp. Each event is resolved by exactly one path. There is no structural deformation, fragmentation or contact simulation.
 
+### Spacecraft appearance
+
+Constraints for visual polish (REND-07 to REND-09). Techniques are decided by those nodes; nothing here is needed by earlier ones.
+
+- **No vehicle models.** Appearance is derived from the player-built blocks, their states and their arrangement.
+- **One appearance across configurations.** A craft looks the same as ordinary blocks, as an assembled flight representation and as a deployed structure. Connected textures and glass use adjacency in spacecraft-local geometry while assembled, so the craft's pose and nearby world blocks do not change them.
+- **Cached meshes.** Geometry-dependent appearance is computed when the craft's mesh is built and invalidated by block changes. Motion alone rebuilds nothing, and polish adds no per-block entities. Time-varying effects (exhaust, blinking lights, entry glow) are drawn separately from the static mesh.
+- **Other blocks stay themselves.** Connected textures and custom models apply to the mod's own blocks; vanilla and third-party blocks keep their normal appearance where practical.
+- **One-way dependency.** Rendering reads synchronized state (geometry, throttle, attitude, flight conditions) and is client-side. Physics, persistence and collision never read meshes, models or effects, and a dedicated server needs none of them. Visual bounds are not collision bounds.
+
 ## 8. Trajectory prediction, events and time warp
 
 - **One prediction and event mechanism** (CORE-04 design, CORE-07 implementation) serves navigation displays, manoeuvre planning, autopilot, warp, collision detection, rendezvous and region preparation, using the same physics as actual flight. Events (apsides, closest approaches, encounters, atmosphere and surface entry, impacts, manoeuvre start and end) are detected over intervals and never skipped by large steps.
