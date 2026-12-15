@@ -17,12 +17,14 @@ Today the repository holds only a plain Java library, `core`, for orbital mechan
 - [x] (2026-12-14) Milestone 1: `mod` project builds and a dedicated server loads the mod.
 - [x] (2026-12-14) Milestone 2: core boundary check, with both violations demonstrated.
 - [x] (2026-12-14) Milestone 3: GameTest runs headlessly, with a failing test and a zero-test run demonstrated.
-- [ ] Milestone 4: full run, evidence, candidate commit.
+- [x] (2026-12-14) Milestone 4: full run, evidence, candidate C1.
 - [ ] Requester: client check (R4).
 
 ## Surprises & Discoveries
 
 With no GameTest registered, the GameTest server logs `java.lang.IllegalArgumentException: No test functions were given!` under `Failed to start the minecraft server`, then exits 0, and Gradle reports `BUILD SUCCESSFUL`.
+
+Typed `stop` did not reach `runServer` as first written: the server was still running 75 seconds after the input was sent. With `standardInput` set, the same input ended it with `BUILD SUCCESSFUL`.
 
 Facts inherited from PLAT-01's throw-away server test on this machine (`docs/decisions/PLAT-01-evidence.md` section 4) are in Context and Orientation.
 
@@ -48,6 +50,10 @@ Facts inherited from PLAT-01's throw-away server test on this machine (`docs/dec
   Rationale: with no tests, NeoForge 21.1.268 exits 0 (see Surprises), which R6 forbids. The separate directory keeps other runs from writing the log that is checked.
   Date/Author: 2026-12-14, implementation agent.
 
+- Decision: `runServer` sets `standardInput = System.in`.
+  Rationale: without it a typed `stop` never reaches the server, so a developer could only kill it, which does not give the exit code 0 that R5 requires. The `-PsmokeStop` switch stays for unattended runs.
+  Date/Author: 2026-12-14, implementation agent.
+
 - Decision: the server smoke run stops itself when the Java system property `spacemod.smoke.autostop` is `true`, set only by passing `-PsmokeStop` to Gradle.
   Rationale: Gradle does not forward typed input to the server by default, so an agent cannot type `stop`. PLAT-01 used the same method.
   Date/Author: 2026-12-14, planning agent.
@@ -62,7 +68,7 @@ Facts inherited from PLAT-01's throw-away server test on this machine (`docs/dec
 
 ## Outcomes & Retrospective
 
-To be written at completion. Record the model tier used, the number of candidates and the number of requester interventions.
+Candidate C1 (2026-12-14) meets R1 to R3 and R5 to R8 as far as the implementer can show; R4 waits for the requester's client check. Model tier: standard. Candidates: 1. Requester interventions during implementation: none. Lessons: a successful exit code did not mean that tests ran, and a documented way of stopping the server had never been tried.
 
 ## Context and Orientation
 
@@ -318,3 +324,5 @@ No `eula.txt` was needed for a development run.
 At the end these exist: the Gradle project `:mod` with tasks `runClient`, `runServer` and `runGameTestServer`; the task `:core:checkCoreBoundary`, part of `:core:check`; the class `spacemod.SpaceMod` with `public static final String MOD_ID = "spacemod"`; and the GameTest class `spacemod.gametest.SmokeGameTests`. The only new build dependency is the ModDevGradle plugin, which brings NeoForge and Minecraft into `mod` alone.
 
 A later rename of the mod ID touches `mod_id` in `gradle.properties`, `SpaceMod.MOD_ID`, the folder `mod/src/main/resources/data/spacemod/`, and the `spacemod` package and property names.
+
+Revision note (2026-12-14, implementation agent): recorded progress, the contract revision, three implementation decisions and two discoveries (GameTest exit code with no tests, typed input not forwarded). Where Plan of Work differs from the files, the Decision Log and the files are current: the boundary script covers more than it describes, the GameTest server has its own run directory and a log check, and `runServer` forwards typed input.
