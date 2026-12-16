@@ -49,6 +49,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import backends  # noqa: E402
+import opencode_auth  # noqa: E402
 from harness_lib import (LEVELS, MAIN, ROADMAP_PATH, TIERS, HarnessError, Node, contract_documents,  # noqa: E402
                          field_value, get_node, git, git_ok, load_roadmap, ls_dir, main_checkout, node_branches,
                          resolve, set_row, show, unmet_deps, worktree_paths, worktrees)
@@ -904,6 +905,9 @@ def main(argv: list[str]) -> int:
                 for problem in [*backends.check_static(choice), backends.stamp_problem()]:
                     if problem:
                         print(f"  a real launch would be refused: {problem}")
+                if opencode_auth.required(choice):
+                    print(f"  would lend this session the access token of your OpenCode login for "
+                          f"'{opencode_auth.provider_of(choice)}' (not read in a dry run)")
                 print(f"  would write {launch.profile_path}:\n" + launch.profile)
                 print("  OpenCode configuration:\n" + json.dumps(launch.config, indent=2))
                 # Names only for inherited variables: values may be private.
@@ -935,6 +939,10 @@ def main(argv: list[str]) -> int:
             settings_path.write_text(json.dumps(settings, indent=2) + "\n")
         if plan.role == "implementer":
             advisory(repo, plan)
+        if launch and opencode_auth.required(choice):
+            sys.stdout.flush()
+            sys.stderr.flush()
+            opencode_auth.start(launch)  # before the transition is recorded, so a failure records nothing
         if plan.transition:
             transition_sha = record_status(repo, plan.node, plan.transition[1],
                                            f"Recorded by space-agent when starting the {plan.role} session.")
