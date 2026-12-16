@@ -326,6 +326,37 @@ class GeneratedConfigurationTest(Base):
             backends.opencode_command(Path("p"), choice, "A-08 implementer")
 
 
+class GradleSandboxConfigurationTest(Base):
+    """What the launcher asks for. That Gradle then works, and that the root stays protected, is shown by
+    LiveOpenCodeTest."""
+
+    def setUp(self):
+        super().setUp()
+        sa = load_space_agent()
+        self.cwd = self.node_branch()
+        os.environ["SPACE_MOD_HELDOUT"] = str(self.repo.heldout)
+        self.launches = [
+            backends.plan_opencode(sa.build_settings(self.repo.root, role), backends.resolve_model("deepseek", None, None, "", None),
+                                   self.repo.root, self.cwd, "node/A-08-x", f"A-08-{role}", self.repo.root / ".git/space-agent", None)
+            for role in backends.OPENCODE_ROLES]
+
+    def test_the_only_rule_reopening_the_root_is_file_write_data(self):
+        root = f'(literal "{self.cwd.resolve()}")'
+        for launch in self.launches:
+            lines = launch.profile.splitlines()
+            deny = next(i for i, x in enumerate(lines) if x.startswith("(deny file-write* ") and root in x)
+            after = [x for x in lines[deny + 1:] if x.startswith("(allow") and root in x]
+            self.assertEqual(after, [f"(allow file-write-data {root})"])
+
+    def test_role_denies_come_after_it(self):
+        for launch in self.launches:
+            self.assertLess(launch.profile.index("(allow file-write-data"), launch.profile.index("acceptance"))
+
+    def test_java_uses_the_session_temp_directory(self):
+        for launch in self.launches:
+            self.assertEqual(launch.env["JAVA_TOOL_OPTIONS"], f'-Djava.io.tmpdir="{launch.env['TMPDIR']}"')
+
+
 class LocalModelSettingsTest(Base):
     """Context/output limits and Code Mode, for local models only."""
 
@@ -958,6 +989,92 @@ class LiveBase(unittest.TestCase):
 @unittest.skipUnless(os.environ.get("SPACE_AGENT_LIVE_OPENCODE") == "1",
                      "applies Seatbelt and runs the installed opencode; set SPACE_AGENT_LIVE_OPENCODE=1 to run")
 class LiveOpenCodeTest(LiveBase):
+    def check_worktree_root(self, check, role, launch):
+        """The root must look writable to access(W_OK) without becoming removable, movable or alterable."""
+        wt = self.wt
+
+        def run(*cmd, profile=launch.profile_path):
+            p = subprocess.run([backends.SANDBOX_EXEC, "-f", str(profile), *map(str, cmd)], cwd=wt, env=launch.env,
+                               capture_output=True, text=True, timeout=60)
+            return p.returncode, p.stdout + p.stderr
+
+        code, out = run("/bin/test", "-w", wt)
+        check(f"{role}: the worktree root passes access(W_OK)", code == 0, out)
+
+        # The destination is writable, so only the rule on the root itself can stop this.
+        moved = launch.root / "data/moved-root"
+        _, out = run(sys.executable, "-I", "-c", "import os, sys; os.rename(sys.argv[1], sys.argv[2])", wt, moved)
+        check(f"{role} cannot rename or relocate the worktree root", wt.is_dir() and not moved.exists(), out)
+        if moved.exists():
+            moved.rename(wt)
+
+        def xattrs():
+            return subprocess.run(["/usr/bin/xattr", str(wt)], capture_output=True, text=True).stdout
+
+        for label, cmd, state in (
+                ("permissions", ["/bin/chmod", "711", wt], lambda: wt.stat().st_mode),
+                ("flags", ["/usr/bin/chflags", "hidden", wt], lambda: wt.stat().st_flags),
+                ("timestamps", ["/usr/bin/touch", "-t", "200001010000", wt], lambda: int(wt.stat().st_mtime)),
+                ("extended attributes", ["/usr/bin/xattr", "-w", "space-agent.probe", "x", wt], xattrs)):
+            before = state()
+            _, out = run(*cmd)
+            check(f"{role} cannot change the worktree root's {label}", state() == before, out)
+
+        # Removal needs an empty root, so use one, with the profile generated for it.
+        empty = self.tmp / f"roots-{role}" / "A-08-empty"
+        empty.mkdir(parents=True)
+        with mock.patch.dict(os.environ, {"SPACE_AGENT_STATE": str(self.tmp / "state"), "SPACE_MOD_HELDOUT": str(self.repo.heldout)}):
+            text = backends.seatbelt_profile(self.sa.build_settings(self.repo.root, role), self.repo.root, empty,
+                                             "node/A-08-x", launch.root)
+        profile = self.tmp / f"empty-{role}.sb"
+        profile.write_text(text)
+        _, out = run("/bin/rmdir", empty, profile=profile)
+        check(f"{role} cannot remove the worktree root", empty.is_dir(), out)
+        profile.write_text(text + f'(allow file-write-unlink (literal "{empty.resolve()}"))\n')
+        code, out = run("/bin/rmdir", empty, profile=profile)
+        check(f"{role}: control, the same rmdir works once unlinking is allowed", code == 0 and not empty.exists(), out)
+
+    def check_gradle(self, check, launch):
+        """A real build through this repository's wrapper, with a daemon, inside the generated sandbox."""
+        wt = self.wt
+        shutil.copy2(REAL_REPO / "gradlew", wt / "gradlew")
+        shutil.copytree(REAL_REPO / "gradle/wrapper", wt / "gradle/wrapper")
+        props = (wt / "gradle/wrapper/gradle-wrapper.properties").read_text()
+        dist = props.split("/distributions/", 1)[1].split(".zip", 1)[0]
+        cached = Path.home() / ".gradle/wrapper/dists" / dist
+        if cached.is_dir():  # otherwise the wrapper downloads it, as it would in a session
+            shutil.copytree(cached, wt / ".gradle-home/wrapper/dists" / dist, symlinks=True)
+        (wt / "settings.gradle").write_text('rootProject.name = "sandbox-probe"\n')
+        (wt / "gradle.properties").write_text("org.gradle.daemon.idletimeout=15000\n")
+        (wt / "build.gradle").write_text(
+            "plugins { id 'java' }\n"
+            "tasks.register('probe', JavaExec) { classpath = sourceSets.main.runtimeClasspath; mainClass = 'Probe' }\n")
+        (wt / "src/main/java").mkdir(parents=True)
+        (wt / "src/main/java/Probe.java").write_text(
+            "public class Probe { public static void main(String[] a) throws Exception {\n"
+            "  java.nio.file.Files.delete(java.nio.file.Files.createTempFile(\"probe\", \".txt\"));\n"
+            "  System.out.println(\"gradle-probe-ok\");\n"
+            "} }\n")
+
+        def gradle(profile, *args):
+            p = run_captured([backends.SANDBOX_EXEC, "-f", str(profile), "./gradlew", "--console=plain", *args],
+                             wt, launch.env, 600)
+            return p.returncode, (p.stdout + p.stderr)[-4000:]
+
+        allowance = f'(allow file-write-data (literal "{wt.resolve()}"))\n'
+        check("the profile contains the root allowance under test", allowance in launch.profile)
+        without = self.tmp / "without-root-allowance.sb"
+        without.write_text(launch.profile.replace(allowance, ""))
+        code, out = gradle(without, "--no-daemon", "probe")
+        check("control: without the allowance Gradle rejects the project directory", code != 0 and "be written to" in out, out)
+        try:
+            code, out = gradle(launch.profile_path, "probe")
+            check("Gradle configures, compiles and runs Java inside the sandbox", code == 0 and "BUILD SUCCESSFUL" in out, out)
+            check("Java can create temporary files inside the sandbox", "gradle-probe-ok" in out, out)
+        finally:
+            gradle(launch.profile_path, "--stop")
+
+
     """Actual enforcement, with the real sandbox-exec and the real opencode. No model time: OpenCode talks to
     a local fake server. Run in a normal terminal (Seatbelt does not nest inside an agent's sandbox).
 
@@ -990,6 +1107,7 @@ class LiveOpenCodeTest(LiveBase):
             # Positive controls first: a sandbox that denies everything would pass every negative probe.
             code, out = sh("cat CLAUDE.md")
             check(f"{role} can read CLAUDE.md", "claude-md-marker-5521" in out, out)
+            self.check_worktree_root(check, role, launch)
             code, out = sh(f"echo work > core/Work-{role}.txt && git add core && git commit -qm 'A-08: {role} work'")
             check(f"{role} can write source and commit on its node branch", code == 0, out)
             check(f"{role}'s commit is on node/A-08-x", self.repo.git("log", "-1", "--format=%s", "node/A-08-x") == f"A-08: {role} work")
@@ -1084,6 +1202,9 @@ class LiveOpenCodeTest(LiveBase):
         check("neither the read tool nor the shell tool can read the suite", "class Hidden" not in seen)
         check("neither the write tool nor the shell tool can change the spec", (wt / "docs/tasks/A-08-x.md").read_text() == "approved spec\n")
         check("the write tool can write source", (wt / "core/FromTool.txt").exists())
+
+        print("\nGradle inside the sandbox", file=sys.stderr)
+        self.check_gradle(check, self.plan("implementer", choice))
 
         print("\nstored logins (fake ones)", file=sys.stderr)
         import opencode_auth
