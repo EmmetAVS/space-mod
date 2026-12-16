@@ -3,6 +3,7 @@
 
 import math
 from pathlib import Path
+from random import Random
 import struct
 import sys
 import zipfile
@@ -67,7 +68,7 @@ def noise(x, y, z, frequency):
     return value
 
 
-def cloud_map():
+def cloud_coverage():
     width, height = 1024, 512
     longitudes = [math.tau * ((i + 0.5) / width - 0.5) for i in range(width)]
     pixels = bytearray()
@@ -76,15 +77,51 @@ def cloud_map():
         z = math.sin(lat)
         for lon in longitudes:
             x, y = math.cos(lat) * math.cos(lon), math.cos(lat) * math.sin(lon)
-            warp = noise(x, y, z, 4) - 0.5
-            band = math.cos(18 * z + 7 * warp)
-            stretched_z = z * 2.5 + warp * 0.30
-            coverage = (0.39 * noise(x, y, stretched_z, 7) + 0.27 * noise(x, y, stretched_z, 15)
-                        + 0.18 * noise(x, y, z, 35) + 0.10 * noise(x, y, z, 73)
-                        + 0.06 * noise(x, y, z, 151) + 0.08 * band)
-            opacity = min(1, max(0, (coverage - 0.43) / 0.30))
-            pixels.append(round(255 * opacity * opacity * (3 - 2 * opacity)))
+            latitude_warp = noise(x, y, z, 4) - 0.5
+            band = math.cos(18 * z + 7 * latitude_warp)
+            stretched_z = z * 2.5 + latitude_warp * 0.30
+            wind = 0.35 * math.sin(9 * z + 3 * latitude_warp) + 0.24 * (noise(z, x, y, 6) - 0.5)
+            warped_x = math.cos(wind) * x - math.sin(wind) * y
+            warped_y = math.sin(wind) * x + math.cos(wind) * y
+            coverage = (0.39 * noise(warped_x, warped_y, stretched_z, 7)
+                        + 0.27 * noise(warped_x, warped_y, stretched_z, 15)
+                        + 0.18 * noise(warped_x, warped_y, z, 35)
+                        + 0.10 * noise(warped_x, warped_y, z, 73)
+                        + 0.06 * noise(warped_x, warped_y, z, 151) + 0.08 * band)
+            pixels.append(round(255 * min(1, max(0, coverage))))
     return Image.frombytes("L", (width, height), bytes(pixels))
+
+
+def resize_wrapped(image, size):
+    # Bicubic sampling must see across the antimeridian just like the game sampler.
+    width, height = image.size
+    padded = Image.new("L", (width + 4, height))
+    padded.paste(image.crop((width - 2, 0, width, height)), (0, 0))
+    padded.paste(image, (2, 0))
+    padded.paste(image.crop((0, 0, 2, height)), (width + 2, 0))
+    return padded.resize(size, Image.Resampling.BICUBIC, box=(2, 0, width + 2, height))
+
+
+def cloud_map():
+    size = (4096, 2048)
+    broad = resize_wrapped(cloud_coverage(), size)
+    rng = Random(401021)
+    detail = Image.new("L", size, 128)
+    for columns, weight in ((96, 0.65), (192, 0.38), (384, 0.25), (768, 0.16)):
+        rows = columns // 2
+        grid = Image.frombytes("L", (columns, rows), rng.randbytes(columns * rows))
+        detail = Image.blend(detail, resize_wrapped(grid, size), weight)
+    # The fine longitude/latitude noise is suppressed at the poles, where only the
+    # spherical field is well defined. It supplies texture across transitions elsewhere.
+    polar_weight = Image.frombytes("L", (1, size[1]), bytes(
+        round(255 * math.sin(math.pi * (row + 0.5) / size[1]) ** 0.7) for row in range(size[1])
+    )).resize(size, Image.Resampling.NEAREST)
+    coverage = Image.blend(broad, Image.composite(detail, Image.new("L", size, 128), polar_weight), 0.29)
+    opacity_curve = []
+    for value in range(256):
+        opacity = min(1, max(0, (value / 255 - 0.43) / 0.32))
+        opacity_curve.append(round(255 * opacity * opacity * (3 - 2 * opacity)))
+    return coverage.point(opacity_curve)
 
 
 def solar_columns():

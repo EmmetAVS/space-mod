@@ -47,7 +47,9 @@ final class SkyTexture extends AbstractTexture {
         NativeImage[] levels = linearData ? dataMipmaps(image, levelCount)
                 : MipmapGenerator.generateMipLevels(new NativeImage[] {image}, levelCount);
         try {
-            TextureUtil.prepareImage(getId(), levelCount, image.getWidth(), image.getHeight());
+            NativeImage.InternalGlFormat storage = linearData && mipmapped
+                    ? NativeImage.InternalGlFormat.RED : NativeImage.InternalGlFormat.RGBA;
+            TextureUtil.prepareImage(storage, getId(), levelCount, image.getWidth(), image.getHeight());
             for (int level = 0; level < levels.length; level++) {
                 levels[level].upload(level, 0, 0, 0, 0, image.getWidth() >> level,
                         image.getHeight() >> level, true, true, levelCount > 0, false);

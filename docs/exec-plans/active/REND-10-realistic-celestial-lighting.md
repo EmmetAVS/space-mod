@@ -14,6 +14,7 @@ In the space dimension, look down from an orbiting craft and see Earth's bright 
 - [x] (2026-12-16) Implemented fixed exposure and solar visibility. Compiled and linked all four programs on the local GPU and sampled the actual Earth and resolve shader output in an offscreen OpenGL context.
 - [x] (2026-12-16) Passed the build, 39 GameTests, and the dedicated-server smoke and class-load checks. Confirmed byte-identical regeneration of the three new textures.
 - [x] (2026-12-16) Requester confirmed the clear Sun in the updated Minecraft client. The worktree screenshot at `mod/run/screenshots/2026-12-16_03.25.05.png` shows a compact solar disc, separate soft glare, stars and the foreground hand from the sunward 400 km viewer. Compared against the old client's same-view screenshots, which show the small disc without glare.
+- [x] (2026-12-16) Refined clouds and ocean reflection after requester screenshots. Verified before and after on the local GPU.
 - [ ] Verify the remaining Earth, eclipse and integration views and measure matched close and distant client frame times. Both revisions have rendered in Minecraft on the requester's machine, but no timing samples have been captured.
 - [ ] Submit the candidate evidence after the remaining client checks.
 
@@ -33,6 +34,7 @@ The fixed occultation scenes were checked geometrically during planning: at `x =
 - Decision: Use analytic intersections (solve where a viewing ray meets spherical layers) for Earth. Keep the existing Moon and Sun meshes and draw order. Rationale: The Earth surface, cloud height and atmosphere along a ray then share exact distances and can be clipped against the solid ground, including from below the cloud layer. Avoid duplicating the existing geometry for the other bodies. Date/Author: 2026-12-16, REND-10 planner.
 - Decision: Use single scattering, original synthetic clouds with no separate simulation, a geographic water mask, and fixed sky exposure. Rationale: These produce the requested directional effects without a weather model, photometric calibration for the star catalog, mutable exposure state, or a dependency on a gameplay mod. Date/Author: 2026-12-16, REND-10 planner.
 - Decision: Composite Earth into a second sky-only color target, reading stars and farther bodies from the first. Rationale: This preserves RGB atmospheric extinction and opaque Earth occlusion while integrating the atmosphere only once and avoiding a read from the current draw attachment. Nearer bodies draw into the result. Date/Author: 2026-12-16, REND-10 implementer.
+- Decision: Use a 4096 × 2048 cloud map with seam-wrapped fine detail and use a water reflection based on the distribution of small wave slopes. Rationale: The earlier cloud field showed square gaps at low orbit, and the strong surface reflection read as a separate solar halo at twice Earth's radius. The new detail costs no additional texture fetches, and water and cloud maps only need one color channel. Date/Author: 2026-12-16, REND-10 implementer.
 
 ## Outcomes & Retrospective
 
@@ -125,6 +127,8 @@ Development validation on macOS 26.6.2 with Temurin 21.0.13.1:
 
 The offscreen grazing ray's linear RGB was approximately `(0.00279, 0.00633, 0.01455)` in the lit case and `(0.00220, 0.00489, 0.01073)` at twilight (the red-to-blue ratio increased). Compiling a temporary 100-sample version of the air integration changed the three components by less than 1% at both sampled pixels. This is a spot check of the integration, without any frame-time inference. Rerunning the generator against the cached Natural Earth download matched the bundled PNG hashes.
 
+The requester reported blocky low-orbit clouds in `03.25.26.png` and a conspicuous ocean highlight in `03.27.11.png`. In matched 800 × 600 offscreen low-orbit views the updated texture breaks up the large square cloud edges. At twice Earth's radius with a synthetic uniform water mask, the peak linear red component due to the reflection decreased from 1.262 to 0.529, measured against a dry mask under the same light. The actual solar glare in `03.27.14.png` is separate and uses the same resolve shader as before. Compare both revised Earth views in Minecraft before acceptance.
+
 ## Interfaces and Dependencies
 
 Preserve `SkyRenderer.render(SkyScene, Matrix4f, Matrix4f)`, the `SkyScene` and `BodyView` contracts, and `/spacemodsky` behavior. Keep the framebuffer and shader registrations in `spacemod.client`. Share Minecraft-free Java draw calculations with development tests under `spacemod.sky`; for example, add `SolarVisibility.visibleFraction(BodyView sun, List<BodyView> views)` for the CPU result sent to the glare shader. In the Earth pass, the shader interface carries `CentreDir`, `RadiusRatio`, `Orient`, `SunDir`, the physical radius, the inverse directional projection and the Earth color/water/cloud and optical-depth textures. Keep names and types consistent across GLSL, shader JSON and Java bindings. The Moon and Sun still use `SphereMesh`; stars still use `StarField` and the existing catalog. Use existing NeoForge/Minecraft shader APIs, the bundled graphics bindings and Java/JOML math. Add no game or simulation dependencies.
@@ -134,3 +138,5 @@ Revision note (2026-12-16): Recorded the two-target implementation and offscreen
 Revision note (2026-12-16): Added the exact contract, baseline, implementation checkpoint and validation results so an in-game session can resume without rerunning the headless work.
 
 Revision note (2026-12-16): Recorded the requester's clear-Sun check on the updated client and the comparison with pre-change screenshots.
+
+Revision note (2026-12-16): Recorded the cloud and ocean-reflection refinements and matched offscreen comparison.

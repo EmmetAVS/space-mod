@@ -75,6 +75,25 @@ MapSample mapSample(Ray ray, float t, vec3 normal, float radius) {
                      mapGradient(dx, east, north, equatorial), mapGradient(dy, east, north, equatorial));
 }
 
+float oceanReflection(vec3 normal, vec3 toViewer, float diffuse) {
+    float facing = clamp(dot(normal, toViewer), 0.0, 1.0);
+    vec3 halfSum = SunDir + toViewer;
+    vec3 halfDirection = halfSum / max(1e-5, length(halfSum));
+    float normalHalf = clamp(dot(normal, halfDirection), 0.0, 1.0);
+    float cosSquared = normalHalf * normalHalf;
+    // Beckmann slopes describe the spread of small waves about the smooth-water reflection.
+    // The distribution below absorbs pi, since the diffuse map is scaled the same way.
+    const float roughnessSquared = 0.155 * 0.155;
+    float slopeSquared = (1.0 - cosSquared) / max(cosSquared, 1e-5);
+    float distribution = exp(-slopeSquared / roughnessSquared)
+            / max(roughnessSquared * cosSquared * cosSquared, 1e-6);
+    float halfSun = clamp(dot(SunDir, halfDirection), 0.0, 1.0);
+    float fresnel = 0.02 + 0.98 * pow(1.0 - halfSun, 5.0);
+    // Masking by surrounding waves bounds the grazing-angle reflection.
+    float visibility = 0.25 / ((0.85 * facing + 0.15) * (0.85 * diffuse + 0.15));
+    return distribution * fresnel * visibility;
+}
+
 vec3 surface(Ray ray, float t) {
     vec3 normal = normalize(ray.closest + t * ray.direction);
     float diffuse = dot(normal, SunDir);
@@ -84,11 +103,7 @@ vec3 surface(Ray ray, float t) {
     MapSample map = mapSample(ray, t, normal, 1.0);
     vec3 albedo = skyLinear(textureGrad(SurfaceMap, map.uv, map.dx, map.dy).rgb);
     float water = textureGrad(WaterMap, map.uv, map.dx, map.dy).r;
-    vec3 halfSum = SunDir - ray.direction;
-    float reflection = max(0.0, dot(normal, halfSum) / max(1e-5, length(halfSum)));
-    float facing = clamp(-dot(normal, ray.direction), 0.0, 1.0);
-    float fresnel = 0.02 + 0.98 * pow(1.0 - facing, 5.0);
-    float glint = water * (2.0 + 18.0 * fresnel) * pow(reflection, 100.0);
+    float glint = water > 0.0 ? water * oceanReflection(normal, -ray.direction, diffuse) : 0.0;
     return (albedo + glint) * diffuse * solarLight(normal);
 }
 

@@ -34,8 +34,9 @@ The sky of the space dimension is drawn from the following data. It is derived b
   (https://www.naturalearthdata.com/about/terms-of-use/). Ocean polygons rasterized to the same
   longitude and latitude grid as the Earth map; inland waters are not included.
 - Clouds: original synthetic pattern by Space Mod contributors, distributed under CC0 1.0
-  (https://creativecommons.org/publicdomain/zero/1.0/). Seeded (`401021`) multiscale spherical
-  noise is warped into bands and thresholded to make a grayscale opacity field.
+  (https://creativecommons.org/publicdomain/zero/1.0/). Seeded (`401021`) spherical noise is
+  warped into bands, then combined with seam-wrapped fine detail to make a 4096 × 2048 grayscale
+  opacity field. The fine detail fades toward the poles.
 - Air: original Space Mod numerical lookup, distributed under CC0 1.0. Stores integrated
   density columns for exponential molecular and aerosol layers, with no external input.
 - Reproduce all three with `tools/sky/prepare_earth_layers.py <download dir>` and

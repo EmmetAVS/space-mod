@@ -39,7 +39,7 @@ class CelestialLightingTest {
         SkyVector normal = X;
         SkyScene scene = new SkyScene(List.of(SkyScene.EARTH), X.times(RADIUS + 400_000), X.times(1e11));
         BodyView day = earth(scene);
-        assertTrue(glint(day, normal, X, 1) > 1);
+        assertEquals(0.208, glint(day, normal, X, 1), 0.002);
         assertTrue(glint(day, normal, new SkyVector(0.6, 0.8, 0), 1) < 0.01);
         assertEquals(0, glint(day, normal, X, 0));
         assertEquals(0, glint(day, normal.times(-1), X.times(-1), 1));
@@ -133,9 +133,18 @@ class CelestialLightingTest {
 
     // CPU reference for the shader lobe, evaluated only against the production scene inputs.
     private static double glint(BodyView view, SkyVector n, SkyVector toViewer, double water) {
+        double incoming = diffuse(view, n);
+        if (incoming == 0 || water == 0) {
+            return 0;
+        }
         SkyVector half = view.sunDirection().plus(toViewer).normalized();
-        double fresnel = 0.02 + 0.98 * Math.pow(1 - n.dot(toViewer), 5);
-        return water * (2 + 18 * fresnel) * diffuse(view, n) * Math.pow(Math.max(0, n.dot(half)), 100);
+        double slope = Math.tan(Math.acos(Math.clamp(n.dot(half), 0, 1)));
+        double variance = 0.155 * 0.155;
+        double distribution = Math.exp(-slope * slope / variance)
+                * Math.pow(1 + slope * slope, 2) / variance;
+        double fresnel = 0.02 + 0.98 * Math.pow(1 - half.dot(view.sunDirection()), 5);
+        double geometry = 4 * (0.85 * n.dot(toViewer) + 0.15) * (0.85 * incoming + 0.15);
+        return water * incoming * distribution * fresnel / geometry;
     }
 
     // Independent impact parameter and distance to the first positive crossing in Earth radii.
