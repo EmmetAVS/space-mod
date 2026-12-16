@@ -178,6 +178,7 @@ flowchart TD
         PLAT_03["PLAT-03 Core in the mod & astronomical clock"]
         CORE_03["CORE-03 Frames & time library"]
         BODY_01["BODY-01 Gameplay body catalog"]
+        BODY_02["BODY-02 Celestial body rotation"]
         CORE_06["CORE-06 Powered flight"]
         FLY_01["FLY-01 Craft in orbit"]
         CTRL_01["CTRL-01 Basic flight controls"]
@@ -307,6 +308,9 @@ flowchart TD
     BODY_01 --> FLY_01
     VEH_02 --> FLY_01
     REND_04 --> FLY_01
+    BODY_01 --> BODY_02
+    CORE_03 --> BODY_02
+    FLY_01 --> BODY_02
     FLY_01 --> CTRL_01
     CORE_06 --> CTRL_01
     FLY_01 --> UI_02
@@ -517,6 +521,7 @@ flowchart TD
     class WORLD_01,CORE_09,CRAFT_05,WORLD_02,WORLD_04,WORLD_05,CORE_05,REND_09,ORB_01,ORB_03,ORB_04,SAT_01,SYS_01,SYS_02,SYS_03,SYS_04,CRAFT_07,IND_01,IND_02,IND_03,IND_04,PLAT_04,INT_01,INT_02,INT_03,INT_04,INT_05,INT_06,API_01,PLAT_05,DATA_01,SOL_01,SOL_02,SOL_03,SOL_04,SOL_05,SOL_06,STAR_01,STAR_02,STAR_03 coarse
     class CORE_01,PLAT_01,PLAT_02,CORE_02,SPACE_01,VEH_01,VEH_02,REND_04,DEMO_1,PLAT_03,CORE_03,BODY_01 done
     class CORE_06 inprogress
+    class FLY_01 planning
 ```
 
 ## Nodes
@@ -549,8 +554,9 @@ Columns: **Type** and **Coarse** as above; **Depends on** lists every direct dep
 | PLAT-03 | Core in the mod: the mod embeds `core`; one authoritative astronomical clock advanced from the server tick and saved with the world | impl | no | PLAT-02, CORE-01 | done | V0 | small / standard / — | The clock advances with server ticks, is independent of the day/night cycle, and survives save and restart (game test). | [task](tasks/PLAT-03-astronomical-clock.md), [ExecPlan](exec-plans/completed/PLAT-03-astronomical-clock.md) |
 | CORE-03 | Frames and time library: position and velocity transforms between astronomical inertial, body-centred, moving local-region and ship-local frames; clock and epoch conversions | impl | no | CORE-02 | done | V1 | advanced / standard / advanced | Transforms verified against independent values, including moving and rotating frames and round trips at astronomical distances. | [task](tasks/CORE-03-frames-and-time.md), [ExecPlan](exec-plans/completed/CORE-03-frames-and-time.md) |
 | BODY-01 | Gameplay body catalog: Sun, Earth and Moon with documented constants (gravitational parameter, radius, atmosphere limit) and simple on-rails motion, with provenance | impl | no | CORE-01, CORE-02 | done | V0 | small / standard / — | Constants cite their sources; the Moon follows a Keplerian orbit about Earth and Earth about the Sun; tests check positions against the stated model. | [task](tasks/BODY-01-body-catalog.md), [ExecPlan](exec-plans/completed/BODY-01-body-catalog.md) |
+| BODY-02 | Celestial body rotation: data-driven spin axis, constant rate and initial orientation per body, evaluated in CORE-02 §4's body-fixed frames through CORE-03 as a pure function of the authoritative astronomical clock (no rotation state saved, synchronized or advanced per tick); Earth turns about its tilted axis and the Moon at its mean orbital rate; celestial rendering asks for a body's orientation at a given universe time and draws the surface maps in it, without knowing the rotational model (no rate or angle formula in the renderer). Orbital propagation and Minecraft terrain are unchanged. Not required by DEMO-2 | impl | no | BODY-01, CORE-03, FLY-01 | not-started | V0 | standard / standard / — | Catalog values cite their sources; tests check Earth's axis, direction and period, and that the Moon completes one turn per orbit with its near side towards Earth apart from the optical libration a constant rate implies (intended, not corrected); rendering tests pass with a supplied orientation that no constant-rate spin produces; orientation depends only on universe time (same after save and restart, on server and client, and whether an instant is reached in small steps or one large jump as under warp); game test plus requester review of the rendered Earth and Moon. |  |
 | CORE-06 | Powered flight: finite burns with thrust, mass flow and propellant limits; the same model serves actual flight and prediction | impl | no | CORE-01, CORE-02 | in-progress | V1 | advanced / advanced / advanced | Burns agree with the rocket equation and analytic cases within stated tolerances; flight and prediction give the same result for the same inputs. | [task](tasks/CORE-06-initial-powered-flight.md), [ExecPlan](exec-plans/active/CORE-06-initial-powered-flight.md) |
-| FLY-01 | Craft in orbit: persistent craft identity with an astronomical state propagated by the core while coasting; the craft's flight region moves with it; the sky is drawn from the craft's astronomical position | impl | no | PLAT-03, CORE-03, BODY-01, VEH-02, REND-04 | not-started | V0 | advanced / standard / — | A debug command places a craft in a given orbit; occupants see Earth move consistently with the orbit; targeted tests check the state handed between core and game. |  |
+| FLY-01 | Craft in orbit: persistent craft identity with an astronomical state propagated by the core while coasting; the craft's flight region moves with it; the sky is drawn from the craft's astronomical position | impl | no | PLAT-03, CORE-03, BODY-01, VEH-02, REND-04 | planned | V0 | advanced / standard / — | A debug command places a craft in a given orbit; occupants see Earth move consistently with the orbit; targeted tests check the state handed between core and game. | [task](tasks/FLY-01-craft-in-orbit.md), [ExecPlan](exec-plans/active/FLY-01-craft-in-orbit.md) |
 | CTRL-01 | Basic flight controls: throttle, engine on/off and simplified attitude control (commanded rotation, no rigid-body dynamics) from the pilot seat, with fixed placeholder mass, thrust and fuel | impl | no | FLY-01, CORE-06 | not-started | V0 | standard / standard / — | Burns from the pilot seat change the orbit through CORE-06; fuel runs out; passengers stay seated and see the same motion. |  |
 | UI-02 | Minimal navigation instruments: altitude, speed, apoapsis, periapsis, period, fuel and astronomical position, kept separate from Minecraft coordinates | impl | no | FLY-01 | not-started | V0 | small / standard / — | The HUD values agree with the core's orbit for the piloted craft (game test plus review). |  |
 | REND-07 | Engine exhaust and directional thruster effects for the placeholder craft, client-side and driven by the synchronized propulsion and attitude state; reads that state and changes nothing in physics, persistence or collision. Not required by DEMO-2 or DEMO-3 | impl | no | CTRL-01 | not-started | V0 | small / standard / — | Main-engine exhaust appears only while the engine is actually producing thrust (none when off or out of fuel) and follows the craft's attitude; thruster effects match the direction of commanded rotation; a passenger and an outside observer see the same; a dedicated server loads no client rendering classes. Development tests for the state-to-effect mapping plus requester review in game. |  |
@@ -713,9 +719,9 @@ These nodes were removed in the 2026-12-14 revision. They have no status and the
 Generated from the tables by the launcher; `check-invariants roadmap` (R8) checks it.
 
 <!-- ready:start -->
-- Ready to plan: FLY-01, REGION-01, REND-05, CORE-04, ASSY-01.
+- Ready to plan: REGION-01, REND-05, CORE-04, ASSY-01.
 - Planning: none.
-- Planned (approved, awaiting execution): none.
+- Planned (approved, awaiting execution): FLY-01.
 - In progress: CORE-06.
 - Blocked: none.
 - Gates ready to check: none.
@@ -736,3 +742,5 @@ Generated from the tables by the launcher; `check-invariants roadmap` (R8) check
 - 2026-12-14: Revised around playable vertical slices (phases 0–7, DEMO-1 to DEMO-6) after the product direction changed ([DR-001](decisions/DR-001-revised-product-direction.md)). Retained with revised scope or dependencies: CORE-01, CORE-02 (now only conventions, no dependency), CORE-04 (prediction and events), CORE-05, CORE-06 (no drag), CORE-07, CORE-08, CORE-09, PLAT-01, PLAT-02 (skeleton plus a headless GameTest), PLAT-03 (clock), UI-02, UI-03, CRAFT-02 to CRAFT-05, CRAFT-07, TIME-02 (coasting warp and consent), WORLD-01, WORLD-02, WORLD-04, WORLD-05, ORB-01, ORB-03, ORB-04, SYS-01 to SYS-04, IND, INT, API, SOL, STAR, RMAP-1 to RMAP-4, GATE-5 to GATE-8. Deferred to coarse phase 7: PLAT-04 (optional-mod matrix), PLAT-05 (second-version port), DATA-01. New: SPACE-01, VEH-01, VEH-02, REND-04 to REND-06, BODY-01, FLY-01, CTRL-01, REGION-01 to REGION-04, PERSIST-01, IMPACT-01, ASSY-01, ASSY-02, DEPLOY-01, DEPLOY-02, TIME-03, TIME-04, SAT-01, RMAP-5, DEMO-1 to DEMO-6. Superseded: see the table. Added the `planned` status and launcher-recorded transitions, the Level and Tiers columns, and the generated Ready and active list.
 - 2026-12-15: DEMO-1 done, on the requester's attestation from manual testing during VEH-02 acceptance and earlier REND-04 testing; evidence and known limitations recorded in its Artifacts cell. No scope or dependency changes.
 - 2026-12-15: Scheduled spacecraft aesthetics. New: REND-07 (exhaust and thruster effects, after CTRL-01), REND-08 (spacecraft visual polish, phase 4) and REND-09 (atmospheric entry effects, phase 6, coarse; added to RMAP-5's scope). Separate nodes, not extra criteria on CTRL-01, the CRAFT nodes or WORLD-05, because those are on the path to DEMO-2, DEMO-4 or DEMO-6 and the demonstrations must not wait for cosmetics. No existing dependency, level or tier changed.
+- 2026-12-15: New: BODY-02 (celestial body rotation, phase 2, after BODY-01, CORE-03 and FLY-01). A separate node so that FLY-01's scope does not change and DEMO-2 does not wait for it. V0: rotation is a stateless function of astronomical time over frames already verified at V1 by CORE-03. No existing node, dependency, level or tier changed.
+- 2026-12-15: BODY-02 tightened on the requester's decision, before planning: constant-rate rotation stays, including the Moon's optical libration, and celestial rendering consumes a body's orientation at a given universe time instead of the constant-rate formula. No dependency, level or tier changed.
