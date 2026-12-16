@@ -22,6 +22,7 @@ The craft itself never moves in Minecraft. That is the central idea and the thin
 
 
 - [x] (2026-12-15) Planning: read the upstream specs and code, probed the core for the propagation assumptions, checked the Minecraft APIs the plan relies on, drafted the task spec and this plan.
+- [x] (2026-12-15) Planning: revised the task spec and this plan for the requester's clarifications on the first draft (sky association, periapsis above the atmosphere boundary, body rotation left to its own node).
 - [ ] Requester approval (`space-agent FLY-01 approve`). Nothing below starts before it.
 - [ ] Record the contract revision at the top of this plan.
 - [ ] M1: `CoastingOrbit` and orbit validation, Minecraft-free, with unit tests.
@@ -42,7 +43,7 @@ These were found while planning, before any production code existed.
   Evidence: same program. For 400 random pairs (target time up to 400 days, an earlier moment at which the anchor was advanced to the grid and then reused), the state at the target time was equal as doubles to the state computed directly from the original anchor. 0 of 400 differed. This is why R2's bit-for-bit requirement costs nothing, provided the anchor only ever advances by whole hops.
 
 - Observation: the placement limits in the spec do not run into CORE-01's failure cases.
-  Evidence: same program. 40,000 random closed orbits about each of the Sun, Earth and Moon, with periapsis at least 1 km above the surface, apoapsis at most 10^12 m, random phase and a random span up to 30 days: 0 failures of 120,000. The failure path (R2, last bullet) still has to exist, but it should be unreachable through the commands.
+  Evidence: same program. 40,000 random closed orbits about each of the Sun, Earth and Moon, with periapsis at least 1 km above the surface (looser than the spec's limit for the Earth, so the sample covers it), apoapsis at most 10^12 m, random phase and a random span up to 30 days: 0 failures of 120,000. The failure path (R2, last bullet) still has to exist, but it should be unreachable through the commands.
 
 - Observation: `/tick sprint` works from a frozen game and leaves it frozen afterwards, which makes the requester's quarter-orbit check exact.
   Evidence: 1.21.1 source, `ServerTickRateManager.requestGameToSprint` stores `previousIsFrozen` and calls `setFrozen(false)`; `finishTickSprint` calls `setFrozen(this.previousIsFrozen)`. The first and last iterations can add or drop about one tick, which is 0.003 degrees of orbit.
@@ -73,19 +74,25 @@ These were found while planning, before any production code existed.
   Rationale: the sky must change every frame, and `core` is already on the client inside the mod jar. Sending a viewer position each tick would need interpolation of an astronomical vector and a second code path for the bodies. One clock packet per player is simpler than a synced `long` on every craft, and it keeps arriving for craft that are not ticking.
   Date/Author: 2026-12-15, planning agent.
 
-- Decision: a player who is not seated sees the sky of the nearest orbiting craft within 128 blocks, without correcting for their offset from it.
-  Rationale: CORE-02 left "where a viewer is when not aboard" to this node. Without this, getting up from a seat would snap the sky to the placeholder. At 400 km altitude, 128 m of offset moves the Earth's limb by about 0.02 degrees, which is not worth a per-player transform. The number is in the spec, so the requester can change it at approval.
-  Date/Author: 2026-12-15, planning agent.
+- Decision: the sky comes from the player's associated craft. Sitting sets the association, getting up keeps it up to 128 blocks from that craft's centre, and only a player with no association picks up the nearest orbiting craft. The rule lives in one Minecraft-free class.
+  Rationale: CORE-02 left "where a viewer is when not aboard" to this node. The first draft used "nearest orbiting craft within 128 blocks" for every unseated player; the requester accepted 128 blocks as temporary but asked for an explicit association with the craft dismounted from, no ambiguous switching between nearby craft, and a mechanism the future region manager can replace. At 400 km altitude, 128 m of offset moves the Earth's limb by about 0.02 degrees, so no per-player transform is needed. The association is client-side and unsaved, which keeps it out of persistence and region management.
+  Date/Author: 2026-12-15, requester's clarification, recorded by the planning agent.
 
-- Decision: only closed orbits clear of the surface are accepted by the debug command, and the Earth does not rotate.
-  Rationale: DEMO-2 needs bound orbits. Open orbits and impacts have owners later (CORE-05, IMPACT-01). Earth's rotation is not asked for by the roadmap, and no node currently owns it; adding it would pull spin constants and provenance into this node.
-  Date/Author: 2026-12-15, planning agent.
+- Decision: the placement commands accept only closed orbits whose periapsis is at least 1 km above the central body's atmosphere boundary (its surface if airless). The check lives in the command layer, not in `CoastingOrbit`, `CraftEntity` or `core`.
+  Rationale: the requester set the limit and asked that it stay specific to FLY-01. CTRL-01 will burn craft into orbits that fail it, so nothing that evaluates or holds an orbit may enforce it. Open orbits and impacts have owners later (CORE-05, IMPACT-01).
+  Date/Author: 2026-12-15, requester's clarification, recorded by the planning agent.
+
+- Decision: no body rotation in this node, beyond turning the Moon's map to face the Earth.
+  Rationale: the requester wants Earth rotation, as a small Phase 2 roadmap node of its own. See "Flagged for the roadmap" under Outcomes & Retrospective.
+  Date/Author: 2026-12-15, requester's clarification, recorded by the planning agent.
 
 
 ## Outcomes & Retrospective
 
 
 Nothing implemented yet. Planning found no blocker and no reason to change the roadmap's level (V0) or tiers. At completion, record here what was built, what the requester's checks showed, the tiers used, the number of candidates and any requester interventions.
+
+Flagged for the roadmap: the requester wants a small Phase 2 node for Earth's rotation. It is not part of this plan and the implementer does not start it; adding it is a roadmap session's work. As the requester described it: use the body-fixed reference frames already defined by CORE-02 (section 4) and implemented by CORE-03 (`spacemod.frames.BodyFixedFrame`); rotation must follow authoritative astronomical time and support future time warp (so it is a function of universe time `t`, not accumulated per tick or taken from Minecraft's day time); eventually account for other bodies, including the Moon's synchronous rotation, which would replace FLY-01's simple turning of the Moon's map.
 
 
 ## Context and Orientation
@@ -130,9 +137,9 @@ This milestone adds the arithmetic with no Minecraft involved, so it can be fini
 
 Create package `spacemod.coast` under `mod/src/main/java/`. Add `CoastingOrbit`, holding the current anchor as an `AstroState` (central body id, anchor time, state). Its `stateAt(long t)` first advances the anchor while `t - anchor.t() > HOP` (with `HOP = 30L * 86_400 * 1_000_000`) by propagating exactly `UniverseTime.secondsBetween(anchor.t(), anchor.t() + HOP)` seconds, then returns the anchor itself if `t == anchor.t()` or one more propagation to `t` otherwise. It returns either the `AstroState` at `t` or a failure carrying CORE-01's reason and message; it must not throw for a propagation failure, and a failed hop must leave the anchor unchanged. The anchor is exposed for saving and syncing. Do not add any other way for the anchor to move.
 
-Add the placement logic beside it: the circular formula from the spec's R1, and validation of a placed state returning either an accepted orbit or the reason for refusal. For validation compute, in the body's frame, specific energy `e = |v|^2/2 - mu/|r|` (closed requires `e < 0`), specific angular momentum `h = |r x v|` (must be non-zero), semi-major axis `a = -mu/(2e)`, eccentricity `sqrt(max(0, 1 - h^2/(mu a)))`, and from those periapsis `a(1 - ecc)` and apoapsis `a(1 + ecc)`. Compute periapsis as `(h^2/mu)/(1 + ecc)` rather than `a(1 - ecc)`, which cancels for eccentric orbits. The same quantities give `info` its periapsis, apoapsis and period `2 pi sqrt(a^3/mu)`. A circular orbit at exactly 1 km must be accepted, so compare with a tolerance of a millimetre.
+Add the placement logic beside it, as a separate class that only the commands call: the circular formula from the spec's R1, and validation of a placed state returning either acceptance or the reason for refusal. `CoastingOrbit` itself accepts any anchor. The lowest allowed periapsis, in metres from the centre, is `body.radius() + 1000`, plus `body.atmosphereLimit()` when that is not null. For validation compute, in the body's frame, specific energy `e = |v|^2/2 - mu/|r|` (closed requires `e < 0`), specific angular momentum `h = |r x v|` (must be non-zero), semi-major axis `a = -mu/(2e)`, eccentricity `sqrt(max(0, 1 - h^2/(mu a)))`, and from those periapsis `a(1 - ecc)` and apoapsis `a(1 + ecc)`. Compute periapsis as `(h^2/mu)/(1 + ecc)` rather than `a(1 - ecc)`, which cancels for eccentric orbits. The same quantities give `info` its periapsis, apoapsis and period `2 pi sqrt(a^3/mu)`. A circular orbit exactly at the limit (`earth circular 101`, `moon circular 1`) must be accepted, so compare with a tolerance of a millimetre.
 
-Unit tests in `mod/src/test/java/spacemod/coast/`: circular motion against `(r cos wt, r sin wt cos i, r sin wt sin i)` for a few inclinations at times from seconds to 30 days, within 1 m and 0.001 m/s; bitwise equality of `stateAt(T)` between a fresh orbit and one that was first asked for some earlier time beyond one hop and then rebuilt from its exposed anchor (this is the save-and-reload case); success at 365 days; each validation refusal, with one accepted orbit just inside each limit; and a failing propagation reported as a failure (a purely radial anchor built directly, bypassing validation, produces one).
+Unit tests in `mod/src/test/java/spacemod/coast/`: circular motion against `(r cos wt, r sin wt cos i, r sin wt sin i)` for a few inclinations at times from seconds to 30 days, within 1 m and 0.001 m/s; bitwise equality of `stateAt(T)` between a fresh orbit and one that was first asked for some earlier time beyond one hop and then rebuilt from its exposed anchor (this is the save-and-reload case); success at 365 days; each validation refusal, with one accepted orbit just inside each limit, for the Earth and for an airless body, and a refused Earth orbit that is placed at a high apoapsis but has its periapsis at 90 km altitude; and a failing propagation reported as a failure (a purely radial anchor built directly, bypassing validation, produces one).
 
 ### Milestone 2: orbiting craft on the server
 
@@ -158,7 +165,7 @@ Display time. Add a Minecraft-free class in `spacemod.sky` that turns received c
 
 Scene from a craft. Add a Minecraft-free function in `spacemod.sky` that takes the catalog, the craft's `AstroState` at the display time and returns a `SkyScene` in the central body's frame: for each catalog body, its position is `BodyFrames.convert(tree, new AstroState(id, t, zero), centralBody)`, its radius the catalog's, and the viewer is the craft's position. The Earth keeps REND-04's spin axis and prime meridian; the Moon gets spin axis `(0, 0, 1)` and prime meridian equal to the unit vector along the Moon-to-Earth direction with its Z component removed. Bodies with less than 1 km between their surface and the viewer are left out of the drawn list, but the Sun's position must still be available for lighting the others (today `view()` finds it in the list, so pass it separately or filter after computing `sunDirection`). Unit-test against values written out in the test: a craft at `(6771008.8, 0, 0)` about the Earth sees the Earth at yaw 90, pitch 0, 140.41 degrees across; at `(0, 6771008.8, 0)`, yaw 0; a craft at `(1837400, 0, 0)` about the Moon sees the Moon at yaw 90, 142.02 degrees across; the Moon's prime meridian points at the Earth at several times.
 
-Source selection. Add a Minecraft-free function that takes the manual scene if any, the seated craft if any (with whether it is orbiting), and the unseated player's distances to orbiting craft, and returns which source to use, following the spec's R5 order. Unit-test the order, the 128-block edge and "seated in a craft that is not orbiting". `client/SkyState` then resolves the source each frame from `Minecraft.getInstance().player`, the craft entities in the client level and the display time, keeping one `CoastingOrbit` per craft entity that is rebuilt whenever the synced tag changes. A craft whose `stateAt` fails counts as not orbiting.
+Source selection. Add a Minecraft-free class in `spacemod.sky` that holds the client's associated craft ID and implements the association rules of the spec's R5. Each client tick it is given the craft the player is seated in (if any) and the loaded craft with their IDs, distances from the player and whether they are orbiting, and it updates the association. It is reset on logout and on leaving the space dimension, and it keeps running while a manual override is set. Unit-test: sit then get up with a nearer orbiting craft present (no switch); sit in the second craft (switch); get up from a craft that is not orbiting beside one that is (default sky); clearing the associated craft's orbit (default sky, no switch); ending by distance on both sides of 128 blocks and by the craft disappearing; acquisition with no association, including the equal-distance tie. This class is the only place that knows how a craft is chosen, so that the region manager can replace it. `client/SkyState` asks it for the source and builds the scene from that craft's orbit at the display time, keeping one `CoastingOrbit` per craft entity that is rebuilt whenever the synced tag changes. A craft whose `stateAt` fails counts as not orbiting.
 
 Renderer. `SpaceSkyEffects` asks `SkyState` for the scene at the frame's partial tick. `SkyRenderer` currently bakes each body's orientation into its mesh and caches by body id, which is fine for the Earth and wrong for the Moon once the Moon moves. Add a `mat3` uniform to the celestial shader that is applied to `Position` before it is used for both the direction and the normal, set it to the identity for bodies whose orientation is the baked one, and for the Moon to the rotation about native +y that takes the baked prime meridian to the scene's. Do not rebuild meshes per frame. Check the sign with a unit test of the matrix, because it cannot be seen from a sandbox.
 
@@ -167,7 +174,7 @@ Renderer. `SpaceSkyEffects` asks `SkyState` for the scene at the frame's partial
 ### Milestone 4: the candidate
 
 
-Run everything in "Concrete Steps", re-read the spec against the diff, update this plan's living sections, and commit `FLY-01: candidate C1` (an empty commit is fine). The message states the contract revision, the commands and their results, significant decisions, what could not be checked (anything needing a window, and two clients), and copies the spec's nine requester checks with any command needed to start the client, the server and the second client (`./gradlew :mod:runServer`, `./gradlew :mod:runClient`, `./gradlew :mod:runClient2`; the server needs `online-mode=false` in `mod/run/server.properties`).
+Run everything in "Concrete Steps", re-read the spec against the diff, update this plan's living sections, and commit `FLY-01: candidate C1` (an empty commit is fine). The message states the contract revision, the commands and their results, significant decisions, what could not be checked (anything needing a window, and two clients), and copies the spec's requester checks with any command needed to start the client, the server and the second client (`./gradlew :mod:runServer`, `./gradlew :mod:runClient`, `./gradlew :mod:runClient2`; the server needs `online-mode=false` in `mod/run/server.properties`).
 
 
 ## Concrete Steps
@@ -240,12 +247,12 @@ plus the circular-state formula and the validation described in Milestone 1.
 
 On `spacemod.craft.CraftEntity`:
 
-    public String placeInOrbit(AstroState state);   // null on success, otherwise the refusal
+    public void placeInOrbit(AstroState state);     // no validation; the commands validate first
     public boolean clearOrbit();
     public Optional<CoastingOrbit> orbit();
     public Optional<RegionFrame> flightRegion(long t);
 
-In `mod/src/main/java/spacemod/sky/`, free of Minecraft imports: the display-time class, the scene-from-craft function and the source-selection function of Milestone 3.
+In `mod/src/main/java/spacemod/sky/`, free of Minecraft imports: the display-time class, the scene-from-craft function and the sky-association class of Milestone 3.
 
 A play-to-client payload `spacemod:clock` carrying one long, with its client handler in `spacemod.client`.
 
@@ -253,3 +260,5 @@ A play-to-client payload `spacemod:clock` carrying one long, with its client han
 ---
 
 Revision note (2026-12-15): first version, written by the planning agent together with the task spec.
+
+Revision note (2026-12-15): revised with the task spec before approval, for the requester's clarifications on the first draft. The sky source now follows an explicit craft association, the placement commands require periapsis 1 km above the atmosphere boundary with the check confined to the command layer, and Earth rotation is flagged for a separate roadmap node.

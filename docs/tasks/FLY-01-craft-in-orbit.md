@@ -24,6 +24,7 @@ Connect four things that exist separately today: the placeholder craft ([VEH-02]
 - **Centre:** the craft's centre, as VEH-02 defines it. The astronomical state is the state of this point.
 - **Flight region:** the correspondence between Minecraft positions around an orbiting craft and astronomical positions (R3).
 - **Catalog:** BODY-01's bodies, with their constants and their positions at `t`.
+- **Atmosphere boundary:** the catalog's atmosphere limit above a body's mean radius (100 km for the Earth). A body with no atmosphere limit is airless, and its boundary is its surface (the mean radius).
 
 ## Requirements
 
@@ -42,8 +43,10 @@ Both placing commands work on a craft that is already orbiting and replace its o
 
 - every number is finite;
 - the orbit is closed (an ellipse, including a circle);
-- its periapsis is at least 1 km above the body's mean radius;
+- the periapsis of the whole orbit, wherever on it the craft is placed, is at least 1 km above the body's atmosphere boundary, or above its surface if the body is airless (for the Earth, a periapsis altitude of at least 101 km; for the Moon, at least 1 km);
 - its apoapsis is at most 10¹² m from the body's centre.
+
+These limits are rules of FLY-01's placement commands only. They are not rules of `core`, of coasting (R2) or of how later nodes may change an orbit.
 
 Placing a craft in orbit does not move or turn it in Minecraft, does not disturb its riders and leaves a running spin running. A debug velocity set with `move` becomes zero.
 
@@ -73,12 +76,21 @@ The region moves with the craft astronomically. The craft does not move in Minec
 
 ### R5. The sky follows the craft
 
-This replaces REND-04's fixed viewer position whenever there is an orbiting craft to see the sky from. In `spacemod:space`, each client picks the source of its sky in this order:
+This replaces REND-04's fixed viewer position whenever there is an orbiting craft to see the sky from. In `spacemod:space`, each client keeps at most one **associated craft** for its player:
+
+- sitting in a craft makes it the associated craft, whether or not it is orbiting;
+- getting up keeps the association with the craft the player got up from;
+- a player who is not seated and has no associated craft becomes associated with the nearest orbiting craft whose centre is within 128 blocks (at equal distances, the one with the lowest craft ID);
+- while the association lasts, no other craft takes it over, however near it is or whatever its orbit, unless the player sits in that craft;
+- the association ends when the player is not seated and the craft's centre is more than 128 blocks away, when the craft is removed or no longer loaded for that client, or when the player leaves the space dimension or the world. Clearing the craft's orbit does not end it.
+
+The sky's source is then, in this order:
 
 1. a viewer position chosen with `/spacemodsky` (R6);
-2. otherwise, the craft the player is seated in, if it is orbiting;
-3. otherwise, if the player is not seated in a craft, the nearest orbiting craft whose centre is within 128 blocks of the player;
-4. otherwise, REND-04's default scene, unchanged.
+2. otherwise, the associated craft, if it is orbiting;
+3. otherwise, REND-04's default scene, unchanged. In particular, a player associated with a craft that is not orbiting does not get the sky of another craft nearby.
+
+The association is a temporary way of choosing the craft, for display only and not saved. The REGION nodes are expected to replace it with the player's flight region; the rest of R5 depends only on which craft, if any, is the source.
 
 With a craft as the source, the sky is drawn from that craft's astronomical position, with the Sun, Earth and Moon at their catalog positions and with their catalog radii, all at the same universe time. REND-04's requirements for direction, size, occlusion, lighting, stars and hiding (its R3 to R6 and R8) apply to this scene, with two changes:
 
@@ -100,7 +112,7 @@ The client's computation is for display. Nothing a client computes or sends chan
 REND-04's `/spacemodsky` changes as follows:
 
 - `viewer leo`, `two-radii`, `moon` and `at <x> <y> <z>` behave as before and take precedence over craft;
-- `viewer auto` is new and returns to automatic selection (R5, items 2 to 4). It is the setting a client starts with and returns to when the player leaves the world;
+- `viewer auto` is new and returns to automatic selection (R5, items 2 and 3). It is the setting a client starts with and returns to when the player leaves the world;
 - `report` first prints the source of the sky being drawn (`craft` with its 8-character ID, `default`, or `manual`), then REND-04's line for each body drawn, computed for the scene being drawn at that moment.
 
 ### R7. Boundaries
@@ -115,14 +127,14 @@ The level is V0: the candidate's development tests and evidence, plus the reques
 
 Automated, on the candidate:
 
-- `./gradlew build` passes, including unit tests of: coasting against closed-form circular motion and against re-anchoring at different moments (R2); the sky scene for a craft about the Earth and about the Moon, against values written out independently of the code under test (R5); the Moon's orientation; the choice of sky source; and the client's display time under steady ticks, a freeze and a jump.
+- `./gradlew build` passes, including unit tests of: coasting against closed-form circular motion and against re-anchoring at different moments (R2); the sky scene for a craft about the Earth and about the Moon, against values written out independently of the code under test (R5); the Moon's orientation; the choice of sky source, including getting up next to a nearer craft, a craft that is not orbiting and each way an association ends; and the client's display time under steady ticks, a freeze and a jump.
 - `./gradlew :mod:runGameTestServer` exits 0 with no failing test, and includes game tests of the state handed between core and game:
   - placing by `circular` and by `state`, and the astronomical state read back from the craft at the placement time and after the clock has advanced (R1, R2);
   - the flight region mapping the craft's centre and points offset along each Minecraft axis (R3);
   - that the craft's Minecraft position does not change while it orbits, with a seated player, and that `spin` leaves the orbit alone (R3);
   - saving and reloading an orbiting craft, with the same ID and bit-identical state at a later `t` (R4);
   - what a client is given for an orbiting craft being enough to reproduce the server's astronomical state at the same `t` (R5);
-  - each refusal in R1, `move` on an orbiting craft, `clear`, and the permission level.
+  - each refusal in R1, including an orbit that is high where the craft is placed but has its periapsis inside the Earth's atmosphere; `move` on an orbiting craft, `clear`, and the permission level.
 - `./gradlew :mod:runServer -PsmokeStop` exits 0.
 
 The candidate's message states the commands run and their results, what was not checked (an agent session cannot open a game window), and the exact commands for the requester to start the checks below.
@@ -135,9 +147,10 @@ Requester checks before accepting, in a creative world with cheats (`./gradlew :
 4. `/tick sprint 27724` again. The Earth is out of the left-hand windows: `report` gives yaw −90.0 ± 1.0.
 5. `/tick unfreeze` and watch a window for half a minute. The Earth's surface slides past smoothly while the cabin stays still. `/tick freeze` stops it and `/tick unfreeze` resumes it.
 6. Get up. The sky is still the craft's. `/tp @s 0 64 1000`: the sky is the default one. Come back to the craft: the craft's sky returns.
-7. Save and quit, and open the world again. `/spacemod craft orbit <id> info` shows the Earth orbit with a period of 5544.9 s, and sitting down shows its sky.
-8. `/spacemod craft move <id> 5 0 0` is refused. After `/spacemod craft orbit <id> clear`, the sky is the default one and the same `move` works.
-9. With a dedicated server and two clients (players A and B) and two craft: put one in `earth circular 400` and the other in `moon circular 100`, and seat A in the first and B in the second. A sees the Earth filling a large part of the sky and B sees the Moon doing so. B takes a passenger seat in A's craft and sees what A sees.
+7. `/spacemod craft spawn 60 64 20 0`, and put the new craft `<id2>` in `moon circular 100`. Sit in `<id>` and get up. Fly until `<id2>` is clearly the nearer craft: `report` still says `craft <id>`. Sit in `<id2>`: `report` says `craft <id2>`. Get up and fly back to `<id>`: `report` still says `craft <id2>`.
+8. Save and quit, and open the world again. `/spacemod craft orbit <id> info` shows the Earth orbit with a period of 5544.9 s, and sitting in `<id>` shows its sky.
+9. `/spacemod craft orbit <id> earth circular 90` is refused (inside the atmosphere) and the orbit is unchanged. `/spacemod craft move <id> 5 0 0` is refused. After `/spacemod craft orbit <id> clear`, the sky is the default one, although `<id2>` is nearby and orbiting, and the same `move` works.
+10. With a dedicated server and two clients (players A and B) and two craft: put one in `earth circular 400` and the other in `moon circular 100`, and seat A in the first and B in the second. A sees the Earth filling a large part of the sky and B sees the Moon doing so. B takes a passenger seat in A's craft and sees what A sees.
 
 ## Out of scope
 
@@ -147,15 +160,16 @@ Requester checks before accepting, in a creative world with cheats (`./gradlew :
 - Instruments and any HUD (UI-02). `info` is a debug command.
 - Impacts, atmosphere and drag, events such as apoapsis, and a change of central body (IMPACT-01, CORE-07, CORE-09, CORE-05).
 - Time warp (TIME-02). `/tick sprint` advances the clock because it advances the game.
-- Open (parabolic or hyperbolic) orbits and orbits that reach the surface.
-- The Earth's daily rotation, sunlight on craft, shadows and eclipse darkening.
+- Open (parabolic or hyperbolic) orbits, and placing a craft in an orbit that fails R1's periapsis limit.
+- The rotation of the Earth or any other body. It is wanted, as a separate Phase 2 roadmap node; R5's turning of the Moon's map towards the Earth is all this node does.
+- Sunlight on craft, shadows and eclipse darkening.
 - Compatibility with shader mods.
 
 ## Known limitations accepted by this spec
 
 - Every orbiting craft is its own flight region. Two craft a few blocks apart in Minecraft can be on unrelated orbits; they still see each other as neighbours, and each still gets its own sky. REGION-01 to REGION-04 replace this.
-- A player who is not seated sees the sky of a craft up to 128 blocks away from that craft's centre, not corrected for where they stand. Changing source changes the sky in one step.
-- An orbit may pass through an atmosphere or through another body; nothing happens to the craft.
+- A player who is not seated sees the sky of their associated craft up to 128 blocks from that craft's centre, not corrected for where they stand. Changing source changes the sky in one step. The association is not remembered across leaving the world.
+- R1's periapsis limit concerns the central body only. An orbit may pass through another body or its atmosphere; nothing happens to the craft.
 - The orbit is saved with the craft entity, so it is only as safe as the entity, and after a crash the craft and the clock may come back from different moments. PERSIST-01 owns both.
 - The Earth does not turn under the craft, so the ground track does not shift from orbit to orbit.
 
@@ -164,3 +178,4 @@ Requester checks before accepting, in a creative world with cheats (`./gradlew :
 | Date | Change | Reason |
 | --- | --- | --- |
 | 2026-12-15 | First version. | Planning. |
+| 2026-12-15 | Sky source follows an explicit association with a craft (R5); periapsis must clear the atmosphere boundary by 1 km (R1); body rotation recorded as wanted in a separate node. Requester checks extended to cover both. | Requester's clarifications on the first draft, before approval. |
