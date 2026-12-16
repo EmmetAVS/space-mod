@@ -15,7 +15,8 @@ In the space dimension, look down from an orbiting craft and see Earth's bright 
 - [x] (2026-12-16) Passed the build, 39 GameTests, and the dedicated-server smoke and class-load checks. Confirmed byte-identical regeneration of the three new textures.
 - [x] (2026-12-16) Requester confirmed the clear Sun in the updated Minecraft client. The worktree screenshot at `mod/run/screenshots/2026-12-16_03.25.05.png` shows a compact solar disc, separate soft glare, stars and the foreground hand from the sunward 400 km viewer. Compared against the old client's same-view screenshots, which show the small disc without glare.
 - [x] (2026-12-16) Refined clouds and ocean reflection after requester screenshots. Verified before and after on the local GPU.
-- [ ] Verify the remaining Earth, eclipse and integration views and measure matched close and distant client frame times. Both revisions have rendered in Minecraft on the requester's machine, but no timing samples have been captured.
+- [x] (2026-12-16) Reviewed the requester's two revised cloud and glint screenshots from Minecraft. `03.31.46.png` shows the illuminated cloud layer, warm limb, separate Sun and stars together; `03.32.15.png` shows the two-radii phase and the black night side.
+- [ ] Verify the remaining eclipse, distant and craft views and measure matched close and distant client frame times. Both revisions have rendered in Minecraft on the requester's machine, but no timing samples have been captured.
 - [ ] Submit the candidate evidence after the remaining client checks.
 
 ## Surprises & Discoveries
@@ -129,6 +130,8 @@ The offscreen grazing ray's linear RGB was approximately `(0.00279, 0.00633, 0.0
 
 The requester reported blocky low-orbit clouds in `03.25.26.png` and a conspicuous ocean highlight in `03.27.11.png`. In matched 800 × 600 offscreen low-orbit views the updated texture breaks up the large square cloud edges. At twice Earth's radius with a synthetic uniform water mask, the peak linear red component due to the reflection decreased from 1.262 to 0.529, measured against a dry mask under the same light. The actual solar glare in `03.27.14.png` is separate and uses the same resolve shader as before. Compare both revised Earth views in Minecraft before acceptance.
 
+In the revised two-radii screenshot (`03.32.15.png`, 1708 × 960), the terminator looks prominent. In a clear band above the crosshair, the median display brightness falls continuously from about 84 at column 740 to 24 at 800, 5 at 840, and zero at 880 (8-bit channels weighted for perceived brightness, rows 310–454). The screenshot shows a narrow twilight transition into true darkness rather than an edge discontinuity. Keep the ground darkness and the current transition for this check.
+
 ## Interfaces and Dependencies
 
 Preserve `SkyRenderer.render(SkyScene, Matrix4f, Matrix4f)`, the `SkyScene` and `BodyView` contracts, and `/spacemodsky` behavior. Keep the framebuffer and shader registrations in `spacemod.client`. Share Minecraft-free Java draw calculations with development tests under `spacemod.sky`; for example, add `SolarVisibility.visibleFraction(BodyView sun, List<BodyView> views)` for the CPU result sent to the glare shader. In the Earth pass, the shader interface carries `CentreDir`, `RadiusRatio`, `Orient`, `SunDir`, the physical radius, the inverse directional projection and the Earth color/water/cloud and optical-depth textures. Keep names and types consistent across GLSL, shader JSON and Java bindings. The Moon and Sun still use `SphereMesh`; stars still use `StarField` and the existing catalog. Use existing NeoForge/Minecraft shader APIs, the bundled graphics bindings and Java/JOML math. Add no game or simulation dependencies.
@@ -140,3 +143,5 @@ Revision note (2026-12-16): Added the exact contract, baseline, implementation c
 Revision note (2026-12-16): Recorded the requester's clear-Sun check on the updated client and the comparison with pre-change screenshots.
 
 Revision note (2026-12-16): Recorded the cloud and ocean-reflection refinements and matched offscreen comparison.
+
+Revision note (2026-12-16): Recorded requester screenshots after the cloud and glint refinements and checked the terminator brightness gradient.
