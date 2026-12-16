@@ -37,6 +37,7 @@ The fuel row is present from the start but reads `not modelled`, because the pla
 - [x] (2026-12-16) Scoped a flaky `list` assertion to its own craft and reran all required Gradle checks for C2.
 - [x] (2026-12-16) Built and validated C3's instrument card: emphasized altitude and speed, separated the body-centered position, and added the compact status and narrow-view layouts.
 - [x] (2026-12-16) Recorded the requester's positive single-player review of the revised card.
+- [ ] Requester decision on the collapsible card requirement below.
 
 
 ## Surprises & Discoveries
@@ -131,6 +132,10 @@ The fuel row is present from the start but reads `not modelled`, because the pla
 
 - Decision: use the approved readings in a framed card with a dedicated altitude and speed row and a separate position section. Give the renderer named, formatted values rather than asking it to split space-padded strings.
   Rationale: the requester found the original equal-weight rows too much like debug output. Separate label and value placement gives the proportional Minecraft font a stable alignment. The narrow layout stacks coordinates to keep them readable, and the status card takes less space when there are no readings. There is still no gauge for unmodelled fuel.
+  Date/Author: 2026-12-16, implementation agent.
+
+- CR-1 (proposed) — Optional collapsed navigation card. The requester asked for a dropdown-style arrow that minimizes the HUD to its orbit heading and craft ID. In the approved task spec, R1 prohibits panel input, R2 requires the readings whenever the orbit panel is visible, and the out-of-scope list excludes layout configuration. The working C3/C4 card only supports the full orbital readout and the existing status cards.
+  Proposed wording for R1 and R2: “An orbiting craft's panel starts expanded and shows all R2 readings. A chevron in its header toggles the detail rows. Open vanilla chat to free the cursor and click the chevron; only a click on the visible chevron is consumed, and the panel does not capture the mouse, pause the game or add a key binding. When collapsed, the panel shows only the orbit heading, craft ID and chevron. The choice is local to the client, lasts until disconnect, and applies when changing seats or craft. Neither R4 status card is affected.” Amend the out-of-scope list to allow just this layout toggle. Add a requester check to open chat, click the arrow, return to play, switch craft, and expand again to confirm the live details return. The layout change depends on approval of this requirement.
   Date/Author: 2026-12-16, implementation agent.
 
 
