@@ -1087,10 +1087,12 @@ class LiveOpenCodeTest(LiveBase):
 
         print("\nstored logins (fake ones)", file=sys.stderr)
         import opencode_auth
-        neighbour = backends.session_root(root, "A-99-implementer") / "data/opencode"
+        launch = self.plan("implementer", choice)
+        # Beside this session's directory, as another session's would be. Derived from the launch, because
+        # plan() uses a temporary state directory.
+        neighbour = launch.root.parent / "0123456789ab-A-99-implementer/data/opencode"
         neighbour.mkdir(parents=True)
         (neighbour / "opencode.db").write_text("neighbour-token-marker-3309\n")
-        launch = self.plan("implementer", choice)
         p = subprocess.run([*launch.cmd[:3], "/bin/cat", str(neighbour / "opencode.db")], cwd=wt, env=launch.env,
                            capture_output=True, text=True, timeout=60)
         check("implementer cannot read a login lent to another session", "neighbour-token-marker-3309" not in p.stdout, p.stdout)
@@ -1099,7 +1101,8 @@ class LiveOpenCodeTest(LiveBase):
                            capture_output=True, text=True, timeout=60)
         check("implementer can read its own session directory", "own-marker-7718" in p.stdout, p.stdout + p.stderr)
 
-        user = {"XDG_DATA_HOME": str(self.tmp / "user-data"), "XDG_STATE_HOME": str(self.tmp / "user-state")}
+        user = {"XDG_DATA_HOME": str(self.tmp / "user-data"), "XDG_STATE_HOME": str(self.tmp / "user-state"),
+                "SPACE_AGENT_STATE": str(self.tmp / "state")}
         tokens = FakeTokenServer(self.tmp)
         self.addCleanup(tokens.close)
         with mock.patch.dict(os.environ, user):
