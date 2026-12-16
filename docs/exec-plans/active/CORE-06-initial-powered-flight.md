@@ -26,7 +26,9 @@ The property that matters most to a player is that a plan does what it showed: t
 - [x] (2026-12-15) M2: powered integration, accurate on the spec's reference cases A to F (`acc56ff`, same commit as M1).
 - [x] (2026-12-15) M3: whole paths: bit-identity of flight and prediction, exhaustion mid-burn, operating-range flag, work limit, chained case, cost ceilings (`80de63f`).
 - [x] (2026-12-15) M4: `docs/powered-flight.md`, full test run, candidate commit `CORE-06: candidate C1`.
-- [ ] Requester decides CR-1 and CR-2 (see Change requests). Both block acceptance until decided; neither is expected to need a code change if approved as proposed.
+- [x] (2026-12-15) Requester decided CR-1 and CR-2: both as proposed (see Change requests).
+- [ ] A planning session writes CR-1 and CR-2 into the task spec, and the requester publishes it as the new contract revision (see "Handoff to the planning session" under Change requests). Both CRs stay marked proposed, and so keep blocking acceptance, until that has happened.
+- [ ] After publication: mark both CRs approved, record the new contract revision here, rerun the validation and submit candidate C2 against that revision.
 
 
 ## Surprises & Discoveries
@@ -160,6 +162,8 @@ Proposed wording for the bullet: "`T` is within `1 µs + 1e-12 · (T − anchor.
 
 Dependent work: only this bullet, for paths with more than one interval before `T`. The implementation does what R4 and R5.3 force, which is what the proposed wording describes, so approval as proposed needs no code change.
 
+Requester decision (2026-12-15, in the implementer session after candidate C1): approved as proposed. The request put to the requester was "Do you approve CR-1 and CR-2 as proposed?", with measuring from the last boundary recommended for this one; the reply was "go with you rrecommendations, but make sure to note them properly." Not yet in the spec, so not yet in force.
+
 
 ### CR-2 (proposed): except unrepresentable free-space coasts from R7's no-failure promise
 
@@ -173,6 +177,37 @@ Evidence. With μ = 0, an anchor at the origin with velocity (1e306, 0, 0) m/s, 
 Proposed wording: append "except a coast with μ = 0 whose position is not representable as a finite double" to that sentence. (Bounding μ = 0 coasts to `|r_b| ≤ 1e12` m and `|v_b| ≤ 1e5` m/s would also do, but would change when the flag is true.)
 
 Dependent work: none beyond that sentence. Approval as proposed needs no code change.
+
+Requester decision (2026-12-15, same exchange as CR-1): approved as proposed, that is, the exception for unrepresentable positions and not the alternative bounds on μ = 0 coasts. Not yet in the spec, so not yet in force.
+
+
+### Handoff to the planning session
+
+
+The requester has approved CR-1 and CR-2 as proposed. What remains for `space-agent CORE-06 planner` is to apply the following to `docs/tasks/CORE-06-initial-powered-flight.md` on this branch, change nothing else in the contract, commit and stop for the requester to publish it. No decision is left open.
+
+In R6, "Exhaustion time", replace the third bullet
+
+    - `T` is within `1 µs + 1e-12 · (T − anchor.time)` of the exact exhaustion instant under R2;
+
+with
+
+    - `T` is within `1 µs + 1e-12 · (T − anchor.time)` of the exact exhaustion instant under R2 starting from the propellant at `b`, where `b` is the last boundary before `T`;
+
+In R7, replace the sentence
+
+    Inside the supported range with the 1 % margin, `at(t)` never returns `WORK_LIMIT` or `NUMERICAL_FAILURE`.
+
+with
+
+    Inside the supported range with the 1 % margin, `at(t)` never returns `WORK_LIMIT` or `NUMERICAL_FAILURE`, except a coast with μ = 0 whose position is not representable as a finite double.
+
+Append to the spec's "Change history" table (with the date of the edit, if later):
+
+    | 2026-12-15 | CR-1: R6 "Exhaustion time", third bullet, measures the exact exhaustion instant from the propellant at the last boundary before `T`, not from the anchor. Approved by the requester as proposed. | Measured from the anchor it is jointly infeasible with R4 and R5.3, which round propellant to a double at every boundary. Evidence in the ExecPlan, CR-1. |
+    | 2026-12-15 | CR-2: R7 excepts a coast with μ = 0 whose position is not representable as a finite double from the promise of no `NUMERICAL_FAILURE`. Approved by the requester as proposed. | Such a coast is inside the range at any speed, and R1 forbids returning an infinity. Evidence in the ExecPlan, CR-2. |
+
+The two CR headings above keep their proposed marker until the spec is published on `main`: `accept` looks for that marker, and removing it earlier would allow C1 to be accepted against the old wording. The next implementer session changes them to approved.
 
 
 ## Outcomes & Retrospective
