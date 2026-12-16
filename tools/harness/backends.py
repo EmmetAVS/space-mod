@@ -42,7 +42,7 @@ OPENCODE_ROLES = ("planner", "implementer")
 OPENCODE_MAJOR = 2
 SANDBOX_EXEC = "/usr/bin/sandbox-exec"
 # Provider prefixes that are obviously OpenCode IDs, to catch a forgotten --backend opencode.
-OPENCODE_PREFIXES = ("opencode", "ollama", "lmstudio")
+OPENCODE_PREFIXES = ("opencode", "ollama", "lmstudio", "openai")
 LOCAL_PROVIDERS = ("ollama", "lmstudio")
 # Added to a local model's permissions unless models.local.json sets codeMode: true. Code Mode (the
 # `execute` tool) sends smaller models into runaway tool calls. Denying it alone would make OpenCode
@@ -297,7 +297,13 @@ def seatbelt_profile(settings: dict, repo: Path, cwd: Path, branch: str, root: P
                  sub(common / "objects/info")]
     lines.append("(deny file-write* " + " ".join(protected) + ")")
     home = Path.home().resolve()
-    lines.append("(deny file-read* file-write* " + " ".join(sub(home / p) for p in PRIVATE_HOME) + ")")
+    import opencode_auth
+    private = [home / p for p in PRIVATE_HOME] + list(opencode_auth.store_dirs())  # the latter may be moved by XDG_*
+    lines.append("(deny file-read* file-write* " + " ".join(sub(p) for p in dict.fromkeys(private)) + ")")
+    # Other sessions' directories may hold a login lent to them.
+    state = state_root()
+    lines.append(f'(deny file-read-data {sub(state / "opencode")} {sub(state / "opencode-refresh")})')
+    lines.append(f"(allow file-read-data {sub(root)})")
     for kind, pattern in deny_rules(settings):
         if kind == "Bash":
             continue
@@ -438,9 +444,22 @@ def preflight(launch: OpenCodeLaunch) -> None:
     model = launch.choice.model.split("#")[0]
     if launch.choice.provider:
         check_endpoint(launch.choice)
-    if model not in _offered(launch):
+    if model not in _offered_with_login(launch):
         raise HarnessError(f"OpenCode does not offer the model '{model}'. Nothing was started and no other model "
                            "was substituted. See: space-agent models")
+
+
+def _offered_with_login(launch: OpenCodeLaunch) -> list[str]:
+    """What the session will be offered. A hosted provider's models appear only with its login present,
+    which is lent for the length of the question; the session gets it again when it actually starts."""
+    import opencode_auth
+    if not opencode_auth.required(launch.choice):
+        return _offered(launch)
+    opencode_auth.lend(launch)
+    try:
+        return _offered(launch)
+    finally:
+        opencode_auth.put(launch, None)
 
 
 def check_endpoint(choice: Choice) -> None:
@@ -477,7 +496,7 @@ def stamp_path() -> Path:
 
 def stamp_value(version: str) -> dict:
     return {"opencode": version, "macos": platform.mac_ver()[0],
-            "backend": hashlib.sha256(Path(__file__).read_bytes()).hexdigest()}
+            "backend": hashlib.sha256(Path(__file__).read_bytes() + (HERE / "opencode_auth.py").read_bytes()).hexdigest()}
 
 
 def stamp_problem(version: str | None = None) -> str | None:
@@ -536,8 +555,10 @@ def _availability(repo: Path, choice: Choice) -> str:
         prepare_dirs(launch)
         if choice.provider:
             check_endpoint(choice)
-        offered = _offered(launch)
+        offered = _offered_with_login(launch)
     except HarnessError as e:
+        if "login" in str(e):
+            return str(e)
         return "server not reachable or model not served" if "inference server" in str(e) else "could not ask OpenCode"
     return "available" if choice.model.split("#")[0] in offered else "not offered by OpenCode"
 

@@ -90,6 +90,7 @@ A session runs on Claude Code or on OpenCode 2.x. The model decides which. Witho
 
     space-agent UI-02 implementer --model opus                                  # Claude Code
     space-agent UI-02 implementer --model deepseek                              # OpenCode, free hosted model
+    space-agent UI-02 implementer --model gpt --effort high                     # OpenCode, your ChatGPT subscription
     space-agent UI-02 implementer --model local-qwen                            # OpenCode, model on this machine
     space-agent UI-02 implementer --backend opencode --model ollama/qwen2.5:14b  # OpenCode, raw provider/model ID
 
@@ -99,7 +100,21 @@ Aliases are defined in [`models.json`](models.json); `space-agent models` lists 
 
     SPACE_AGENT_LIVE_OPENCODE=1 python3 -m unittest discover -s tools/harness/tests -p 'test_backends.py' -k LiveOpenCode -v
 
-It runs the real OpenCode under the real sandbox against a temporary repository and a fake local model (no model time), and unlocks only if every check passes. An OpenCode upgrade, a macOS upgrade or a change to `backends.py` locks it again. Dry runs work while locked.
+It runs the real OpenCode under the real sandbox against a temporary repository and a fake local model (no model time), and unlocks only if every check passes. An OpenCode upgrade, a macOS upgrade or a change to `backends.py` or `opencode_auth.py` locks it again. Dry runs work while locked.
+
+**Subscription models.** A hosted model from any provider other than `opencode` runs on your existing OpenCode login for that provider. Log in as usual (`opencode auth login`); there is nothing to configure. `gpt` is `openai/gpt-6.2-sol`, with `--effort low`, `medium`, `high`, `xhigh` or `max`. Other models: `--backend opencode --model provider/model`. Only ChatGPT logins have been tested.
+
+How a session gets the login (`opencode_auth.py`):
+
+- Only the selected provider's active login is read from your OpenCode database, and only its access token is written into the session's own database. The refresh token stays with you. API-key logins, and logins whose access token does not expire, are refused.
+- When the token is within five minutes of expiring, the launcher has OpenCode refresh it in your database, under OpenCode's own lock. That OpenCode process gets no global config or plugins and an unreachable model endpoint, so it uses no quota. It can leave a failed "token refresh" session in your OpenCode history.
+- A small background process passes a refreshed token on to the running session and deletes the token when the session ends. If it cannot, it says why in `config/login-keeper.log` in the session's directory under `~/.local/state/space-mod/opencode/`.
+
+**The agent can read the access token while its session runs**: its shell is in the same sandbox as OpenCode, and network access is not filtered. A misbehaving agent could use your subscription until that token expires. It cannot renew it, and other harness sessions cannot read it.
+
+To check discovery and a real tool call with your login (uses a little quota, in a throwaway repository):
+
+    SPACE_AGENT_LIVE_LOGIN=gpt python3 -m unittest discover -s tools/harness/tests -p 'test_opencode_auth.py' -k LiveLogin -v
 
 **Local models.** Machine-specific settings live in `~/.config/space-mod/models.local.json`, outside the repository (`SPACE_AGENT_LOCAL_MODELS` moves it). Ollama is discovered by OpenCode, so binding the alias is enough:
 
@@ -150,8 +165,8 @@ Check that a model can call tools through the harness before giving it a node. I
 **What an OpenCode session is restricted by.** `backends.py` generates both layers from the same `.claude/profiles/<role>.json` on `main`, and refuses the launch if a rule cannot be translated.
 
 - OpenCode permission rules for its own tools. Project-level OpenCode config is disabled, because it can override these rules.
-- A macOS Seatbelt profile (`sandbox-exec`) around the whole process, because OpenCode's rules do not constrain its shell. Writes are limited to the worktree (minus `.claude/`, `.opencode/`), git objects, the node branch's ref, and the session's own state under `~/.local/state/space-mod/`. Credential directories in `$HOME` and unix sockets are denied.
-- An allowlisted environment and harness-owned OpenCode directories: your shell's tokens, OpenCode logins, plugins and global agents are not loaded.
+- A macOS Seatbelt profile (`sandbox-exec`) around the whole process, because OpenCode's rules do not constrain its shell. Writes are limited to the worktree (minus `.claude/`, `.opencode/`), git objects, the node branch's ref, and the session's own state under `~/.local/state/space-mod/`. Credential directories in `$HOME`, your own OpenCode database, other sessions' directories and unix sockets are denied.
+- An allowlisted environment and harness-owned OpenCode directories: your shell's tokens, plugins and global agents are not loaded, nor any OpenCode login except the one described under Subscription models.
 
 **What it is not.** It is not equivalent to Claude Code's sandbox:
 
@@ -237,6 +252,7 @@ The tests build temporary git repositories and use mock `claude`, `opencode` and
   - merging `main` (clean, conflicting, uncommitted, unfinished and dry-run cases);
   - tiers, overrides and the usage log.
 - **Backends (`test_backends.py`):** model resolution, generated OpenCode config and sandbox profiles, refused roles, failed preflights, switching, one session per worktree, and that no key is written or logged.
+- **Subscription logins (`test_opencode_auth.py`):** which credential is lent, token refresh, concurrent refreshes, removal afterwards, and that no token reaches logs or generated files.
 - **Checks:** M0, M1 and R1–R8.
 - **Held-out snapshots:** immutability and tamper detection.
 

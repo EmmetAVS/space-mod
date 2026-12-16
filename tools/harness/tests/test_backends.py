@@ -16,6 +16,7 @@ import shlex
 import shutil
 import signal
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -810,6 +811,68 @@ def run_captured(cmd, cwd, env, timeout, secrets=()) -> subprocess.CompletedProc
     return subprocess.CompletedProcess(cmd, proc.returncode, *texts)
 
 
+class FakeTokenServer:
+    """A proxy that answers as auth.openai.com, over TLS with a throwaway certificate, and refuses
+    everything else. Lets OpenCode perform a real token refresh without any real credential."""
+
+    def __init__(self, directory: Path):
+        import ssl
+        self.cert = directory / "cert.pem"
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", str(directory / "key.pem"),
+                        "-out", str(self.cert), "-days", "1", "-subj", "/CN=auth.openai.com",
+                        "-addext", "subjectAltName=DNS:auth.openai.com"], check=True, capture_output=True)
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(self.cert, directory / "key.pem")
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(50)
+        url = f"http://127.0.0.1:{self.sock.getsockname()[1]}"
+        self.env = {"HTTPS_PROXY": url, "https_proxy": url, "NO_PROXY": "127.0.0.1,localhost",
+                    "no_proxy": "127.0.0.1,localhost", "NODE_EXTRA_CA_CERTS": str(self.cert)}
+
+        def handle(conn):
+            with conn:
+                try:
+                    conn.settimeout(10)
+                    head = b""
+                    while b"\r\n\r\n" not in head:
+                        byte = conn.recv(1)
+                        if not byte:
+                            return
+                        head += byte
+                    if b"auth.openai.com" not in head.split(b"\r\n")[0]:
+                        conn.sendall(b"HTTP/1.1 502 No\r\nContent-Length: 0\r\n\r\n")
+                        return
+                    conn.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
+                    with context.wrap_socket(conn, server_side=True) as tls:
+                        request = b""
+                        while b"\r\n\r\n" not in request:
+                            request += tls.recv(4096)
+                        h, _, body = request.partition(b"\r\n\r\n")
+                        length = next(int(x.split(b":")[1]) for x in h.lower().split(b"\r\n") if x.startswith(b"content-length"))
+                        while len(body) < length:
+                            body += tls.recv(4096)
+                        out = json.dumps({"access_token": "fake-access-after", "refresh_token": "fake-refresh-after",
+                                          "id_token": "a.e30.c", "expires_in": 864000}).encode()
+                        tls.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n"
+                                    b"Content-Length: %d\r\n\r\n" % len(out) + out)
+                except (OSError, StopIteration):
+                    pass
+
+        def serve():
+            while True:
+                try:
+                    conn, _ = self.sock.accept()
+                except OSError:
+                    return
+                threading.Thread(target=handle, args=(conn,), daemon=True).start()
+
+        threading.Thread(target=serve, daemon=True).start()
+
+    def close(self):
+        self.sock.close()
+
+
 class FakeModel:
     """An OpenAI-compatible server that answers with a fixed sequence of tool calls, so that real
     OpenCode can be driven deterministically and without model time."""
@@ -1021,6 +1084,48 @@ class LiveOpenCodeTest(LiveBase):
         check("neither the read tool nor the shell tool can read the suite", "class Hidden" not in seen)
         check("neither the write tool nor the shell tool can change the spec", (wt / "docs/tasks/A-08-x.md").read_text() == "approved spec\n")
         check("the write tool can write source", (wt / "core/FromTool.txt").exists())
+
+        print("\nstored logins (fake ones)", file=sys.stderr)
+        import opencode_auth
+        neighbour = backends.session_root(root, "A-99-implementer") / "data/opencode"
+        neighbour.mkdir(parents=True)
+        (neighbour / "opencode.db").write_text("neighbour-token-marker-3309\n")
+        launch = self.plan("implementer", choice)
+        p = subprocess.run([*launch.cmd[:3], "/bin/cat", str(neighbour / "opencode.db")], cwd=wt, env=launch.env,
+                           capture_output=True, text=True, timeout=60)
+        check("implementer cannot read a login lent to another session", "neighbour-token-marker-3309" not in p.stdout, p.stdout)
+        (launch.root / "data/opencode/own.txt").write_text("own-marker-7718\n")
+        p = subprocess.run([*launch.cmd[:3], "/bin/cat", str(launch.root / "data/opencode/own.txt")], cwd=wt, env=launch.env,
+                           capture_output=True, text=True, timeout=60)
+        check("implementer can read its own session directory", "own-marker-7718" in p.stdout, p.stdout + p.stderr)
+
+        user = {"XDG_DATA_HOME": str(self.tmp / "user-data"), "XDG_STATE_HOME": str(self.tmp / "user-state")}
+        tokens = FakeTokenServer(self.tmp)
+        self.addCleanup(tokens.close)
+        with mock.patch.dict(os.environ, user):
+            data, state_dir = opencode_auth.store_dirs()
+            state_dir.mkdir(parents=True)
+            data.mkdir(parents=True)
+            env = {**{k: os.environ[k] for k in ("PATH", "HOME")}, **user,
+                   "XDG_CONFIG_HOME": str(self.tmp / "user-config"), "XDG_CACHE_HOME": str(self.tmp / "user-cache"),
+                   "OPENCODE_DISABLE_AUTOUPDATE": "1"}
+            (self.tmp / "user-config/opencode").mkdir(parents=True)
+            subprocess.run([backends.opencode_binary(), "models", "--standalone"], cwd=self.tmp, env=env,
+                           capture_output=True, timeout=90, stdin=subprocess.DEVNULL)
+            db = sqlite3.connect(data / "opencode.db")
+            with db:
+                old = {"type": "oauth", "methodID": "chatgpt-browser", "access": "fake-access-before",
+                       "refresh": "fake-refresh-before", "expires": int(time.time() * 1000) + 120000,
+                       "metadata": {"accountID": "fake"}}
+                db.execute("INSERT INTO credential (id, integration_id, label, value, active, time_created, time_updated) "
+                           "VALUES ('cred_fake', 'openai', 'fake', ?, 1, 1, 1)", (json.dumps(old),))
+            db.close()
+            opencode_auth.refresh_with_opencode(backends.Choice("opencode", "openai/gpt-6.2-sol", "gpt", None),
+                                                "fake-access-before", extra_env=tokens.env)
+            after = opencode_auth.read_login("openai")
+        check("OpenCode refreshes an expiring login from inside the refresher's sandbox",
+              (after["access"], after["refresh"]) == ("fake-access-after", "fake-refresh-after"),
+              "the stored token did not change")
 
         self.assertFalse(failures, f"{len(failures)} of {checks} checks failed; OpenCode sessions stay locked:\n" + "\n".join(failures))
         backends.write_stamp(version)
