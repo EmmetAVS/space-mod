@@ -26,7 +26,7 @@ The craft itself never moves in Minecraft. That is the central idea and the thin
 - [x] (2026-12-15) Requester approval (`space-agent FLY-01 approve`, published as 6ee9ff7).
 - [x] (2026-12-15) Record the contract revision at the top of this plan.
 - [x] (2026-12-15) M1: `CoastingOrbit` and orbit validation (`Placement`), Minecraft-free, with unit tests.
-- [ ] M2: orbiting craft on the server: entity state, saving, commands, flight region, game tests.
+- [x] (2026-12-15) M2: orbiting craft on the server: entity state, saving, commands, flight region, game tests (35 game tests pass).
 - [ ] M3: clock sent to clients, client display time, sky scene from a craft, source selection, renderer and `/spacemodsky` changes, unit tests.
 - [ ] M4: full validation run, update this plan, commit `FLY-01: candidate C1` with evidence and the requester's check instructions.
 

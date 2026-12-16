@@ -43,13 +43,13 @@ public final class CraftCommands {
     private static final double MAX_SPIN = 45;
 
     /** A reason a command is refused; thrown before anything has been changed. */
-    private static final class Refused extends Exception {
+    static final class Refused extends Exception {
         Refused(String reason) {
             super(reason, null, false, false);
         }
     }
 
-    private interface Body {
+    interface Body {
         String run(CommandContext<CommandSourceStack> context) throws Refused, CommandSyntaxException;
     }
 
@@ -95,16 +95,17 @@ public final class CraftCommands {
                                                 .then(Commands.argument("vz", number())
                                                         .executes(c -> execute(c, CraftCommands::move)))))))
                 .then(spin)
+                .then(OrbitCommands.build())
                 .then(Commands.literal("stop")
                         .then(craftArgument().executes(c -> execute(c, CraftCommands::stop))))));
     }
 
     /** Any double, so that infinities reach the commands' own checks and get their messages. */
-    private static DoubleArgumentType number() {
+    static DoubleArgumentType number() {
         return DoubleArgumentType.doubleArg(Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY);
     }
 
-    private static RequiredArgumentBuilder<CommandSourceStack, String> craftArgument() {
+    static RequiredArgumentBuilder<CommandSourceStack, String> craftArgument() {
         return Commands.argument("craft", StringArgumentType.word())
                 .suggests((context, builder) -> context.getSource().hasPermission(Commands.LEVEL_GAMEMASTERS)
                         ? SharedSuggestionProvider.suggest(
@@ -112,7 +113,7 @@ public final class CraftCommands {
                         : builder.buildFuture());
     }
 
-    private static int execute(CommandContext<CommandSourceStack> context, Body body)
+    static int execute(CommandContext<CommandSourceStack> context, Body body)
             throws CommandSyntaxException {
         CommandSourceStack source = context.getSource();
         try {
@@ -136,7 +137,7 @@ public final class CraftCommands {
         return all;
     }
 
-    private static CraftEntity find(CommandContext<CommandSourceStack> context) throws Refused {
+    static CraftEntity find(CommandContext<CommandSourceStack> context) throws Refused {
         String prefix = StringArgumentType.getString(context, "craft").toLowerCase(Locale.ROOT);
         List<CraftEntity> matches = loaded(context.getSource().getServer()).stream()
                 .filter(craft -> craft.craftId().toString().startsWith(prefix))
@@ -188,6 +189,8 @@ public final class CraftCommands {
                     craft.getX(), craft.getY(), craft.getZ(), v.x(), v.y(), v.z()));
             out.append(motion.degreesPerSecond() == 0 ? "none" : String.format(Locale.ROOT, "%s %.2f deg/s",
                     motion.axis().name().toLowerCase(Locale.ROOT), motion.degreesPerSecond()));
+            craft.orbit().ifPresent(orbit ->
+                    out.append(", orbiting ").append(OrbitCommands.name(orbit.anchor().body())));
             out.append(", seats");
             for (int seat = 0; seat < CraftDesign.SEATS.size(); seat++) {
                 out.append(' ').append(seat).append('=');
@@ -236,6 +239,9 @@ public final class CraftCommands {
             throw new Refused("the speed must be a finite number of at most 40 m/s");
         }
         CraftEntity craft = find(context);
+        if (craft.orbit().isPresent()) {
+            throw new Refused("craft " + craft.shortId() + " is orbiting; clear its orbit first");
+        }
         craft.setVelocity(velocity);
         return "Craft " + craft.shortId() + " moves at " + velocity.length() + " m/s";
     }
