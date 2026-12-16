@@ -37,7 +37,8 @@ The fuel row is present from the start but reads `not modelled`, because the pla
 - [x] (2026-12-16) Scoped a flaky `list` assertion to its own craft and reran all required Gradle checks for C2.
 - [x] (2026-12-16) Built and validated C3's instrument card: emphasized altitude and speed, separated the body-centered position, and added the compact status and narrow-view layouts.
 - [x] (2026-12-16) Recorded the requester's positive single-player review of the revised card.
-- [ ] Requester decision on the collapsible card requirement below.
+- [x] (2026-12-16) The requester withdrew the collapsible card request and chose to accept the existing design.
+- [x] (2026-12-16) Merged `main` after BODY-02 acceptance and ran the full build, GameTests and dedicated-server smoke check for C5.
 
 
 ## Surprises & Discoveries
@@ -134,8 +135,7 @@ The fuel row is present from the start but reads `not modelled`, because the pla
   Rationale: the requester found the original equal-weight rows too much like debug output. Separate label and value placement gives the proportional Minecraft font a stable alignment. The narrow layout stacks coordinates to keep them readable, and the status card takes less space when there are no readings. There is still no gauge for unmodelled fuel.
   Date/Author: 2026-12-16, implementation agent.
 
-- CR-1 (proposed) — Optional collapsed navigation card. The requester asked for a dropdown-style arrow that minimizes the HUD to its orbit heading and craft ID. In the approved task spec, R1 prohibits panel input, R2 requires the readings whenever the orbit panel is visible, and the out-of-scope list excludes layout configuration. The working C3/C4 card only supports the full orbital readout and the existing status cards.
-  Proposed wording for R1 and R2: “An orbiting craft's panel starts expanded and shows all R2 readings. A chevron in its header toggles the detail rows. Open vanilla chat to free the cursor and click the chevron; only a click on the visible chevron is consumed, and the panel does not capture the mouse, pause the game or add a key binding. When collapsed, the panel shows only the orbit heading, craft ID and chevron. The choice is local to the client, lasts until disconnect, and applies when changing seats or craft. Neither R4 status card is affected.” Amend the out-of-scope list to allow just this layout toggle. Add a requester check to open chat, click the arrow, return to play, switch craft, and expand again to confirm the live details return. The layout change depends on approval of this requirement.
+- CR-1 (rejected) — Optional collapsed navigation card. The requester withdrew the proposal for a dropdown-style arrow and chose to keep the existing instrument card. The proposed behavior was to allow clicking a chevron while chat exposes the cursor, hiding the detail rows and retaining the orbit heading and craft ID. The approved R1 and R2 are unchanged.
   Date/Author: 2026-12-16, implementation agent.
 
 
@@ -147,6 +147,8 @@ Candidate C1 includes the HUD, instrument readings and development tests. The la
 On 2026-12-16 the requester reported that both clients saw the same Earth readings while aboard the same craft. After B moved to the Moon craft, B saw Moon readings and A kept the Earth readings. The screenshots show the circular Earth orbit and the quarter-orbit position next to `info`, the eccentric Earth orbit after a sprint, the Moon orbit, and the not-in-orbit notice after clearing. The screenshots do not establish the F1, F3, dismount or dimension-exit checks. The requester asked for a more polished layout. C2 records the review and fixes the test assertion without changing the HUD shown in the screenshots.
 
 C3 implements the layout the requester chose. The initial design and screenshots above describe C1/C2; the new card uses `NavigationPanel.at` to return either `Readings` with a `NavigationText` record or `Status` with the craft ID, title and message. `NavigationHud` positions those values without changing their precision, source or timing. The position heading says `Body-centered position (km)`, and the orbit header names the body. The three original Gradle checks pass on C3, including all 38 GameTests. The requester supplied a cockpit screenshot showing the revised card and the expected 400 km Earth readings, and confirmed that the layout looked good. C4 records that review with the same code as C3; the screenshot covers the regular-width orbit card.
+
+C5 retains that HUD and incorporates BODY-02 from `main`. `./gradlew build :mod:runGameTestServer :mod:runServer -PsmokeStop` exited 0: 482 core unit tests, 107 mod unit tests, all 39 GameTests, and a dedicated server that loaded the space dimension and stopped cleanly.
 
 
 ## Context and Orientation
