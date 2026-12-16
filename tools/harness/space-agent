@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Start Claude Code sessions for roadmap nodes, and record the requester's decisions.
+"""Start Claude Code or OpenCode sessions for roadmap nodes, and record the requester's decisions.
 
     space-agent NODE-ID planner      [--slug SLUG]   # not-started -> planning (also revises a spec later)
     space-agent NODE-ID approve                      # requester only: publish the spec; -> planned
@@ -8,8 +8,9 @@
     space-agent NODE-ID accept                       # requester only: integrate the candidate; -> done
     space-agent roadmap                              # project direction and dependencies
     space-agent usage [NODE-ID]
+    space-agent models                               # model aliases, their backends and availability
 
-options: --branch BRANCH  --tier TIER  --model MODEL  --effort LEVEL  --resume SESSION  --dry-run
+options: --branch BRANCH  --tier TIER  --model MODEL  --backend BACKEND  --effort LEVEL  --resume SESSION  --dry-run
 
 Every long-running session works in its own worktree; only short launcher operations update main,
 one at a time (a lock in .git/space-agent/), and never through another session's files.
@@ -18,10 +19,10 @@ one at a time (a lock in .git/space-agent/), and never through another session's
   verify/<ID>        .claude/worktrees/verify-<ID>   verifier: suite, freeze records, reports
   (detached)         .claude/worktrees/eval-<ID>     verifier: builds a candidate with the frozen suite
 
-Before starting Claude the launcher checks eligibility from the roadmap on main, creates or reuses
+Before starting a session the launcher checks eligibility from the roadmap on main, creates or reuses
 the worktrees, merges main into the session's branch (which the sandboxed session cannot), records
-the status transition the session begins, and starts Claude with the role's permission profile and
-the model of the node's recommended tier. A failed launch never leaves a transition recorded. The
+the status transition the session begins, and starts the backend with the role's permission profile and
+the model of the node's recommended tier, or the one chosen with --model (backends.py). A failed launch never leaves a transition recorded. The
 launcher never deletes, resets or overwrites work. --dry-run prints what would happen.
 Policy: docs/verification/README.md. Usage: tools/harness/README.md.
 """
@@ -30,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import ctypes
 import datetime
 import fcntl
 import json
@@ -46,6 +48,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import backends  # noqa: E402
 from harness_lib import (LEVELS, MAIN, ROADMAP_PATH, TIERS, HarnessError, Node, contract_documents,  # noqa: E402
                          field_value, get_node, git, git_ok, load_roadmap, ls_dir, main_checkout, node_branches,
                          resolve, set_row, show, unmet_deps, worktree_paths, worktrees)
@@ -615,8 +618,8 @@ def load_tiers() -> dict:
     return json.loads((HERE / "tiers.json").read_text())
 
 
-def choose_model(plan: Plan, args) -> tuple[str, str, str | None, str]:
-    """Return (tier, model, effort, source)."""
+def choose_model(plan: Plan, args) -> tuple[str, backends.Choice, str]:
+    """Return (tier, model choice, source of the tier)."""
     config = load_tiers()
     if args.tier:
         tier, source = args.tier, "--tier"
@@ -625,7 +628,7 @@ def choose_model(plan: Plan, args) -> tuple[str, str, str | None, str]:
     else:
         tier, source = config["role_defaults"][plan.role], "role default"
     model, effort = config["tiers"][tier]["model"], config["tiers"][tier]["effort"]
-    return tier, args.model or model, args.effort or effort, source
+    return tier, backends.resolve_model(args.model, args.backend, args.effort, model, effort), source
 
 
 def usage_log(repo: Path) -> Path:
@@ -736,25 +739,104 @@ def preflight_execution(repo: Path, plan: Plan) -> None:
             plan.notes.append(f"First task for the session — {r.check} {r.title}: {r.fix}")
 
 
-def claude_command(plan: Plan, args, settings_path: Path, model: str, effort: str | None, tier: str) -> list[str]:
-    cmd = [os.environ.get("SPACE_AGENT_CLAUDE", "claude"), "--settings", str(settings_path), "--model", model]
-    cmd += ["--effort", effort] if effort else []
-    cmd += ["--append-system-prompt", system_prompt(plan, tier)]
-    cmd += ["--resume", args.resume] if args.resume else ["--name", plan.session_name]
-    # No flag or setting sets the colour; a slash command as the initial prompt runs without a model turn.
-    cmd.append(f"/color {COLORS[plan.role]}")
-    return cmd
+# ---------------------------------------------------- sessions sharing a worktree
+
+def process_start(pid: int) -> str | None:
+    """When the process started, to tell it apart from a later one that reuses its PID. None if unknown."""
+    if sys.platform == "darwin":
+        buf = ctypes.create_string_buffer(136)  # struct proc_bsdinfo
+        if ctypes.CDLL(None).proc_pidinfo(pid, 3, ctypes.c_uint64(0), buf, 136) != 136:
+            return None
+        return buf.raw[120:136].hex()  # pbi_start_tvsec, pbi_start_tvusec
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[19]
+    except (OSError, IndexError):
+        return None
+
+
+def session_owner(record: Path) -> dict | None:
+    """The live session recorded in `record`, or None."""
+    try:
+        owner = json.loads(record.read_text())
+        pid = int(owner["pid"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if pid == os.getpid():
+        return None
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return None
+    except PermissionError:
+        pass
+    start = process_start(pid)
+    if start and owner.get("start") and start != owner["start"]:
+        return None
+    return owner
+
+
+def claim_worktree(repo: Path, plan: Plan, backend: str, dry_run: bool) -> None:
+    """One agent session per worktree. The record names this process, which becomes the session
+    when it execs the backend, so it needs no cleanup: it is stale as soon as the session exits."""
+    if plan.node is None:
+        return
+    active = usage_log(repo).parent / "active"
+    record = active / f"{plan.cwd.name}.json"
+
+    def check() -> None:
+        owner = session_owner(record)
+        if owner:
+            raise HarnessError(f"A {owner.get('role', 'agent')} session ({owner.get('backend', 'claude')}, process "
+                               f"{owner['pid']}) is already running in {plan.cwd}. Only one session may work in a "
+                               "worktree: end it at a committed checkpoint, then start this one.")
+
+    if dry_run:
+        check()
+        return
+    active.mkdir(parents=True, exist_ok=True)
+    with (active / ".lock").open("w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        check()
+        record.write_text(json.dumps({"pid": os.getpid(), "start": process_start(os.getpid()),
+                                      "role": plan.role, "backend": backend}) + "\n")
+
+
+def check_switch(repo: Path, plan: Plan, choice: backends.Choice, resume: str | None) -> None:
+    """Changing backend, or model on OpenCode, happens at a committed checkpoint. Claude-to-Claude is as before."""
+    if plan.role not in ("planner", "implementer"):
+        return
+    path = usage_log(repo)
+    rows = [json.loads(l) for l in path.read_text().splitlines()] if path.exists() else []
+    rows = [r for r in rows if r["node"] == plan.node.id and r["role"] in ("planner", "implementer")]
+    if not rows:
+        return
+    if resume:
+        same_role = [r for r in rows if r["role"] == plan.role]
+        if same_role and all(backends.backend_of(r) != choice.backend for r in same_role):
+            raise HarnessError(f"{plan.node.id} has no {choice.backend} {plan.role} session to resume. Conversations do "
+                               "not carry over between backends: drop --resume to start a fresh session, which "
+                               "recovers the work from the repository.")
+    last = rows[-1]
+    before = backends.backend_of(last)
+    previous = last.get("model_id", last["model"])
+    if before == choice.backend and (before == "claude" or previous == choice.model):
+        return
+    if plan.cwd.is_dir() and plan.cwd != repo and git(repo, "-C", str(plan.cwd), "status", "--porcelain"):
+        raise HarnessError(f"The last session in {plan.cwd} used {before} ({previous}) and left uncommitted work. "
+                           f"Switch to {choice.backend} ({choice.model}) at a committed checkpoint: commit the work "
+                           "(or finish it with the previous model), then run this again. Nothing was changed.")
 
 
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="space-agent", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("target", help="node ID (e.g. CORE-02), 'roadmap' or 'usage'")
+    ap.add_argument("target", help="node ID (e.g. CORE-02), 'roadmap', 'usage' or 'models'")
     ap.add_argument("role", nargs="?", help="planner, implementer, verifier, approve or accept")
     ap.add_argument("--slug", help="planner only: slug for a new node branch")
     ap.add_argument("--branch", help="use this node branch when several exist")
     ap.add_argument("--tier", choices=TIERS, help="override the node's recommended capability tier")
-    ap.add_argument("--model", help="override the tier's model")
+    ap.add_argument("--model", help="override the tier's model: an alias (space-agent models) or a model ID")
+    ap.add_argument("--backend", choices=backends.BACKENDS, help="run a raw model ID on this backend")
     ap.add_argument("--effort", choices=EFFORTS, help="override the tier's effort")
     ap.add_argument("--resume", metavar="SESSION", help="resume this session ID or name instead of starting fresh")
     ap.add_argument("--dry-run", action="store_true", help="print the plan and command; change nothing")
@@ -763,6 +845,9 @@ def main(argv: list[str]) -> int:
     try:
         if args.target == "usage":
             return show_usage(main_checkout(Path.cwd()), args.role)
+        if args.target == "models":
+            print(backends.describe_models(main_checkout(Path.cwd())))
+            return 0
         if args.role == "approve":
             repo = main_checkout(Path.cwd())
             rm = load_roadmap(repo)
@@ -771,19 +856,38 @@ def main(argv: list[str]) -> int:
             repo = main_checkout(Path.cwd())
             rm = load_roadmap(repo)
             return accept(repo, get_node(rm, args.target), rm, args)
+        if args.backend == "opencode" and args.target == "roadmap":
+            raise HarnessError("The roadmap session runs on Claude Code only: it works in the main checkout and writes main.")
         repo, plan = build_plan(args)
         if args.dry_run and plan.role in ("implementer", "verifier"):
             merge_main(repo, plan, dry_run=True)
-        tier, model, effort, source = choose_model(plan, args)
+        tier, choice, source = choose_model(plan, args)
+        model, effort = choice.label if choice.backend == "opencode" else choice.model, choice.effort
+        if choice.backend == "opencode" and plan.role not in backends.OPENCODE_ROLES:
+            raise HarnessError(f"The {plan.role} role runs on Claude Code only; OpenCode is enabled for "
+                               f"{' and '.join(backends.OPENCODE_ROLES)} (tools/harness/README.md, 'Models and backends').")
         settings = build_settings(repo, plan.role)
         scope_to_own_worktrees(repo, plan, settings)
         key = f"{plan.node.id}-{plan.role}" if plan.node else "roadmap"
         settings_path = usage_log(repo).parent / f"{key}.json"
-        cmd = claude_command(plan, args, settings_path, model, effort, tier)
         env = {"SPACE_AGENT_ROLE": plan.role, "SPACE_AGENT_NODE": plan.node.id if plan.node else "",
                "SPACE_AGENT_BRANCH": plan.branch or ""}
+        launch = None
+        if choice.backend == "opencode":
+            launch = backends.plan_opencode(settings, choice, repo, plan.cwd, plan.branch, key,
+                                            settings_path.parent, args.resume)
+            cmd = launch.cmd
+        else:
+            if args.resume and args.resume.startswith("ses_"):
+                raise HarnessError(f"'{args.resume}' is an OpenCode session ID. Resume it with the OpenCode model it "
+                                   "uses, e.g. --model deepseek.")
+            cmd = backends.claude_command(settings_path, choice, system_prompt(plan, tier), plan.session_name,
+                                          args.resume, COLORS[plan.role])
 
-        plan.notes.append(f"Tier {tier} ({source}): {model}" + (f", effort {effort}" if effort else "") + ".")
+        check_switch(repo, plan, choice, args.resume)
+        claim_worktree(repo, plan, choice.backend, args.dry_run)
+        plan.notes.append(f"Tier {tier} ({source}): {model}" + (f", effort {effort}" if effort else "")
+                          + (f" (OpenCode, {choice.model})" if launch else "") + ".")
         for note in plan.notes:
             print(f"space-agent: {note}")
         if args.dry_run:
@@ -796,12 +900,24 @@ def main(argv: list[str]) -> int:
                     repo, "status", "--porcelain", "--", "acceptance", f"docs/verification/{plan.node.id}"))
             if plan.transition:
                 print(f"  would commit on {MAIN}: roadmap: {plan.node.id} {plan.transition[1]}")
-            print(f"  would write {settings_path}:\n" + json.dumps(settings, indent=2))
+            if launch:
+                for problem in [*backends.check_static(choice), backends.stamp_problem()]:
+                    if problem:
+                        print(f"  a real launch would be refused: {problem}")
+                print(f"  would write {launch.profile_path}:\n" + launch.profile)
+                print("  OpenCode configuration:\n" + json.dumps(launch.config, indent=2))
+                # Names only for inherited variables: values may be private.
+                env.update({k: v for k, v in launch.env.items()
+                            if (k.startswith(("XDG_", "OPENCODE_DISABLE_")) or k in ("TMPDIR", "GRADLE_USER_HOME"))})
+            else:
+                print(f"  would write {settings_path}:\n" + json.dumps(settings, indent=2))
             print(f"  would start in {plan.cwd}:\n  " + " ".join(f"{k}={shlex.quote(v)}" for k, v in env.items())
                   + " " + shlex.join(cmd))
             return 0
 
-        if shutil.which(cmd[0]) is None:
+        if launch:
+            backends.preflight(launch)
+        elif shutil.which(cmd[0]) is None:
             raise HarnessError(f"cannot find {cmd[0]!r}; is Claude Code installed (or SPACE_AGENT_CLAUDE set)?")
         for action in plan.actions:
             git(repo, *action)
@@ -813,7 +929,10 @@ def main(argv: list[str]) -> int:
             for note in plan.notes[seen:]:
                 print(f"space-agent: {note}")
         settings_path.parent.mkdir(parents=True, exist_ok=True)
-        settings_path.write_text(json.dumps(settings, indent=2) + "\n")
+        if launch:
+            launch.prompt_path.write_text(system_prompt(plan, tier) + backends.RECOVERY + "\n")
+        else:
+            settings_path.write_text(json.dumps(settings, indent=2) + "\n")
         if plan.role == "implementer":
             advisory(repo, plan)
         if plan.transition:
@@ -825,16 +944,17 @@ def main(argv: list[str]) -> int:
                                   "node": plan.node.id if plan.node else "",
                                   "role": plan.role, "tier": tier,
                                   "model": model, "effort": effort, "resumed": bool(args.resume),
+                                  "backend": choice.backend, "model_alias": choice.alias, "model_id": choice.model,
                                   "transition": "->".join(plan.transition) if plan.transition else None}) + "\n")
         os.chdir(plan.cwd)
         sys.stdout.flush()
         sys.stderr.flush()
-        os.execvpe(cmd[0], cmd, {**os.environ, **env})
+        os.execvpe(cmd[0], cmd, {**launch.env, **env} if launch else {**os.environ, **env})
     except HarnessError as e:
         print(f"space-agent: error: {e}", file=sys.stderr)
         return 2
     except OSError as e:
-        print(f"space-agent: error: could not start {e.filename or 'claude'!r}: {e.strerror}", file=sys.stderr)
+        print(f"space-agent: error: could not start {e.filename or 'the session'!r}: {e.strerror}", file=sys.stderr)
         if transition_sha:  # the session never started: take the recorded transition back
             try:
                 os.chdir(repo)

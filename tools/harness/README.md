@@ -19,11 +19,12 @@ Put the folder on your `PATH`, or alias it, e.g. `alias space-agent=~/dev/space-
     space-agent NODE-ID accept                       # requester only: integrate the candidate -> done
     space-agent roadmap
     space-agent usage [NODE-ID]
-    common options: --branch BRANCH  --tier TIER  --model MODEL  --effort LEVEL  --resume SESSION  --dry-run
+    space-agent models                               # model aliases, backends, availability
+    common options: --branch BRANCH  --tier TIER  --model MODEL  --backend BACKEND  --effort LEVEL  --resume SESSION  --dry-run
 
 **Everyday use.** For a node: `planner`, review the plan, `approve`, `implementer` (and `verifier` at V1/V2), review the result, `accept`. Start or resume sessions as needed. The launcher and the agents handle branches, merges, reports and records.
 
-**Eligibility.** Before starting Claude the launcher reads the roadmap on `main` and refuses, with an explanation, unless:
+**Eligibility.** Before starting a session the launcher reads the roadmap on `main` and refuses, with an explanation, unless:
 
 - the node exists and is not coarse;
 - its dependencies are `done`;
@@ -45,7 +46,7 @@ Verifier branches live outside `node/`, so they are never mistaken for a node's 
 
 **Changes to `main`** are made only by these short commands:
 
-- the `planning` and `in-progress` transitions, recorded once every check has passed and reverted if Claude fails to start;
+- the `planning` and `in-progress` transitions, recorded once every check has passed and reverted if the session fails to start;
 - `approve`;
 - `accept`.
 
@@ -72,7 +73,7 @@ It keeps all branches and worktrees.
 
 **Model tiers.** The roadmap's Tiers column recommends `small`, `standard`, `advanced` or `frontier` per role. [`tiers.json`](tiers.json) maps tiers to models and holds role defaults. `--tier`, `--model` and `--effort` override them. Every start is logged to `.git/space-agent/sessions.jsonl`; `space-agent usage [NODE-ID]` summarises the log.
 
-**Other details.**
+**Other details.** (Claude Code specifics; for OpenCode see [Models and backends](#models-and-backends).)
 
 - **Permissions** come from `.claude/profiles/<role>.json` on `main`. `${REPO}` and `${HELDOUT}` are filled in, and automatic memory is off.
 - **Colors**: the prompt bar is purple for a planner, orange for an implementer, green for a verifier and
@@ -82,6 +83,62 @@ It keeps all branches and worktrees.
 - **Overrides:** `SPACE_AGENT_CLAUDE` selects the Claude executable (the tests use a mock), `SPACE_MOD_HELDOUT` moves the held-out store, and `SPACE_AGENT_LOCK_TIMEOUT` sets how long to wait for the lock (default 60 s).
 - **Verifier scope:** the verifier is denied every other worktree by explicit path (computed at start), plus `<ID>-*` for the node's development worktree, and its evaluation worktree is added as an extra working directory. Worktrees created later are not covered.
 - **Migration:** the first verifier start for a node moves verifier work that the old workflow left uncommitted in the main checkout (`acceptance/`, `docs/verification/<ID>/`) into the new worktree, unchanged and still uncommitted. A copy is kept in `.git/space-agent/migrated/`.
+
+### Models and backends
+
+A session runs on Claude Code or on OpenCode 2.x. The model decides which. Without `--model`, the tier picks a Claude model as described above.
+
+    space-agent UI-02 implementer --model opus                                  # Claude Code
+    space-agent UI-02 implementer --model deepseek                              # OpenCode, free hosted model
+    space-agent UI-02 implementer --model local-qwen                            # OpenCode, model on this machine
+    space-agent UI-02 implementer --backend opencode --model ollama/qwen2.5:14b  # OpenCode, raw provider/model ID
+
+Aliases are defined in [`models.json`](models.json); `space-agent models` lists them. A raw ID without `--backend` goes to Claude Code, as it always has. A model that is unknown, unconfigured or unavailable is an error: nothing is ever substituted. `--effort` works on an OpenCode alias only if the alias declares `efforts`.
+
+**Enable OpenCode (once per machine).** OpenCode sessions are locked until enforcement has been demonstrated here. In a normal terminal, not inside an agent session:
+
+    SPACE_AGENT_LIVE_OPENCODE=1 python3 -m unittest discover -s tools/harness/tests -p 'test_backends.py' -k LiveOpenCode -v
+
+It runs the real OpenCode under the real sandbox against a temporary repository and a fake local model (no model time), and unlocks only if every check passes. An OpenCode upgrade, a macOS upgrade or a change to `backends.py` locks it again. Dry runs work while locked.
+
+**Local models.** Machine-specific settings live in `~/.config/space-mod/models.local.json`, outside the repository (`SPACE_AGENT_LOCAL_MODELS` moves it). Ollama is discovered by OpenCode, so binding the alias is enough:
+
+```json
+{"aliases": {"local-qwen": "ollama/qwen2.5:14b"}}
+```
+
+LM Studio, or any other OpenAI-compatible server, also needs its endpoint:
+
+```json
+{
+  "aliases": {"local-qwen": "lmstudio/qwen/qwen3-coder-30b"},
+  "providers": {
+    "lmstudio": {"baseURL": "http://127.0.0.1:1234/v1", "models": ["qwen/qwen3-coder-30b"]}
+  }
+}
+```
+
+If the server wants a key, add `"apiKeyEnv": "MY_SERVER_KEY"`: the *name* of an environment variable. Never put a key in this file. Check that a model can call tools through the harness before giving it a node (agent prompts are long, so give it a large context window):
+
+    SPACE_AGENT_LIVE_LOCAL=local-qwen python3 -m unittest discover -s tools/harness/tests -p 'test_backends.py' -k LiveLocalModel -v
+
+**Switching.** Commit, end the session, and start the role again with another `--model`. It gets the same worktree and branch and recovers the work from the spec, ExecPlan, commits and reports; conversation history is not translated. Changing backend (or OpenCode model) is refused while the worktree has uncommitted changes. Resuming stays within a backend: `--resume <name>` on Claude Code, `--model <alias> --resume last` or `--resume ses_...` on OpenCode.
+
+**One session per worktree.** The launcher refuses to start a node session while another one, on either backend, is running in the same worktree.
+
+**What an OpenCode session is restricted by.** `backends.py` generates both layers from the same `.claude/profiles/<role>.json` on `main`, and refuses the launch if a rule cannot be translated.
+
+- OpenCode permission rules for its own tools. Project-level OpenCode config is disabled, because it can override these rules.
+- A macOS Seatbelt profile (`sandbox-exec`) around the whole process, because OpenCode's rules do not constrain its shell. Writes are limited to the worktree (minus `.claude/`, `.opencode/`), git objects, the node branch's ref, and the session's own state under `~/.local/state/space-mod/`. Credential directories in `$HOME` and unix sockets are denied.
+- An allowlisted environment and harness-owned OpenCode directories: your shell's tokens, OpenCode logins, plugins and global agents are not loaded.
+
+**What it is not.** It is not equivalent to Claude Code's sandbox:
+
+- **Network access is not filtered.** A session can reach any host, including other services on localhost.
+- Reads are a denylist. Anything in `$HOME` that neither the role profile nor `backends.py` names is readable.
+- `sandbox-exec` is deprecated by Apple, and the live test covers the probes it lists and nothing more.
+- Free hosted models receive what the agent reads, under their providers' data terms.
+- Only the planner and implementer can run on OpenCode. The verifier and roadmap sessions are Claude Code only.
 
 ### Integration repair
 
@@ -138,7 +195,7 @@ Decide each conflict from what each side changed and why. A path the node never 
 
     python3 -m unittest discover -s tools/harness/tests
 
-The tests build temporary git repositories and use a mock `claude` that records its arguments, working directory and environment. Agents' work is simulated by commits in the worktrees the launcher creates. No model time is used. The tests cover:
+The tests build temporary git repositories and use mock `claude`, `opencode` and `sandbox-exec` executables that record their arguments, working directory and environment. Agents' work is simulated by commits in the worktrees the launcher creates. No model time is used. The tests cover:
 
 - **Workflows (`WorkflowTest`):**
   - an ordinary node from plan to acceptance, unlocking its dependant;
@@ -158,9 +215,10 @@ The tests build temporary git repositories and use a mock `claude` that records 
   - worktree creation and reuse that preserves uncommitted work;
   - merging `main` (clean, conflicting, uncommitted, unfinished and dry-run cases);
   - tiers, overrides and the usage log.
+- **Backends (`test_backends.py`):** model resolution, generated OpenCode config and sandbox profiles, refused roles, failed preflights, switching, one session per worktree, and that no key is written or logged.
 - **Checks:** M0, M1 and R1–R8.
 - **Held-out snapshots:** immutability and tamper detection.
 
 `ProfileConfigTest` checks the deny rules handed to Claude Code, using an approximation of its pattern matching. It shows the configuration is as intended, **not** that Claude Code enforces it.
 
-`LiveEnforcementTest` checks enforcement: a real implementer-profile `claude -p` session tries to write a report and read a suite. It uses the model, so it runs only with `SPACE_AGENT_LIVE_ENFORCEMENT=1`, outside any sandbox that blocks Claude Code's own files. Run it once per Claude Code upgrade.
+`LiveEnforcementTest` checks enforcement: a real implementer-profile `claude -p` session tries to write a report and read a suite. It uses the model, so it runs only with `SPACE_AGENT_LIVE_ENFORCEMENT=1`, outside any sandbox that blocks Claude Code's own files. Run it once per Claude Code upgrade. `LiveOpenCodeTest` and `LiveLocalModelTest` are the OpenCode equivalents, described under [Models and backends](#models-and-backends).

@@ -2,7 +2,7 @@
 
 ## 1. Mental model
 
-One Git repository, one development worktree per node, separate Claude Code sessions for planning and execution. V1/V2 nodes also have a verifier worktree and an evaluation worktree.
+One Git repository, one development worktree per node, separate agent sessions (Claude Code by default, or OpenCode) for planning and execution. V1/V2 nodes also have a verifier worktree and an evaluation worktree.
 
 **My job:** choose nodes, approve requirements, review results, accept completed work. Agents handle implementation, tests, commits and reports. The launcher handles worktree creation, model selection, permissions, status changes and normal integration.
 
@@ -64,12 +64,30 @@ Verifier and implementer may work in parallel. Implementer commits candidates; v
 | `sa NODE implementer --resume "NODE implementer"` | Resume a session by name; works for other roles too |
 | `sa NODE verifier --dry-run` | Preview launch settings and worktree operations |
 | `sa NODE implementer --tier advanced` | Override automatic model tier if justified |
+| `sa NODE implementer --model deepseek` | Run on another model; see below |
+| `sa models` | List model aliases, backends and availability |
 | `sa roadmap` | Roadmap maintenance, gates, dependency changes |
 | `sa usage` | Inspect session/tier launch history (not token billing) |
 | `tools/harness/check-invariants NODE` | Diagnose acceptance checks without integrating |
 | `tools/harness/check-invariants roadmap` | Validate roadmap structure and ready list |
 
 Replace `NODE` with the actual ID. Default model tiers are selected from the roadmap. Launch a fresh session after permission or major instruction changes, rather than resuming an old conversation.
+
+### Choosing a model
+
+| I want | Command |
+|---|---|
+| The roadmap's default (Claude) | `sa NODE implementer` |
+| A specific Claude model | `sa NODE implementer --model opus` |
+| A free hosted model (OpenCode) | `sa NODE implementer --model deepseek` or `--model mimo` |
+| My local model (OpenCode) | `sa NODE implementer --model local-qwen` |
+| Any other OpenCode model | `sa NODE implementer --backend opencode --model provider/model` |
+
+- **First time:** OpenCode is locked until the live enforcement test passes on this Mac. Command: `tools/harness/README.md` → Models and backends.
+- **Local model:** bind it in `~/.config/space-mod/models.local.json`, e.g. `{"aliases": {"local-qwen": "ollama/qwen2.5:14b"}}`. LM Studio needs a `baseURL` too; example in the README.
+- **Switching:** commit, end the session, rerun with another `--model`. Same worktree; the new session reads the spec, ExecPlan and commits, not the old chat.
+- **Resuming:** only on the same backend. OpenCode: `--model deepseek --resume last`.
+- **Limits:** OpenCode runs planner and implementer only, and its sandbox does not filter network access.
 
 ## 5. Where work lives
 
