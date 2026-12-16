@@ -1,6 +1,8 @@
 package spacemod.sky;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -101,23 +103,30 @@ class CraftSkyTest {
     }
 
     @Test
-    void theMoonsZeroLongitudeFacesTheEarth() {
-        for (int day = 0; day < 60; day++) {
-            long t = day * DAY;
-            SkyBody moon = of(scene(BodyCatalog.EARTH, t, 7e6, 0, 0), "spacemod:moon").body();
-            SkyVector toEarth = moonFromEarth(t).times(-1);
-            double expected = Math.toDegrees(Math.atan2(toEarth.y(), toEarth.x()));
-            double actual = Math.toDegrees(Math.atan2(moon.primeMeridian().y(), moon.primeMeridian().x()));
-            assertEquals(0, Math.IEEEremainder(actual - expected, 360), 0.01, "day " + day);
-            assertEquals(new SkyVector(0, 0, 1), moon.spinAxis());
+    void theMapsUseTheCraftStatesExactTime() {
+        for (long t : new long[] {-DAY, 0, 12_345L, 5 * DAY + 12_345}) {
+            SkyScene scene = scene(BodyCatalog.MOON, t, 2e6, 0, 0);
+            for (String id : new String[] {BodyCatalog.EARTH, BodyCatalog.MOON}) {
+                assertEquals(CATALOG.axes(id, t), of(scene, id).body().orientation());
+                assertNotEquals(CATALOG.axes(id, t + 1), of(scene, id).body().orientation());
+            }
+            assertFalse(of(scene, BodyCatalog.SUN).body().hasMap());
         }
     }
 
     @Test
-    void theEarthsMapKeepsItsOrientation() {
-        SkyBody earth = of(scene(BodyCatalog.MOON, 5 * DAY, 2e6, 0, 0), "spacemod:earth").body();
-        assertEquals(SkyScene.EARTH.spinAxis(), earth.spinAxis());
-        assertEquals(SkyScene.EARTH.primeMeridian(), earth.primeMeridian());
+    void longitudeUnderAFixedEarthViewerDecreasesByTheSpinIncrement() {
+        long later = 3_600_000_000L;
+        SkyScene first = scene(BodyCatalog.EARTH, 0, 7e6, 0, 0);
+        SkyScene second = scene(BodyCatalog.EARTH, later, 7e6, 0, 0);
+        var before = first.under(of(first, BodyCatalog.EARTH).body());
+        var after = second.under(of(second, BodyCatalog.EARTH).body());
+        assertEquals(0, before.latitudeDegrees(), 1e-9);
+        assertEquals(0, before.longitudeDegrees(), 1e-9);
+        assertEquals(before.latitudeDegrees(), after.latitudeDegrees(), 1e-9);
+        assertEquals(-360.0 * 3_600 / 86_164.0989,
+                Math.IEEEremainder(after.longitudeDegrees() - before.longitudeDegrees(), 360),
+                1e-6);
     }
 
     @Test

@@ -4,6 +4,8 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import spacemod.frames.BodyAxes;
+import spacemod.orbit.Vector3;
 
 /**
  * What the sky shows: the bodies to draw, the viewer's astronomical position and the Sun's position
@@ -18,12 +20,14 @@ public record SkyScene(List<SkyBody> bodies, SkyVector viewer, SkyVector sun) {
     private static final double OBLIQUITY = Math.toRadians(23.439291111);
 
     public static final SkyBody EARTH = new SkyBody(EARTH_ID, SkyVector.ZERO, 6_371_000.0,
-            new SkyVector(0, Math.sin(OBLIQUITY), Math.cos(OBLIQUITY)), new SkyVector(1, 0, 0));
+            new BodyAxes(new Vector3(1, 0, 0),
+                    new Vector3(0, Math.cos(OBLIQUITY), -Math.sin(OBLIQUITY)),
+                    new Vector3(0, Math.sin(OBLIQUITY), Math.cos(OBLIQUITY))));
     public static final SkyBody SUN = new SkyBody(SUN_ID,
-            new SkyVector(149_597_870_700.0, 0, 0), 695_700_000.0, null, null);
+            new SkyVector(149_597_870_700.0, 0, 0), 695_700_000.0, null);
     public static final SkyBody MOON = new SkyBody(MOON_ID,
             new SkyVector(0, -384_400_000.0, 0), 1_737_400.0,
-            new SkyVector(0, 0, 1), new SkyVector(0, 1, 0));
+            new BodyAxes(new Vector3(0, 1, 0), new Vector3(-1, 0, 0), new Vector3(0, 0, 1)));
     public static final List<SkyBody> DEFAULT_BODIES = List.of(EARTH, SUN, MOON);
 
     public static final Map<String, SkyVector> PRESETS = Map.of(
@@ -97,6 +101,20 @@ public record SkyScene(List<SkyBody> bodies, SkyVector viewer, SkyVector sun) {
         public double angularDiameterDegrees() {
             return Math.toDegrees(2 * angularRadius);
         }
+    }
+
+    public record SurfaceCoordinates(double latitudeDegrees, double longitudeDegrees) {}
+
+    /** The point on a mapped body's surface directly below the scene viewer. */
+    public SurfaceCoordinates under(SkyBody body) {
+        SkyVector offset = viewer.minus(body.centre());
+        Vector3 toViewer = new Vector3(offset.x(), offset.y(), offset.z());
+        BodyAxes basis = body.orientation();
+        double x = basis.primeMeridian().dot(toViewer);
+        double y = basis.east().dot(toViewer);
+        double z = basis.pole().dot(toViewer);
+        return new SurfaceCoordinates(Math.toDegrees(Math.atan2(z, Math.hypot(x, y))),
+                Math.toDegrees(Math.atan2(y, x)));
     }
 
     /** Every body as seen from the viewer, farthest first (the order to draw them in). */

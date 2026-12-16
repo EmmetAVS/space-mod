@@ -29,8 +29,8 @@ import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.slf4j.Logger;
 import spacemod.SpaceMod;
-import spacemod.sky.MapTurn;
 import spacemod.sky.SkyBody;
+import spacemod.sky.SkyOrientation;
 import spacemod.sky.SkyScene;
 import spacemod.sky.SkyScene.BodyView;
 import spacemod.sky.SkyVector;
@@ -53,7 +53,7 @@ public final class SkyRenderer {
     private static ShaderInstance bodyShader;
     private static ShaderInstance starShader;
     private static VertexBuffer starBuffer;
-    private static final Map<String, VertexBuffer> BODY_BUFFERS = new HashMap<>();
+    private static VertexBuffer bodyBuffer;
     private static final Map<String, ResourceLocation> BODY_TEXTURES = new HashMap<>();
     private static boolean whiteRegistered;
 
@@ -77,6 +77,9 @@ public final class SkyRenderer {
         if (starBuffer == null) {
             starBuffer = buildStars();
         }
+        if (bodyBuffer == null) {
+            bodyBuffer = buildBody();
+        }
         RenderSystem.disableDepthTest();
         RenderSystem.depthMask(false);
         RenderSystem.disableCull();
@@ -94,11 +97,9 @@ public final class SkyRenderer {
         RenderSystem.enableCull();
         for (BodyView view : scene.view()) {
             SkyBody body = view.body();
-            VertexBuffer buffer = BODY_BUFFERS.computeIfAbsent(body.id(), key -> buildBody(body));
             boolean sun = SkyScene.SUN_ID.equals(body.id());
-            SkyBody baked = bakedOrientation(body);
-            bodyShader.getUniform("Orient").set(body.hasMap() && baked.hasMap()
-                    ? new Matrix3f().set(MapTurn.between(baked.primeMeridian(), body.primeMeridian()))
+            bodyShader.getUniform("Orient").set(body.hasMap()
+                    ? new Matrix3f().set(SkyOrientation.shaderMatrix(body.orientation()))
                     : new Matrix3f());
             RenderSystem.setShaderTexture(0, sun ? whiteTexture() : mapTexture(body));
             bodyShader.getUniform("CentreDir").set(
@@ -107,8 +108,8 @@ public final class SkyRenderer {
             SkyVector toSun = view.sunDirection();
             bodyShader.getUniform("SunDir").set((float) toSun.x(), (float) toSun.y(), (float) toSun.z());
             bodyShader.getUniform("Unlit").set(sun ? 1.0F : 0.0F);
-            buffer.bind();
-            buffer.drawWithShader(modelView, projection, bodyShader);
+            bodyBuffer.bind();
+            bodyBuffer.drawWithShader(modelView, projection, bodyShader);
             VertexBuffer.unbind();
         }
 
@@ -118,24 +119,8 @@ public final class SkyRenderer {
         RenderSystem.enableDepthTest();
     }
 
-    /**
-     * The orientation built into a body's mesh: REND-04's, whichever scene happens to be drawn
-     * first. Other orientations are a turn of it, applied in the shader.
-     */
-    private static SkyBody bakedOrientation(SkyBody body) {
-        for (SkyBody known : SkyScene.DEFAULT_BODIES) {
-            if (known.id().equals(body.id())) {
-                return known;
-            }
-        }
-        return body;
-    }
-
-    private static VertexBuffer buildBody(SkyBody body) {
-        SkyBody baked = bakedOrientation(body);
-        SkyVector k = baked.hasMap() ? baked.spinAxis() : new SkyVector(0, 0, 1);
-        SkyVector i0 = baked.hasMap() ? baked.primeMeridian() : new SkyVector(1, 0, 0);
-        SphereMesh mesh = SphereMesh.build(k, i0);
+    private static VertexBuffer buildBody() {
+        SphereMesh mesh = SphereMesh.build();
         float[] v = mesh.vertices();
         int stride = SphereMesh.FLOATS_PER_VERTEX;
         try (ByteBufferBuilder bytes = new ByteBufferBuilder(

@@ -13,7 +13,7 @@ From an orbiting craft, a player can return to the same point in an Earth orbit 
 - [x] (2026-12-15) Reconciled the spec and active ExecPlan; removed the duplicate draft with erroneous Rust implementation and acceptance claims. Recorded the blocked baseline Gradle attempt below.
 - [x] (2026-12-15) Requester approved the contract at `7b1a8ec1aa83d13a5bba53a0370a0c498ba773c2`.
 - [x] (2026-12-15) M1: catalog data and CORE-03 orientation API; 482 core development tests passed via JDK 21 and JUnit Console 6.1.3 with the Gradle test task's tag exclusions.
-- [ ] M2: scene and renderer use the supplied basis; debug report and mod development tests.
+- [x] (2026-12-15) M2: scene and renderer use the supplied basis; report includes `under`. All 54 Minecraft-free sky tests passed via JDK 21 and JUnit Console 6.1.3.
 - [ ] M3: game tests, full build and smoke evidence; submit a candidate for requester review.
 
 ## Surprises & Discoveries
@@ -32,6 +32,7 @@ From an orbiting craft, a player can return to the same point in an Earth orbit 
 - Decision (2026-12-15, planner): share a body-fixed mesh and write its native orientation through the existing shader uniform. Rationale: the current per-body baked mesh can only be turned about native up by `MapTurn`. Three supplied axes allow a tilted Earth and arbitrary test orientations with no spin calculation on the render side. Test the transform actually used and review the renderer's dependencies; a source-token blacklist is unnecessary and would not prove separation.
 - Decision (2026-12-15, planner): keep the small `under` diagnostic from the first draft. Rationale: a requester can distinguish changes in the rotating surface from changes in where the craft is looking or whether the surface is lit.
 - Decision (2026-12-15, implementer): use the same `axes` evaluation in both frame transforms, keeping the existing position and velocity arithmetic. Validate finite input for `BodyAxes` like other frame records, and check the frame's generated values before constructing the record to preserve its arithmetic-error convention.
+- Decision (2026-12-15, implementer): presets supply their own fixed bases; the craft scene supplies the catalog basis at `AstroState.t()`. The draw and report paths use the same basis from the scene, converting to native axes only for drawing.
 
 ## Outcomes & Retrospective
 
@@ -129,3 +130,5 @@ The mod passes the basis in `SkyBody.orientation()` to `SkyOrientation.shaderMat
 Revision note (2026-12-15, planner): replaced the interrupted drafts with one active plan. Used the real frame implementation, independently checked the lunar model, corrected the frame and viewer assumptions, narrowed the test claims to what each check can actually establish, and removed the out-of-tree Rust draft and its unsupported verification claims.
 
 Revision note (2026-12-15, implementer): recorded the approved revision, completed and validated catalog rotation, and documented the Gradle configuration blocker.
+
+Revision note (2026-12-15, implementer): recorded scene, renderer and report implementation and headless sky results. The `:mod:test` wrapper command encountered the same configuration error as `:core:test`; standalone sky tests use the approved temporary directory for class files and ImageIO's test cache.

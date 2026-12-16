@@ -4,14 +4,14 @@
 // real sphere scaled by 1/distance about the viewer, so no astronomical distance reaches the card
 // and the translation in the projection matrix (view bobbing) has no effect (REND-04 R3).
 
-in vec3 Position; // unit normal of the body's sphere, in native axes
+in vec3 Position; // unit normal of the body's sphere, in body-fixed axes
 in vec2 UV0;
 
 uniform mat4 ModelViewMat;
 uniform mat4 ProjMat;
 uniform vec3 CentreDir;    // unit direction to the body's centre
 uniform float RadiusRatio; // radius / distance, below 1
-uniform mat3 Orient;       // turns the mesh to the body's current map orientation
+uniform mat3 Orient;       // maps body-fixed normals to native axes
 
 out vec2 texCoord0;
 out vec3 normal;

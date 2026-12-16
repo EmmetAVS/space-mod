@@ -1,9 +1,9 @@
 package spacemod.sky;
 
 /**
- * A latitude-longitude sphere of unit normals for one body, as quads, in the space dimension's
- * native axes and oriented by the body's spin axis {@code k} and prime meridian {@code i0}
- * (astronomical, CORE-02 section 4). Each vertex is {@code nx, ny, nz, u, v}, with the map
+ * A latitude-longitude sphere of body-fixed unit normals, as quads. Positive x points along the
+ * prime meridian, positive y toward 90 degrees east, and positive z north.
+ * Each vertex is {@code nx, ny, nz, u, v}, with the map
  * coordinates of an equirectangular map centred on 0 degrees longitude, north at the top:
  * {@code u = 0.5 + longitude / 360, v = 0.5 - latitude / 180}. The column at 180 degrees is
  * duplicated (u = 0 and u = 1) so the map has no seam. The pole rows are degenerate quads.
@@ -22,12 +22,7 @@ public final class SphereMesh {
         this.vertices = vertices;
     }
 
-    /** @param spinAxis {@code k}; @param primeMeridian {@code i0}, perpendicular to it */
-    public static SphereMesh build(SkyVector spinAxis, SkyVector primeMeridian, int latCells,
-            int lonCells) {
-        SkyVector k = spinAxis.normalized();
-        SkyVector i0 = primeMeridian.normalized();
-        SkyVector j = k.cross(i0);
+    public static SphereMesh build(int latCells, int lonCells) {
         float[] v = new float[latCells * lonCells * 4 * FLOATS_PER_VERTEX];
         int n = 0;
         for (int row = 0; row < latCells; row++) {
@@ -37,13 +32,10 @@ public final class SphereMesh {
                 for (int[] c : corners) {
                     double lon = -Math.PI + 2 * Math.PI * c[0] / lonCells;
                     double lat = -Math.PI / 2 + Math.PI * c[1] / latCells;
-                    SkyVector p = i0.times(Math.cos(lat) * Math.cos(lon))
-                            .plus(j.times(Math.cos(lat) * Math.sin(lon)))
-                            .plus(k.times(Math.sin(lat)))
-                            .toNative();
-                    v[n++] = (float) p.x();
-                    v[n++] = (float) p.y();
-                    v[n++] = (float) p.z();
+                    double cosLat = Math.cos(lat);
+                    v[n++] = (float) (cosLat * Math.cos(lon));
+                    v[n++] = (float) (cosLat * Math.sin(lon));
+                    v[n++] = (float) Math.sin(lat);
                     v[n++] = (float) ((double) c[0] / lonCells);
                     // North at the top of the image: row index grows southward in the image.
                     v[n++] = (float) (1.0 - (double) c[1] / latCells);
@@ -54,8 +46,8 @@ public final class SphereMesh {
     }
 
     /** The default 1 degree mesh. */
-    public static SphereMesh build(SkyVector spinAxis, SkyVector primeMeridian) {
-        return build(spinAxis, primeMeridian, 180, 360);
+    public static SphereMesh build() {
+        return build(180, 360);
     }
 
     public int quadCount() {
