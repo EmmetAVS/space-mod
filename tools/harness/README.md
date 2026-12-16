@@ -118,7 +118,28 @@ LM Studio, or any other OpenAI-compatible server, also needs its endpoint:
 }
 ```
 
-If the server wants a key, add `"apiKeyEnv": "MY_SERVER_KEY"`: the *name* of an environment variable. Never put a key in this file. Check that a model can call tools through the harness before giving it a node (agent prompts are long, so give it a large context window):
+If the server wants a key, add `"apiKeyEnv": "MY_SERVER_KEY"`: the *name* of an environment variable. Never put a key in this file.
+
+Per-model settings go under `models`, keyed by the full `provider/model` ID (Ollama included):
+
+```json
+{
+  "aliases": {"local-qwen": "lmstudio/qwen/qwen3-coder-30b"},
+  "providers": {
+    "lmstudio": {"baseURL": "http://127.0.0.1:1234/v1", "models": ["qwen/qwen3-coder-30b"]}
+  },
+  "models": {
+    "lmstudio/qwen/qwen3-coder-30b": {"context": 32768, "output": 8192}
+  }
+}
+```
+
+- **`context` and `output`** (tokens, given together). Set `context` to the length the model is *loaded* with in LM Studio or Ollama, not the maximum it supports; the harness does not detect it, and 8192 is too small for an agent session. OpenCode compacts the conversation to stay under it and caps each reply at `output` or less. Change it here whenever you reload the model with a different length.
+- **`codeMode`** (default `false`). OpenCode's Code Mode caused runaway tool calls with local Qwen, so local models run without it: the launcher denies `execute`, and also the automation, session, MCP-listing and media tools that OpenCode would otherwise offer directly in its place. (`opencode_worktree_remove` is still offered, because OpenCode gates it on the ordinary `edit` permission; the role's edit denies and the sandbox apply to it.) Set `"codeMode": true` to restore OpenCode's default. These rules are added after the role's restrictions and change none of them. Hosted `opencode/*` models are unaffected.
+
+A model counts as local if it is run through a `local` alias, comes from `ollama`, `lmstudio` or a provider in this file, or has an entry under `models`.
+
+Check that a model can call tools through the harness before giving it a node. If the run times out, the failure shows what the model and OpenCode printed up to that point:
 
     SPACE_AGENT_LIVE_LOCAL=local-qwen python3 -m unittest discover -s tools/harness/tests -p 'test_backends.py' -k LiveLocalModel -v
 

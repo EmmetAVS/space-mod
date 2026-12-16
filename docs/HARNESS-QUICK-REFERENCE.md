@@ -85,6 +85,7 @@ Replace `NODE` with the actual ID. Default model tiers are selected from the roa
 
 - **First time:** OpenCode is locked until the live enforcement test passes on this Mac. Command: `tools/harness/README.md` → Models and backends.
 - **Local model:** bind it in `~/.config/space-mod/models.local.json`, e.g. `{"aliases": {"local-qwen": "ollama/qwen2.5:14b"}}`. LM Studio needs a `baseURL` too; example in the README.
+- **Local context:** set `"models": {"<provider/model>": {"context": 32768, "output": 8192}}` in the same file, with `context` equal to the length the model is loaded with. Code Mode is off for local models unless that entry says `"codeMode": true`.
 - **Switching:** commit, end the session, rerun with another `--model`. Same worktree; the new session reads the spec, ExecPlan and commits, not the old chat.
 - **Resuming:** only on the same backend. OpenCode: `--model deepseek --resume last`.
 - **Limits:** OpenCode runs planner and implementer only, and its sandbox does not filter network access.
