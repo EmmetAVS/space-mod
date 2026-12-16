@@ -218,6 +218,23 @@ class ModelResolutionTest(Base):
                 self.resolve("deepseek")
             self.assertNotIn(SECRET, str(caught.exception))
 
+    def test_hosted_key_opt_in_does_not_configure_an_endpoint_or_count_as_local(self):
+        self.local.write_text(json.dumps({"providers": {"google": {"allowApiKey": True}},
+                                         "models": {"google/gemini": {"context": 32768, "output": 8192}}}))
+        choice = self.resolve("google/gemini", "opencode")
+        self.assertTrue(choice.allow_api_key)
+        self.assertFalse(choice.local)
+        self.assertEqual(choice.provider, {})
+        self.assertFalse(self.resolve("gpt").allow_api_key)
+
+    def test_invalid_hosted_key_opt_in(self):
+        for provider in ({"allowApiKey": "true"}, {"allowApiKey": 1},
+                         {"allowApiKey": True, "baseURL": "https://example.com/v1"},
+                         {"allowApiKey": True, "apiKeyEnv": "GEMINI_API_KEY"}):
+            self.local.write_text(json.dumps({"providers": {"google": provider}}))
+            with self.subTest(provider=provider), self.assertRaisesRegex(harness_lib.HarnessError, "allowApiKey"):
+                self.resolve("google/gemini", "opencode")
+
 
 class GeneratedConfigurationTest(Base):
     def setUp(self):
@@ -1243,10 +1260,25 @@ class LiveOpenCodeTest(LiveBase):
                        "metadata": {"accountID": "fake"}}
                 db.execute("INSERT INTO credential (id, integration_id, label, value, active, time_created, time_updated) "
                            "VALUES ('cred_fake', 'openai', 'fake', ?, 1, 1, 1)", (json.dumps(old),))
+                db.execute("INSERT INTO credential (id, integration_id, label, value, active, time_created, time_updated) "
+                           "VALUES ('cred_google', 'google', 'fake', ?, 1, 1, 1)",
+                           (json.dumps({"type": "key", "key": "fake-gemini-key-marker"}),))
             db.close()
             opencode_auth.refresh_with_opencode(backends.Choice("opencode", "openai/gpt-6.2-sol", "gpt", None),
                                                 "fake-access-before", extra_env=tokens.env)
             after = opencode_auth.read_login("openai")
+            google = self.plan("implementer", backends.Choice(
+                "opencode", "google/gemini-flash-lite-latest", None, None, allow_api_key=True))
+            offered = backends._offered_with_login(google)
+            check("OpenCode discovers Gemini using only the sandbox session's fake key",
+                  any(model.startswith("google/") for model in offered)
+                  and not any(model.startswith("openai/") for model in offered))
+            dbfile = opencode_auth.session_db(google)
+            with sqlite3.connect(dbfile) as db:
+                remaining = db.execute("SELECT count(*) FROM credential").fetchone()[0]
+            db.close()
+            check("Gemini discovery removes the lent key and leaves no key bytes in the database",
+                  remaining == 0 and b"fake-gemini-key-marker" not in dbfile.read_bytes())
         check("OpenCode refreshes an expiring login from inside the refresher's sandbox",
               (after["access"], after["refresh"]) == ("fake-access-after", "fake-refresh-after"),
               "the stored token did not change")
