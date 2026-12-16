@@ -519,8 +519,8 @@ flowchart TD
     STAR_03 --> GATE_8
 
     class WORLD_01,CORE_09,CRAFT_05,WORLD_02,WORLD_04,WORLD_05,CORE_05,REND_09,ORB_01,ORB_03,ORB_04,SAT_01,SYS_01,SYS_02,SYS_03,SYS_04,CRAFT_07,IND_01,IND_02,IND_03,IND_04,PLAT_04,INT_01,INT_02,INT_03,INT_04,INT_05,INT_06,API_01,PLAT_05,DATA_01,SOL_01,SOL_02,SOL_03,SOL_04,SOL_05,SOL_06,STAR_01,STAR_02,STAR_03 coarse
-    class CORE_01,PLAT_01,PLAT_02,CORE_02,SPACE_01,VEH_01,VEH_02,REND_04,DEMO_1,PLAT_03,CORE_03,BODY_01 done
-    class CORE_06,FLY_01 inprogress
+    class CORE_01,PLAT_01,PLAT_02,CORE_02,SPACE_01,VEH_01,VEH_02,REND_04,DEMO_1,PLAT_03,CORE_03,BODY_01,CORE_06 done
+    class FLY_01 inprogress
 ```
 
 ## Nodes
@@ -554,7 +554,7 @@ Columns: **Type** and **Coarse** as above; **Depends on** lists every direct dep
 | CORE-03 | Frames and time library: position and velocity transforms between astronomical inertial, body-centred, moving local-region and ship-local frames; clock and epoch conversions | impl | no | CORE-02 | done | V1 | advanced / standard / advanced | Transforms verified against independent values, including moving and rotating frames and round trips at astronomical distances. | [task](tasks/CORE-03-frames-and-time.md), [ExecPlan](exec-plans/completed/CORE-03-frames-and-time.md) |
 | BODY-01 | Gameplay body catalog: Sun, Earth and Moon with documented constants (gravitational parameter, radius, atmosphere limit) and simple on-rails motion, with provenance | impl | no | CORE-01, CORE-02 | done | V0 | small / standard / — | Constants cite their sources; the Moon follows a Keplerian orbit about Earth and Earth about the Sun; tests check positions against the stated model. | [task](tasks/BODY-01-body-catalog.md), [ExecPlan](exec-plans/completed/BODY-01-body-catalog.md) |
 | BODY-02 | Celestial body rotation: data-driven spin axis, constant rate and initial orientation per body, evaluated in CORE-02 §4's body-fixed frames through CORE-03 as a pure function of the authoritative astronomical clock (no rotation state saved, synchronized or advanced per tick); Earth turns about its tilted axis and the Moon at its mean orbital rate; celestial rendering asks for a body's orientation at a given universe time and draws the surface maps in it, without knowing the rotational model (no rate or angle formula in the renderer). Orbital propagation and Minecraft terrain are unchanged. Not required by DEMO-2 | impl | no | BODY-01, CORE-03, FLY-01 | not-started | V0 | standard / standard / — | Catalog values cite their sources; tests check Earth's axis, direction and period, and that the Moon completes one turn per orbit with its near side towards Earth apart from the optical libration a constant rate implies (intended, not corrected); rendering tests pass with a supplied orientation that no constant-rate spin produces; orientation depends only on universe time (same after save and restart, on server and client, and whether an instant is reached in small steps or one large jump as under warp); game test plus requester review of the rendered Earth and Moon. |  |
-| CORE-06 | Powered flight: finite burns with thrust, mass flow and propellant limits; the same model serves actual flight and prediction | impl | no | CORE-01, CORE-02 | in-progress | V1 | advanced / advanced / advanced | Burns agree with the rocket equation and analytic cases within stated tolerances; flight and prediction give the same result for the same inputs. | [task](tasks/CORE-06-initial-powered-flight.md), [ExecPlan](exec-plans/active/CORE-06-initial-powered-flight.md) |
+| CORE-06 | Powered flight: finite burns with thrust, mass flow and propellant limits; the same model serves actual flight and prediction | impl | no | CORE-01, CORE-02 | done | V1 | advanced / advanced / advanced | Burns agree with the rocket equation and analytic cases within stated tolerances; flight and prediction give the same result for the same inputs. | [task](tasks/CORE-06-initial-powered-flight.md), [ExecPlan](exec-plans/completed/CORE-06-initial-powered-flight.md) |
 | FLY-01 | Craft in orbit: persistent craft identity with an astronomical state propagated by the core while coasting; the craft's flight region moves with it; the sky is drawn from the craft's astronomical position | impl | no | PLAT-03, CORE-03, BODY-01, VEH-02, REND-04 | in-progress | V0 | advanced / standard / — | A debug command places a craft in a given orbit; occupants see Earth move consistently with the orbit; targeted tests check the state handed between core and game. | [task](tasks/FLY-01-craft-in-orbit.md), [ExecPlan](exec-plans/active/FLY-01-craft-in-orbit.md) |
 | CTRL-01 | Basic flight controls: throttle, engine on/off and simplified attitude control (commanded rotation, no rigid-body dynamics) from the pilot seat, with fixed placeholder mass, thrust and fuel | impl | no | FLY-01, CORE-06 | not-started | V0 | standard / standard / — | Burns from the pilot seat change the orbit through CORE-06; fuel runs out; passengers stay seated and see the same motion. |  |
 | UI-02 | Minimal navigation instruments: altitude, speed, apoapsis, periapsis, period, fuel and astronomical position, kept separate from Minecraft coordinates | impl | no | FLY-01 | not-started | V0 | small / standard / — | The HUD values agree with the core's orbit for the piloted craft (game test plus review). |  |
@@ -721,7 +721,7 @@ Generated from the tables by the launcher; `check-invariants roadmap` (R8) check
 - Ready to plan: REGION-01, REND-05, CORE-04, ASSY-01.
 - Planning: none.
 - Planned (approved, awaiting execution): none.
-- In progress: CORE-06, FLY-01.
+- In progress: FLY-01.
 - Blocked: none.
 - Gates ready to check: none.
 <!-- ready:end -->
