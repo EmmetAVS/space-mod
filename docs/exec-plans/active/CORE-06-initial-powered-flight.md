@@ -6,7 +6,7 @@ It implements roadmap node CORE-06 (`docs/roadmap.md`, which alone records the n
 
     git log -1 --format=%H main -- docs/tasks/CORE-06-initial-powered-flight.md docs/tasks/001-orbital-simulator.md docs/decisions/CORE-02-coordinate-time-identity.md
 
-Contract revision: not yet recorded (the spec is not yet approved).
+Contract revision: `4b0f179e16b3906a707d7f4f82d89746cd203493` (recorded 2026-12-15 when implementation started; the spec was approved in that commit).
 
 
 ## Purpose / Big Picture
@@ -22,10 +22,11 @@ The property that matters most to a player is that a plan does what it showed: t
 - [x] (2026-12-15 23:34Z) Planning: throwaway prototype of the integrator against an independent high-precision reference; results under Surprises & Discoveries.
 - [x] (2026-12-15 23:36Z) Planning: task spec and this ExecPlan drafted and committed for approval.
 - [ ] Requester approves the spec (`space-agent CORE-06 approve`). Nothing below starts before that.
-- [ ] M1: public types, argument checks, propellant bookkeeping, exhaustion time and coasting.
-- [ ] M2: powered integration of a single burn interval, accurate on the spec's reference cases A to F.
-- [ ] M3: whole paths: bit-identity of flight and prediction, exhaustion mid-burn, operating-range flag, work limit, cost ceilings.
-- [ ] M4: `docs/powered-flight.md`, full test run, candidate commit `CORE-06: candidate C1`.
+- [x] (2026-12-15) M1: public types, argument checks, propellant bookkeeping, exhaustion time and coasting (`acc56ff`). The approval this list waited for is commit `4b0f179`.
+- [x] (2026-12-15) M2: powered integration, accurate on the spec's reference cases A to F (`acc56ff`, same commit as M1).
+- [x] (2026-12-15) M3: whole paths: bit-identity of flight and prediction, exhaustion mid-burn, operating-range flag, work limit, chained case, cost ceilings (`80de63f`).
+- [x] (2026-12-15) M4: `docs/powered-flight.md`, full test run, candidate commit `CORE-06: candidate C1`.
+- [ ] Requester decides CR-1 and CR-2 (see Change requests). Both block acceptance until decided; neither is expected to need a code change if approved as proposed.
 
 
 ## Surprises & Discoveries
@@ -66,6 +67,28 @@ The property that matters most to a player is that a plan does what it showed: t
   Evidence: the spec's chained case (600 s burn as 12,000 one-tick burns) on the prototype: position error 2.5e-8 m, velocity error 1.6e-10 m/s, propellant error 1.3e-9 kg, against limits of 0.01 m, 1e-4 m/s and 1e-6 kg.
 
 
+- Observation: two approved requirements are jointly infeasible for extreme throttle ratios (R5.3 and R6's exhaustion time). Details and evidence are under Change requests, CR-1.
+  Evidence: `PropellantTest.exhaustionIsExactRelativeToTheLastBoundary`, and the same case in exact rational arithmetic.
+
+- Observation: the planned step rule had no limit for a craft at rest or nearly so, where the |r|/(256|v|) term is absent or huge. Far from a light body with strong thrust, the orbital time scale alone would allow one step to carry the craft past the body (at 1e7 m from μ = 1e9 it allows about 980 s, and 200 m/s² covers 9.6e7 m in that time). This was found by reading the rule, before any run; D8 closes it.
+
+- Observation: with the constants of D3 plus D8, the hardest in-range cases tried use a small part of the R6 limits, so no constant needed tuning.
+  Evidence: a scratch comparison against 28-digit Python `decimal` RK4 with Richardson extrapolation, in three dimensions, with the direction integrated as du/dt = Ω × u. Percentages are of the R6 limit. All rows reported `accuracyGuaranteed` true.
+
+        case                                   position   velocity
+        circular, 1.65e6 m from Earth, 6 h     0.28 %     2.6 %
+        e = 0.9, periapsis 1.65e6 m, 6 h       5.1 %      5.4 %
+        parabolic from periapsis 1.65e6 m, 6 h 1.6 %      0.10 %
+        25 km from a mu = 1e9 body, turning    <0.001 %   <0.001 %
+        mass ratio 99                          0.006 %    0.013 %
+        9.5 rad/s for 100 s                    0.001 %    0.011 %
+        lunar, slowly turning, 1400 s          <0.001 %   <0.001 %
+        Sun at 1 AU, 6 h                       0.04 %     0.003 %
+        mu = 2e20 at 2.6e10 m, 6 h             0.04 %     <0.001 %
+        v_e = 100, mass ratio 50               <0.001 %   <0.001 %
+        dry after 300 s, then coast to 6 h     0.002 %    <0.001 %
+        from rest at 7e6 m, turning            0.002 %    0.10 %
+
 ## Decision Log
 
 - Decision: D1. A trajectory is a pure function of (μ, propulsion, anchor, burns, t), evaluated interval by interval between burn boundaries, each interval starting from the doubles returned at its starting boundary.
@@ -97,9 +120,64 @@ The property that matters most to a player is that a plan does what it showed: t
   Date/Author: 2026-12-15, planner.
 
 
+- Decision: D8. When μ > 0 the step is additionally at most √(|r|/(128·a)), with a the thrust acceleration at the step's start: the time in which thrust alone carries the craft 1/256 of its distance to the body.
+  Rationale: see Surprises & Discoveries; the speed term of D3 does nothing for a craft starting from rest.
+  Date/Author: 2026-12-15, implementer.
+
+- Decision: D9. Propellant during a burn is `fma(-rate, seconds, p_b)`, clamped to +0.0, in one class (`MassFlow`) used by `at`, the integrator's mass and `propellantExhaustedAt`. A tank below 2⁻⁵⁰⁰ kg is computed scaled by 2⁶⁰⁰.
+  Rationale: one function makes `at(T) == 0` and `at(T − 1) > 0` true by construction, and fma makes it non-increasing in time. The scaling is for accepted inputs whose mass flow underflows a double, where R6's exhaustion time would otherwise be missed entirely.
+  Date/Author: 2026-12-15, implementer.
+
+- Decision: D10. `accuracyGuaranteed` compares running extremes (nearest and farthest distance, highest speed over grid nodes up to the query, plus the returned state) with the exact bounds, without the 1 % margin. For a coast after mid-interval exhaustion it uses CORE-01's `minimumDistanceInSpan` and the vis-viva speed there.
+  Rationale: R7 requires true with the margin and false beyond it at the end points, so comparing with the bound itself satisfies both. Including interior nodes reports false for a close flyby in the middle of a burn, which R7 would permit to be true but where accuracy is not established.
+  Date/Author: 2026-12-15, implementer.
+
+- Decision: D11. A powered state whose position is exactly zero when μ > 0 is a `NUMERICAL_FAILURE`.
+  Rationale: gravity is undefined there, and R5.3 requires every successful boundary state to be usable as the anchor of a new path, which the constructor would refuse.
+  Date/Author: 2026-12-15, implementer.
+
+
+## Change requests
+
+
+### CR-1 (proposed): measure the exhaustion time from the last boundary, not from the anchor
+
+
+Affected: task spec R6, "Exhaustion time", third bullet, which reads: "`T` is within `1 µs + 1e-12 · (T − anchor.time)` of the exact exhaustion instant under R2".
+
+Problem. Read as the exact solution of R2 from the anchor, this cannot hold together with R4 and R5.3 for all accepted inputs. R4 starts each interval from the propellant that `at` returned for its boundary, which is a double, and R5.3 requires a path re-anchored on that double to report bit-identical propellant, and hence the same `T`. The rounding at the boundary is up to half an ulp of the propellant there, and a later burn with a very small mass flow turns it into an arbitrarily large time.
+
+Evidence. Take μ = 0, `Propulsion(1000, 1000, 1000)` (so the mass flow in kg/s equals the throttle), an anchor at time 0 with 15000 kg, and three touching burns: `[0, 1)` at throttle 0.1, `[1, 14999999900)` at throttle 1, and `[14999999900, Long.MAX_VALUE)` at throttle 1e-9. In exact rational arithmetic on these doubles, with `at(1)` rounded to nearest (the best possible):
+
+    exact T from the anchor                 115899999900.000 µs
+    exact T from the doubles at(1) returns  115899999138.551 µs
+    difference                                        761.449 µs
+    R6 tolerance                                        1.116 µs
+
+A path anchored at `at(1)` must, by R6, report a T within 1.116 µs of the second value and, by R5.3, the same T as the original path, which by R6 must be within 1.116 µs of the first. No implementation can do both. `PropellantTest.exhaustionIsExactRelativeToTheLastBoundary` reproduces it through the public API. At ordinary throttles the effect is far below a microsecond.
+
+Proposed wording for the bullet: "`T` is within `1 µs + 1e-12 · (T − anchor.time)` of the exact exhaustion instant under R2 starting from the propellant at `b`, where `b` is the last boundary before `T`." This matches the per-interval reference that the rest of R6 already uses.
+
+Dependent work: only this bullet, for paths with more than one interval before `T`. The implementation does what R4 and R5.3 force, which is what the proposed wording describes, so approval as proposed needs no code change.
+
+
+### CR-2 (proposed): except unrepresentable free-space coasts from R7's no-failure promise
+
+
+Affected: task spec R7, "Inside the supported range with the 1 % margin, `at(t)` never returns `WORK_LIMIT` or `NUMERICAL_FAILURE`."
+
+Problem. For a coast interval with μ = 0, R7's only range condition is `t − b ≤ 30 days`; speed and distance are unbounded. Such a coast can be inside the range while its exact position exceeds `Double.MAX_VALUE`, and R1 forbids a `Success` containing an infinity.
+
+Evidence. With μ = 0, an anchor at the origin with velocity (1e306, 0, 0) m/s, no burns and `at(2000000000000)` (23 days), the exact x is 2e312 m. `CoastingTest.unrepresentableFreeSpaceCoastIsANumericalFailure` asserts the `NUMERICAL_FAILURE` the implementation returns.
+
+Proposed wording: append "except a coast with μ = 0 whose position is not representable as a finite double" to that sentence. (Bounding μ = 0 coasts to `|r_b| ≤ 1e12` m and `|v_b| ≤ 1e5` m/s would also do, but would change when the flag is true.)
+
+Dependent work: none beyond that sentence. Approval as proposed needs no code change.
+
+
 ## Outcomes & Retrospective
 
-Planning only so far. The main risk going in (whether a simple integrator could meet metre-and-below tolerances deterministically) is retired by the prototype. Implementation outcomes, tiers used, number of candidates and requester interventions are to be recorded here.
+All four milestones were completed in one implementation session at the advanced tier, with no escalation. The purpose is met: `./gradlew :core:test` shows a 200 s burn matching the high-precision reference and a tick-by-tick flight equal to a one-shot prediction bit for bit. The planned design (D1 to D5) held as written; the only change to the numerics was one extra step-size limit (D8). The work also found two places where the approved text promises more than any implementation can deliver, raised as CR-1 and CR-2. What remains is the requester's decision on those and the independent evaluation.
 
 
 ## Context and Orientation
@@ -231,3 +309,5 @@ No new libraries. At the end of Milestone 3 the following exist in `core/src/mai
 ---
 
 Revision note (2026-12-15): first draft, written by the planning session together with the first version of the task spec.
+
+Revision note (2026-12-15, implementer): recorded the contract revision, progress, implementation discoveries and measurements, decisions D8 to D11, outcomes, and change requests CR-1 and CR-2. The Plan of Work is left as planned; where it differs (D8), the Decision Log holds.
