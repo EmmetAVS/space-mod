@@ -31,8 +31,8 @@ The fuel row is present from the start but reads `not modelled`, because the pla
 - [x] (2026-12-15) Recovered Gradle configuration after merging the launcher fix in `d472fc6`; the wrapper now reaches compilation and test tasks.
 - [x] (2026-12-15) Reviewed the HUD and development tests against the approved contract. The branch leaves the contract, simulation core, commands and network messages unchanged.
 - [x] (2026-12-15) The Gradle build passed: 477 core and 107 mod unit tests, no failures, errors or skips. A standalone `./gradlew build` also exited 0.
-- [ ] Required validation: finish the Gradle build, GameTest, and dedicated server smoke runs.
-- [ ] M4: submit `UI-02: candidate C1` with passing development evidence and the requester's check instructions.
+- [x] (2026-12-15) Required validation: all 38 game tests passed and the dedicated server reached startup, loaded the space dimension and stopped cleanly.
+- [x] (2026-12-15) M4: submit `UI-02: candidate C1` with passing development evidence and the requester's check instructions.
 - [ ] Record the requester's visual and two-client review results.
 
 
@@ -127,7 +127,7 @@ The fuel row is present from the start but reads `not modelled`, because the pla
 ## Outcomes & Retrospective
 
 
-The implementation includes the HUD, instrument readings and development tests. The launcher fix enabled `./gradlew build` to pass with 477 core and 107 mod unit tests. GameTest and the dedicated-server smoke check still need to finish before the candidate. The panel's on-screen behaviour and two-client review are pending the requester's checks.
+Candidate C1 includes the HUD, instrument readings and development tests. The launcher fix enabled all automated checks: 477 core and 107 mod unit tests, 38 GameTests, and a dedicated-server smoke run. The three new GameTests exercise the synced orbit and compare the panel's output with `info` at the same universe time. The panel's on-screen behaviour and two-client review are pending the requester's checks.
 
 
 ## Context and Orientation
@@ -261,7 +261,14 @@ Before the candidate:
     ./gradlew :mod:runGameTestServer
     ./gradlew :mod:runServer -PsmokeStop
 
-All three must exit 0. The last one starts a dedicated server and stops it by itself. In this worktree under OpenCode, all three failed during configuration before any task ran. As supplemental evidence, compile the main sources with Java 21 and the cached NeoForge 21.1.268 classpath. For the unit tests, compile the Minecraft-free mod packages and `core/src/main/java` against JUnit 6.1.3, then use the JUnit Platform launcher to select `spacemod`, with `mod/src/main/resources` on the runtime classpath and `-Djava.io.tmpdir` set to the session's scratch directory. This reported `107 tests successful`, `0 tests failed`; it does not cover Gradle packaging or either server run.
+After the launcher fix, `./gradlew build :mod:runGameTestServer :mod:runServer -PsmokeStop` exited 0 and executed all three checks on Temurin 21.0.13.1 and NeoForge 21.1.268. The first server run downloaded the Minecraft assets. `./gradlew build` also passed on its own.
+
+    Core unit tests: 477 passed; mod unit tests: 107 passed
+    All 38 required tests passed :)
+    Done (2.352s)! For help, type "help"
+    Space dimension spacemod:space loaded
+    Stopping server
+    BUILD SUCCESSFUL
 
 To try the panel by hand outside the sandbox, from the repository root:
 
@@ -360,4 +367,4 @@ Revision note (2026-12-15): recorded the approved contract, the first implementa
 
 Revision note (2026-12-15): updated the design to reflect the single tick handler, recorded the game-test assertions, and documented the successful supplemental checks and blocked Gradle validation.
 
-Revision note (2026-12-15): recorded the launcher fix and the successful Gradle build tasks. The first server run in this session still needs to download Minecraft assets.
+Revision note (2026-12-15): recorded the launcher fix, passing Gradle build and both server runs, and the remaining requester review for C1.
