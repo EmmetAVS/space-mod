@@ -4,6 +4,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import spacemod.frames.BodyAxes;
+import spacemod.frames.BodyFixedFrame;
 import spacemod.orbit.KeplerPropagator;
 import spacemod.orbit.PropagationResult;
 import spacemod.orbit.StateVector;
@@ -37,6 +39,13 @@ public final class BodyCatalog {
 
     private static final String JPL_GM =
             "JPL Astrodynamic Parameters, table Planetary Masses (DE440, Park et al. 2021), ";
+    private static final double EARTH_MU = 3.98600435507e14;
+    private static final OrbitalElements MOON_ORBIT =
+            new OrbitalElements(384_400_000.0, 0.0549, Math.toRadians(5.145),
+                    Math.toRadians(125.08), Math.toRadians(318.15), Math.toRadians(135.27),
+                    "BODY-01 spec R4, mixed: a, Omega, omega, M as JPL SSD satellite mean"
+                            + " elements (DE405/LE405, ecliptic, 2000-01-01.5 TDB);"
+                            + " e, i as NASA NSSDC Moon Fact Sheet");
 
     private static final List<Body> BODIES = List.of(
             new Body(SUN, null,
@@ -46,19 +55,42 @@ public final class BodyCatalog {
                     "IAU 2015 Resolution B3, Solar Conversion Constants: nominal solar radius",
                     null, null, null),
             new Body(EARTH, SUN,
-                    3.98600435507e14, JPL_GM + "Earth, 398600.435507 km^3/s^2",
+                    EARTH_MU, JPL_GM + "Earth, 398600.435507 km^3/s^2",
                     6_371_008.8, "IUGG mean radius R1 (Moritz, GRS 1980), 6371.0088 km",
                     100_000.0, "Karman line, 100 km: conventional definition (FAI)",
                     earthOrbit()),
             new Body(MOON, EARTH,
                     4.902800118e12, JPL_GM + "Moon, 4902.800118 km^3/s^2",
                     1_737_400.0, "IAU mean radius (Archinal et al. 2018, WGCCRE 2015), 1737.4 km",
-                    null, null,
-                    new OrbitalElements(384_400_000.0, 0.0549, Math.toRadians(5.145),
-                            Math.toRadians(125.08), Math.toRadians(318.15), Math.toRadians(135.27),
-                            "BODY-01 spec R4, mixed: a, Omega, omega, M as JPL SSD satellite mean"
-                                    + " elements (DE405/LE405, ecliptic, 2000-01-01.5 TDB);"
-                                    + " e, i as NASA NSSDC Moon Fact Sheet")));
+                    null, null, MOON_ORBIT));
+
+    private static final Map<String, BodyFixedFrame> ROTATIONS = rotations();
+
+    private static Map<String, BodyFixedFrame> rotations() {
+        Vector3 eclipticNorth = new Vector3(0, 0, 1);
+        Vector3 reference = new Vector3(1, 0, 0);
+
+        // REND-04 mean obliquity and starting meridian; IAU 2000 ERA slope (ERFA eraEra00).
+        double tilt = Math.toRadians(23.439291111);
+        Vector3 earthPole = new Vector3(0, StrictMath.sin(tilt), StrictMath.cos(tilt));
+        double earthRate = 2 * Math.PI * 1.00273781191135448 / 86_400;
+
+        // Model pole: ecliptic north. Use the direction opposite the BODY-01 mean longitude at
+        // t = 0, and mean motion from the same semimajor axis and Earth GM as propagation.
+        double lunarMeridian = MOON_ORBIT.ascendingNode() + MOON_ORBIT.argumentOfPeriapsis()
+                + MOON_ORBIT.meanAnomaly() + Math.PI;
+        Vector3 moonReference =
+                new Vector3(StrictMath.cos(lunarMeridian), StrictMath.sin(lunarMeridian), 0);
+        double a = MOON_ORBIT.semiMajorAxis();
+        double moonRate = Math.sqrt(EARTH_MU / (a * a * a));
+
+        // Model pole: ecliptic north. SunPy solar constants: rounded Carrington sidereal period.
+        double sunRate = 2 * Math.PI / (25.38 * 86_400);
+        return Map.of(
+                EARTH, new BodyFixedFrame(EARTH, earthPole, reference, earthRate, 0),
+                MOON, new BodyFixedFrame(MOON, eclipticNorth, moonReference, moonRate, 0),
+                SUN, new BodyFixedFrame(SUN, eclipticNorth, reference, sunRate, 0));
+    }
 
     private static OrbitalElements earthOrbit() {
         double longitudeOfPerihelion = 102.9372;
@@ -101,6 +133,11 @@ public final class BodyCatalog {
             throw new IllegalArgumentException("unknown body: " + id);
         }
         return body;
+    }
+
+    /** The body's orientation in astronomical axes at universe time {@code t} in microseconds. */
+    public BodyAxes axes(String id, long t) {
+        return ROTATIONS.get(body(id).id()).axes(t);
     }
 
     /**

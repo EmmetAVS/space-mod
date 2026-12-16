@@ -10,6 +10,8 @@ import java.math.BigDecimal;
 import java.math.MathContext;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import spacemod.frames.BodyAxes;
+import spacemod.orbit.Vector3;
 import spacemod.sky.SkyScene.BodyView;
 
 class SkySceneTest {
@@ -86,13 +88,25 @@ class SkySceneTest {
     @Test
     void rotationMUsesAllThreeAxes() {
         // A body on each astronomical axis; viewer at the origin-ish via a custom scene.
-        SkyBody onX = new SkyBody("t:x", new SkyVector(1e9, 0, 0), 1e3, null, null);
-        SkyBody onY = new SkyBody("t:y", new SkyVector(0, 1e9, 0), 1e3, null, null);
-        SkyBody onZ = new SkyBody("t:z", new SkyVector(0, 0, 1e9), 1e3, null, null);
+        SkyBody onX = new SkyBody("t:x", new SkyVector(1e9, 0, 0), 1e3, null);
+        SkyBody onY = new SkyBody("t:y", new SkyVector(0, 1e9, 0), 1e3, null);
+        SkyBody onZ = new SkyBody("t:z", new SkyVector(0, 0, 1e9), 1e3, null);
         SkyScene scene = new SkyScene(List.of(onX, onY, onZ), SkyVector.ZERO);
         assertVec(new SkyVector(1, 0, 0), of(scene, "t:x").direction());   // +X east
         assertVec(new SkyVector(0, 0, -1), of(scene, "t:y").direction());  // +Y north = -z
         assertVec(new SkyVector(0, 1, 0), of(scene, "t:z").direction());   // +Z up
+    }
+
+    @Test
+    void underUsesTheSuppliedOrientationAndBodyToViewerDirection() {
+        BodyAxes basis = new BodyAxes(new Vector3(0, 1, 0), new Vector3(0, 0, 1),
+                new Vector3(1, 0, 0));
+        SkyBody body = new SkyBody(SkyScene.EARTH_ID, new SkyVector(100, 200, 300), 10, basis);
+        // Body-fixed (2, -2, sqrt(8)) is astronomical (sqrt(8), 2, -2).
+        SkyScene scene = new SkyScene(List.of(body), new SkyVector(100 + 10 * Math.sqrt(8), 220, 280));
+        var under = scene.under(body);
+        assertEquals(45, under.latitudeDegrees(), 1e-12);
+        assertEquals(-45, under.longitudeDegrees(), 1e-12);
     }
 
     @Test
