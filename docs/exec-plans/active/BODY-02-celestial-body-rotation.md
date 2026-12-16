@@ -16,7 +16,8 @@ From an orbiting craft, a player can return to the same point in an Earth orbit 
 - [x] (2026-12-15) M2: scene and renderer use the supplied basis; report includes `under`. All 54 Minecraft-free sky tests passed via JDK 21 and JUnit Console 6.1.3.
 - [x] (2026-12-15) M3: add the two-clock-reading craft scene check, and extend the save/reload and wire-data GameTests to check equal-time orientations.
 - [x] (2026-12-15) Gradle completed both `build` tasks, including the core boundary check and all 482 core and 95 mod unit tests.
-- [ ] M3: confirm GameTests and dedicated-server smoke; submit a candidate for requester review.
+- [x] (2026-12-15) M3: all 36 required GameTests passed (including `body02Sky`), the dedicated server loaded the space dimension and stopped cleanly, and candidate C1 records the automated evidence.
+- [ ] Requester review: check the rendered Earth and Moon, reload, and compare live clients using the task spec's review steps.
 
 ## Surprises & Discoveries
 
@@ -40,7 +41,7 @@ From an orbiting craft, a player can return to the same point in an Earth orbit 
 
 ## Outcomes & Retrospective
 
-The craft sky evaluates the catalog's body-fixed basis at the craft state's time, and the same orientation feeds the surface map and `under` diagnostic. Preset scenes retain the original map placement. The build completed with 577 passing unit tests. The GameTests cover the saved clock, the data a client receives, and both maps at two live server clock readings. The GameTest and server smoke results and requester visual review are pending.
+The craft sky evaluates the catalog's body-fixed basis at the craft state's time, and the same orientation feeds the surface map and `under` diagnostic. Preset scenes retain the original map placement. The build completed with 577 passing unit tests and all 36 required GameTests passed. The GameTests cover the saved clock, the data a client receives, and both maps at two live server clock readings. The dedicated server loaded the space dimension and stopped cleanly. Actual client rendering and live two-client comparison remain for requester review.
 
 ## Context and Orientation
 
@@ -98,13 +99,21 @@ Commit each completed milestone with a `BODY-02:` subject and update this plan's
 
 ## Validation and Acceptance
 
-The level is V0: the implementation's development tests and game tests are evidence, followed by requester review. The orientation numbers below are planning checks, not test results for a candidate. The task spec's **Requester review** gives the commands and expected outcomes: unchanged `two-radii`, a before/after Earth view separated by a whole craft orbit, a roughly 30° lunar disk seen from the Earth-facing side, and review after reload and on two clients. The south/north and east/west placements should agree with the report on an illuminated surface. If landmarks go the wrong way, check the matrix's column ordering and `M`; if the whole lunar map shows the far side, check the sign of Earth minus Moon and the added π. Treat a failed or skipped command as outstanding evidence.
+The level is V0: the implementation's development tests and game tests are evidence, followed by requester review. The candidate results and earlier planning probe are recorded separately below. The task spec's **Requester review** gives the commands and expected outcomes: unchanged `two-radii`, a before/after Earth view separated by a whole craft orbit, a roughly 30° lunar disk seen from the Earth-facing side, and review after reload and on two clients. The south/north and east/west placements should agree with the report on an illuminated surface. If landmarks go the wrong way, check the matrix's column ordering and `M`; if the whole lunar map shows the far side, check the sign of Earth minus Moon and the added π. Treat a failed or skipped command as outstanding evidence.
 
 ## Idempotence and Recovery
 
 This change has no save migration. Re-running the build and tests is safe; the game-test task clears its own scratch world and log. Commit source and documentation only. The plan intentionally keeps `SkyState`, `ClockSync`, `WorldClock` and craft persistence off the feature's production edit path. If local build configuration reports a sandbox or permission failure, record the command and error rather than interpreting an incomplete run as a pass.
 
 ## Artifacts and Notes
+
+Candidate validation ran on macOS arm64 with Temurin 21.0.13.1 and Gradle 9.9.4. The smoke server used the project's previously approved `eula=true` in the ignored `mod/run/eula.txt`.
+
+    ./gradlew build :mod:runGameTestServer :mod:runServer -PsmokeStop
+    Core unit tests: 482 passed; mod unit tests: 95 passed; no failures or skips.
+    GameTest: body02Sky batch ran; 36 GAME TESTS COMPLETE; all 36 required tests passed.
+    Dedicated smoke: Space dimension spacemod:space loaded; Stopping server.
+    BUILD SUCCESSFUL
 
 Planning probe: compiled `core/src/main/java` with JDK 21 into the planner's approved temp directory, then used `jshell` and the existing `BodyCatalog.state` and `BodyFixedFrame.toFixed`. For each of the 36 001 samples above, it used the catalog's μ and a, a pole of +Z, and a reference direction 38.5° east of +X. The independent Kepler calculation used `a = 384400000 m`, `e = 0.0549`, `i = 5.145°`, `Ω = 125.08°`, `ω_orbit = 318.15°`, `M₀ = 135.27°`, and `μ_earth = 3.98600435507 × 10¹⁴ m³/s²`.
 
@@ -138,3 +147,5 @@ Revision note (2026-12-15, implementer): recorded the approved revision, complet
 Revision note (2026-12-15, implementer): recorded scene, renderer and report implementation and headless sky results. The `:mod:test` wrapper command encountered the same configuration error as `:core:test`; standalone sky tests use the approved temporary directory for class files and ImageIO's test cache.
 
 Revision note (2026-12-15, implementer): recorded the GameTest coverage and the resumed wrapper run after the harness fix.
+
+Revision note (2026-12-15, implementer): recorded the completed wrapper build, GameTests and dedicated-server smoke for candidate C1, and identified the remaining requester review.
