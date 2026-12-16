@@ -136,7 +136,7 @@ These are per interval. Coast intervals with `μ > 0` are covered by R4 and CORE
 
 - an anchor with zero propellant gives `anchor.time`;
 - if it returns `T > anchor.time` and `at(T)` and `at(T − 1)` succeed, their propellants are `== 0` and `> 0` respectively;
-- `T` is within `1 µs + 1e-12 · (T − anchor.time)` of the exact exhaustion instant under R2;
+- `T` is within `1 µs + 1e-12 · (T − anchor.time)` of the exact exhaustion instant under R2 starting from the propellant at `b`, where `b` is the last boundary before `T`;
 - it depends only on the burns and the propellant, so it is answered even where `at` would fail.
 
 ### R7. Operating range and `accuracyGuaranteed`
@@ -170,7 +170,7 @@ The flag is:
 - **false** if any interval violates a condition on an input or a duration (`μ`, masses, `v_e`, `t − b`, `|Ω|`), or violates a condition on distance, time scale, speed or acceleration by more than 1 % at its starting boundary or at its last instant up to `t`;
 - **either** otherwise.
 
-Inside the supported range with the 1 % margin, `at(t)` never returns `WORK_LIMIT` or `NUMERICAL_FAILURE`.
+Inside the supported range with the 1 % margin, `at(t)` never returns `WORK_LIMIT` or `NUMERICAL_FAILURE`, except a coast with μ = 0 whose position is not representable as a finite double.
 
 Outside the range the model still evaluates on a best-effort basis: `at(t)` returns a finite `Success` with `accuracyGuaranteed` false, or a `Failure`. `WORK_LIMIT` means the evaluation would take more work than the implementation is willing to spend; `NUMERICAL_FAILURE` means a value could not be represented or computed. Which of the two is returned, and where, is not specified, beyond being the same every time (R5.1).
 
@@ -236,3 +236,5 @@ In case B the propellant is exhausted at exactly 240 s; `propellantExhaustedAt()
 | Date | Change | Reason |
 | --- | --- | --- |
 | 2026-12-15 | First version. | Planning. |
+| 2026-12-15 | CR-1: R6 "Exhaustion time", third bullet, measures the exact exhaustion instant from the propellant at the last boundary before `T`, not from the anchor. Approved by the requester as proposed. | Measured from the anchor it is jointly infeasible with R4 and R5.3, which round propellant to a double at every boundary. Evidence in the ExecPlan, CR-1. |
+| 2026-12-15 | CR-2: R7 excepts a coast with μ = 0 whose position is not representable as a finite double from the promise of no `NUMERICAL_FAILURE`. Approved by the requester as proposed. | Such a coast is inside the range at any speed, and R1 forbids returning an infinity. Evidence in the ExecPlan, CR-2. |
