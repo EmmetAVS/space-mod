@@ -3,6 +3,7 @@ package spacemod.gametest;
 import static spacemod.gametest.TestSupport.check;
 import static spacemod.gametest.TestSupport.server;
 
+import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.gametest.framework.GameTest;
@@ -16,6 +17,7 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import spacemod.SpaceMod;
 import spacemod.bodies.BodyCatalog;
+import spacemod.clock.ClockSync;
 import spacemod.clock.WorldClock;
 import spacemod.coast.Bodies;
 import spacemod.coast.CoastingOrbit;
@@ -31,6 +33,8 @@ import spacemod.orbit.KeplerPropagator;
 import spacemod.orbit.PropagationResult;
 import spacemod.orbit.StateVector;
 import spacemod.orbit.Vector3;
+import spacemod.sky.CraftSky;
+import spacemod.sky.DisplayClock;
 
 /** Game tests for FLY-01: the state handed between core and game. */
 @GameTestHolder(SpaceMod.MOD_ID)
@@ -255,11 +259,20 @@ public final class OrbitGameTests {
                     CraftEntity craft = s.craftAt(0);
                     s.ok(s.operator(), "orbit " + craft.craftId() + " moon circular 100 70");
                     CoastingOrbit received = OrbitTag.decode(overTheWire(s, craft.orbitTag()));
+                    long live = now(helper);
                     for (long span : new long[] {0, 50_000, 3_600_000_000L, 40 * DAY}) {
-                        long t = now(helper) + span;
+                        long t = live + span;
                         check(helper, ((CoastingOrbit.At) received.stateAt(t)).state()
                                 .equals(craft.astroState(t).orElseThrow()), "the client's state differs at " + t);
                     }
+                    DisplayClock display = new DisplayClock();
+                    display.tick(clockOverTheWire(live));
+                    long drawn = display.at(0);
+                    check(helper, drawn == live, "the first displayed time differs from the server's");
+                    AstroState clientState = ((CoastingOrbit.At) received.stateAt(drawn)).state();
+                    check(helper, CraftSky.scene(Bodies.CATALOG, craft.astroState(live).orElseThrow())
+                            .equals(CraftSky.scene(new BodyCatalog(), clientState)),
+                            "the client's scene (including map orientations) differs at " + drawn);
                     // It is in the data a client that starts tracking the craft later is sent.
                     boolean paired = craft.getEntityData().getNonDefaultValues().stream()
                             .anyMatch(value -> craft.orbitTag().equals(value.value()));
@@ -276,6 +289,16 @@ public final class OrbitGameTests {
         try {
             EntityDataSerializers.COMPOUND_TAG.codec().encode(buffer, tag);
             return EntityDataSerializers.COMPOUND_TAG.codec().decode(buffer);
+        } finally {
+            buffer.release();
+        }
+    }
+
+    private static long clockOverTheWire(long t) {
+        ByteBuf buffer = Unpooled.buffer();
+        try {
+            ClockSync.CODEC.encode(buffer, new ClockSync(t));
+            return ClockSync.CODEC.decode(buffer).micros();
         } finally {
             buffer.release();
         }

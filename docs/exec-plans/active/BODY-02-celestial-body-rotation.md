@@ -14,7 +14,9 @@ From an orbiting craft, a player can return to the same point in an Earth orbit 
 - [x] (2026-12-15) Requester approved the contract at `7b1a8ec1aa83d13a5bba53a0370a0c498ba773c2`.
 - [x] (2026-12-15) M1: catalog data and CORE-03 orientation API; 482 core development tests passed via JDK 21 and JUnit Console 6.1.3 with the Gradle test task's tag exclusions.
 - [x] (2026-12-15) M2: scene and renderer use the supplied basis; report includes `under`. All 54 Minecraft-free sky tests passed via JDK 21 and JUnit Console 6.1.3.
-- [ ] M3: game tests, full build and smoke evidence; submit a candidate for requester review.
+- [x] (2026-12-15) M3: add the two-clock-reading craft scene check, and extend the save/reload and wire-data GameTests to check equal-time orientations.
+- [x] (2026-12-15) Gradle completed both `build` tasks, including the core boundary check and all 482 core and 95 mod unit tests.
+- [ ] M3: confirm GameTests and dedicated-server smoke; submit a candidate for requester review.
 
 ## Surprises & Discoveries
 
@@ -23,7 +25,8 @@ From an orbiting craft, a player can return to the same point in an Earth orbit 
 - `SkyScene.viewer()` and `SkyBody.centre()` are already in astronomical axes. Use their difference directly for the report; converting it from native axes would rotate it a second time. Conversely the map matrix consumes body-fixed coordinates and has **native** output, since the shader adds it to the native center direction and uses its normal for lighting.
 - `SkyState.drawn()` calls `craft.astroState(t)` at `DisplayClock.at(...)` and passes that result to `CraftSky.scene`. The clock can lag on a client as FLY-01 allows. A single absolute time must give the same axes; matching real-world frames across clients or before and after a game reopens is not an equal-time test.
 - The prior draft compared `under` longitude one hour apart on a moving craft as if the viewer had stayed fixed. The Earth orbit check instead compares after a full craft orbit: 5544.865949 s, or 110897.319 ticks, for a 23.166861° turn. The surface cap visible from that orbit has angular radius 19.79° **at the planet's center**; a shift of 23.17° moves the old center outside that cap, but the two caps still overlap. For the Moon check, a circular craft orbit in the ecliptic cannot put Earth at pitch −90°. The corrected review uses Earth's yaw and checks approximate opposition instead.
-- The implementer baseline `./gradlew :core:test` and a `--no-daemon` retry reproduced the directory error below. In this session JDK 21 reports that the worktree root exists but is not writable. Core can still be compiled and its unit tests run separately using the approved temporary directory for class output; this does not validate the Gradle build.
+- The initial implementer runs of `./gradlew :core:test` and a `--no-daemon` retry reproduced the directory error below. JDK 21 reported that the worktree root existed but was not writable. Compiling and running tests separately with class output in the approved temporary directory covered the core and sky code but did not validate the Gradle build.
+- The resumed OpenCode session includes the harness fix from `d472fc6`. The wrapper now configures the projects and runs the core tests in the assigned worktree without a Gradle workaround.
 
 ## Decision Log
 
@@ -33,10 +36,11 @@ From an orbiting craft, a player can return to the same point in an Earth orbit 
 - Decision (2026-12-15, planner): keep the small `under` diagnostic from the first draft. Rationale: a requester can distinguish changes in the rotating surface from changes in where the craft is looking or whether the surface is lit.
 - Decision (2026-12-15, implementer): use the same `axes` evaluation in both frame transforms, keeping the existing position and velocity arithmetic. Validate finite input for `BodyAxes` like other frame records, and check the frame's generated values before constructing the record to preserve its arithmetic-error convention.
 - Decision (2026-12-15, implementer): presets supply their own fixed bases; the craft scene supplies the catalog basis at `AstroState.t()`. The draw and report paths use the same basis from the scene, converting to native axes only for drawing.
+- Decision (2026-12-15, implementer): keep the save and wire checks in the existing fixtures that read world data from disk and round-trip the craft's synced data. Give the two-time scene check its own batch; it uses the live server clock without modifying it or relying on other batches' timings.
 
 ## Outcomes & Retrospective
 
-Planning produced the contract and implementation milestones. The calculations and Java probe check the model's feasibility; neither is acceptance evidence for a feature that has yet to be implemented. The planner's baseline Gradle run stopped during project configuration. Candidate build, game tests, server smoke, and requester visual review remain open.
+The craft sky evaluates the catalog's body-fixed basis at the craft state's time, and the same orientation feeds the surface map and `under` diagnostic. Preset scenes retain the original map placement. The build completed with 577 passing unit tests. The GameTests cover the saved clock, the data a client receives, and both maps at two live server clock readings. The GameTest and server smoke results and requester visual review are pending.
 
 ## Context and Orientation
 
@@ -132,3 +136,5 @@ Revision note (2026-12-15, planner): replaced the interrupted drafts with one ac
 Revision note (2026-12-15, implementer): recorded the approved revision, completed and validated catalog rotation, and documented the Gradle configuration blocker.
 
 Revision note (2026-12-15, implementer): recorded scene, renderer and report implementation and headless sky results. The `:mod:test` wrapper command encountered the same configuration error as `:core:test`; standalone sky tests use the approved temporary directory for class files and ImageIO's test cache.
+
+Revision note (2026-12-15, implementer): recorded the GameTest coverage and the resumed wrapper run after the harness fix.
