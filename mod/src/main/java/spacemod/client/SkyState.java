@@ -102,6 +102,8 @@ public final class SkyState {
                 long t = CLOCK.at(0);
                 craft.orbit().ifPresent(orbit -> orbit.advanceTo(t));
             }
+            // Sample the same display clock after ticking it, regardless of the sky's craft association.
+            NavigationHud.update(player.getVehicle(), CLOCK.at(1.0f));
         }
     }
 
@@ -110,6 +112,7 @@ public final class SkyState {
         CLOCK.reset();
         ClockSync.forget();
         craft = null;
+        NavigationHud.clear();
     }
 
     @SubscribeEvent
