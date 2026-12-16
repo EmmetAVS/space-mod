@@ -36,7 +36,7 @@ The fuel row is present from the start but reads `not modelled`, because the pla
 - [x] (2026-12-16) Recorded the requester's screenshots and passing two-client check on C1.
 - [x] (2026-12-16) Scoped a flaky `list` assertion to its own craft and reran all required Gradle checks for C2.
 - [x] (2026-12-16) Built and validated C3's instrument card: emphasized altitude and speed, separated the body-centered position, and added the compact status and narrow-view layouts.
-- [ ] Requester visual check of the revised C3 layout in single-player.
+- [x] (2026-12-16) Recorded the requester's positive single-player review of the revised card.
 
 
 ## Surprises & Discoveries
@@ -141,7 +141,7 @@ Candidate C1 includes the HUD, instrument readings and development tests. The la
 
 On 2026-12-16 the requester reported that both clients saw the same Earth readings while aboard the same craft. After B moved to the Moon craft, B saw Moon readings and A kept the Earth readings. The screenshots show the circular Earth orbit and the quarter-orbit position next to `info`, the eccentric Earth orbit after a sprint, the Moon orbit, and the not-in-orbit notice after clearing. The screenshots do not establish the F1, F3, dismount or dimension-exit checks. The requester asked for a more polished layout. C2 records the review and fixes the test assertion without changing the HUD shown in the screenshots.
 
-C3 implements the layout the requester chose. The initial design and screenshots above describe C1/C2; the new card uses `NavigationPanel.at` to return either `Readings` with a `NavigationText` record or `Status` with the craft ID, title and message. `NavigationHud` positions those values without changing their precision, source or timing. The position heading says `Body-centered position (km)`, and the orbit header names the body. The three original Gradle checks pass on C3, including all 38 GameTests. The card's appearance is pending the requester's quick single-player review.
+C3 implements the layout the requester chose. The initial design and screenshots above describe C1/C2; the new card uses `NavigationPanel.at` to return either `Readings` with a `NavigationText` record or `Status` with the craft ID, title and message. `NavigationHud` positions those values without changing their precision, source or timing. The position heading says `Body-centered position (km)`, and the orbit header names the body. The three original Gradle checks pass on C3, including all 38 GameTests. The requester supplied a cockpit screenshot showing the revised card and the expected 400 km Earth readings, and confirmed that the layout looked good. C4 records that review with the same code as C3; the screenshot covers the regular-width orbit card.
 
 
 ## Context and Orientation
