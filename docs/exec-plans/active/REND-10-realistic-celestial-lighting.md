@@ -13,7 +13,8 @@ In the space dimension, look down from an orbiting craft and see Earth's bright 
 - [x] (2026-12-16) Implemented the floating-point sky and directional ray path, direct lighting, separate Earth shells, and reproducible Earth assets.
 - [x] (2026-12-16) Implemented fixed exposure and solar visibility. Compiled and linked all four programs on the local GPU and sampled the actual Earth and resolve shader output in an offscreen OpenGL context.
 - [x] (2026-12-16) Passed the build, 39 GameTests, and the dedicated-server smoke and class-load checks. Confirmed byte-identical regeneration of the three new textures.
-- [ ] Verify Minecraft render integration and measure matched close and distant client frame times. Baseline reached the Minecraft menu but no samples were captured; the session has no desktop controls.
+- [x] (2026-12-16) Requester confirmed the clear Sun in the updated Minecraft client. The worktree screenshot at `mod/run/screenshots/2026-12-16_03.25.05.png` shows a compact solar disc, separate soft glare, stars and the foreground hand from the sunward 400 km viewer. Compared against the old client's same-view screenshots, which show the small disc without glare.
+- [ ] Verify the remaining Earth, eclipse and integration views and measure matched close and distant client frame times. Both revisions have rendered in Minecraft on the requester's machine, but no timing samples have been captured.
 - [ ] Submit the candidate evidence after the remaining client checks.
 
 ## Surprises & Discoveries
@@ -37,7 +38,7 @@ The fixed occultation scenes were checked geometrically during planning: at `x =
 
 The Earth renderer now draws the surface, ground-shadowed cloud shell and wavelength-dependent atmospheric scattering in the existing celestial body order. An 800 × 600 offscreen run on the Apple M5 Pro (OpenGL 4.1 Metal - 90.5) linked all four GLSL programs. Pixel checks covered black solid occlusion, a blue illuminated limb beyond the ground radius, finite output inside the shells, partial versus clear glare, bounded glare support, and preservation of a radiance value of 40 through the floating-point target before resolve. These checks exercised real shader output without a desktop window; Minecraft-specific binding, resize, foreground ordering and integrated frame times still need client evidence.
 
-Approved contract revision: `9a2c099714510806e59dbc3f1c3e16bb22996c14`. The pre-change client launch used `a7eace086f42c28b1dcaaba4c0936eb8551b1d4c`; it reached the menu, but there is no baseline or post-change frame-time capture. The rendering implementation is checkpointed at `cebb7eacf0f73bfe6f0db2f75adccbb10fe083c1`.
+Approved contract revision: `9a2c099714510806e59dbc3f1c3e16bb22996c14`. The pre-change client launch used `a7eace086f42c28b1dcaaba4c0936eb8551b1d4c` and the requester later entered space in that client. There is no baseline or post-change frame-time capture. The rendering implementation is checkpointed at `cebb7eacf0f73bfe6f0db2f75adccbb10fe083c1`.
 
 ## Context and Orientation
 
@@ -131,3 +132,5 @@ Preserve `SkyRenderer.render(SkyScene, Matrix4f, Matrix4f)`, the `SkyScene` and 
 Revision note (2026-12-16): Recorded the two-target implementation and offscreen GPU evidence, distinguishing it from the still-outstanding in-game checks.
 
 Revision note (2026-12-16): Added the exact contract, baseline, implementation checkpoint and validation results so an in-game session can resume without rerunning the headless work.
+
+Revision note (2026-12-16): Recorded the requester's clear-Sun check on the updated client and the comparison with pre-change screenshots.
