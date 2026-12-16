@@ -20,6 +20,7 @@ In the space dimension, look down from an orbiting craft and see Earth's bright 
 - [x] (2026-12-16 11:57Z) The requester liked the fixed-view screenshots and reported brighter glare for the clear Sun (`viewer at -384400 12000 0`) than for the centered eclipse (`viewer at -384400 0 0`). The feedback did not separately confirm partial coverage or complete removal of the solar disc and glare at totality.
 - [x] (2026-12-16 12:03Z) Reviewed the distant and eclipse screenshots and the craft screenshots from before and after the tick sprint. The requester reported that the craft view looked mostly good apart from a painted-looking yellow patch. Reproduced the strong ocean glint with the same Earth–Sun geometry offscreen and softened it.
 - [ ] Confirm the revised ocean glint in the Minecraft client and measure matched close and distant client frame times. Both revisions have rendered in Minecraft on the requester's machine, but no timing samples have been captured.
+- [x] (2026-12-16) The requester said the result was good enough for acceptance after reviewing the in-game screenshots and receiving the offscreen glint results. Recorded the remaining timing requirement for a requester decision before candidate submission.
 - [ ] Submit the candidate evidence after the remaining client checks.
 
 ## Surprises & Discoveries
@@ -43,6 +44,7 @@ The Earth texture is an untagged RGB image derived from an already processed Blu
 - Decision: Use a 4096 × 2048 cloud map with seam-wrapped fine detail and use a water reflection based on the distribution of small wave slopes. Rationale: The earlier cloud field showed square gaps at low orbit, and the strong surface reflection read as a separate solar halo at twice Earth's radius. The new detail costs no additional texture fetches, and water and cloud maps only need one color channel. Date/Author: 2026-12-16, REND-10 implementer.
 - Decision: Filter color maps in hardware sRGB textures and use a black-preserving highlight shoulder with a linear midtone region. Estimate exposure and star visibility from each solid body's in-frustum angular area and illuminated phase, weighting a visible Sun as a concentrated source. The Earth/cloud shader keeps the same lighting, cloud altitude and texture fetch count; only the close-view cloud mip footprint and opacity vary. Rationale: Preserve daylight contrast and give faint stars room to fade in bright views without a framebuffer readback, temporal exposure state, or night-side fill. Date/Author: 2026-12-16, REND-10 implementer.
 - Decision: Increase the ocean wave-slope roughness from 0.155 to 0.26 and halve the strength of the smooth reflection lobe. Rationale: The low-orbit grazing reflection dominated the surrounding ocean and cloud detail; the wider, lower peak keeps the highlight localized by Sun/view geometry while preserving tonal variation. Date/Author: 2026-12-16, REND-10 implementer.
+- CR-1 (proposed) — Task spec Acceptance item 3 and the matching frame-cost entry in the roadmap. The requester signaled readiness after the visual review. The only timing data on record compare the sky GPU pass before and after the exposure refinement; there is no matched Minecraft client frame-time comparison against the pre-REND-10 renderer. If the requester wants to accept with that gap, proposed wording for item 3: “Record available timing evidence, labeling the revisions, scenes, settings, method and limits. A matched in-game frame-time comparison against the pre-REND-10 renderer is deferred and is not required for this node’s acceptance.” Align the roadmap criterion with the approved wording. Otherwise retain item 3 and capture the matched in-game timings before submitting a candidate.
 
 ## Outcomes & Retrospective
 
@@ -174,3 +176,5 @@ Revision note (2026-12-16): Recorded the targeted daylight and exposure pass, ph
 Revision note (2026-12-16): Recorded requester feedback on the fixed views and added a nearby craft-spawn procedure for the rotating view.
 
 Revision note (2026-12-16): Recorded the eclipse and craft screenshots and the softened ocean glint with matched offscreen results.
+
+Revision note (2026-12-16): Recorded the requester's visual readiness and proposed making the outstanding in-game frame-time comparison optional if the requester elects to accept without it.
