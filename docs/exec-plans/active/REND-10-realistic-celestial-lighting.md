@@ -12,8 +12,9 @@ In the space dimension, look down from an orbiting craft and see Earth's bright 
 - [x] (2026-12-16 10:53Z) Drafted the V0 contract and implementation plan with reproducible review scenes.
 - [x] (2026-12-16) Implemented the floating-point sky and directional ray path, direct lighting, separate Earth shells, and reproducible Earth assets.
 - [x] (2026-12-16) Implemented fixed exposure and solar visibility. Compiled and linked all four programs on the local GPU and sampled the actual Earth and resolve shader output in an offscreen OpenGL context.
-- [ ] Complete automated validation and record candidate evidence.
+- [x] (2026-12-16) Passed the build, 39 GameTests, and the dedicated-server smoke and class-load checks. Confirmed byte-identical regeneration of the three new textures.
 - [ ] Verify Minecraft render integration and measure matched close and distant client frame times. Baseline reached the Minecraft menu but no samples were captured; the session has no desktop controls.
+- [ ] Submit the candidate evidence after the remaining client checks.
 
 ## Surprises & Discoveries
 
@@ -35,6 +36,8 @@ The fixed occultation scenes were checked geometrically during planning: at `x =
 ## Outcomes & Retrospective
 
 The Earth renderer now draws the surface, ground-shadowed cloud shell and wavelength-dependent atmospheric scattering in the existing celestial body order. An 800 × 600 offscreen run on the Apple M5 Pro (OpenGL 4.1 Metal - 90.5) linked all four GLSL programs. Pixel checks covered black solid occlusion, a blue illuminated limb beyond the ground radius, finite output inside the shells, partial versus clear glare, bounded glare support, and preservation of a radiance value of 40 through the floating-point target before resolve. These checks exercised real shader output without a desktop window; Minecraft-specific binding, resize, foreground ordering and integrated frame times still need client evidence.
+
+Approved contract revision: `9a2c099714510806e59dbc3f1c3e16bb22996c14`. The pre-change client launch used `a7eace086f42c28b1dcaaba4c0936eb8551b1d4c`; it reached the menu, but there is no baseline or post-change frame-time capture. The rendering implementation is checkpointed at `cebb7eacf0f73bfe6f0db2f75adccbb10fe083c1`.
 
 ## Context and Orientation
 
@@ -108,8 +111,23 @@ The manual viewer commands change only the local view; `/spacemodsky viewer auto
 
 The two checked-in planning artifacts are this ExecPlan and `docs/tasks/REND-10-realistic-celestial-lighting.md`. Implementation evidence belongs in this plan and the candidate message: include concise test totals, graphics environment, timing table, and pointers to any screenshots or captures available for requester review. Build and runtime logs stay local. The approved REND-04 spec describes the original fixed-scene implementation; FLY-01 and BODY-02 supersede those positions and orientations for craft views.
 
+Development validation on macOS 26.6.2 with Temurin 21.0.13.1:
+
+    ./gradlew build :mod:runGameTestServer
+    BUILD SUCCESSFUL; 482 core unit tests, 113 mod unit tests, 39 GameTests.
+    GameTestServer: All 39 required tests passed :)
+
+    JAVA_TOOL_OPTIONS="$JAVA_TOOL_OPTIONS -Xlog:class+load=info:file=$PWD/mod/build/rend10-final-load-%p.log" \
+        ./gradlew :mod:runServer -PsmokeStop
+    BUILD SUCCESSFUL; process log rend10-final-load-93759.log contained net.minecraft.server.Main and
+    spacemod.SpaceMod, and no loads under spacemod.client or net.minecraft.client.renderer.
+
+The offscreen grazing ray's linear RGB was approximately `(0.00279, 0.00633, 0.01455)` in the lit case and `(0.00220, 0.00489, 0.01073)` at twilight (the red-to-blue ratio increased). Compiling a temporary 100-sample version of the air integration changed the three components by less than 1% at both sampled pixels. This is a spot check of the integration, without any frame-time inference. Rerunning the generator against the cached Natural Earth download matched the bundled PNG hashes.
+
 ## Interfaces and Dependencies
 
 Preserve `SkyRenderer.render(SkyScene, Matrix4f, Matrix4f)`, the `SkyScene` and `BodyView` contracts, and `/spacemodsky` behavior. Keep the framebuffer and shader registrations in `spacemod.client`. Share Minecraft-free Java draw calculations with development tests under `spacemod.sky`; for example, add `SolarVisibility.visibleFraction(BodyView sun, List<BodyView> views)` for the CPU result sent to the glare shader. In the Earth pass, the shader interface carries `CentreDir`, `RadiusRatio`, `Orient`, `SunDir`, the physical radius, the inverse directional projection and the Earth color/water/cloud and optical-depth textures. Keep names and types consistent across GLSL, shader JSON and Java bindings. The Moon and Sun still use `SphereMesh`; stars still use `StarField` and the existing catalog. Use existing NeoForge/Minecraft shader APIs, the bundled graphics bindings and Java/JOML math. Add no game or simulation dependencies.
 
 Revision note (2026-12-16): Recorded the two-target implementation and offscreen GPU evidence, distinguishing it from the still-outstanding in-game checks.
+
+Revision note (2026-12-16): Added the exact contract, baseline, implementation checkpoint and validation results so an in-game session can resume without rerunning the headless work.
