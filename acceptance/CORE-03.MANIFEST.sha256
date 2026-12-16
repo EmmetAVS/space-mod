@@ -1,0 +1,12 @@
+4a663ba3a60dec9251be6a041ecd40a1d9135692fb30f17f0adff55650a2f337  ./src/test/java/core03/AccuracyTest.java
+6537907bfb87c54db1b69f9f4f0d784c1b24b61258c69443504b9dbc0a549a7a  ./src/test/java/core03/ApiAndPurityTest.java
+419488017ec1f244c5bd8b2891da87624c615d7665d202927ee4c7a0d2bb2ad8  ./src/test/java/core03/AstronomicalDistanceTest.java
+c928bb93337fb0f30865e3a2762efab04b1a654fb9013f4645e820e86941b923  ./src/test/java/core03/BodyFramesTest.java
+23f9355a44e69a88b8b1f99591bf60734b4bcd518983ef01a657f236d343522c  ./src/test/java/core03/ErrorsTest.java
+da268c885b6af8f19ff03dae9eae3d020f17cf05868f8413ef0c3e4994df281b  ./src/test/java/core03/Exact.java
+b424898a96e1504ae0bb494de757dcb57ffca0538dbb842dc00ecd9cea162bb1  ./src/test/java/core03/Gen.java
+1c804dd5a0aab33acfad204ea5a9aa05f4c8e01e992ea33ae92494aa04fce8f9  ./src/test/java/core03/Ref.java
+0b573af7cca23d7c1774641e0f818de94fde9f01adf66e213256c2eea7b332d7  ./src/test/java/core03/RoundTripTest.java
+7ff996ba03ebbf370301eb3cd3d581a0b56509dbe7de716675d5bd621ba03876  ./src/test/java/core03/Tally.java
+2c65df4359e6c298024067979ecf2cd664c48ba68bba85d9808045ba8f6bd5d6  ./src/test/java/core03/TimeTest.java
+6198908e0718396da294b1aa6929a169f253504d3b405002928c345798a6684e  ./src/test/java/core03/WorkedExamplesTest.java
