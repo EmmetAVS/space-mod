@@ -297,7 +297,7 @@ public final class OrbitGameTests {
                     s.refused(op, o + "info", "is not orbiting");
                     s.refused(op, o + "earth circular 90", "periapsis");
                     check(helper, craft.orbit().isEmpty(), "a refused placement placed the craft");
-                    check(helper, !s.ok(op, "list").contains("orbiting"), "list shows an orbit");
+                    check(helper, !listedCraft(s, op, craft).contains("orbiting"), "list shows an orbit");
 
                     s.ok(op, o + "earth circular 400");
                     String info = s.ok(op, o + "info");
@@ -305,7 +305,7 @@ public final class OrbitGameTests {
                         "altitude 400.000 km", "periapsis 400.000 km", "apoapsis 400.000 km", "period 5544.9 s"}) {
                         check(helper, info.contains(part), "info lacks '" + part + "': " + info);
                     }
-                    check(helper, s.ok(op, "list").contains("orbiting earth"), "list does not show the orbit");
+                    check(helper, listedCraft(s, op, craft).contains("orbiting earth"), "list does not show the orbit");
                     CompoundTag placed = craft.orbitTag();
                     check(helper, s.ok(op, o + "info").equals(info), "info changed something");
 
@@ -347,6 +347,14 @@ public final class OrbitGameTests {
                 }))
                 .thenExecute(s::close)
                 .thenSucceed();
+    }
+
+    private static String listedCraft(Scene s, CommandSourceStack op, CraftEntity craft) {
+        // The list spans every loaded craft, including those in concurrently running tests.
+        return s.ok(op, "list").lines()
+                .filter(line -> line.startsWith(craft.shortId() + " in "))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("list is missing craft " + craft.shortId()));
     }
 
     private static String apoapsisSpeed(double periapsis, double apoapsis) {

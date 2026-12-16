@@ -33,7 +33,8 @@ The fuel row is present from the start but reads `not modelled`, because the pla
 - [x] (2026-12-15) The Gradle build passed: 477 core and 107 mod unit tests, no failures, errors or skips. A standalone `./gradlew build` also exited 0.
 - [x] (2026-12-15) Required validation: all 38 game tests passed and the dedicated server reached startup, loaded the space dimension and stopped cleanly.
 - [x] (2026-12-15) M4: submit `UI-02: candidate C1` with passing development evidence and the requester's check instructions.
-- [ ] Record the requester's visual and two-client review results.
+- [x] (2026-12-16) Recorded the requester's screenshots and passing two-client check on C1.
+- [x] (2026-12-16) Scoped a flaky `list` assertion to its own craft and reran all required Gradle checks for C2.
 
 
 ## Surprises & Discoveries
@@ -70,6 +71,9 @@ The fuel row is present from the start but reads `not modelled`, because the pla
 
 - Observation: a craft with nobody aboard does not tick while the game is frozen, but the panel does not depend on the craft ticking.
   Evidence: FLY-01's ExecPlan records that `TickRateManager.isEntityFrozen` exempts only players and entities carrying players, which is why the anchor is published when it changes rather than from `tick()`. The panel evaluates the orbit itself on the client; the entity's ticking only matters for advancing the anchor, and that is not needed to answer `stateAt(t)`.
+
+- Observation: the FLY-01 `orbitCommandsAndRefusals` development test sometimes saw another test's orbit in `list`, which includes all loaded craft.
+  Evidence: the 2026-12-16 rerun failed with `list shows an orbit` after confirming its own craft's orbit was empty. Both assertions now inspect the line for that craft's short ID. The build, all 38 GameTests and the dedicated-server smoke run passed afterward.
 
 
 ## Decision Log
@@ -127,7 +131,9 @@ The fuel row is present from the start but reads `not modelled`, because the pla
 ## Outcomes & Retrospective
 
 
-Candidate C1 includes the HUD, instrument readings and development tests. The launcher fix enabled all automated checks: 477 core and 107 mod unit tests, 38 GameTests, and a dedicated-server smoke run. The three new GameTests exercise the synced orbit and compare the panel's output with `info` at the same universe time. The panel's on-screen behaviour and two-client review are pending the requester's checks.
+Candidate C1 includes the HUD, instrument readings and development tests. The launcher fix enabled all automated checks: 477 core and 107 mod unit tests, 38 GameTests, and a dedicated-server smoke run. The three new GameTests exercise the synced orbit and compare the panel's output with `info` at the same universe time.
+
+On 2026-12-16 the requester reported that both clients saw the same Earth readings while aboard the same craft. After B moved to the Moon craft, B saw Moon readings and A kept the Earth readings. The screenshots show the circular Earth orbit and the quarter-orbit position next to `info`, the eccentric Earth orbit after a sprint, the Moon orbit, and the not-in-orbit notice after clearing. The screenshots do not establish the F1, F3, dismount or dimension-exit checks. The requester asked for a more polished layout. C2 records the review and fixes the test assertion without changing the HUD shown in the screenshots.
 
 
 ## Context and Orientation
@@ -356,7 +362,7 @@ In `mod/src/main/java/spacemod/client/NavigationHud.java` (`Dist.CLIENT`): `upda
 
 Tests: `mod/src/test/java/spacemod/instruments/NavigationReadoutTest.java`, `NavigationLinesTest.java`, `NavigationPanelTest.java`, and `mod/src/main/java/spacemod/gametest/NavigationGameTests.java`.
 
-The only existing Java file changed is `mod/src/main/java/spacemod/client/SkyState.java`, which passes its current clock sample to the HUD and clears it on space exit and logout.
+The existing production file changed is `mod/src/main/java/spacemod/client/SkyState.java`, which passes its current clock sample to the HUD and clears it on space exit and logout. In the development suite, `mod/src/main/java/spacemod/gametest/OrbitGameTests.java` checks `list` for the test's own craft so parallel scenes cannot affect the assertion.
 
 
 ---
@@ -368,3 +374,5 @@ Revision note (2026-12-15): recorded the approved contract, the first implementa
 Revision note (2026-12-15): updated the design to reflect the single tick handler, recorded the game-test assertions, and documented the successful supplemental checks and blocked Gradle validation.
 
 Revision note (2026-12-15): recorded the launcher fix, passing Gradle build and both server runs, and the remaining requester review for C1.
+
+Revision note (2026-12-16): recorded the requester's visual evidence, passing two-client test, and layout feedback, and isolated an older orbit command test from concurrent craft.
