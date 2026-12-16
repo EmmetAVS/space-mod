@@ -82,7 +82,8 @@ float oceanReflection(vec3 normal, vec3 toViewer, float diffuse) {
     float cosSquared = normalHalf * normalHalf;
     // Beckmann slopes describe the spread of small waves about the smooth-water reflection.
     // The distribution below absorbs pi, since the diffuse map is scaled the same way.
-    const float roughnessSquared = 0.155 * 0.155;
+    // Spread the reflection over more wave slopes so the peak retains ocean detail at low orbit.
+    const float roughnessSquared = 0.26 * 0.26;
     float slopeSquared = (1.0 - cosSquared) / max(cosSquared, 1e-5);
     float distribution = exp(-slopeSquared / roughnessSquared)
             / max(roughnessSquared * cosSquared * cosSquared, 1e-6);
@@ -90,7 +91,8 @@ float oceanReflection(vec3 normal, vec3 toViewer, float diffuse) {
     float fresnel = 0.02 + 0.98 * pow(1.0 - halfSun, 5.0);
     // Masking by surrounding waves bounds the grazing-angle reflection.
     float visibility = 0.25 / ((0.85 * facing + 0.15) * (0.85 * diffuse + 0.15));
-    return distribution * fresnel * visibility;
+    // Calibrate the smooth lobe to the diffuse map so grazing glint keeps detail after exposure.
+    return 0.5 * distribution * fresnel * visibility;
 }
 
 vec3 surface(Ray ray, float t) {

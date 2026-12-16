@@ -39,7 +39,7 @@ class CelestialLightingTest {
         SkyVector normal = X;
         SkyScene scene = new SkyScene(List.of(SkyScene.EARTH), X.times(RADIUS + 400_000), X.times(1e11));
         BodyView day = earth(scene);
-        assertEquals(0.208, glint(day, normal, X, 1), 0.002);
+        assertEquals(0.037, glint(day, normal, X, 1), 0.001);
         assertTrue(glint(day, normal, new SkyVector(0.6, 0.8, 0), 1) < 0.01);
         assertEquals(0, glint(day, normal, X, 0));
         assertEquals(0, glint(day, normal.times(-1), X.times(-1), 1));
@@ -169,12 +169,12 @@ class CelestialLightingTest {
         }
         SkyVector half = view.sunDirection().plus(toViewer).normalized();
         double slope = Math.tan(Math.acos(Math.clamp(n.dot(half), 0, 1)));
-        double variance = 0.155 * 0.155;
+        double variance = 0.26 * 0.26;
         double distribution = Math.exp(-slope * slope / variance)
                 * Math.pow(1 + slope * slope, 2) / variance;
         double fresnel = 0.02 + 0.98 * Math.pow(1 - half.dot(view.sunDirection()), 5);
         double geometry = 4 * (0.85 * n.dot(toViewer) + 0.15) * (0.85 * incoming + 0.15);
-        return water * incoming * distribution * fresnel / geometry;
+        return 0.5 * water * incoming * distribution * fresnel / geometry;
     }
 
     // Independent impact parameter and distance to the first positive crossing in Earth radii.
