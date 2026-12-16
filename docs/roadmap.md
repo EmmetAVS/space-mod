@@ -28,7 +28,7 @@ Each phase ends in a `DEMO` gate: something a player can see working in Minecraf
 | 6 Planetary missions (coarse) | DEMO-6 | Launch, transfer, land on the Moon, deploy and return. |
 | 7 Expansion (coarse) | GATE-5 to GATE-8 | Docking, satellites, stations, survival systems, industry, integrations, more planets, interstellar. Long-term ambition, not a release commitment. |
 
-Spacecraft visual polish (REND-07 to REND-09) is scheduled alongside the features it decorates but deliberately sits outside the demonstrations: no `DEMO` gate, and no dependency of one, waits for it.
+Spacecraft visual polish (REND-07 to REND-09) is scheduled alongside the features it decorates but deliberately sits outside the demonstrations: no `DEMO` gate, and no dependency of one, waits for it. The same holds for realistic celestial lighting and atmospheric rendering (REND-10).
 
 Prototype nodes (`research`) answer one technical question each, with placeholder geometry, predetermined trajectories, creative mode and debug commands where those suffice. Their findings feed the `impl` nodes that follow.
 
@@ -184,6 +184,7 @@ flowchart TD
         CTRL_01["CTRL-01 Basic flight controls"]
         UI_02["UI-02 Minimal navigation instruments"]
         REND_07["REND-07 Exhaust & thruster effects"]
+        REND_10["REND-10 Celestial lighting & atmosphere rendering"]
         DEMO_2(["DEMO-2 Orbital gameplay"])
     end
 
@@ -311,6 +312,7 @@ flowchart TD
     BODY_01 --> BODY_02
     CORE_03 --> BODY_02
     FLY_01 --> BODY_02
+    BODY_02 --> REND_10
     FLY_01 --> CTRL_01
     CORE_06 --> CTRL_01
     FLY_01 --> UI_02
@@ -559,6 +561,7 @@ Columns: **Type** and **Coarse** as above; **Depends on** lists every direct dep
 | CTRL-01 | Basic flight controls: throttle, engine on/off and simplified attitude control (commanded rotation, no rigid-body dynamics) from the pilot seat, with fixed placeholder mass, thrust and fuel | impl | no | FLY-01, CORE-06 | not-started | V0 | standard / standard / — | Burns from the pilot seat change the orbit through CORE-06; fuel runs out; passengers stay seated and see the same motion. |  |
 | UI-02 | Minimal navigation instruments: altitude, speed, apoapsis, periapsis, period, fuel and astronomical position, kept separate from Minecraft coordinates | impl | no | FLY-01 | in-progress | V0 | small / standard / — | The HUD values agree with the core's orbit for the piloted craft (game test plus review). | [task](tasks/UI-02-navigation-instruments.md), [ExecPlan](exec-plans/active/UI-02-navigation-instruments.md) |
 | REND-07 | Engine exhaust and directional thruster effects for the placeholder craft, client-side and driven by the synchronized propulsion and attitude state; reads that state and changes nothing in physics, persistence or collision. Not required by DEMO-2 or DEMO-3 | impl | no | CTRL-01 | not-started | V0 | small / standard / — | Main-engine exhaust appears only while the engine is actually producing thrust (none when off or out of fuel) and follows the craft's attitude; thruster effects match the direction of commanded rotation; a passenger and an outside observer see the same; a dedicated server loads no client rendering classes. Development tests for the state-to-effect mapping plus requester review in game. |  |
+| REND-10 | Physically realistic celestial lighting and atmospheric rendering, client-side, on top of REND-04's sky and BODY-02's orientations: Earth lit from the actual Sun direction (terminator, surface response such as ocean glint); atmospheric scattering (limb glow, reddening near the terminator); a cloud layer on Earth, lit and turning with it, from appropriately licensed or original assets with provenance; exposure that handles sunlit bodies, stars and darkness in one view; solar glare. Bodies keep their physical angular sizes (glare and bloom do not enlarge the drawn discs) and night sides stay naturally dark, with no artificial ambient fill. Rendering only: orbits, body orientation, persistence and Minecraft terrain are unchanged; drag stays in CORE-09 and entry effects in REND-09. Not required by DEMO-2 | impl | no | BODY-02 | not-started | V0 | advanced / advanced / — | Development tests for lighting geometry (terminator and phase follow the Sun direction), unchanged angular sizes at stated distances and an unlit night side receiving no fill light; a dedicated server loads no client rendering classes; frame cost measured. Requester visual review in game from low orbit and from far away, covering day side, terminator, night side, clouds, Sun in and out of view and the Sun occulted by Earth. |  |
 | DEMO-2 | Demonstration: orbital gameplay | gate | no | CTRL-01, UI-02 | not-started | — | — | A pilot with a passenger raises and lowers a placeholder craft's orbit with burns; the instruments, the view of Earth and the core agree; running out of fuel strands the craft on its current orbit. |  |
 
 ### Phase 3: Independent spacecraft encounters
@@ -743,3 +746,4 @@ Generated from the tables by the launcher; `check-invariants roadmap` (R8) check
 - 2026-12-15: Scheduled spacecraft aesthetics. New: REND-07 (exhaust and thruster effects, after CTRL-01), REND-08 (spacecraft visual polish, phase 4) and REND-09 (atmospheric entry effects, phase 6, coarse; added to RMAP-5's scope). Separate nodes, not extra criteria on CTRL-01, the CRAFT nodes or WORLD-05, because those are on the path to DEMO-2, DEMO-4 or DEMO-6 and the demonstrations must not wait for cosmetics. No existing dependency, level or tier changed.
 - 2026-12-15: New: BODY-02 (celestial body rotation, phase 2, after BODY-01, CORE-03 and FLY-01). A separate node so that FLY-01's scope does not change and DEMO-2 does not wait for it. V0: rotation is a stateless function of astronomical time over frames already verified at V1 by CORE-03. No existing node, dependency, level or tier changed.
 - 2026-12-15: BODY-02 tightened on the requester's decision, before planning: constant-rate rotation stays, including the Moon's optical libration, and celestial rendering consumes a body's orientation at a given universe time instead of the constant-rate formula. No dependency, level or tier changed.
+- 2026-12-16: New: REND-10 (physically realistic celestial lighting and atmospheric rendering, phase 2, after BODY-02) on the requester's request. A separate node so that BODY-02's scope does not change and DEMO-2 does not wait for it; no gate depends on it. No existing node, dependency, level or tier changed.
