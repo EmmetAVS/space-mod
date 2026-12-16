@@ -27,7 +27,7 @@ The craft itself never moves in Minecraft. That is the central idea and the thin
 - [x] (2026-12-15) Record the contract revision at the top of this plan.
 - [x] (2026-12-15) M1: `CoastingOrbit` and orbit validation (`Placement`), Minecraft-free, with unit tests.
 - [x] (2026-12-15) M2: orbiting craft on the server: entity state, saving, commands, flight region, game tests (35 game tests pass).
-- [ ] M3: clock sent to clients, client display time, sky scene from a craft, source selection, renderer and `/spacemodsky` changes, unit tests.
+- [x] (2026-12-15) M3: clock sent to clients, client display time, sky scene from a craft, source selection, renderer and `/spacemodsky` changes, unit tests.
 - [ ] M4: full validation run, update this plan, commit `FLY-01: candidate C1` with evidence and the requester's check instructions.
 
 
@@ -53,6 +53,17 @@ These were found while planning, before any production code existed.
 
 - Observation: a craft with nobody aboard does not tick while the game is frozen.
   Evidence: 1.21.1 source, `TickRateManager.isEntityFrozen` exempts only players and entities with player passengers. Anything a client needs to learn about an orbit must therefore be published when the command runs, not from `CraftEntity.tick()`.
+
+Found while implementing:
+
+- Observation: deriving eccentricity as `sqrt(1 - h^2/(mu a))`, as Milestone 1 first suggested, would refuse `earth circular 101`.
+  Evidence: for a circle the radicand is rounding noise of order 1e-16, so its square root is of order 1e-8, and `a * 1e-8` is several centimetres of periapsis, far outside the millimetre tolerance. `Placement.shape` takes the eccentricity from the eccentricity vector instead; `PlacementTest` checks 101 km at six inclinations.
+
+- Observation: the whole path works on a real dedicated server, including a stop and start.
+  Evidence: `:mod:runServer` driven over its console. `earth circular 400`, then `/tick sprint 27724`, gave position `-257.129 6771008.795 0.000` (the +Y axis, a quarter orbit on). After `stop` and a new process, `list` showed the same craft ID at the same Minecraft position, `orbiting earth`, and `info` showed period 5544.9 s with the state advanced by the few seconds the second server had run.
+
+- Observation: in an agent sandbox the build runs offline from a private copy of `~/.gradle/{wrapper,caches}`, provided `java.io.tmpdir` is writable (one existing texture test uses ImageIO's temp file).
+  Evidence: `GRADLE_USER_HOME=<scratch> JAVA_TOOL_OPTIONS=-Djava.io.tmpdir=$TMPDIR ./gradlew --offline --no-daemon build`.
 
 
 ## Decision Log
@@ -86,11 +97,23 @@ These were found while planning, before any production code existed.
   Rationale: the requester wants Earth rotation, as a small Phase 2 roadmap node of its own. See "Flagged for the roadmap" under Outcomes & Retrospective.
   Date/Author: 2026-12-15, requester's clarification, recorded by the planning agent.
 
+- Decision: `CoastingOrbit.stateAt` never moves the anchor; hops are committed only by `advanceTo`, which the craft calls with the clock's value.
+  Rationale: the plan had `stateAt` advance the anchor. `stateAt` and `flightRegion` are public and take any `t`, so one query about the future would then have left the anchor ahead of the clock, and later answers would have been backward propagations that differ in the last bits, breaking R2. Keeping the query pure removes that ordering hazard.
+  Date/Author: 2026-12-15, implementation agent.
+
+- Decision: the display clock aims to stay 100 ms behind the newest received value, never draws past it, and snaps on a difference over 500 ms or a value behind it. There is no separate "frozen" state.
+  Rationale: never drawing past the newest value makes a freeze stop the sky by itself, at exactly the server's clock, without the overshoot and backward correction that the three-tick rule sketched in Milestone 3 would have had. The lag absorbs a late packet without a visible stall.
+  Date/Author: 2026-12-15, implementation agent.
+
+- Decision: the clock payload is sent from `ClockTicks` directly after the advance, rather than from a second listener, and only to connections that negotiated its channel. Its handler stores the value in a plain field of the common class.
+  Rationale: two listeners at one priority have no guaranteed order. Game-test players have no channel. A handler that touches no client class needs no dist split.
+  Date/Author: 2026-12-15, implementation agent.
+
 
 ## Outcomes & Retrospective
 
 
-Nothing implemented yet. Planning found no blocker and no reason to change the roadmap's level (V0) or tiers. At completion, record here what was built, what the requester's checks showed, the tiers used, the number of candidates and any requester interventions.
+All three milestones are implemented as planned, at the standard tier, in one session without requester interventions and without a change request. `core` is unchanged. Unit tests, game tests, the smoke run and a console-driven restart of a dedicated server pass. Nothing has been seen in a game window: drawing, the shader uniform on a real GPU, packet delivery to a real client and two clients rest on the requester's checks in the task spec. Record their outcome here at acceptance.
 
 Flagged for the roadmap: the requester wants a small Phase 2 node for Earth's rotation. It is not part of this plan and the implementer does not start it; adding it is a roadmap session's work. As the requester described it: use the body-fixed reference frames already defined by CORE-02 (section 4) and implemented by CORE-03 (`spacemod.frames.BodyFixedFrame`); rotation must follow authoritative astronomical time and support future time warp (so it is a function of universe time `t`, not accumulated per tick or taken from Minecraft's day time); eventually account for other bodies, including the Moon's synchronous rotation, which would replace FLY-01's simple turning of the Moon's map.
 
@@ -262,3 +285,5 @@ A play-to-client payload `spacemod:clock` carrying one long, with its client han
 Revision note (2026-12-15): first version, written by the planning agent together with the task spec.
 
 Revision note (2026-12-15): revised with the task spec before approval, for the requester's clarifications on the first draft. The sky source now follows an explicit craft association, the placement commands require periapsis 1 km above the atmosphere boundary with the check confined to the command layer, and Earth rotation is flagged for a separate roadmap node.
+
+Revision note (2026-12-15): updated by the implementation agent with the contract revision, progress, discoveries and implementation decisions for candidate C1.

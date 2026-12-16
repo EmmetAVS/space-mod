@@ -19,6 +19,7 @@ public final class ClockTicks {
         if (server.tickRateManager().runsNormally()) {
             WorldClock.of(server).advanceOneTick();
         }
+        ClockSync.send(server);
     }
 
     private ClockTicks() {}

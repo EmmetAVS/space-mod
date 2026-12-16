@@ -25,9 +25,11 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.RegisterShadersEvent;
+import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.slf4j.Logger;
 import spacemod.SpaceMod;
+import spacemod.sky.MapTurn;
 import spacemod.sky.SkyBody;
 import spacemod.sky.SkyScene;
 import spacemod.sky.SkyScene.BodyView;
@@ -94,6 +96,10 @@ public final class SkyRenderer {
             SkyBody body = view.body();
             VertexBuffer buffer = BODY_BUFFERS.computeIfAbsent(body.id(), key -> buildBody(body));
             boolean sun = SkyScene.SUN_ID.equals(body.id());
+            SkyBody baked = bakedOrientation(body);
+            bodyShader.getUniform("Orient").set(body.hasMap() && baked.hasMap()
+                    ? new Matrix3f().set(MapTurn.between(baked.primeMeridian(), body.primeMeridian()))
+                    : new Matrix3f());
             RenderSystem.setShaderTexture(0, sun ? whiteTexture() : mapTexture(body));
             bodyShader.getUniform("CentreDir").set(
                     (float) view.direction().x(), (float) view.direction().y(), (float) view.direction().z());
@@ -112,9 +118,23 @@ public final class SkyRenderer {
         RenderSystem.enableDepthTest();
     }
 
+    /**
+     * The orientation built into a body's mesh: REND-04's, whichever scene happens to be drawn
+     * first. Other orientations are a turn of it, applied in the shader.
+     */
+    private static SkyBody bakedOrientation(SkyBody body) {
+        for (SkyBody known : SkyScene.DEFAULT_BODIES) {
+            if (known.id().equals(body.id())) {
+                return known;
+            }
+        }
+        return body;
+    }
+
     private static VertexBuffer buildBody(SkyBody body) {
-        SkyVector k = body.hasMap() ? body.spinAxis() : new SkyVector(0, 0, 1);
-        SkyVector i0 = body.hasMap() ? body.primeMeridian() : new SkyVector(1, 0, 0);
+        SkyBody baked = bakedOrientation(body);
+        SkyVector k = baked.hasMap() ? baked.spinAxis() : new SkyVector(0, 0, 1);
+        SkyVector i0 = baked.hasMap() ? baked.primeMeridian() : new SkyVector(1, 0, 0);
         SphereMesh mesh = SphereMesh.build(k, i0);
         float[] v = mesh.vertices();
         int stride = SphereMesh.FLOATS_PER_VERTEX;

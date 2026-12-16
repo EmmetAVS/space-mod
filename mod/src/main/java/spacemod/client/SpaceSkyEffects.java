@@ -56,7 +56,7 @@ public final class SpaceSkyEffects extends DimensionSpecialEffects {
             Camera camera, Matrix4f projectionMatrix, boolean isFoggy, Runnable setupFog) {
         setupFog.run();
         if (!isFoggy && !skyHidden(camera)) {
-            SkyRenderer.render(SkyState.scene(), modelViewMatrix, projectionMatrix);
+            SkyRenderer.render(SkyState.drawn().scene(), modelViewMatrix, projectionMatrix);
         }
         return true;
     }

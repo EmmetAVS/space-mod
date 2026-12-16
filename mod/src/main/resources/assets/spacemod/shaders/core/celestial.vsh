@@ -11,16 +11,18 @@ uniform mat4 ModelViewMat;
 uniform mat4 ProjMat;
 uniform vec3 CentreDir;    // unit direction to the body's centre
 uniform float RadiusRatio; // radius / distance, below 1
+uniform mat3 Orient;       // turns the mesh to the body's current map orientation
 
 out vec2 texCoord0;
 out vec3 normal;
 
 void main() {
-    vec3 dir = CentreDir + RadiusRatio * Position;
+    vec3 surface = Orient * Position;
+    vec3 dir = CentreDir + RadiusRatio * surface;
     gl_Position = ProjMat * ModelViewMat * vec4(dir, 0.0);
     // A constant depth: nothing is clipped by a near or far plane. The near clip then falls at
     // w = 0.001, which is 89.99 degrees off the view axis and never on screen.
     gl_Position.z = 0.001;
     texCoord0 = UV0;
-    normal = Position;
+    normal = surface;
 }
