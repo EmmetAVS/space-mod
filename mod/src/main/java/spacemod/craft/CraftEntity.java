@@ -1,8 +1,10 @@
 package spacemod.craft;
 
+import com.mojang.logging.LogUtils;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.DoubleTag;
@@ -23,17 +25,27 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.entity.IEntityWithComplexSpawn;
 import org.joml.Quaternionf;
+import org.slf4j.Logger;
+import spacemod.clock.WorldClock;
+import spacemod.coast.Bodies;
+import spacemod.coast.CoastingOrbit;
 import spacemod.craft.math.CraftMotion;
 import spacemod.craft.math.CraftPose;
 import spacemod.craft.math.Quat;
 import spacemod.craft.math.Vec;
+import spacemod.frames.AstroState;
+import spacemod.frames.RegionFrame;
+import spacemod.orbit.Vector3;
 
 /**
  * One spawned spacecraft. The entity's position is the craft's centre. The server computes the pose
  * from a {@link CraftMotion}; clients blend towards the position packets and the synced rotation.
  *
- * <p>Saved: craft ID, position and rotation. Deliberately not saved: velocity, spin and seats, so a
- * craft comes back from a restart stopped and empty.
+ * <p>A craft may be orbiting (FLY-01). That does not move it in Minecraft: its centre stands for a
+ * point coasting on the orbit, which is a function of the world clock.
+ *
+ * <p>Saved: craft ID, position, rotation and orbit. Deliberately not saved: velocity, spin and seats,
+ * so a craft comes back from a restart stopped and empty.
  */
 public final class CraftEntity extends Entity implements IEntityWithComplexSpawn {
     private static final EntityDataAccessor<Quaternionf> ROTATION =
@@ -41,7 +53,15 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
     /** Seat number to the UUID of the player in it. */
     private static final EntityDataAccessor<CompoundTag> SEATS =
             SynchedEntityData.defineId(CraftEntity.class, EntityDataSerializers.COMPOUND_TAG);
+    /** The orbit's anchor as {@link OrbitTag} writes it; empty when not orbiting. */
+    private static final EntityDataAccessor<CompoundTag> ORBIT =
+            SynchedEntityData.defineId(CraftEntity.class, EntityDataSerializers.COMPOUND_TAG);
+    private static final Logger LOG = LogUtils.getLogger();
     private static final int LERP_STEPS = 3;
+
+    /** Both sides; null when not orbiting. On a client it is rebuilt from {@link #ORBIT}. */
+    private CoastingOrbit orbit;
+    private boolean orbitFailureLogged;
 
     private UUID craftId = UUID.randomUUID();
 
@@ -95,6 +115,67 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
         return new CraftPose(new Vec(p.x, p.y, p.z), previousRotation.slerp(rotation, partialTick));
     }
 
+    // Orbit. Changed on the server; readable on both sides.
+
+    public Optional<CoastingOrbit> orbit() {
+        return Optional.ofNullable(orbit);
+    }
+
+    /**
+     * Puts the craft on the orbit through {@code state}, replacing any it has, and stops its debug
+     * velocity. Accepts any state: the debug commands validate theirs first. Server only.
+     */
+    public void placeInOrbit(AstroState state) {
+        setOrbit(new CoastingOrbit(state, Bodies.CATALOG));
+        setVelocity(Vec.ZERO);
+    }
+
+    /** @return false if the craft was not orbiting. Server only. */
+    public boolean clearOrbit() {
+        if (orbit == null) {
+            return false;
+        }
+        setOrbit(null);
+        return true;
+    }
+
+    // Published at once, not from tick(): an empty craft does not tick while the game is frozen.
+    private void setOrbit(CoastingOrbit newOrbit) {
+        orbit = newOrbit;
+        orbitFailureLogged = false;
+        entityData.set(ORBIT, OrbitTag.encode(newOrbit));
+    }
+
+    /** What clients are given of the orbit, and what is saved. */
+    public CompoundTag orbitTag() {
+        return entityData.get(ORBIT).copy();
+    }
+
+    /** The craft's astronomical state at {@code t}, if it is orbiting and core can compute one. */
+    public Optional<AstroState> astroState(long t) {
+        return orbit != null && orbit.stateAt(t) instanceof CoastingOrbit.At at
+                ? Optional.of(at.state()) : Optional.empty();
+    }
+
+    /** The craft's flight region at {@code t} (FLY-01 R3), if it has an astronomical state then. */
+    public Optional<RegionFrame> flightRegion(long t) {
+        return astroState(t).map(state -> new RegionFrame(new Vector3(getX(), getY(), getZ()), state));
+    }
+
+    private void tickOrbit() {
+        if (orbit == null || !(level() instanceof ServerLevel serverLevel)) {
+            return;
+        }
+        long now = WorldClock.of(serverLevel.getServer()).micros();
+        if (orbit.advanceTo(now)) {
+            entityData.set(ORBIT, OrbitTag.encode(orbit));
+        }
+        if (!orbitFailureLogged && orbit.stateAt(now) instanceof CoastingOrbit.Failed failed) {
+            orbitFailureLogged = true;
+            LOG.warn("Craft {} has no astronomical state: {}, {}", craftId, failed.reason(), failed.message());
+        }
+    }
+
     // Motion. Server only.
 
     public CraftMotion motion() {
@@ -133,6 +214,7 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
             clientTick();
             return;
         }
+        tickOrbit();
         motionTicks++;
         CraftPose pose = motion.poseAt(motionTicks);
         setPos(pose.position().x(), pose.position().y(), pose.position().z());
@@ -181,6 +263,9 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
             Quaternionf q = entityData.get(ROTATION);
             rotationTarget = new Quat(q.x, q.y, q.z, q.w).normalized();
             rotationSteps = LERP_STEPS;
+        }
+        if (ORBIT.equals(key) && level().isClientSide) {
+            orbit = OrbitTag.decode(entityData.get(ORBIT));
         }
     }
 
@@ -402,6 +487,7 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
     protected void defineSynchedData(SynchedEntityData.Builder builder) {
         builder.define(ROTATION, new Quaternionf());
         builder.define(SEATS, new CompoundTag());
+        builder.define(ORBIT, new CompoundTag());
     }
 
     @Override
@@ -431,6 +517,9 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
             q.add(DoubleTag.valueOf(value));
         }
         tag.put("CraftRotation", q);
+        if (orbit != null) {
+            tag.put("CraftOrbit", OrbitTag.encode(orbit));
+        }
     }
 
     @Override
@@ -444,5 +533,6 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
                 : Quat.IDENTITY;
         setMotion(CraftMotion.still(new CraftPose(new Vec(getX(), getY(), getZ()), saved)));
         previousRotation = rotation;
+        setOrbit(OrbitTag.decode(tag.getCompound("CraftOrbit")));
     }
 }

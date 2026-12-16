@@ -17,8 +17,8 @@ import spacemod.sky.SkyScene.BodyView;
 import spacemod.sky.SkyVector;
 
 /**
- * Client command {@code /spacemodsky}, permission level 2 (R7): choose the viewer position the sky
- * is drawn from and report where each body should appear. It has its own root because client
+ * Client command {@code /spacemodsky}, permission level 2: choose a viewer position for the sky or
+ * return to the automatic one (FLY-01 R6), and report where each body should appear. It has its own root because client
  * commands run before server ones, so sharing {@code /spacemod} would invite clashes.
  */
 @EventBusSubscriber(modid = SpaceMod.MOD_ID, value = Dist.CLIENT)
@@ -28,10 +28,14 @@ public final class SkyCommands {
         LiteralArgumentBuilder<CommandSourceStack> viewer = Commands.literal("viewer");
         for (String preset : SkyScene.PRESETS.keySet()) {
             viewer.then(Commands.literal(preset).executes(context -> {
-                SkyState.set(SkyScene.preset(preset));
+                SkyState.setManual(SkyScene.preset(preset));
                 return say(context, "Viewer set to " + preset);
             }));
         }
+        viewer.then(Commands.literal("auto").executes(context -> {
+            SkyState.setManual(null);
+            return say(context, "Viewer set to auto");
+        }));
         viewer.then(Commands.literal("at")
                 .then(Commands.argument("x", DoubleArgumentType.doubleArg())
                         .then(Commands.argument("y", DoubleArgumentType.doubleArg())
@@ -41,7 +45,9 @@ public final class SkyCommands {
                 .requires(source -> source.hasPermission(Commands.LEVEL_GAMEMASTERS))
                 .then(viewer)
                 .then(Commands.literal("report").executes(context -> {
-                    for (String line : report(SkyState.scene())) {
+                    SkyState.Drawn drawn = SkyState.drawn();
+                    say(context, drawn.source());
+                    for (String line : report(drawn.scene())) {
                         say(context, line);
                     }
                     return 1;
@@ -55,7 +61,7 @@ public final class SkyCommands {
                 DoubleArgumentType.getDouble(context, "y") * 1000.0,
                 DoubleArgumentType.getDouble(context, "z") * 1000.0);
         try {
-            SkyState.set(SkyState.scene().withViewer(metres));
+            SkyState.setManual(SkyScene.defaultScene().withViewer(metres));
         } catch (IllegalArgumentException e) {
             context.getSource().sendFailure(Component.literal("Rejected: " + e.getMessage()));
             return 0;

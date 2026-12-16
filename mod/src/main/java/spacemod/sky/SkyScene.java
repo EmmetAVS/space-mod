@@ -6,10 +6,11 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * What the sky shows: the bodies and the viewer's astronomical position. All values are
- * placeholders chosen by the REND-04 spec; BODY-01 and FLY-01 replace them with real ones.
+ * What the sky shows: the bodies to draw, the viewer's astronomical position and the Sun's position
+ * for lighting (null if there is no Sun), all in one frame. The constants and presets here are
+ * REND-04's placeholder scene; {@link CraftSky} builds scenes with real positions.
  */
-public record SkyScene(List<SkyBody> bodies, SkyVector viewer) {
+public record SkyScene(List<SkyBody> bodies, SkyVector viewer, SkyVector sun) {
     public static final String EARTH_ID = "spacemod:earth";
     public static final String SUN_ID = "spacemod:sun";
     public static final String MOON_ID = "spacemod:moon";
@@ -38,6 +39,20 @@ public record SkyScene(List<SkyBody> bodies, SkyVector viewer) {
 
     public SkyScene {
         bodies = List.copyOf(bodies);
+    }
+
+    /** A scene lit by the Sun among {@code bodies}. */
+    public SkyScene(List<SkyBody> bodies, SkyVector viewer) {
+        this(bodies, viewer, sunAmong(bodies));
+    }
+
+    private static SkyVector sunAmong(List<SkyBody> bodies) {
+        for (SkyBody body : bodies) {
+            if (SUN_ID.equals(body.id())) {
+                return body.centre();
+            }
+        }
+        return null;
     }
 
     public static SkyScene preset(String name) {
@@ -86,12 +101,6 @@ public record SkyScene(List<SkyBody> bodies, SkyVector viewer) {
 
     /** Every body as seen from the viewer, farthest first (the order to draw them in). */
     public List<BodyView> view() {
-        SkyVector sun = null;
-        for (SkyBody b : bodies) {
-            if (SUN_ID.equals(b.id())) {
-                sun = b.centre();
-            }
-        }
         List<BodyView> out = new ArrayList<>();
         for (SkyBody b : bodies) {
             // Subtract in double, then rotate; only unit vectors and R/d leave this method.

@@ -616,7 +616,7 @@ public final class CraftGameTests {
      * One test's own patch of the space dimension, with a logged-in player in it to keep its chunks
      * ticking. Players and craft are removed when the test ends, whether a step failed or not.
      */
-    private static final class Scene {
+    static final class Scene {
         /** Keeps the test's chunks ticking without adding to the level's forced chunks. */
         private static final TicketType<ChunkPos> TICKET =
                 TicketType.create("spacemod_craft_test", Comparator.comparingLong(ChunkPos::toLong));
