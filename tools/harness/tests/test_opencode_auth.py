@@ -24,6 +24,8 @@ from test_backends import backends, harness_lib
 import opencode_auth as auth  # noqa: E402
 
 GPT = "openai/gpt-6.2-sol"
+GEMINI = "google/gemini-2.5-flash-lite"
+API_KEY = "gemini-key-marker-7329"
 ACCESS, REFRESH, OTHER = "access-token-marker-4417", "refresh-token-marker-8823", "other-provider-marker-2291"
 SCHEMA = """CREATE TABLE IF NOT EXISTS credential (id text PRIMARY KEY, integration_id text, label text NOT NULL,
   value text NOT NULL, connector_id text, method_id text, active integer,
@@ -151,6 +153,14 @@ class ReadLoginTest(Base):
     def test_api_keys_are_not_lent(self):
         self.login({"type": "key", "key": ACCESS})
         self.refused("is an API key")
+
+    def test_opt_in_does_not_accept_malformed_keys_or_other_credential_types(self):
+        for value in ({"type": "key", "key": " "}, {"type": "key", "key": [API_KEY]},
+                      {"type": "unknown", "key": API_KEY}):
+            self.login(value)
+            with self.assertRaisesRegex(harness_lib.HarnessError, "format this harness does not know") as caught:
+                auth.read_login("openai", allow_api_key=True)
+            self.assertNotIn(API_KEY, str(caught.exception))
 
     def test_long_lived_access_tokens_are_not_lent(self):
         for value in ({**oauth(), "expires": 0}, oauth(refresh=ACCESS)):
@@ -343,6 +353,22 @@ class KeeperTest(Base):
         self.assertIn("no stored login", log)
         self.assertNotIn(ACCESS, log)
 
+    def test_oauth_keeper_does_not_switch_to_a_key_mid_session(self):
+        self.launch_.choice = backends.Choice("opencode", GPT, "gpt", None, allow_api_key=True)
+        self.login({"type": "key", "key": API_KEY})
+        ticks = iter(range(2))
+        with mock.patch.object(auth, "put", wraps=auth.put) as put:
+            auth.keep(self.launch_, 4242, lambda: next(ticks, None) is not None, every=0, tick=0)
+        put.assert_called_once_with(self.launch_, None)
+
+    def test_key_keeper_only_cleans_up(self):
+        auth.put(self.launch_, {"type": "key", "key": API_KEY})
+        ticks = iter(range(2))
+        with mock.patch.object(auth, "current_login") as login:
+            auth.keep(self.launch_, 4242, lambda: next(ticks, None) is not None, every=0, tick=0, sync=False)
+        login.assert_not_called()
+        self.assertEqual(stored(auth.session_db(self.launch_)), [])
+
 
 class SandboxProfileTest(Base):
     def test_other_sessions_are_unreadable_and_this_one_is_readable(self):
@@ -374,7 +400,7 @@ class SandboxProfileTest(Base):
 
 class LaunchTest(Base):
     """The real launcher, with mock sandbox-exec and a mock opencode that behaves like the real one in
-    the two respects that matter: it owns a credential table, and lists openai models only with a login."""
+    the two respects that matter: it owns a credential table, and lists hosted models only with a login."""
 
     def setUp(self):
         super().setUp()
@@ -390,9 +416,13 @@ class LaunchTest(Base):
             if a == ["--version"]:
                 print("opencode v2.5.1")
             elif a == ["models", "--standalone"]:
+                c = json.load(open({str(self.control)!r}))
+                if rows and c.get("fail_discovery"):
+                    print(rows[0][1]["key"], file=sys.stderr)
+                    sys.exit(1)
                 models = [{tb.DEEPSEEK!r}]
-                if any(p == "openai" for p, _ in rows):
-                    models += json.load(open({str(self.control)!r}))["models"]
+                providers = {{p for p, _ in rows}}
+                models += [m for m in c["models"] if m.split("/")[0] in providers]
                 print("\\n".join(models))
             else:
                 json.dump({{"argv": a, "env": dict(os.environ), "credentials": rows}}, open({str(self.out)!r}, "w"))
@@ -406,7 +436,7 @@ class LaunchTest(Base):
 
     def assert_taken_back(self):
         deadline = time.monotonic() + 20
-        while any(stored(p) for p in self.session_dbs()):
+        while list(self.state.glob("opencode/*/config/login-owner")) or any(stored(p) for p in self.session_dbs()):
             self.assertLess(time.monotonic(), deadline, "the login was not removed after the session ended")
             time.sleep(0.2)
 
@@ -443,6 +473,56 @@ class LaunchTest(Base):
         self.login({"type": "key", "key": ACCESS})
         self.refused(["A-08", "implementer", "--model", "gpt"], "is an API key")
         self.assertEqual(self.status(), "planned")
+
+    def gemini_login(self, providers):
+        self.local.write_text(json.dumps({"providers": providers}))
+        make_store(self.store, [("google", {"type": "key", "key": OTHER}, 0),
+                                ("google", {"type": "key", "key": API_KEY, "metadata": {"hidden": OTHER}}, 1),
+                                ("openai", oauth(), 1)])
+        self.set_opencode(models=(GEMINI, GPT))
+        return ["A-08", "implementer", "--backend", "opencode", "--model", GEMINI]
+
+    def test_gemini_key_needs_its_own_explicit_opt_in(self):
+        for providers in ({}, {"google": {"allowApiKey": False}}, {"openai": {"allowApiKey": True}}):
+            with self.subTest(providers=providers):
+                proc = self.refused(self.gemini_login(providers), "providers.google.allowApiKey")
+                self.assertNotIn(API_KEY, proc.stdout + proc.stderr)
+                self.assertEqual(self.status(), "planned")
+
+    def test_opted_in_gemini_gets_only_its_active_key_and_cleans_up(self):
+        args = self.gemini_login({"google": {"allowApiKey": True}})
+        original = self.store.read_bytes()
+        proc, _, session = self.ok(*args, env_extra={"GEMINI_API_KEY": OTHER, "OPENAI_API_KEY": ACCESS})
+        self.assertEqual(session["credentials"], [["google", {"type": "key", "key": API_KEY}]])
+        env = session["env"]
+        self.assertNotIn("GEMINI_API_KEY", env)
+        self.assertNotIn("OPENAI_API_KEY", env)
+        self.assertNotIn("provider", json.loads(env["OPENCODE_CONFIG_CONTENT"]))
+        self.assertEqual(env["OPENCODE_DISABLE_PROJECT_CONFIG"], "1")
+        self.assertIn("may incur charges and remain valid after the session ends", proc.stderr)
+        self.assertNotIn(API_KEY, proc.stdout + proc.stderr + json.dumps(env))
+        self.assert_taken_back()
+        self.assertEqual(self.store.read_bytes(), original)
+        for root in (self.repo.root / ".git/space-agent", self.state):
+            for path in root.rglob("*"):
+                if path.is_file():
+                    self.assertNotIn(API_KEY.encode(), path.read_bytes(), path)
+
+    def test_failed_gemini_discovery_cleans_up_without_quoting_the_key(self):
+        args = self.gemini_login({"google": {"allowApiKey": True}})
+        control = json.loads(self.control.read_text())
+        self.control.write_text(json.dumps({**control, "fail_discovery": True}))
+        proc = self.refused(args, "failed in its sandbox")
+        self.assertNotIn(API_KEY, proc.stdout + proc.stderr)
+        self.assertEqual([stored(p) for p in self.session_dbs()], [[]])
+
+    def test_free_launch_clears_a_stale_gemini_key_before_discovery(self):
+        launch = self.prepared()
+        auth.owner_path(launch).write_text("4242")
+        make_store(auth.session_db(launch), [("google", {"type": "key", "key": API_KEY}, 1)])
+        _, _, session = self.ok("A-08", "implementer", "--model", "deepseek")
+        self.assertEqual(session["credentials"], [])
+        self.assertFalse(auth.owner_path(launch).exists())
 
     def test_model_not_offered_takes_the_token_back(self):
         self.set_opencode(models=("openai/something-else",))

@@ -4,18 +4,19 @@ OpenCode 2.x keeps logins as rows in a SQLite database in its data directory. A 
 its own data directory, so it starts with none. What this module does, for the selected model's
 provider only:
 
-- reads that provider's active OAuth login from the user's database, read-only;
+- reads that provider's active login from the user's database, read-only;
 - writes the access token, without the refresh token, into the session's database. OpenCode treats
   `expires: 0` as never stale, so the session never tries to refresh it. The write itself runs
   inside the session's sandbox: the agent can write to that directory, and so could have planted a
-  symlink that would redirect an unsandboxed write;
+  symlink that would redirect an unsandboxed write. API keys use the same sandboxed write, but
+  require per-provider opt-in and cannot be refreshed;
 - keeps the token current from a child process for as long as the session runs (OpenCode reads the
   credential again for each request), and deletes it when the session ends;
 - leaves refreshing to OpenCode itself, run against the user's own database and state directory, so
   that its refresh lock and compare-and-set apply. No OAuth is implemented here.
 
-Only refresh tokens stay private. The agent's shell shares the session's sandbox and can read the
-access token while the session runs.
+OAuth refresh tokens stay private. The agent's shell shares the session's sandbox and can read
+the lent access token or API key while the session runs.
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ import subprocess
 import sys
 import time
 import urllib.parse
+from contextlib import contextmanager
 from pathlib import Path
 
 import backends
@@ -59,8 +61,8 @@ def store_dirs() -> tuple[Path, Path]:
     return xdg("DATA", ".local/share"), xdg("STATE", ".local/state")
 
 
-def read_login(provider: str) -> dict:
-    """The provider's active OAuth credential from the user's store. Errors never quote stored values."""
+def read_login(provider: str, *, allow_api_key: bool = False) -> dict:
+    """The provider's active credential from the user's store. Errors never quote stored values."""
     path = store_dirs()[0] / "opencode.db"
     missing = f"OpenCode has no stored login for '{provider}'. Log in with: opencode auth login"
     if not path.exists():
@@ -80,18 +82,26 @@ def read_login(provider: str) -> dict:
     if len(chosen) != 1:
         raise HarnessError(f"OpenCode has several logins for '{provider}' and not exactly one is active. "
                            "Pick one in OpenCode, then retry.")
+    malformed = f"OpenCode's stored login for '{provider}' is in a format this harness does not know."
     try:
         value = json.loads(chosen[0])
         kind = value["type"]
     except (ValueError, TypeError, KeyError):
-        raise HarnessError(f"OpenCode's stored login for '{provider}' is in a format this harness does not know.") from None
+        raise HarnessError(malformed) from None
+    if kind == "key":
+        if not allow_api_key:
+            raise HarnessError(f"OpenCode's active login for '{provider}' is an API key. To allow it, set "
+                               f'providers.{provider}.allowApiKey to true in {backends.local_config_path()}. '
+                               "API keys may incur charges and remain valid after the session ends.")
+        if not isinstance(value.get("key"), str) or not value["key"].strip():
+            raise HarnessError(malformed)
+        return value
     if kind != "oauth":
-        raise HarnessError(f"OpenCode's active login for '{provider}' is an API key. The harness only lends "
-                           "subscription (OAuth) logins to a session: a key does not expire and is billed per use.")
+        raise HarnessError(malformed)
     access, expires = value.get("access"), value.get("expires")
     if not (isinstance(access, str) and access and isinstance(value.get("methodID"), str)
             and isinstance(expires, (int, float))):
-        raise HarnessError(f"OpenCode's stored login for '{provider}' is in a format this harness does not know.")
+        raise HarnessError(malformed)
     if expires <= 0 or access == value.get("refresh"):
         raise HarnessError(f"OpenCode's login for '{provider}' has no short-lived access token, so lending it to a "
                            "session would hand over the login itself. This provider is not supported.")
@@ -99,6 +109,8 @@ def read_login(provider: str) -> dict:
 
 
 def session_value(login: dict) -> dict:
+    if login["type"] == "key":
+        return {"type": "key", "key": login["key"]}
     metadata = login.get("metadata") or {}
     return {"type": "oauth", "methodID": login["methodID"], "access": login["access"], "refresh": "", "expires": 0,
             "metadata": {k: metadata[k] for k in METADATA if k in metadata}}
@@ -108,11 +120,11 @@ def seconds_left(login: dict) -> float:
     return login["expires"] / 1000 - time.time()
 
 
-def current_login(choice) -> dict:
-    """The provider's login, refreshed by OpenCode first if it is about to expire."""
+def current_login(choice, *, oauth_only: bool = False) -> dict:
+    """The provider's login, refreshed by OpenCode first if its OAuth token is about to expire."""
     provider = provider_of(choice)
-    login = read_login(provider)
-    if seconds_left(login) > REFRESH_WITHIN:
+    login = read_login(provider, allow_api_key=choice.allow_api_key and not oauth_only)
+    if login["type"] == "key" or seconds_left(login) > REFRESH_WITHIN:
         return login
     lock_path = backends.state_root() / "opencode-refresh.lock"
     lock_path.parent.mkdir(parents=True, exist_ok=True)
@@ -194,8 +206,8 @@ with db:
         now = int(time.time() * 1000)
         db.execute("INSERT INTO credential (id, integration_id, label, value, active, time_created, time_updated) "
                    "VALUES ('cred_space_agent', ?, 'space-agent', ?, 1, ?, ?)", (sys.argv[2], json.dumps(value), now, now))
-if value is None:
-    db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+if value is None and db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]:
+    sys.exit(1)
 db.close()
 """
 
@@ -216,59 +228,91 @@ def put(launch, value: dict | None) -> None:
         raise HarnessError(f"Could not update the session's OpenCode login inside its sandbox (exit {proc.returncode}).")
 
 
-def lend(launch) -> None:
+def lend(launch, *, warn: bool = False) -> str:
     login = current_login(launch.choice)
+    if warn and login["type"] == "key":
+        print(f"space-agent: warning: lending the OpenCode API key for '{provider_of(launch.choice)}'. "
+              "API keys may incur charges and remain valid after the session ends. "
+              "The agent can read the key during the session.", file=sys.stderr, flush=True)
     if not session_db(launch).exists():
         backends._sandboxed(launch, "models", "--standalone")  # OpenCode creates its schema
     put(launch, session_value(login))
+    return login["type"]
 
 
 def owner_path(launch) -> Path:
     return launch.root / "config/login-owner"  # config/ is read-only to the agent
 
 
+@contextmanager
+def login_lock(launch):
+    """Serialize discovery and cleanup on the database reused by this role."""
+    with (launch.root / "config/login.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def take_back(launch) -> None:
+    if session_db(launch).exists():
+        put(launch, None)
+    owner_path(launch).unlink(missing_ok=True)
+
+
 def start(launch) -> None:
     """Lend the login to the session this process is about to exec into, and fork the process that
     keeps it current and takes it back afterwards."""
     owner = os.getpid()  # survives the exec, so it is also the session's pid
-    owner_path(launch).write_text(str(owner))
-    lend(launch)
-    if os.fork():
-        return
+    with login_lock(launch):
+        owner_path(launch).write_text(str(owner))
+        kind = lend(launch, warn=True)
+        try:
+            if os.fork():
+                return
+        except OSError:
+            take_back(launch)
+            raise
     try:
         os.setsid()  # Ctrl-C in the session's terminal is not for us
         null = os.open(os.devnull, os.O_RDWR)
         for fd in (0, 1, 2):
             os.dup2(null, fd)
         os.closerange(3, 1024)
-        keep(launch, owner, lambda: os.getppid() == owner)
+        keep(launch, owner, lambda: os.getppid() == owner, sync=kind == "oauth")
     finally:
         os._exit(0)
 
 
-def keep(launch, owner: int, alive, every: float = SYNC_EVERY, tick: float = 1) -> None:
+def owns_login(launch, owner: int) -> bool:
+    try:
+        return owner_path(launch).read_text() == str(owner)
+    except FileNotFoundError:
+        return False
+
+
+def keep(launch, owner: int, alive, every: float = SYNC_EVERY, tick: float = 1, *, sync: bool = True) -> None:
     due, lent = time.monotonic() + every, None
+    log = launch.root / "config/login-keeper.log"
     while alive():
-        if time.monotonic() >= due:
+        if sync and time.monotonic() >= due:
             try:
-                value = session_value(current_login(launch.choice))
+                value = session_value(current_login(launch.choice, oauth_only=True))
                 if value != lent:  # OpenCode has this database open: write only when there is news
-                    put(launch, value)
-                    lent = value
+                    with login_lock(launch):
+                        if not owns_login(launch, owner):
+                            return
+                        put(launch, value)
+                        lent = value
             except Exception as e:  # keep trying; say why, without credential material
                 message = str(e) if isinstance(e, HarnessError) else type(e).__name__
-                (launch.root / "config/login-keeper.log").write_text(f"{time.ctime()}: {message}\n")
+                log.write_text(f"{time.ctime()}: {message}\n")
             due = time.monotonic() + every
         time.sleep(tick)
-    try:
-        ours = owner_path(launch).read_text() == str(owner)
-    except OSError:
-        return
-    if ours:  # a newer session for this role may already have taken over the database
-        for _ in range(5):
-            try:
-                put(launch, None)
-                owner_path(launch).unlink(missing_ok=True)
-                return
-            except HarnessError:
-                time.sleep(2)
+    for _ in range(5):
+        try:
+            with login_lock(launch):
+                if owns_login(launch, owner):
+                    take_back(launch)
+            return
+        except (OSError, HarnessError):
+            time.sleep(2)
+    log.write_text(f"{time.ctime()}: Could not remove the session's OpenCode login.\n")
