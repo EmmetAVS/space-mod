@@ -1,0 +1,9 @@
+{
+  "_comment": "Model aliases for space-agent --model. backend: claude or opencode. id: what the backend is given. local: true takes the id from the machine's models.local.json. Optional efforts maps --effort levels to OpenCode model variants. Capability tiers are separate: tiers.json.",
+  "haiku":      {"backend": "claude",   "id": "haiku"},
+  "sonnet":     {"backend": "claude",   "id": "sonnet"},
+  "opus":       {"backend": "claude",   "id": "opus"},
+  "deepseek":   {"backend": "opencode", "id": "opencode/deepseek-v4.1-flash-free"},
+  "mimo":       {"backend": "opencode", "id": "opencode/mimo-v2.6-flash-free"},
+  "local-qwen": {"backend": "opencode", "local": true}
+}
