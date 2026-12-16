@@ -28,7 +28,10 @@ The fuel row is present from the start but reads `not modelled`, because the pla
 - [x] (2026-12-15) M1 supplemental validation: ran all 107 mod unit tests with Java 21 and JUnit 6.1.3, with no Minecraft classes on the classpath.
 - [x] (2026-12-15) M2: added the per-tick panel and HUD layer using the sky's display clock; compiled against the cached NeoForge 21.1.268 artifacts.
 - [x] (2026-12-15) M3: wrote the synced-orbit game tests and compiled all main Java sources, including the game tests.
-- [ ] Required validation: run `./gradlew build`, `./gradlew :mod:runGameTestServer`, and `./gradlew :mod:runServer -PsmokeStop` once the launcher can run Gradle's project-directory check.
+- [x] (2026-12-15) Recovered Gradle configuration after merging the launcher fix in `d472fc6`; the wrapper now reaches compilation and test tasks.
+- [x] (2026-12-15) Reviewed the HUD and development tests against the approved contract. The branch leaves the contract, simulation core, commands and network messages unchanged.
+- [x] (2026-12-15) The Gradle build passed: 477 core and 107 mod unit tests, no failures, errors or skips. A standalone `./gradlew build` also exited 0.
+- [ ] Required validation: finish the Gradle build, GameTest, and dedicated server smoke runs.
 - [ ] M4: submit `UI-02: candidate C1` with passing development evidence and the requester's check instructions.
 - [ ] Record the requester's visual and two-client review results.
 
@@ -39,7 +42,7 @@ The fuel row is present from the start but reads `not modelled`, because the pla
 - Observation: Gradle 9.9.4 rejects this worktree at configuration, before compiling or testing.
   Evidence: `./gradlew :mod:test` and `./gradlew --no-daemon :mod:test` both report `Configuring project ':' without an existing directory is not allowed` with the current worktree path. The directory exists; `test -w "$PWD"` returns 1 in the session despite source edits working.
 
-- Observation: the launcher's Seatbelt profile explicitly denies `file-write*` on the worktree root itself (`tools/harness/backends.py`, `seatbelt_profile`). `./gradlew build`, `./gradlew :mod:runGameTestServer`, and `./gradlew :mod:runServer -PsmokeStop` all hit that same configuration error. The profile needs to be addressed by the launcher owner. The branch commits succeed, though Git's automatic maintenance reports `Unable to create '/Users/aarush/dev/space-mod/.git/packed-refs.lock': Operation not permitted`.
+- Observation: the original Seatbelt profile denied `file-write*` on the worktree root itself (`tools/harness/backends.py`, `seatbelt_profile`). All three required commands initially hit the same configuration error. The launcher fix in `d472fc6`, now merged, allows the specific write-access check Gradle needs and supplies a session-local JVM temporary directory. Git commits succeeded in the original session, though automatic maintenance reported `Unable to create '/Users/aarush/dev/space-mod/.git/packed-refs.lock': Operation not permitted`.
 
 - Observation: FLY-01 already sends the client everything the panel needs, so UI-02 needs no network message.
   Evidence: `mod/src/main/java/spacemod/craft/CraftEntity.java` publishes the orbit anchor as the synced `ORBIT` compound tag in `setOrbit`, and `mod/src/main/java/spacemod/clock/ClockSync.java` sends the world clock every server tick to players in the space dimension. The client's `onSyncedDataUpdated` rebuilds a `CoastingOrbit` from that tag, and `SkyState.onTick` advances it with `DisplayClock`.
@@ -124,7 +127,7 @@ The fuel row is present from the start but reads `not modelled`, because the pla
 ## Outcomes & Retrospective
 
 
-The standard-tier implementation includes the HUD, all instrument readings and the development tests. The supplemental JUnit run passed all 107 mod unit tests; Java 21 also compiled the main sources against the cached NeoForge artifacts. No candidate has been submitted because Gradle could not run the required build, GameTest or dedicated-server smoke check. The panel's on-screen behaviour and the two-client review are pending the requester's checks.
+The implementation includes the HUD, instrument readings and development tests. The launcher fix enabled `./gradlew build` to pass with 477 core and 107 mod unit tests. GameTest and the dedicated-server smoke check still need to finish before the candidate. The panel's on-screen behaviour and two-client review are pending the requester's checks.
 
 
 ## Context and Orientation
@@ -151,7 +154,7 @@ What FLY-01 already provides, all on this branch and unchanged by this node:
 
 What the NeoForge and Minecraft APIs provide, checked for 1.21.1 / NeoForge 21.1.268 while planning:
 
-- `net.neoforged.neoforge.client.event.RegisterGuiLayersEvent` is a mod-bus event on the client. Register with `@EventBusSubscriber(modid = SpaceMod.MOD_ID, value = Dist.CLIENT, bus = EventBusSubscriber.Bus.MOD)`, subscribe with `@SubscribeEvent`, and call `event.registerAbove(VanillaGuiLayers.HOTBAR, id, layer)`.
+- `net.neoforged.neoforge.client.event.RegisterGuiLayersEvent` is a mod-bus event on the client. Use `@EventBusSubscriber(modid = SpaceMod.MOD_ID, value = Dist.CLIENT)` and `@SubscribeEvent`; the loader routes the listener to the mod bus by event type. Call `event.registerAbove(VanillaGuiLayers.HOTBAR, id, layer)`.
 - `net.minecraft.client.gui.LayeredDraw.Layer` is `void render(GuiGraphics graphics, DeltaTracker deltaTracker)`; a static method reference is enough.
 - `net.neoforged.neoforge.client.gui.VanillaGuiLayers.HOTBAR` is `ResourceLocation.withDefaultNamespace("hotbar")`.
 - `GuiGraphics` has `fill(int x1, int y1, int x2, int y2, int colour)`, `drawString(Font, String, int x, int y, int colour, boolean shadow)` and `guiWidth()`/`guiHeight()`.
@@ -159,7 +162,7 @@ What the NeoForge and Minecraft APIs provide, checked for 1.21.1 / NeoForge 21.1
 - A `ClientTickEvent.Post` listener on the game bus (`@EventBusSubscriber(modid = ..., value = Dist.CLIENT)`) runs once per client tick; `player.getVehicle()` is the client's view of the craft the player is seated in.
 - A dedicated server loads no client classes; anything under `spacemod.client` (and anything that imports `Dist.CLIENT`-only classes) must stay out of server code paths.
 
-The launcher sets `GRADLE_USER_HOME` itself. The OpenCode Seatbelt restriction on the project directory is independent of the Gradle home and JVM temporary directory; changing either does not address the directory check.
+The launcher sets `GRADLE_USER_HOME` and the JVM temporary directory. It also permits Gradle's write-access check on the worktree root.
 
 
 ## Plan of Work
@@ -356,3 +359,5 @@ Revision note (2026-12-15): first version, written by the planning agent togethe
 Revision note (2026-12-15): recorded the approved contract, the first implementation milestone and the Gradle configuration failure.
 
 Revision note (2026-12-15): updated the design to reflect the single tick handler, recorded the game-test assertions, and documented the successful supplemental checks and blocked Gradle validation.
+
+Revision note (2026-12-15): recorded the launcher fix and the successful Gradle build tasks. The first server run in this session still needs to download Minecraft assets.
