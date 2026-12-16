@@ -5,7 +5,7 @@ This ExecPlan is a living document. The sections `Progress`, `Surprises & Discov
 
 It implements roadmap node FLY-01 in `docs/roadmap.md`. The binding requirements are in the task spec `docs/tasks/FLY-01-craft-in-orbit.md` as approved on `main`, together with the contract document it lists. Where this plan and the approved spec differ, the spec wins. This plan restates the first version of that spec; at the start of implementation, record the contract revision here (the output of `git log -1 --format=%H main -- docs/tasks/FLY-01-craft-in-orbit.md docs/decisions/CORE-02-coordinate-time-identity.md`) and name it in every candidate message.
 
-Contract revision: not yet published (recorded by the implementer after approval).
+Contract revision: 6ee9ff73c4a8e0d27eba25a21e3b39d624c8d07c.
 
 
 ## Purpose / Big Picture
@@ -23,9 +23,9 @@ The craft itself never moves in Minecraft. That is the central idea and the thin
 
 - [x] (2026-12-15) Planning: read the upstream specs and code, probed the core for the propagation assumptions, checked the Minecraft APIs the plan relies on, drafted the task spec and this plan.
 - [x] (2026-12-15) Planning: revised the task spec and this plan for the requester's clarifications on the first draft (sky association, periapsis above the atmosphere boundary, body rotation left to its own node).
-- [ ] Requester approval (`space-agent FLY-01 approve`). Nothing below starts before it.
-- [ ] Record the contract revision at the top of this plan.
-- [ ] M1: `CoastingOrbit` and orbit validation, Minecraft-free, with unit tests.
+- [x] (2026-12-15) Requester approval (`space-agent FLY-01 approve`, published as 6ee9ff7).
+- [x] (2026-12-15) Record the contract revision at the top of this plan.
+- [x] (2026-12-15) M1: `CoastingOrbit` and orbit validation (`Placement`), Minecraft-free, with unit tests.
 - [ ] M2: orbiting craft on the server: entity state, saving, commands, flight region, game tests.
 - [ ] M3: clock sent to clients, client display time, sky scene from a craft, source selection, renderer and `/spacemodsky` changes, unit tests.
 - [ ] M4: full validation run, update this plan, commit `FLY-01: candidate C1` with evidence and the requester's check instructions.
