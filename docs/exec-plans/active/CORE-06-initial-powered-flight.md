@@ -29,6 +29,7 @@ The property that matters most to a player is that a plan does what it showed: t
 - [x] (2026-12-15) Requester decided CR-1 and CR-2: both as proposed (see Change requests).
 - [x] (2026-12-15) CR-1 and CR-2 written into the task spec (`9d9aa2e`) and published by the requester as contract revision `e7195fb`.
 - [x] (2026-12-15) Both CRs marked approved, new contract revision recorded, validation rerun with no code changes (428 `core` tests, none failed or skipped; `:mod:build` passes), candidate C2 submitted.
+- [x] (2026-12-15) C2 passed independent verification (R001 on `verify/CORE-06`, final). `main` then gained CORE-03's code in `core/`, which invalidates that evaluation under M2. Revalidated on the merged tree with no CORE-06 code changes (477 `core` and 49 `mod` tests, none failed or skipped) and submitted as candidate C3, which needs a new final evaluation.
 
 
 ## Surprises & Discoveries
