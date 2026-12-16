@@ -92,7 +92,7 @@ public record SkyScene(List<SkyBody> bodies, SkyVector viewer, SkyVector sun) {
         if (reason != null) {
             throw new IllegalArgumentException(reason);
         }
-        return new SkyScene(bodies, newViewer);
+        return new SkyScene(bodies, newViewer, sun);
     }
 
     /** How one body appears from the viewer. Directions are unit vectors in native axes. */
@@ -128,8 +128,9 @@ public record SkyScene(List<SkyBody> bodies, SkyVector viewer, SkyVector sun) {
             double ratio = b.radius() / d;
             // atan2 form: well conditioned when the viewer is just above the surface.
             double angular = Math.atan2(b.radius(), Math.sqrt((d - b.radius()) * (d + b.radius())));
-            SkyVector toSun = sun == null ? SkyVector.ZERO
-                    : sun.minus(b.centre()).toNative().normalized();
+            SkyVector sunlight = sun == null ? SkyVector.ZERO : sun.minus(b.centre()).toNative();
+            double sunDistance = sunlight.length();
+            SkyVector toSun = sunDistance == 0 ? SkyVector.ZERO : sunlight.times(1.0 / sunDistance);
             out.add(new BodyView(b, dir, ratio, angular, d,
                     Math.toDegrees(Math.atan2(-dir.x(), dir.z())),
                     Math.toDegrees(-Math.asin(dir.y())), toSun));

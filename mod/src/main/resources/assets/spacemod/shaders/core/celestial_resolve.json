@@ -1,0 +1,13 @@
+{
+    "vertex": "spacemod:celestial_screen",
+    "fragment": "spacemod:celestial_resolve",
+    "samplers": [{ "name": "SkyImage" }],
+    "uniforms": [
+        { "name": "RayFromClip", "type": "matrix3x3", "count": 9, "values": [ 1, 0, 0, 0, 1, 0, 0, 0, 1 ] },
+        { "name": "GlareSun", "type": "float", "count": 3, "values": [ 0, 0, 1 ] },
+        { "name": "GlareRadius", "type": "float", "count": 1, "values": [ 0 ] },
+        { "name": "GlareVisibility", "type": "float", "count": 1, "values": [ 0 ] },
+        { "name": "ViewportOrigin", "type": "int", "count": 2, "values": [ 0, 0 ] },
+        { "name": "EncodeDisplay", "type": "int", "count": 1, "values": [ 1 ] }
+    ]
+}

@@ -1,6 +1,5 @@
 #version 150
-
-uniform vec4 ColorModulator;
+#moj_import <spacemod:sky_colour.glsl>
 
 in vec2 texCoord0;
 in vec4 vertexColor;
@@ -13,5 +12,5 @@ void main() {
     if (fade <= 0.0) {
         discard;
     }
-    fragColor = vec4(vertexColor.rgb, vertexColor.a * fade) * ColorModulator;
+    fragColor = vec4(skyLinear(vertexColor.rgb) * 0.42, vertexColor.a * fade);
 }

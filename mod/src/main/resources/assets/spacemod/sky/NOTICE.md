@@ -28,5 +28,18 @@ The sky of the space dimension is drawn from the following data. It is derived b
 - Terms: NASA media usage guidelines (https://www.nasa.gov/nasa-brand-center/images-and-media/).
 - Changes: converted from JPEG to PNG.
 
+## Earth layers: `textures/sky/earth_water.png`, `earth_clouds.png`, `earth_air.png`
+
+- Water: made with Natural Earth 1:50m Oceans, public domain
+  (https://www.naturalearthdata.com/about/terms-of-use/). Ocean polygons rasterized to the same
+  longitude and latitude grid as the Earth map; inland waters are not included.
+- Clouds: original synthetic pattern by Space Mod contributors, distributed under CC0 1.0
+  (https://creativecommons.org/publicdomain/zero/1.0/). Seeded (`401021`) multiscale spherical
+  noise is warped into bands and thresholded to make a grayscale opacity field.
+- Air: original Space Mod numerical lookup, distributed under CC0 1.0. Stores integrated
+  density columns for exponential molecular and aerosol layers, with no external input.
+- Reproduce all three with `tools/sky/prepare_earth_layers.py <download dir>` and
+  `tools/sky/requirements.txt`. The generator pins the ocean download URL and SHA-256.
+
 No NASA logo or insignia is used. Nothing here states or implies endorsement by NASA, the astronexus
 project or any other source.
