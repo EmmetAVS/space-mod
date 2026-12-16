@@ -29,11 +29,13 @@ import net.neoforged.neoforge.client.event.RegisterShadersEvent;
 import net.neoforged.neoforge.event.GameShuttingDownEvent;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
+import org.joml.Vector3f;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.system.MemoryStack;
 import org.slf4j.Logger;
 import spacemod.SpaceMod;
 import spacemod.sky.SkyBody;
+import spacemod.sky.SkyExposure;
 import spacemod.sky.SkyOrientation;
 import spacemod.sky.SkyScene;
 import spacemod.sky.SkyScene.BodyView;
@@ -122,6 +124,11 @@ public final class SkyRenderer {
         // The clip x, y and w rows applied to a direction (w=0) give the inverse ray mapping.
         Matrix3f rays = new Matrix3f(clip.m00(), clip.m01(), clip.m03(),
                 clip.m10(), clip.m11(), clip.m13(), clip.m20(), clip.m21(), clip.m23()).invert();
+        List<BodyView> views = scene.view();
+        BodyView sun = views.stream().filter(view -> SkyScene.SUN_ID.equals(view.body().id())).findFirst().orElse(null);
+        double visibleSun = sun == null ? 0 : SolarVisibility.visibleFraction(sun, views);
+        SkyExposure exposure = SkyExposure.measure(views, List.of(corner(rays, -1, -1),
+                corner(rays, 1, -1), corner(rays, 1, 1), corner(rays, -1, 1)), visibleSun);
         int destination = GL30.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
         boolean encode = !destinationEncodesSrgb(destination);
         boolean depth = GL30.glIsEnabled(GL30.GL_DEPTH_TEST);
@@ -144,12 +151,11 @@ public final class SkyRenderer {
 
             RenderSystem.enableBlend();
             RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
+            starShader.getUniform("StarGain").set(exposure.starGain());
             starBuffer.bind();
             starBuffer.drawWithShader(modelView, projection, starShader);
             RenderSystem.disableBlend();
 
-            List<BodyView> views = scene.view();
-            BodyView sun = null;
             int skyImage = SOLIDS.color();
             for (BodyView view : views) {
                 if (SkyScene.EARTH_ID.equals(view.body().id())) {
@@ -157,11 +163,7 @@ public final class SkyRenderer {
                     drawEarth(view, rays, skyImage);
                     skyImage = EARTH_COMPOSITE.color();
                 } else {
-                    boolean emissive = SkyScene.SUN_ID.equals(view.body().id());
-                    if (emissive) {
-                        sun = view;
-                    }
-                    drawBody(view, modelView, projection, emissive);
+                    drawBody(view, modelView, projection, view == sun);
                 }
             }
 
@@ -171,8 +173,8 @@ public final class SkyRenderer {
             resolveShader.getUniform("RayFromClip").set(rays);
             resolveShader.getUniform("ViewportOrigin").set(viewport[0], viewport[1]);
             resolveShader.getUniform("EncodeDisplay").set(encode ? 1 : 0);
-            resolveShader.getUniform("GlareVisibility").set(sun == null ? 0
-                    : (float) SolarVisibility.visibleFraction(sun, views));
+            resolveShader.getUniform("GlareVisibility").set((float) visibleSun);
+            resolveShader.getUniform("Exposure").set(exposure.exposure());
             if (sun != null) {
                 direction(resolveShader, "GlareSun", sun.direction());
                 resolveShader.getUniform("GlareRadius").set((float) sun.angularRadius());
@@ -196,6 +198,11 @@ public final class SkyRenderer {
             }
             RenderSystem.depthMask(depthWrite);
         }
+    }
+
+    private static SkyVector corner(Matrix3f rays, float x, float y) {
+        Vector3f q = rays.transform(new Vector3f(x, y, 1));
+        return new SkyVector(q.x, q.y, q.z).normalized();
     }
 
     private static boolean destinationEncodesSrgb(int destination) {

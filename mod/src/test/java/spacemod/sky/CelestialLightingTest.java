@@ -119,6 +119,36 @@ class CelestialLightingTest {
         assertEquals(0.75, SolarVisibility.visibleFraction(sun(views), views), 1e-4);
     }
 
+    @Test
+    void starVisibilityRespondsToAnInFrameSunAndPlanetDaySide() {
+        List<SkyVector> towardEarth = squareFrustum(X.times(-1));
+        SkyScene day = new SkyScene(List.of(SkyScene.EARTH), X.times(2 * RADIUS), X.times(1e11));
+        SkyScene noSun = new SkyScene(day.bodies(), day.viewer(), null);
+        SkyScene night = new SkyScene(day.bodies(), day.viewer(), X.times(-1e11));
+        SkyExposure empty = SkyExposure.measure(List.of(), towardEarth, 0);
+        SkyExposure brightPlanet = SkyExposure.measure(day.view(), towardEarth, 0);
+        assertTrue(brightPlanet.starGain() < empty.starGain());
+        assertTrue(brightPlanet.exposure() < empty.exposure());
+        assertEquals(empty, SkyExposure.measure(noSun.view(), towardEarth, 0));
+        assertEquals(empty, SkyExposure.measure(night.view(), towardEarth, 0));
+        assertEquals(empty, SkyExposure.measure(day.view(), squareFrustum(X), 0));
+
+        SkyScene sunOnly = new SkyScene(List.of(SkyScene.SUN), SkyVector.ZERO);
+        List<SkyVector> towardSun = squareFrustum(X);
+        SkyExposure partial = SkyExposure.measure(sunOnly.view(), towardSun, 0.5);
+        SkyExposure clear = SkyExposure.measure(sunOnly.view(), towardSun, 1);
+        assertTrue(clear.starGain() < partial.starGain());
+        assertTrue(partial.starGain() < empty.starGain());
+        assertTrue(clear.starGain() > 0, "stars remain visible away from glare");
+        assertEquals(empty, SkyExposure.measure(sunOnly.view(), towardSun, 0));
+        assertEquals(empty, SkyExposure.measure(sunOnly.view(), towardEarth, 1));
+    }
+
+    private static List<SkyVector> squareFrustum(SkyVector forward) {
+        return List.of(forward.minus(Y).minus(Z).normalized(), forward.plus(Y).minus(Z).normalized(),
+                forward.plus(Y).plus(Z).normalized(), forward.minus(Y).plus(Z).normalized());
+    }
+
     private static BodyView earth(SkyScene scene) {
         return scene.view().stream().filter(v -> v.body().id().equals(SkyScene.EARTH_ID)).findFirst().orElseThrow();
     }

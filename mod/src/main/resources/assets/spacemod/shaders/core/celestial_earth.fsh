@@ -1,5 +1,4 @@
 #version 150
-#moj_import <spacemod:sky_colour.glsl>
 
 uniform sampler2D Background;
 uniform sampler2D SurfaceMap;
@@ -101,7 +100,7 @@ vec3 surface(Ray ray, float t) {
         return vec3(0.0);
     }
     MapSample map = mapSample(ray, t, normal, 1.0);
-    vec3 albedo = skyLinear(textureGrad(SurfaceMap, map.uv, map.dx, map.dy).rgb);
+    vec3 albedo = textureGrad(SurfaceMap, map.uv, map.dx, map.dy).rgb;
     float water = textureGrad(WaterMap, map.uv, map.dx, map.dy).r;
     float glint = water > 0.0 ? water * oceanReflection(normal, -ray.direction, diffuse) : 0.0;
     return (albedo + glint) * diffuse * solarLight(normal);
@@ -111,12 +110,15 @@ vec3 cloud(Ray ray, float t, float radius, vec3 behind) {
     vec3 p = ray.closest + t * ray.direction;
     vec3 normal = normalize(p);
     MapSample map = mapSample(ray, t, normal, radius);
-    float opacity = textureGrad(CloudMap, map.uv, map.dx, map.dy).r;
+    // A small close-view bias retains texture through an oblique view. Keep normal
+    // mip selection for the distant disc, where undersampling would cause shimmer.
+    float footprint = mix(1.0, 0.85, smoothstep(0.1, 0.5, RadiusRatio));
+    float opacity = textureGrad(CloudMap, map.uv, map.dx * footprint, map.dy * footprint).r;
     // Limit slant opacity and fade the infinitesimal shell at a tangency.
     float slant = abs(dot(normal, ray.direction));
-    float alpha = (1.0 - exp(-1.6 * opacity / max(slant, 0.28))) * smoothstep(0.0, 0.012, slant);
+    float alpha = (1.0 - exp(-1.6 * opacity / max(slant, 0.42))) * smoothstep(0.0, 0.012, slant);
     float diffuse = max(0.0, dot(normal, SunDir));
-    vec3 lit = diffuse * 0.95 * solarLight(p);
+    vec3 lit = diffuse * mix(0.70, 1.03, opacity) * solarLight(p);
     return mix(behind, lit, alpha);
 }
 

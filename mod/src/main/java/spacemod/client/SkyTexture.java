@@ -6,10 +6,9 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import java.io.IOException;
 import java.io.InputStream;
 import net.minecraft.client.renderer.texture.AbstractTexture;
-import net.minecraft.client.renderer.texture.MipmapGenerator;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.ResourceManager;
-import org.lwjgl.opengl.GL12;
+import org.lwjgl.opengl.GL30;
 
 /**
  * A linearly filtered sky PNG, with optional longitude wrapping and mipmaps.
@@ -44,8 +43,11 @@ final class SkyTexture extends AbstractTexture {
     private void upload(NativeImage image) {
         int levelCount = mipmapped ? Math.min(MIP_LEVELS,
                 Integer.numberOfTrailingZeros(image.getWidth() | image.getHeight())) : 0;
-        NativeImage[] levels = linearData ? dataMipmaps(image, levelCount)
-                : MipmapGenerator.generateMipLevels(new NativeImage[] {image}, levelCount);
+        if (!linearData) {
+            uploadColor(image, levelCount);
+            return;
+        }
+        NativeImage[] levels = dataMipmaps(image, levelCount);
         try {
             NativeImage.InternalGlFormat storage = linearData && mipmapped
                     ? NativeImage.InternalGlFormat.RED : NativeImage.InternalGlFormat.RGBA;
@@ -55,7 +57,7 @@ final class SkyTexture extends AbstractTexture {
                         image.getHeight() >> level, true, true, levelCount > 0, false);
             }
             if (wrapLongitude) {
-                GL12.glTexParameteri(GL12.GL_TEXTURE_2D, GL12.GL_TEXTURE_WRAP_S, GL12.GL_REPEAT);
+                GL30.glTexParameteri(GL30.GL_TEXTURE_2D, GL30.GL_TEXTURE_WRAP_S, GL30.GL_REPEAT);
             }
         } finally {
             for (NativeImage level : levels) {
@@ -64,7 +66,24 @@ final class SkyTexture extends AbstractTexture {
         }
     }
 
-    /** Vanilla averages color in sRGB; water coverage and cloud opacity are already linear. */
+    /** Decode color before interpolation and mip filtering. The shader samples linear RGB. */
+    private void uploadColor(NativeImage image, int lastLevel) {
+        try (image) {
+            RenderSystem.bindTexture(getId());
+            GL30.glTexParameteri(GL30.GL_TEXTURE_2D, GL30.GL_TEXTURE_MAX_LEVEL, lastLevel);
+            GL30.glTexImage2D(GL30.GL_TEXTURE_2D, 0, GL30.GL_SRGB8_ALPHA8, image.getWidth(),
+                    image.getHeight(), 0, GL30.GL_RGBA, GL30.GL_UNSIGNED_BYTE, 0L);
+            image.upload(0, 0, 0, 0, 0, image.getWidth(), image.getHeight(), true, true, lastLevel > 0, false);
+            if (wrapLongitude) {
+                GL30.glTexParameteri(GL30.GL_TEXTURE_2D, GL30.GL_TEXTURE_WRAP_S, GL30.GL_REPEAT);
+            }
+            if (lastLevel > 0) {
+                GL30.glGenerateMipmap(GL30.GL_TEXTURE_2D);
+            }
+        }
+    }
+
+    /** Water coverage and cloud opacity are already linear. */
     private static NativeImage[] dataMipmaps(NativeImage image, int count) {
         NativeImage[] levels = new NativeImage[count + 1];
         levels[0] = image;

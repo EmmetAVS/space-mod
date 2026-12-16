@@ -5,6 +5,7 @@ uniform sampler2D SkyImage;
 uniform vec3 GlareSun;
 uniform float GlareRadius;
 uniform float GlareVisibility;
+uniform float Exposure;
 uniform ivec2 ViewportOrigin;
 uniform int EncodeDisplay;
 
@@ -22,8 +23,13 @@ void main() {
         float support = 1.0 - smoothstep(0.065, 0.14, fromLimb);
         light += vec3(1.0, 0.92, 0.78) * (0.8 * softCore + 0.025 * tail) * GlareVisibility * support;
     }
-    // Fixed exposure and a black-preserving shoulder. Using the peak channel keeps hues in gamut.
-    vec3 exposed = 1.65 * light;
-    vec3 display = exposed / (1.0 + max(exposed.r, max(exposed.g, exposed.b)));
+    // Preserve diffuse contrast up to the shoulder and compress only the highlights.
+    // A shared scale retains color ratios and maps zero radiance to zero display light.
+    vec3 exposed = Exposure * light;
+    float peak = max(exposed.r, max(exposed.g, exposed.b));
+    const float knee = 0.55;
+    float scale = peak <= knee ? 1.0
+            : (knee + (1.0 - knee) * (1.0 - exp(-(peak - knee) / (1.0 - knee)))) / peak;
+    vec3 display = exposed * scale;
     fragColor = vec4(EncodeDisplay != 0 ? skyDisplay(display) : display, 1.0);
 }
