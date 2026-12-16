@@ -5,7 +5,7 @@ This ExecPlan is a living document. The sections `Progress`, `Surprises & Discov
 
 It implements roadmap node UI-02 in `docs/roadmap.md`. The binding requirements are in the task spec `docs/tasks/UI-02-navigation-instruments.md` as approved on `main`, together with the contract document it lists. Where this plan and the approved spec differ, the spec wins. This plan restates the first version of that spec; at the start of implementation, record the contract revision here (the output of `git log -1 --format=%H main -- docs/tasks/UI-02-navigation-instruments.md docs/decisions/CORE-02-coordinate-time-identity.md`) and name it in every candidate message.
 
-Contract revision: not yet published; the planning version of the spec is on this branch only.
+Contract revision: `6d1a533d38227436e60d4275b4e891c77afad146`.
 
 
 ## Purpose / Big Picture
@@ -23,8 +23,9 @@ The fuel row is present from the start but reads `not modelled`, because the pla
 
 - [x] (2026-12-15) Planning: recovered the repository state (FLY-01 is done and accepted; UI-02 is `not-started`; this branch has no earlier UI-02 artifacts), read FLY-01's spec and completed ExecPlan, the relevant mod and core sources, `CORE-02`, `PLANS.md` and the verification policy, and checked the NeoForge 21.1.268 GUI-layer API and Minecraft 1.21.1 HUD classes against the compiled jars in the Gradle cache.
 - [x] (2026-12-15) Planning: wrote the task spec and this plan on the node branch.
-- [ ] Requester approval (`space-agent UI-02 approve`), which publishes the spec to `main`.
-- [ ] M1: Minecraft-free readings and panel text in `spacemod.instruments`, with unit tests.
+- [x] (2026-12-15) Recovered the approved contract from `main`; FLY-01 is done and UI-02 is in progress.
+- [x] (2026-12-15) M1: wrote Minecraft-free readings, panel text and development tests in `spacemod.instruments`.
+- [ ] M1 validation: run the instrument unit tests once Gradle can configure the worktree.
 - [ ] M2: one shared client display clock, the per-tick panel state and the HUD layer, registered on the NeoForge mod bus.
 - [ ] M3: game tests through the synced orbit data; full validation run.
 - [ ] M4: plan updated and candidate `UI-02: candidate C1` committed with evidence and the requester's check instructions.
@@ -33,7 +34,8 @@ The fuel row is present from the start but reads `not modelled`, because the pla
 ## Surprises & Discoveries
 
 
-These were found while planning, before any production code existed.
+- Observation: Gradle 9.9.4 rejects this worktree at configuration, before compiling or testing.
+  Evidence: `./gradlew :mod:test` and `./gradlew --no-daemon :mod:test` both report `Configuring project ':' without an existing directory is not allowed` with the current worktree path. The directory exists; `test -w "$PWD"` returns 1 in the session despite source edits working.
 
 - Observation: FLY-01 already sends the client everything the panel needs, so UI-02 needs no network message.
   Evidence: `mod/src/main/java/spacemod/craft/CraftEntity.java` publishes the orbit anchor as the synced `ORBIT` compound tag in `setOrbit`, and `mod/src/main/java/spacemod/clock/ClockSync.java` sends the world clock every server tick to players in the space dimension. The client's `onSyncedDataUpdated` rebuilds a `CoastingOrbit` from that tag, and `SkyState.onTick` advances it with `DisplayClock`.
@@ -369,3 +371,5 @@ The only existing files this plan changes are `mod/src/main/java/spacemod/client
 ---
 
 Revision note (2026-12-15): first version, written by the planning agent together with the task spec.
+
+Revision note (2026-12-15): recorded the approved contract, the first implementation milestone and the Gradle configuration failure.
