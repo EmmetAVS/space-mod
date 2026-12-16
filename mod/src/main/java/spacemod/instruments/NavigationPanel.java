@@ -1,22 +1,27 @@
 package spacemod.instruments;
 
-import java.util.List;
 import java.util.Optional;
 import spacemod.coast.Bodies;
 import spacemod.coast.CoastingOrbit;
 
-/** Evaluates the display copy of a craft's orbit without moving its anchor. */
-public final class NavigationPanel {
-    public static List<String> lines(Optional<CoastingOrbit> orbit, String craftId, long t, Optional<Fuel> fuel) {
+/** The panel at one display instant, evaluated without moving the orbit's anchor. */
+public sealed interface NavigationPanel {
+    String craftId();
+    String title();
+
+    record Readings(String craftId, String title, NavigationText values) implements NavigationPanel {}
+    record Status(String craftId, String title, String message) implements NavigationPanel {}
+
+    static NavigationPanel at(Optional<CoastingOrbit> orbit, String craftId, long t, Optional<Fuel> fuel) {
         if (orbit.isEmpty()) {
-            return NavigationLines.notOrbiting(craftId);
+            return new Status(craftId, "Navigation", "Not in orbit");
         }
         CoastingOrbit coasting = orbit.get();
+        String body = NavigationText.bodyName(coasting.anchor().body());
         if (coasting.stateAt(t) instanceof CoastingOrbit.At at) {
-            return NavigationLines.values(craftId, NavigationReadout.of(Bodies.CATALOG, at.state()), fuel);
+            return new Readings(craftId, body + " orbit",
+                    NavigationText.of(NavigationReadout.of(Bodies.CATALOG, at.state()), fuel));
         }
-        return NavigationLines.unavailable(craftId, coasting.anchor().body());
+        return new Status(craftId, body + " navigation", "No orbit state");
     }
-
-    private NavigationPanel() {}
 }

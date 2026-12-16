@@ -35,6 +35,8 @@ The fuel row is present from the start but reads `not modelled`, because the pla
 - [x] (2026-12-15) M4: submit `UI-02: candidate C1` with passing development evidence and the requester's check instructions.
 - [x] (2026-12-16) Recorded the requester's screenshots and passing two-client check on C1.
 - [x] (2026-12-16) Scoped a flaky `list` assertion to its own craft and reran all required Gradle checks for C2.
+- [x] (2026-12-16) Built and validated C3's instrument card: emphasized altitude and speed, separated the body-centered position, and added the compact status and narrow-view layouts.
+- [ ] Requester visual check of the revised C3 layout in single-player.
 
 
 ## Surprises & Discoveries
@@ -127,6 +129,10 @@ The fuel row is present from the start but reads `not modelled`, because the pla
   Rationale: R4's distinction between "not orbiting" and "no state" lives in one place instead of being duplicated in client code that no test can reach; the game test then exercises the same path as the client for every state, so a difference between what the client would draw and what the test checks is a compile error rather than a gap.
   Date/Author: 2026-12-15, planning agent.
 
+- Decision: use the approved readings in a framed card with a dedicated altitude and speed row and a separate position section. Give the renderer named, formatted values rather than asking it to split space-padded strings.
+  Rationale: the requester found the original equal-weight rows too much like debug output. Separate label and value placement gives the proportional Minecraft font a stable alignment. The narrow layout stacks coordinates to keep them readable, and the status card takes less space when there are no readings. There is still no gauge for unmodelled fuel.
+  Date/Author: 2026-12-16, implementation agent.
+
 
 ## Outcomes & Retrospective
 
@@ -134,6 +140,8 @@ The fuel row is present from the start but reads `not modelled`, because the pla
 Candidate C1 includes the HUD, instrument readings and development tests. The launcher fix enabled all automated checks: 477 core and 107 mod unit tests, 38 GameTests, and a dedicated-server smoke run. The three new GameTests exercise the synced orbit and compare the panel's output with `info` at the same universe time.
 
 On 2026-12-16 the requester reported that both clients saw the same Earth readings while aboard the same craft. After B moved to the Moon craft, B saw Moon readings and A kept the Earth readings. The screenshots show the circular Earth orbit and the quarter-orbit position next to `info`, the eccentric Earth orbit after a sprint, the Moon orbit, and the not-in-orbit notice after clearing. The screenshots do not establish the F1, F3, dismount or dimension-exit checks. The requester asked for a more polished layout. C2 records the review and fixes the test assertion without changing the HUD shown in the screenshots.
+
+C3 implements the layout the requester chose. The initial design and screenshots above describe C1/C2; the new card uses `NavigationPanel.at` to return either `Readings` with a `NavigationText` record or `Status` with the craft ID, title and message. `NavigationHud` positions those values without changing their precision, source or timing. The position heading says `Body-centered position (km)`, and the orbit header names the body. The three original Gradle checks pass on C3, including all 38 GameTests. The card's appearance is pending the requester's quick single-player review.
 
 
 ## Context and Orientation
@@ -245,6 +253,11 @@ Then run the full validation: `./gradlew build`, `./gradlew :mod:runGameTestServ
 
 Re-read the approved spec against the diff, fix anything the spec asks for and the implementation missed, update this plan's living sections, and commit `UI-02: candidate C1` (an empty commit is fine). The message states the contract revision, the commands run and their results, the significant decisions, what could not be checked (anything needing a game window, and the two-client/passenger check), and copies the spec's requester checks with the commands needed to start the client and the server (`./gradlew :mod:runClient`, `./gradlew :mod:runServer`, `./gradlew :mod:runClient2`; the server needs `online-mode=false` in `mod/run/server.properties`).
 
+### Milestone 5: instrument card
+
+
+Replace the initial presentation with a bordered slate card and a cyan header. Keep `SkyState` as the clock and tick source. `NavigationPanel.at` shares the same evaluation path between GameTests and `NavigationHud`; `NavigationText` formats the values with their original precision. The HUD aligns them using Minecraft's font widths. Compare the regular and narrow layouts and the compact no-orbit card with `./gradlew :mod:runClient`. In a Creative world with cheats, enter space, spawn and seat yourself in a craft, freeze the game, place `earth circular 400`, then run `info` and `clear`. F1 and F3 should still hide the card. Run the full Gradle build and both server tasks before committing the new candidate.
+
 
 ## Concrete Steps
 
@@ -334,7 +347,7 @@ The panel's expected text for the first case, with no fuel model:
 ## Interfaces and Dependencies
 
 
-No new dependencies. At the end of the work the following exist; names inside them may change if the implementer finds better ones, since none is part of the contract.
+No new dependencies. The declarations below document the first implementation. In C3, `NavigationReadout` and `Fuel` retain those signatures. `NavigationText` replaces the flattened `NavigationLines`, `NavigationPanel.at` replaces `lines`, and `NavigationTextTest` replaces `NavigationLinesTest`.
 
 In `mod/src/main/java/spacemod/instruments/`, free of Minecraft imports:
 
@@ -376,3 +389,5 @@ Revision note (2026-12-15): updated the design to reflect the single tick handle
 Revision note (2026-12-15): recorded the launcher fix, passing Gradle build and both server runs, and the remaining requester review for C1.
 
 Revision note (2026-12-16): recorded the requester's visual evidence, passing two-client test, and layout feedback, and isolated an older orbit command test from concurrent craft.
+
+Revision note (2026-12-16): recorded the instrument card design, renderer and text changes, passing automated checks and remaining visual check for C3.

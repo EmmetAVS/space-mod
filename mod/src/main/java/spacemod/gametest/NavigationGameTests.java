@@ -3,7 +3,6 @@ package spacemod.gametest;
 import static spacemod.gametest.TestSupport.check;
 import static spacemod.gametest.TestSupport.server;
 
-import java.util.List;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -22,6 +21,7 @@ import spacemod.frames.AstroState;
 import spacemod.gametest.CraftGameTests.Scene;
 import spacemod.instruments.NavigationPanel;
 import spacemod.instruments.NavigationReadout;
+import spacemod.instruments.NavigationText;
 import spacemod.orbit.StateVector;
 import spacemod.orbit.Vector3;
 
@@ -64,10 +64,11 @@ public final class NavigationGameTests {
                     Vector3 nativePosition = new Vector3(craft.getX(), craft.getY(), craft.getZ());
                     check(helper, values.position().minus(nativePosition).norm() > 1_000_000,
                             "the display position should differ from native coordinates");
-                    List<String> lines = panel(craft, synced, t);
-                    check(helper, lines.getFirst().equals("NAV " + craft.shortId() + "  Earth"), "wrong header");
-                    check(helper, lines.get(6).endsWith("not modelled"), "wrong fuel row");
-                    checkInfo(helper, s.ok(s.operator(), command + " info"), lines, t);
+                    NavigationPanel.Readings readings = (NavigationPanel.Readings) panel(craft, synced, t);
+                    check(helper, readings.craftId().equals(craft.shortId()) && readings.title().equals("Earth orbit"),
+                            "wrong header");
+                    check(helper, readings.values().fuel().equals("not modelled"), "wrong fuel row");
+                    checkInfo(helper, s.ok(s.operator(), command + " info"), readings, t);
                 }))
                 .thenExecute(s::close)
                 .thenSucceed();
@@ -95,7 +96,8 @@ public final class NavigationGameTests {
                     near(helper, values.apoapsisAltitudeMetres(), 2 * a - rp - EARTH_RADIUS, 1, "apoapsis");
                     near(helper, values.periodSeconds(), 2 * Math.PI * Math.sqrt(a * a * a / EARTH_MU),
                             0.01, "period");
-                    checkInfo(helper, s.ok(s.operator(), command + " info"), panel(craft, synced, t), t);
+                    checkInfo(helper, s.ok(s.operator(), command + " info"),
+                            (NavigationPanel.Readings) panel(craft, synced, t), t);
                 }))
                 .thenIdle(200)
                 .thenExecute(s.step(() -> {
@@ -110,7 +112,7 @@ public final class NavigationGameTests {
                     near(helper, values.altitudeMetres(), core.position().norm() - EARTH_RADIUS, 1, "new altitude");
                     near(helper, values.speedMetresPerSecond(), core.velocity().norm(), 0.001, "new speed");
                     checkInfo(helper, s.ok(s.operator(), "orbit " + craft.craftId() + " info"),
-                            panel(craft, synced, t), t);
+                            (NavigationPanel.Readings) panel(craft, synced, t), t);
                 }))
                 .thenExecute(s::close)
                 .thenSucceed();
@@ -125,7 +127,8 @@ public final class NavigationGameTests {
                 .thenExecute(s.step(() -> {
                     CraftEntity craft = seatPilot(s);
                     long t = now(helper);
-                    List<String> absent = List.of("NAV " + craft.shortId(), "NOT IN ORBIT");
+                    NavigationPanel.Status absent =
+                            new NavigationPanel.Status(craft.shortId(), "Navigation", "Not in orbit");
                     check(helper, panel(craft, syncedOrbit(craft), t).equals(absent), "expected no orbit");
                     String command = "orbit " + craft.craftId();
                     s.ok(s.operator(), command + " earth circular 400");
@@ -137,7 +140,7 @@ public final class NavigationGameTests {
                     Optional<CoastingOrbit> radial = syncedOrbit(craft);
                     check(helper, radial.isPresent(), "radial orbit did not sync");
                     check(helper, panel(craft, radial, t)
-                            .equals(List.of("NAV " + craft.shortId() + "  Earth", "NO ORBIT STATE")),
+                            .equals(new NavigationPanel.Status(craft.shortId(), "Earth navigation", "No orbit state")),
                             "expected no orbit state");
                 }))
                 .thenExecute(s::close)
@@ -164,35 +167,35 @@ public final class NavigationGameTests {
         return NavigationReadout.of(Bodies.CATALOG, at.state());
     }
 
-    private static List<String> panel(CraftEntity craft, Optional<CoastingOrbit> orbit, long t) {
-        return NavigationPanel.lines(orbit, craft.shortId(), t, Optional.empty());
+    private static NavigationPanel panel(CraftEntity craft, Optional<CoastingOrbit> orbit, long t) {
+        return NavigationPanel.at(orbit, craft.shortId(), t, Optional.empty());
     }
 
-    private static void checkInfo(GameTestHelper helper, String info, List<String> lines, long t) {
+    private static void checkInfo(GameTestHelper helper, String info, NavigationPanel.Readings readings, long t) {
         Matcher numbers = INFO.matcher(info);
         check(helper, numbers.find(), "could not read info: " + info);
+        NavigationText text = readings.values();
         near(helper, number(numbers, 1), t / 1e6, 0.000001, "info time");
-        near(helper, displayed(lines.get(1), "ALT", " km"), number(numbers, 8), 0.051, "displayed altitude");
+        near(helper, displayed(text.altitude(), " km"), number(numbers, 8), 0.051, "displayed altitude");
         Vector3 velocity = new Vector3(number(numbers, 5), number(numbers, 6), number(numbers, 7));
-        near(helper, displayed(lines.get(2), "SPEED", " m/s"), velocity.norm(), 0.051, "displayed speed");
-        near(helper, displayed(lines.get(3), "Ap", " km"), number(numbers, 10), 0.051, "displayed apoapsis");
-        near(helper, displayed(lines.get(4), "Pe", " km"), number(numbers, 9), 0.051, "displayed periapsis");
-        String[] period = lines.get(5).substring("PERIOD".length()).trim().split("[hms ]+");
+        near(helper, displayed(text.speed(), " m/s"), velocity.norm(), 0.051, "displayed speed");
+        near(helper, displayed(text.apoapsis(), " km"), number(numbers, 10), 0.051, "displayed apoapsis");
+        near(helper, displayed(text.periapsis(), " km"), number(numbers, 9), 0.051, "displayed periapsis");
+        String[] period = text.period().split("[hms ]+");
         double seconds = 3600 * Double.parseDouble(period[0]) + 60 * Double.parseDouble(period[1])
                 + Double.parseDouble(period[2]);
         near(helper, seconds, number(numbers, 11), 0.551, "displayed period");
-        near(helper, displayed(lines.get(7), "POS X", " km"), number(numbers, 2) / 1000, 0.051, "displayed X");
-        near(helper, displayed(lines.get(8), "POS Y", " km"), number(numbers, 3) / 1000, 0.051, "displayed Y");
-        near(helper, displayed(lines.get(9), "POS Z", " km"), number(numbers, 4) / 1000, 0.051, "displayed Z");
+        near(helper, displayed(text.x(), ""), number(numbers, 2) / 1000, 0.051, "displayed X");
+        near(helper, displayed(text.y(), ""), number(numbers, 3) / 1000, 0.051, "displayed Y");
+        near(helper, displayed(text.z(), ""), number(numbers, 4) / 1000, 0.051, "displayed Z");
     }
 
     private static double number(Matcher numbers, int index) {
         return Double.parseDouble(numbers.group(index));
     }
 
-    private static double displayed(String line, String label, String unit) {
-        return Double.parseDouble(line.substring(label.length(), line.length() - unit.length())
-                .trim().replace(",", ""));
+    private static double displayed(String value, String unit) {
+        return Double.parseDouble(value.substring(0, value.length() - unit.length()).replace(",", ""));
     }
 
     private static void near(GameTestHelper helper, double actual, double expected, double tolerance, String label) {
