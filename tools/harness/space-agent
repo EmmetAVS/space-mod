@@ -906,7 +906,8 @@ def main(argv: list[str]) -> int:
                     if problem:
                         print(f"  a real launch would be refused: {problem}")
                 if opencode_auth.required(choice):
-                    print(f"  would lend this session the access token of your OpenCode login for "
+                    credential = "access token (or an opted-in API key)" if choice.allow_api_key else "access token"
+                    print(f"  would lend this session the {credential} of your OpenCode login for "
                           f"'{opencode_auth.provider_of(choice)}' (not read in a dry run)")
                 print(f"  would write {launch.profile_path}:\n" + launch.profile)
                 print("  OpenCode configuration:\n" + json.dumps(launch.config, indent=2))

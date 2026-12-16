@@ -61,6 +61,7 @@ class Choice:
     provider: dict = field(default_factory=dict)  # OpenCode provider config from models.local.json
     local: bool = False         # served on this machine or an endpoint from models.local.json
     tuning: dict = field(default_factory=dict)    # context, output, codeMode from models.local.json
+    allow_api_key: bool = False  # opted in to borrowing a hosted provider's saved API key
 
     @property
     def label(self) -> str:
@@ -103,10 +104,20 @@ def local_config() -> dict:
                 raise HarnessError(f"{path}: models.{name}: give context and output together, as whole numbers of "
                                    "tokens with output smaller than context, e.g. 32768 and 8192.")
     for name, p in data.get("providers", {}).items():
+        if not isinstance(p, dict):
+            raise HarnessError(f"{path}: provider {name} must be an object.")
+        if "allowApiKey" in p:
+            if set(p) != {"allowApiKey"} or type(p["allowApiKey"]) is not bool:
+                raise HarnessError(f"{path}: provider {name}: allowApiKey must be true or false and cannot "
+                                   "be combined with custom endpoint settings.")
+            if name in (*LOCAL_PROVIDERS, "opencode"):
+                raise HarnessError(f"{path}: provider {name} does not support allowApiKey.")
+            continue
         unknown = set(p) - {"baseURL", "apiKeyEnv", "models"}
         if unknown:  # in particular a literal apiKey, which would end up in generated files
             raise HarnessError(f"{path}: provider {name} has unsupported keys {', '.join(sorted(unknown))}. "
-                               "Allowed: baseURL, apiKeyEnv (the NAME of an environment variable), models.")
+                               "Allowed: baseURL, apiKeyEnv (the NAME of an environment variable), models; "
+                               "or allowApiKey on its own for a hosted provider.")
         url = urllib.parse.urlsplit(str(p.get("baseURL", "")))
         if url.scheme not in ("http", "https") or not url.hostname:
             raise HarnessError(f"{path}: provider {name} needs an http(s) baseURL.")
@@ -160,6 +171,12 @@ def _opencode(model_id: str, alias: str | None, effort: str | None, efforts: dic
     config = local_config()
     tuning = config.get("models", {}).get(base)
     provider = config.get("providers", {}).get(provider_id, {})
+    if "allowApiKey" in provider:
+        if local and provider["allowApiKey"]:
+            raise HarnessError(f"Local alias '{alias}' cannot use a hosted API-key opt-in for '{provider_id}'.")
+        if provider["allowApiKey"]:
+            return Choice("opencode", model_id, alias, effort, tuning=tuning or {}, allow_api_key=True)
+        provider = {}
     local = provider_id != "opencode" and (local or bool(provider) or tuning is not None or provider_id in LOCAL_PROVIDERS)
     return Choice("opencode", model_id, alias, effort, provider, local, tuning or {})
 
@@ -338,6 +355,8 @@ def opencode_env(config: dict, choice: Choice, cwd: Path, root: Path) -> dict[st
                 "OPENCODE_DISABLE_PROJECT_CONFIG": "1", "OPENCODE_DISABLE_CLAUDE_CODE": "1",
                 "OPENCODE_DISABLE_AUTOUPDATE": "1",
                 "OPENCODE_CONFIG_CONTENT": json.dumps(config, separators=(",", ":"))})
+    if choice.allow_api_key:
+        env["OPENCODE_LOG_LEVEL"] = "none"
     return env
 
 
@@ -404,12 +423,16 @@ def _sandboxed(launch: OpenCodeLaunch, *args: str) -> str:
     except (OSError, subprocess.TimeoutExpired) as e:
         raise HarnessError(f"OpenCode did not run in its sandbox ({type(e).__name__}); nothing was changed.") from None
     if proc.returncode != 0:
-        detail = (proc.stderr or proc.stdout).strip()[:800]
+        import opencode_auth
+        message = f"'opencode {' '.join(args)}' failed in its sandbox (exit {proc.returncode}); nothing was changed."
+        if opencode_auth.required(launch.choice):
+            # OpenCode or its provider may have included the stored credential in these diagnostics.
+            raise HarnessError(message)
+        detail = (proc.stderr or proc.stdout).strip()
         secret = os.environ.get(launch.choice.api_key_env or "")
         if secret:
             detail = detail.replace(secret, "***")
-        raise HarnessError(f"'opencode {' '.join(args)}' failed in its sandbox (exit {proc.returncode}); "
-                           f"nothing was changed.\n{detail}")
+        raise HarnessError(f"{message}\n{detail[:800]}")
     return proc.stdout
 
 
@@ -457,13 +480,18 @@ def _offered_with_login(launch: OpenCodeLaunch) -> list[str]:
     """What the session will be offered. A hosted provider's models appear only with its login present,
     which is lent for the length of the question; the session gets it again when it actually starts."""
     import opencode_auth
-    if not opencode_auth.required(launch.choice):
-        return _offered(launch)
-    opencode_auth.lend(launch)
-    try:
-        return _offered(launch)
-    finally:
-        opencode_auth.put(launch, None)
+    with opencode_auth.login_lock(launch):
+        # Session roots are reused. A previous keeper may not have cleaned up yet.
+        if opencode_auth.owner_path(launch).exists():
+            opencode_auth.take_back(launch)
+        if not opencode_auth.required(launch.choice):
+            return _offered(launch)
+        opencode_auth.lend(launch)
+        try:
+            opencode_auth.owner_path(launch).write_text(str(os.getpid()))
+            return _offered(launch)
+        finally:
+            opencode_auth.take_back(launch)
 
 
 def check_endpoint(choice: Choice) -> None:

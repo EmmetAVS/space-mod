@@ -102,19 +102,29 @@ Aliases are defined in [`models.json`](models.json); `space-agent models` lists 
 
 It runs the real OpenCode and a real Gradle build under the real sandbox against a temporary repository and a fake local model (no model time; needs a JDK, and downloads Gradle if the wrapper's version is not already in `~/.gradle`), and unlocks only if every check passes. An OpenCode upgrade, a macOS upgrade or a change to `backends.py` or `opencode_auth.py` locks it again. Dry runs work while locked.
 
-**Subscription models.** A hosted model from any provider other than `opencode` runs on your existing OpenCode login for that provider. Log in as usual (`opencode auth login`); there is nothing to configure. `gpt` is `openai/gpt-6.2-sol`, with `--effort low`, `medium`, `high`, `xhigh` or `max`. Other models: `--backend opencode --model provider/model`. Only ChatGPT logins have been tested.
+**Hosted models.** A hosted model from a provider other than `opencode` runs on your existing OpenCode login for that provider. OAuth needs no opt-in. `gpt` is `openai/gpt-6.2-sol`, with `--effort low`, `medium`, `high`, `xhigh` or `max`. Other models: `--backend opencode --model provider/model`.
 
 How a session gets the login (`opencode_auth.py`):
 
-- Only the selected provider's active login is read from your OpenCode database, and only its access token is written into the session's own database. The refresh token stays with you. API-key logins, and logins whose access token does not expire, are refused.
+- Only the selected provider's active login is read from your OpenCode database. For OAuth, only its short-lived access token and required request metadata are written into the session's own database. The refresh token stays with you. OAuth logins without a short-lived access token are refused.
 - When the token is within five minutes of expiring, the launcher has OpenCode refresh it in your database, under OpenCode's own lock. That OpenCode process gets no global config or plugins and an unreachable model endpoint, so it uses no quota. It can leave a failed "token refresh" session in your OpenCode history.
-- A small background process passes a refreshed token on to the running session and deletes the token when the session ends. If it cannot, it says why in `config/login-keeper.log` in the session's directory under `~/.local/state/space-mod/opencode/`.
+- A small background process passes refreshed OAuth tokens on to the running session and removes the lent credential when the session ends. Cleanup failures are recorded in `config/login-keeper.log` in the session's directory under `~/.local/state/space-mod/opencode/`.
 
 **The agent can read the access token while its session runs**: its shell is in the same sandbox as OpenCode, and network access is not filtered. A misbehaving agent could use your subscription until that token expires. It cannot renew it, and other harness sessions cannot read it.
 
 To check discovery and a real tool call with your login (uses a little quota, in a throwaway repository):
 
     SPACE_AGENT_LIVE_LOGIN=gpt python3 -m unittest discover -s tools/harness/tests -p 'test_opencode_auth.py' -k LiveLogin -v
+
+**Hosted API keys (explicit opt-in).** Connect the provider in OpenCode first. For Gemini, run `opencode auth login google --method key` and enter your Gemini API key. Then add this provider entry to `~/.config/space-mod/models.local.json` (or the file selected by `SPACE_AGENT_LOCAL_MODELS`):
+
+```json
+{"providers": {"google": {"allowApiKey": true}}}
+```
+
+Select a model with `--backend opencode --model google/<model-id>`; use `opencode models` to find an ID. The opt-in applies only to the selected provider's saved login and uses OpenCode's built-in provider configuration. It cannot be combined with custom endpoint settings. Keep the key in OpenCode's credential store.
+
+The launcher warns when it lends a key. **API keys can incur charges and remain valid after the session ends.** The agent can read the key while it runs. Removing the session copy does not revoke the original key or any copy the agent made. To stay on Gemini's free tier, use a Gemini project with billing disabled and select a model available on that tier; the harness does not enforce a billing tier.
 
 **Local models.** Machine-specific settings live in `~/.config/space-mod/models.local.json`, outside the repository (`SPACE_AGENT_LOCAL_MODELS` moves it). Ollama is discovered by OpenCode, so binding the alias is enough:
 
@@ -152,7 +162,7 @@ Per-model settings go under `models`, keyed by the full `provider/model` ID (Oll
 - **`context` and `output`** (tokens, given together). Set `context` to the length the model is *loaded* with in LM Studio or Ollama, not the maximum it supports; the harness does not detect it, and 8192 is too small for an agent session. OpenCode compacts the conversation to stay under it and caps each reply at `output` or less. Change it here whenever you reload the model with a different length.
 - **`codeMode`** (default `false`). OpenCode's Code Mode caused runaway tool calls with local Qwen, so local models run without it: the launcher denies `execute`, and also the automation, session, MCP-listing and media tools that OpenCode would otherwise offer directly in its place. (`opencode_worktree_remove` is still offered, because OpenCode gates it on the ordinary `edit` permission; the role's edit denies and the sandbox apply to it.) Set `"codeMode": true` to restore OpenCode's default. These rules are added after the role's restrictions and change none of them. Hosted `opencode/*` models are unaffected.
 
-A model counts as local if it is run through a `local` alias, comes from `ollama`, `lmstudio` or a provider in this file, or has an entry under `models`.
+A model counts as local if it is run through a `local` alias, comes from `ollama`, `lmstudio` or a custom endpoint in this file, or has an entry under `models` without a hosted API-key opt-in.
 
 Check that a model can call tools through the harness before giving it a node. If the run times out, the failure shows what the model and OpenCode printed up to that point:
 
@@ -166,7 +176,7 @@ Check that a model can call tools through the harness before giving it a node. I
 
 - OpenCode permission rules for its own tools. Project-level OpenCode config is disabled, because it can override these rules.
 - A macOS Seatbelt profile (`sandbox-exec`) around the whole process, because OpenCode's rules do not constrain its shell. Writes are limited to the worktree (minus `.claude/`, `.opencode/`; the root directory itself passes `access(W_OK)`, which Gradle requires, but cannot be removed, moved or altered), git objects, the node branch's ref, and the session's own state under `~/.local/state/space-mod/`. Credential directories in `$HOME`, your own OpenCode database, other sessions' directories and unix sockets are denied.
-- An allowlisted environment and harness-owned OpenCode directories: your shell's tokens, plugins and global agents are not loaded, nor any OpenCode login except the one described under Subscription models.
+- An allowlisted environment and harness-owned OpenCode directories: your shell's tokens, plugins and global agents are not loaded, nor any saved OpenCode login except the one selected as described under Hosted models.
 
 **What it is not.** It is not equivalent to Claude Code's sandbox:
 
@@ -252,7 +262,7 @@ The tests build temporary git repositories and use mock `claude`, `opencode` and
   - merging `main` (clean, conflicting, uncommitted, unfinished and dry-run cases);
   - tiers, overrides and the usage log.
 - **Backends (`test_backends.py`):** model resolution, generated OpenCode config and sandbox profiles, refused roles, failed preflights, switching, one session per worktree, and that no key is written or logged.
-- **Subscription logins (`test_opencode_auth.py`):** which credential is lent, token refresh, concurrent refreshes, removal afterwards, and that no token reaches logs or generated files.
+- **Hosted logins (`test_opencode_auth.py`):** per-provider API-key authorization, which credential is lent, OAuth refresh, concurrent refreshes, cleanup, and that credential values stay out of logs and generated configuration.
 - **Checks:** M0, M1 and R1–R8.
 - **Held-out snapshots:** immutability and tamper detection.
 
