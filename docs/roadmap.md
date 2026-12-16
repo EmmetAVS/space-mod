@@ -520,6 +520,7 @@ flowchart TD
 
     class WORLD_01,CORE_09,CRAFT_05,WORLD_02,WORLD_04,WORLD_05,CORE_05,REND_09,ORB_01,ORB_03,ORB_04,SAT_01,SYS_01,SYS_02,SYS_03,SYS_04,CRAFT_07,IND_01,IND_02,IND_03,IND_04,PLAT_04,INT_01,INT_02,INT_03,INT_04,INT_05,INT_06,API_01,PLAT_05,DATA_01,SOL_01,SOL_02,SOL_03,SOL_04,SOL_05,SOL_06,STAR_01,STAR_02,STAR_03 coarse
     class CORE_01,PLAT_01,PLAT_02,CORE_02,SPACE_01,VEH_01,VEH_02,REND_04,DEMO_1,PLAT_03,CORE_03,BODY_01,CORE_06,FLY_01 done
+    class UI_02 planning
 ```
 
 ## Nodes
@@ -556,7 +557,7 @@ Columns: **Type** and **Coarse** as above; **Depends on** lists every direct dep
 | CORE-06 | Powered flight: finite burns with thrust, mass flow and propellant limits; the same model serves actual flight and prediction | impl | no | CORE-01, CORE-02 | done | V1 | advanced / advanced / advanced | Burns agree with the rocket equation and analytic cases within stated tolerances; flight and prediction give the same result for the same inputs. | [task](tasks/CORE-06-initial-powered-flight.md), [ExecPlan](exec-plans/completed/CORE-06-initial-powered-flight.md) |
 | FLY-01 | Craft in orbit: persistent craft identity with an astronomical state propagated by the core while coasting; the craft's flight region moves with it; the sky is drawn from the craft's astronomical position | impl | no | PLAT-03, CORE-03, BODY-01, VEH-02, REND-04 | done | V0 | advanced / standard / — | A debug command places a craft in a given orbit; occupants see Earth move consistently with the orbit; targeted tests check the state handed between core and game. | [task](tasks/FLY-01-craft-in-orbit.md), [ExecPlan](exec-plans/completed/FLY-01-craft-in-orbit.md) |
 | CTRL-01 | Basic flight controls: throttle, engine on/off and simplified attitude control (commanded rotation, no rigid-body dynamics) from the pilot seat, with fixed placeholder mass, thrust and fuel | impl | no | FLY-01, CORE-06 | not-started | V0 | standard / standard / — | Burns from the pilot seat change the orbit through CORE-06; fuel runs out; passengers stay seated and see the same motion. |  |
-| UI-02 | Minimal navigation instruments: altitude, speed, apoapsis, periapsis, period, fuel and astronomical position, kept separate from Minecraft coordinates | impl | no | FLY-01 | not-started | V0 | small / standard / — | The HUD values agree with the core's orbit for the piloted craft (game test plus review). |  |
+| UI-02 | Minimal navigation instruments: altitude, speed, apoapsis, periapsis, period, fuel and astronomical position, kept separate from Minecraft coordinates | impl | no | FLY-01 | planning | V0 | small / standard / — | The HUD values agree with the core's orbit for the piloted craft (game test plus review). |  |
 | REND-07 | Engine exhaust and directional thruster effects for the placeholder craft, client-side and driven by the synchronized propulsion and attitude state; reads that state and changes nothing in physics, persistence or collision. Not required by DEMO-2 or DEMO-3 | impl | no | CTRL-01 | not-started | V0 | small / standard / — | Main-engine exhaust appears only while the engine is actually producing thrust (none when off or out of fuel) and follows the craft's attitude; thruster effects match the direction of commanded rotation; a passenger and an outside observer see the same; a dedicated server loads no client rendering classes. Development tests for the state-to-effect mapping plus requester review in game. |  |
 | DEMO-2 | Demonstration: orbital gameplay | gate | no | CTRL-01, UI-02 | not-started | — | — | A pilot with a passenger raises and lowers a placeholder craft's orbit with burns; the instruments, the view of Earth and the core agree; running out of fuel strands the craft on its current orbit. |  |
 
@@ -717,8 +718,8 @@ These nodes were removed in the 2026-12-14 revision. They have no status and the
 Generated from the tables by the launcher; `check-invariants roadmap` (R8) checks it.
 
 <!-- ready:start -->
-- Ready to plan: BODY-02, CTRL-01, UI-02, REGION-01, REND-05, PERSIST-01, CORE-04, ASSY-01.
-- Planning: none.
+- Ready to plan: BODY-02, CTRL-01, REGION-01, REND-05, PERSIST-01, CORE-04, ASSY-01.
+- Planning: UI-02.
 - Planned (approved, awaiting execution): none.
 - In progress: none.
 - Blocked: none.
