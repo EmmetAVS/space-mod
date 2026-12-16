@@ -6,7 +6,7 @@ It implements roadmap node CORE-06 (`docs/roadmap.md`, which alone records the n
 
     git log -1 --format=%H main -- docs/tasks/CORE-06-initial-powered-flight.md docs/tasks/001-orbital-simulator.md docs/decisions/CORE-02-coordinate-time-identity.md
 
-Contract revision: `4b0f179e16b3906a707d7f4f82d89746cd203493` (recorded 2026-12-15 when implementation started; the spec was approved in that commit).
+Contract revision: `e7195fb403a9ed9791707de0786493ee0275b8d9` (recorded 2026-12-15 before candidate C2; the requester published CR-1 and CR-2 in that commit). Candidate C1 was based on the first approved revision, `4b0f179e16b3906a707d7f4f82d89746cd203493`.
 
 
 ## Purpose / Big Picture
@@ -27,8 +27,8 @@ The property that matters most to a player is that a plan does what it showed: t
 - [x] (2026-12-15) M3: whole paths: bit-identity of flight and prediction, exhaustion mid-burn, operating-range flag, work limit, chained case, cost ceilings (`80de63f`).
 - [x] (2026-12-15) M4: `docs/powered-flight.md`, full test run, candidate commit `CORE-06: candidate C1`.
 - [x] (2026-12-15) Requester decided CR-1 and CR-2: both as proposed (see Change requests).
-- [ ] A planning session writes CR-1 and CR-2 into the task spec, and the requester publishes it as the new contract revision (see "Handoff to the planning session" under Change requests). Both CRs stay marked proposed, and so keep blocking acceptance, until that has happened.
-- [ ] After publication: mark both CRs approved, record the new contract revision here, rerun the validation and submit candidate C2 against that revision.
+- [x] (2026-12-15) CR-1 and CR-2 written into the task spec (`9d9aa2e`) and published by the requester as contract revision `e7195fb`.
+- [x] (2026-12-15) Both CRs marked approved, new contract revision recorded, validation rerun with no code changes (428 `core` tests, none failed or skipped; `:mod:build` passes), candidate C2 submitted.
 
 
 ## Surprises & Discoveries
@@ -142,7 +142,7 @@ The property that matters most to a player is that a plan does what it showed: t
 ## Change requests
 
 
-### CR-1 (proposed): measure the exhaustion time from the last boundary, not from the anchor
+### CR-1 (approved): measure the exhaustion time from the last boundary, not from the anchor
 
 
 Affected: task spec R6, "Exhaustion time", third bullet, which reads: "`T` is within `1 µs + 1e-12 · (T − anchor.time)` of the exact exhaustion instant under R2".
@@ -162,10 +162,10 @@ Proposed wording for the bullet: "`T` is within `1 µs + 1e-12 · (T − anchor.
 
 Dependent work: only this bullet, for paths with more than one interval before `T`. The implementation does what R4 and R5.3 force, which is what the proposed wording describes, so approval as proposed needs no code change.
 
-Requester decision (2026-12-15, in the implementer session after candidate C1): approved as proposed. The request put to the requester was "Do you approve CR-1 and CR-2 as proposed?", with measuring from the last boundary recommended for this one; the reply was "go with you rrecommendations, but make sure to note them properly." Not yet in the spec, so not yet in force.
+Requester decision (2026-12-15, in the implementer session after candidate C1): approved as proposed. The request put to the requester was "Do you approve CR-1 and CR-2 as proposed?", with measuring from the last boundary recommended for this one; the reply was "go with you rrecommendations, but make sure to note them properly." In force since the spec was published in `e7195fb`.
 
 
-### CR-2 (proposed): except unrepresentable free-space coasts from R7's no-failure promise
+### CR-2 (approved): except unrepresentable free-space coasts from R7's no-failure promise
 
 
 Affected: task spec R7, "Inside the supported range with the 1 % margin, `at(t)` never returns `WORK_LIMIT` or `NUMERICAL_FAILURE`."
@@ -178,11 +178,13 @@ Proposed wording: append "except a coast with μ = 0 whose position is not repre
 
 Dependent work: none beyond that sentence. Approval as proposed needs no code change.
 
-Requester decision (2026-12-15, same exchange as CR-1): approved as proposed, that is, the exception for unrepresentable positions and not the alternative bounds on μ = 0 coasts. Not yet in the spec, so not yet in force.
+Requester decision (2026-12-15, same exchange as CR-1): approved as proposed, that is, the exception for unrepresentable positions and not the alternative bounds on μ = 0 coasts. In force since the spec was published in `e7195fb`.
 
 
 ### Handoff to the planning session
 
+
+Completed: the text below was applied in `9d9aa2e` and published in `e7195fb`. It is kept as the record of what was handed over.
 
 The requester has approved CR-1 and CR-2 as proposed. What remains for `space-agent CORE-06 planner` is to apply the following to `docs/tasks/CORE-06-initial-powered-flight.md` on this branch, change nothing else in the contract, commit and stop for the requester to publish it. No decision is left open.
 
@@ -212,7 +214,7 @@ The two CR headings above keep their proposed marker until the spec is published
 
 ## Outcomes & Retrospective
 
-All four milestones were completed in one implementation session at the advanced tier, with no escalation. The purpose is met: `./gradlew :core:test` shows a 200 s burn matching the high-precision reference and a tick-by-tick flight equal to a one-shot prediction bit for bit. The planned design (D1 to D5) held as written; the only change to the numerics was one extra step-size limit (D8). The work also found two places where the approved text promises more than any implementation can deliver, raised as CR-1 and CR-2. What remains is the requester's decision on those and the independent evaluation.
+All four milestones were completed in one implementation session at the advanced tier, with no escalation. The purpose is met: `./gradlew :core:test` shows a 200 s burn matching the high-precision reference and a tick-by-tick flight equal to a one-shot prediction bit for bit. The planned design (D1 to D5) held as written; the only change to the numerics was one extra step-size limit (D8). The work also found two places where the approved text promises more than any implementation can deliver, raised as CR-1 and CR-2. The requester approved both as proposed and published them in `e7195fb`; neither needed a code change. What remains is the independent evaluation and the requester's acceptance.
 
 
 ## Context and Orientation
@@ -346,3 +348,5 @@ No new libraries. At the end of Milestone 3 the following exist in `core/src/mai
 Revision note (2026-12-15): first draft, written by the planning session together with the first version of the task spec.
 
 Revision note (2026-12-15, implementer): recorded the contract revision, progress, implementation discoveries and measurements, decisions D8 to D11, outcomes, and change requests CR-1 and CR-2. The Plan of Work is left as planned; where it differs (D8), the Decision Log holds.
+
+Revision note (2026-12-15, implementer): marked CR-1 and CR-2 approved and recorded contract revision `e7195fb` for candidate C2.
