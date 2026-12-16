@@ -29,7 +29,7 @@ import subprocess
 import urllib.error
 import urllib.parse
 import urllib.request
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from harness_lib import HarnessError, git
@@ -43,6 +43,11 @@ OPENCODE_MAJOR = 2
 SANDBOX_EXEC = "/usr/bin/sandbox-exec"
 # Provider prefixes that are obviously OpenCode IDs, to catch a forgotten --backend opencode.
 OPENCODE_PREFIXES = ("opencode", "ollama", "lmstudio")
+LOCAL_PROVIDERS = ("ollama", "lmstudio")
+# Added to a local model's permissions unless models.local.json sets codeMode: true. Code Mode (the
+# `execute` tool) sends smaller models into runaway tool calls. Denying it alone would make OpenCode
+# offer the tools it normally keeps behind Code Mode as direct tool calls, so those are denied too.
+CODE_MODE_OFF = ("execute", "automation*", "classify", "generate_*", "opencode_*")
 
 
 # ----------------------------------------------------------------- model resolution
@@ -54,6 +59,8 @@ class Choice:
     alias: str | None
     effort: str | None
     provider: dict = field(default_factory=dict)  # OpenCode provider config from models.local.json
+    local: bool = False         # served on this machine or an endpoint from models.local.json
+    tuning: dict = field(default_factory=dict)    # context, output, codeMode from models.local.json
 
     @property
     def label(self) -> str:
@@ -81,8 +88,20 @@ def local_config() -> dict:
         data = json.loads(path.read_text())
     except (json.JSONDecodeError, UnicodeDecodeError):
         raise HarnessError(f"{path} is not valid JSON.") from None  # never echo its contents
-    if not isinstance(data, dict) or not all(isinstance(data.get(k, {}), dict) for k in ("aliases", "providers")):
-        raise HarnessError(f"{path}: expected an object with optional 'aliases' and 'providers' objects.")
+    if not isinstance(data, dict) or not all(isinstance(data.get(k, {}), dict) for k in ("aliases", "providers", "models")):
+        raise HarnessError(f"{path}: expected an object with optional 'aliases', 'providers' and 'models' objects.")
+    for name, m in data.get("models", {}).items():
+        if "/" not in name or name.startswith("opencode/") or "#" in name:
+            raise HarnessError(f"{path}: models.{name}: keys are local provider/model IDs, e.g. ollama/qwen2.5:14b.")
+        if not isinstance(m, dict) or set(m) - {"context", "output", "codeMode"}:
+            raise HarnessError(f"{path}: models.{name} may contain only context, output and codeMode.")
+        if not isinstance(m.get("codeMode", False), bool):
+            raise HarnessError(f"{path}: models.{name}.codeMode must be true or false.")
+        if "context" in m or "output" in m:
+            context, output = m.get("context"), m.get("output")
+            if not (type(context) is int and type(output) is int and 0 < output < context):
+                raise HarnessError(f"{path}: models.{name}: give context and output together, as whole numbers of "
+                                   "tokens with output smaller than context, e.g. 32768 and 8192.")
     for name, p in data.get("providers", {}).items():
         unknown = set(p) - {"baseURL", "apiKeyEnv", "models"}
         if unknown:  # in particular a literal apiKey, which would end up in generated files
@@ -126,18 +145,23 @@ def resolve_model(model: str | None, backend: str | None, effort: str | None,
             raise HarnessError(f"'{name}' is not configured on this machine. Bind it in {local_config_path()}, e.g. "
                                f'{{"aliases": {{"{name}": "ollama/qwen2.5:14b"}}}} '
                                "(tools/harness/README.md, 'Local models').")
-        return _opencode(bound, name, effort, entry.get("efforts", {}))
+        return _opencode(bound, name, effort, entry.get("efforts", {}), local=True)
     return _opencode(entry["id"], name, effort, entry.get("efforts", {}))
 
 
-def _opencode(model_id: str, alias: str | None, effort: str | None, efforts: dict) -> Choice:
+def _opencode(model_id: str, alias: str | None, effort: str | None, efforts: dict, local: bool = False) -> Choice:
+    base = model_id
     if effort:  # only an explicit --effort; tier efforts are Claude's and do not carry over
         if effort not in efforts:
             raise HarnessError(f"{alias or model_id} has no '{effort}' effort setting"
                                + (f" (supported: {', '.join(efforts)})." if efforts else "; drop --effort."))
         model_id = f"{model_id}#{efforts[effort]}"
     provider_id = model_id.split("/", 1)[0]
-    return Choice("opencode", model_id, alias, effort, local_config().get("providers", {}).get(provider_id, {}))
+    config = local_config()
+    tuning = config.get("models", {}).get(base)
+    provider = config.get("providers", {}).get(provider_id, {})
+    local = provider_id != "opencode" and (local or bool(provider) or tuning is not None or provider_id in LOCAL_PROVIDERS)
+    return Choice("opencode", model_id, alias, effort, provider, local, tuning or {})
 
 
 # --------------------------------------------------------------------- Claude Code
@@ -204,6 +228,8 @@ def opencode_config(settings: dict, choice: Choice, cwd: Path, prompt_path: Path
             resources.append(pattern[2:].replace("**", "*"))
         perms += [{"action": action, "resource": r, "effect": "deny"} for r in resources]
     perms.append({"action": "subagent", "resource": "*", "effect": "deny"})
+    if choice.local and not choice.tuning.get("codeMode", False):
+        perms += [{"action": a, "resource": "*", "effect": "deny"} for a in CODE_MODE_OFF]
     config = {"model": choice.model, "permissions": perms,
               "instructions": [str(cwd / "CLAUDE.md"), str(prompt_path)]}
     if choice.provider:
@@ -213,6 +239,11 @@ def opencode_config(settings: dict, choice: Choice, cwd: Path, prompt_path: Path
             "npm": "@ai-sdk/openai-compatible", "name": provider_id,
             "options": {"baseURL": choice.provider["baseURL"], "apiKey": f"{{env:{key}}}" if key else "not-needed"},
             "models": {m: {"tool_call": True} for m in [*choice.provider.get("models", []), model_id]}}}
+    if "context" in choice.tuning:
+        # For a provider OpenCode discovers itself (Ollama), this partial entry merges with the discovered one.
+        provider_id, model_id = choice.model.split("#")[0].split("/", 1)
+        models = config.setdefault("provider", {}).setdefault(provider_id, {}).setdefault("models", {})
+        models.setdefault(model_id, {})["limit"] = {k: choice.tuning[k] for k in ("context", "output")}
     return config
 
 
@@ -372,6 +403,15 @@ def _sandboxed(launch: OpenCodeLaunch, *args: str) -> str:
     return proc.stdout
 
 
+def _offered(launch: OpenCodeLaunch) -> list[str]:
+    """The model IDs OpenCode offers by itself. A model named in the config is listed whether or not it
+    exists, so limits for a discovered provider are left out of the question."""
+    if "provider" in launch.config and not launch.choice.provider:
+        bare = {k: v for k, v in launch.config.items() if k != "provider"}
+        launch = replace(launch, env={**launch.env, "OPENCODE_CONFIG_CONTENT": json.dumps(bare)})
+    return _sandboxed(launch, "models", "--standalone").split()
+
+
 def check_static(choice: Choice) -> list[str]:
     """Problems that can be found without running anything."""
     problems = []
@@ -398,7 +438,7 @@ def preflight(launch: OpenCodeLaunch) -> None:
     model = launch.choice.model.split("#")[0]
     if launch.choice.provider:
         check_endpoint(launch.choice)
-    if model not in _sandboxed(launch, "models", "--standalone").split():
+    if model not in _offered(launch):
         raise HarnessError(f"OpenCode does not offer the model '{model}'. Nothing was started and no other model "
                            "was substituted. See: space-agent models")
 
@@ -496,7 +536,7 @@ def _availability(repo: Path, choice: Choice) -> str:
         prepare_dirs(launch)
         if choice.provider:
             check_endpoint(choice)
-        offered = _sandboxed(launch, "models", "--standalone").split()
+        offered = _offered(launch)
     except HarnessError as e:
         return "server not reachable or model not served" if "inference server" in str(e) else "could not ask OpenCode"
     return "available" if choice.model.split("#")[0] in offered else "not offered by OpenCode"

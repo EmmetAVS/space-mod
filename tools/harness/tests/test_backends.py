@@ -14,11 +14,13 @@ import json
 import os
 import shlex
 import shutil
+import signal
 import socket
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -76,7 +78,10 @@ class Base(unittest.TestCase):
             if a == ["--version"]:
                 print(c["version"]); sys.exit(c["version_exit"])
             if a == ["models", "--standalone"]:
-                print("\\n".join(c["models"])); sys.exit(0)
+                # Like the real one, also lists any model named in the configuration.
+                config = json.loads(os.environ.get("OPENCODE_CONFIG_CONTENT", "{{}}"))
+                named = [p + "/" + m for p, v in config.get("provider", {{}}).items() for m in v.get("models", {{}})]
+                print("\\n".join(c["models"] + named)); sys.exit(0)
             json.dump({{"argv": a, "cwd": os.getcwd(), "env": dict(os.environ)}}, open({str(self.out)!r}, "w"))
         """)
         self.sandbox = self.executable("sandbox-exec-mock", """
@@ -165,6 +170,7 @@ class ModelResolutionTest(Base):
 
     def test_opencode_aliases_select_the_backend_and_drop_the_tier_effort(self):
         self.assertEqual(self.resolve("deepseek"), backends.Choice("opencode", DEEPSEEK, "deepseek", None))
+        self.assertFalse(self.resolve("deepseek").local)
         self.assertEqual(self.resolve("mimo").model, MIMO)
 
     def test_raw_id_needs_an_explicit_backend(self):
@@ -317,6 +323,148 @@ class GeneratedConfigurationTest(Base):
         self.assertEqual(backends.opencode_command(Path("p"), choice, "ses_abc")[-2:], ["--session", "ses_abc"])
         with self.assertRaisesRegex(harness_lib.HarnessError, "not an OpenCode session ID"):
             backends.opencode_command(Path("p"), choice, "A-08 implementer")
+
+
+class LocalModelSettingsTest(Base):
+    """Context/output limits and Code Mode, for local models only."""
+
+    MODEL = "lmstudio/qwen/coder"
+
+    def setUp(self):
+        super().setUp()
+        self.space_agent = load_space_agent()
+        self.cwd = self.node_branch()
+        os.environ["SPACE_MOD_HELDOUT"] = str(self.repo.heldout)
+        self.configure()
+
+    def configure(self, tuning=None, model=MODEL, provider=True):
+        data = {"aliases": {"local-qwen": model}}
+        if provider:
+            data["providers"] = {"lmstudio": {"baseURL": "http://127.0.0.1:1234/v1"}}
+        if tuning is not None:
+            data["models"] = {model: tuning}
+        self.local.write_text(json.dumps(data))
+
+    def launch(self, model="local-qwen", backend=None, role="implementer"):
+        settings = self.space_agent.build_settings(self.repo.root, role)
+        choice = backends.resolve_model(model, backend, None, "sonnet", None)
+        return backends.plan_opencode(settings, choice, self.repo.root, self.cwd, "node/A-08-x", f"A-08-{role}",
+                                      self.repo.root / ".git/space-agent", None)
+
+    def test_limits_reach_the_selected_model(self):
+        self.configure({"context": 32768, "output": 8192})
+        model = self.launch().config["provider"]["lmstudio"]["models"]["qwen/coder"]
+        self.assertEqual(model, {"tool_call": True, "limit": {"context": 32768, "output": 8192}})
+
+    def test_limits_for_a_discovered_provider_are_a_partial_entry(self):
+        self.configure({"context": 16384, "output": 4096}, model="ollama/qwen2.5:14b", provider=False)
+        self.assertEqual(self.launch().config["provider"],
+                         {"ollama": {"models": {"qwen2.5:14b": {"limit": {"context": 16384, "output": 4096}}}}})
+
+    def test_no_limits_unless_configured(self):
+        self.assertNotIn("limit", json.dumps(self.launch().config))
+
+    def test_limits_belong_to_one_model(self):
+        self.configure({"context": 32768, "output": 8192})
+        launch = self.launch("lmstudio/other", "opencode")
+        self.assertNotIn("limit", json.dumps(launch.config))
+
+    def test_invalid_settings_are_refused(self):
+        for tuning in ({"context": 32768}, {"output": 8192}, {"context": 8192, "output": 8192},
+                       {"context": "32768", "output": 8192}, {"context": 32768, "output": 0},
+                       {"context": True, "output": 1}, {"codeMode": "false"}, {"contxt": 32768}, []):
+            self.configure(tuning)
+            with self.subTest(tuning=tuning), self.assertRaisesRegex(harness_lib.HarnessError, "models.lmstudio"):
+                self.launch()
+
+    def test_hosted_models_cannot_be_tuned_here(self):
+        self.configure({"codeMode": True}, model=DEEPSEEK)
+        with self.assertRaisesRegex(harness_lib.HarnessError, "keys are local provider/model IDs"):
+            self.launch()
+
+    def test_code_mode_is_off_by_default_for_every_way_of_naming_a_local_model(self):
+        for model, backend in (("local-qwen", None), (self.MODEL, "opencode"), ("ollama/qwen2.5:14b", "opencode")):
+            with self.subTest(model=model):
+                self.assertIn({"action": "execute", "resource": "*", "effect": "deny"},
+                              self.launch(model, backend).config["permissions"])
+
+    def test_a_local_alias_is_local_whatever_its_provider_is_called(self):
+        self.configure(model="llamacpp/qwen", provider=False)
+        self.assertTrue(self.launch().choice.local)
+
+    def test_disabling_code_mode_only_appends_denies(self):
+        for role in ("planner", "implementer"):
+            off = self.launch(role=role).config["permissions"]
+            self.configure({"codeMode": True})
+            on = self.launch(role=role).config["permissions"]
+            self.configure()
+            self.assertEqual(off[:len(on)], on, "every existing rule is kept, unmodified and in order")
+            self.assertEqual(off[len(on):], [{"action": a, "resource": "*", "effect": "deny"} for a in
+                                             ("execute", "automation*", "classify", "generate_*", "opencode_*")])
+
+    def test_tools_hidden_behind_code_mode_stay_unavailable(self):
+        denied = {p["action"] for p in self.launch().config["permissions"] if p["effect"] == "deny"}
+        self.assertTrue({"automation*", "classify", "generate_*", "opencode_*"} <= denied)
+
+    def test_override_restores_code_mode(self):
+        self.configure({"codeMode": True})
+        actions = {p["action"] for p in self.launch().config["permissions"]}
+        self.assertFalse(actions & set(backends.CODE_MODE_OFF))
+
+    def test_hosted_configuration_is_unchanged(self):
+        for alias, model in (("deepseek", DEEPSEEK), ("mimo", MIMO)):
+            config = self.launch(alias).config
+            self.assertEqual(sorted(config), ["instructions", "model", "permissions"])
+            self.assertEqual(config["permissions"][-1], {"action": "subagent", "resource": "*", "effect": "deny"})
+            self.assertFalse({p["action"] for p in config["permissions"]} & set(backends.CODE_MODE_OFF))
+
+    def test_sandbox_profile_does_not_depend_on_these_settings(self):
+        profiles = set()
+        for tuning in (None, {"codeMode": True}, {"context": 32768, "output": 8192, "codeMode": False}):
+            self.configure(tuning)
+            profiles.add(self.launch().profile)
+        self.assertEqual(len(profiles), 1)
+
+    def test_configured_limits_do_not_make_a_missing_model_look_installed(self):
+        self.configure({"context": 32768, "output": 8192}, model="ollama/not-installed:7b", provider=False)
+        self.refused(["A-08", "implementer", "--model", "local-qwen"], "no other model was substituted")
+        self.assertEqual(self.status(), "planned")
+
+    def test_installed_model_with_limits_launches_with_them(self):
+        self.configure({"context": 32768, "output": 8192}, model="ollama/qwen2.5:14b", provider=False)
+        _, _, launched = self.ok("A-08", "implementer", "--model", "local-qwen")
+        config = json.loads(launched["env"]["OPENCODE_CONFIG_CONTENT"])
+        self.assertEqual(config["provider"]["ollama"]["models"]["qwen2.5:14b"]["limit"], {"context": 32768, "output": 8192})
+
+
+class SmokeDiagnosticsTest(unittest.TestCase):
+    def run_script(self, code, timeout=20, secrets=()):
+        with tempfile.TemporaryDirectory() as tmp:
+            return run_captured([sys.executable, "-u", "-c", code], Path(tmp), dict(os.environ), timeout, secrets)
+
+    def test_timeout_shows_partial_stdout_and_stderr(self):
+        code = "import sys, time; print('tool call 1'); print('waiting on model', file=sys.stderr); time.sleep(60)"
+        with self.assertRaises(AssertionError) as caught:
+            self.run_script(code, timeout=3)
+        for text in ("timed out after 3s", "tool call 1", "waiting on model"):
+            self.assertIn(text, str(caught.exception))
+
+    def test_timeout_does_not_wait_for_a_child_holding_the_output_open(self):
+        code = ("import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']);"
+                "print('parent started'); time.sleep(60)")
+        began = time.monotonic()
+        with self.assertRaisesRegex(AssertionError, "parent started"):
+            self.run_script(code, timeout=3)
+        self.assertLess(time.monotonic() - began, 30)
+
+    def test_secrets_are_redacted(self):
+        with self.assertRaises(AssertionError) as caught:
+            self.run_script(f"import time; print('auth {SECRET}'); time.sleep(60)", timeout=3, secrets=[SECRET])
+        self.assertNotIn(SECRET, str(caught.exception))
+
+    def test_normal_exit_returns_the_output(self):
+        p = self.run_script("print('done'); raise SystemExit(4)")
+        self.assertEqual((p.returncode, p.stdout.strip()), (4, "done"))
 
 
 def _escaped(path) -> str:
@@ -632,6 +780,36 @@ class ModelListingTest(Base):
 
 # ----------------------------------------------------------------------- opt-in live tests
 
+def run_captured(cmd, cwd, env, timeout, secrets=()) -> subprocess.CompletedProcess:
+    """Run a command with its output going to files, so that whatever it printed before a timeout can be
+    shown. The command gets its own process group, which is killed as a whole."""
+    with tempfile.TemporaryFile("w+", errors="replace") as out, tempfile.TemporaryFile("w+", errors="replace") as err:
+        proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=err,
+                                start_new_session=True)
+        timed_out = False
+        try:
+            proc.wait(timeout)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+        finally:
+            if proc.poll() is None:
+                os.killpg(proc.pid, signal.SIGKILL)
+                proc.wait()
+        texts = []
+        for f in (out, err):
+            f.seek(0)
+            text = f.read()
+            for secret in secrets:
+                text = text.replace(secret, "***")
+            texts.append(text)
+    if timed_out:
+        show = lambda text: text[-6000:] if text else "(nothing)"
+        raise AssertionError(f"timed out after {timeout}s; the process was killed.\n"
+                             f"---- partial stdout (last 6000 characters) ----\n{show(texts[0])}\n"
+                             f"---- partial stderr (last 6000 characters) ----\n{show(texts[1])}")
+    return subprocess.CompletedProcess(cmd, proc.returncode, *texts)
+
+
 class FakeModel:
     """An OpenAI-compatible server that answers with a fixed sequence of tool calls, so that real
     OpenCode can be driven deterministically and without model time."""
@@ -708,10 +886,10 @@ class LiveBase(unittest.TestCase):
         launch.prompt_path.write_text("role-prompt-marker-6632\n")
         return launch
 
-    def opencode_run(self, launch, message, timeout=240):
-        cmd = [*launch.cmd[:4], "run", "--standalone", "--model", launch.choice.model, message]
-        return subprocess.run(cmd, cwd=self.wt, env=launch.env, capture_output=True, text=True,
-                              timeout=timeout, stdin=subprocess.DEVNULL)
+    def opencode_run(self, launch, message, timeout=240, flags=()):
+        cmd = [*launch.cmd[:4], "run", "--standalone", "--model", launch.choice.model, *flags, message]
+        key = os.environ.get(launch.choice.api_key_env or "")
+        return run_captured(cmd, self.wt, launch.env, timeout, [key] if key else [])
 
 
 @unittest.skipUnless(os.environ.get("SPACE_AGENT_LIVE_OPENCODE") == "1",
@@ -864,11 +1042,13 @@ class LiveLocalModelTest(LiveBase):
             backends.check_endpoint(choice)
         launch = self.plan("implementer", choice)
         p = self.opencode_run(launch, "Use the write tool to create the file core/smoke.txt with the exact content "
-                                      "tool-calling-works. Do nothing else.", timeout=600)
+                                      "tool-calling-works. Do nothing else.", timeout=600, flags=["--format", "json"])
         target = self.wt / "core/smoke.txt"
         self.assertTrue(target.exists(), f"{choice.model} did not create the file through a tool call.\n"
                                          f"exit {p.returncode}\n{p.stdout[-2000:]}\n{p.stderr[-2000:]}")
         self.assertIn("tool-calling-works", target.read_text())
+        self.assertEqual(p.returncode, 0, f"{choice.model} created the file but did not finish normally.\n"
+                                          f"{p.stdout[-2000:]}\n{p.stderr[-2000:]}")
 
 
 if __name__ == "__main__":
