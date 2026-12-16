@@ -296,6 +296,9 @@ def seatbelt_profile(settings: dict, repo: Path, cwd: Path, branch: str, root: P
                  lit(gitdir / "config.worktree"), lit(gitdir / "commondir"), lit(gitdir / "gitdir"),
                  sub(common / "objects/info")]
     lines.append("(deny file-write* " + " ".join(protected) + ")")
+    # Gradle refuses a project directory that fails access(W_OK), which Seatbelt answers as file-write-data.
+    # On a directory that grants nothing more: unlinking, renaming, chmod etc. of the root stay denied.
+    lines.append(f"(allow file-write-data {lit(cwd)})")
     home = Path.home().resolve()
     import opencode_auth
     private = [home / p for p in PRIVATE_HOME] + list(opencode_auth.store_dirs())  # the latter may be moved by XDG_*
@@ -331,6 +334,7 @@ def opencode_env(config: dict, choice: Choice, cwd: Path, root: Path) -> dict[st
         env[key] = os.environ[key]
     env.update({f"XDG_{d.upper()}_HOME": str(root / d) for d in ("config", "data", "state", "cache")})
     env.update({"TMPDIR": str(root / "tmp"), "GRADLE_USER_HOME": str(cwd / ".gradle-home"),
+                "JAVA_TOOL_OPTIONS": f'-Djava.io.tmpdir="{root / 'tmp'}"',  # Java on macOS ignores TMPDIR
                 "OPENCODE_DISABLE_PROJECT_CONFIG": "1", "OPENCODE_DISABLE_CLAUDE_CODE": "1",
                 "OPENCODE_DISABLE_AUTOUPDATE": "1",
                 "OPENCODE_CONFIG_CONTENT": json.dumps(config, separators=(",", ":"))})
