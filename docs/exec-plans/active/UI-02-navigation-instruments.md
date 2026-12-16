@@ -25,10 +25,12 @@ The fuel row is present from the start but reads `not modelled`, because the pla
 - [x] (2026-12-15) Planning: wrote the task spec and this plan on the node branch.
 - [x] (2026-12-15) Recovered the approved contract from `main`; FLY-01 is done and UI-02 is in progress.
 - [x] (2026-12-15) M1: wrote Minecraft-free readings, panel text and development tests in `spacemod.instruments`.
-- [ ] M1 validation: run the instrument unit tests once Gradle can configure the worktree.
-- [ ] M2: one shared client display clock, the per-tick panel state and the HUD layer, registered on the NeoForge mod bus.
-- [ ] M3: game tests through the synced orbit data; full validation run.
-- [ ] M4: plan updated and candidate `UI-02: candidate C1` committed with evidence and the requester's check instructions.
+- [x] (2026-12-15) M1 supplemental validation: ran all 107 mod unit tests with Java 21 and JUnit 6.1.3, with no Minecraft classes on the classpath.
+- [x] (2026-12-15) M2: added the per-tick panel and HUD layer using the sky's display clock; compiled against the cached NeoForge 21.1.268 artifacts.
+- [x] (2026-12-15) M3: wrote the synced-orbit game tests and compiled all main Java sources, including the game tests.
+- [ ] Required validation: run `./gradlew build`, `./gradlew :mod:runGameTestServer`, and `./gradlew :mod:runServer -PsmokeStop` once the launcher can run Gradle's project-directory check.
+- [ ] M4: submit `UI-02: candidate C1` with passing development evidence and the requester's check instructions.
+- [ ] Record the requester's visual and two-client review results.
 
 
 ## Surprises & Discoveries
@@ -36,6 +38,8 @@ The fuel row is present from the start but reads `not modelled`, because the pla
 
 - Observation: Gradle 9.9.4 rejects this worktree at configuration, before compiling or testing.
   Evidence: `./gradlew :mod:test` and `./gradlew --no-daemon :mod:test` both report `Configuring project ':' without an existing directory is not allowed` with the current worktree path. The directory exists; `test -w "$PWD"` returns 1 in the session despite source edits working.
+
+- Observation: the launcher's Seatbelt profile explicitly denies `file-write*` on the worktree root itself (`tools/harness/backends.py`, `seatbelt_profile`). `./gradlew build`, `./gradlew :mod:runGameTestServer`, and `./gradlew :mod:runServer -PsmokeStop` all hit that same configuration error. The profile needs to be addressed by the launcher owner. The branch commits succeed, though Git's automatic maintenance reports `Unable to create '/Users/aarush/dev/space-mod/.git/packed-refs.lock': Operation not permitted`.
 
 - Observation: FLY-01 already sends the client everything the panel needs, so UI-02 needs no network message.
   Evidence: `mod/src/main/java/spacemod/craft/CraftEntity.java` publishes the orbit anchor as the synced `ORBIT` compound tag in `setOrbit`, and `mod/src/main/java/spacemod/clock/ClockSync.java` sends the world clock every server tick to players in the space dimension. The client's `onSyncedDataUpdated` rebuilds a `CoastingOrbit` from that tag, and `SkyState.onTick` advances it with `DisplayClock`.
@@ -76,9 +80,9 @@ The fuel row is present from the start but reads `not modelled`, because the pla
   Rationale: every input is already on the client (FLY-01 R5), the core is in the mod jar on both sides, and a readout is display only. A server-side readout would either need a new per-player packet every tick or would be staler than what the client can compute. This also keeps the server free of any new per-tick work and preserves FLY-01's rule that clients may display from authoritative state but never change it.
   Date/Author: 2026-12-15, planning agent.
 
-- Decision: one display clock for the client, in a new `spacemod.client.ClientClock`, used by both the sky and the panel, instead of a second `DisplayClock` in the HUD code.
-  Rationale: the panel and the sky describe the same craft at the same instant; two clocks could differ by a tick and would duplicate the freeze/jump logic. The clock is a single mutable client-wide value and moving it out of `SkyState` is a small refactor with no behaviour change (the existing `DisplayClockTest` still covers the algorithm). Exactly one client-tick subscriber (`SkyState`) ticks it, because `DisplayClock` advances once per call; the panel only reads it, so the panel cannot make the sky's time run fast.
-  Date/Author: 2026-12-15, planning agent.
+- Decision: keep the single `DisplayClock` in its existing owner, `SkyState`, and pass the end-of-tick display time directly to `NavigationHud` from that same tick handler.
+  Rationale: an extra tick subscriber could read the clock before it advances. Passing the sample directly fixes the order without a new clock wrapper; the HUD cannot advance the clock and only uses the player's actual vehicle, independent of the sky's craft selection. The same space-exit/logout path clears both.
+  Date/Author: 2026-12-15, implementation agent.
 
 - Decision: show the panel to every seated player, pilot or passenger, rather than only to seat 0.
   Rationale: instruments are a property of the craft, not of a seat, and the roadmap's "piloted craft" is satisfied by showing it to the pilot. FLY-01 R5 already makes seating the sky association, and DEMO-2 puts a passenger in the same craft who should see the same numbers. CTRL-01 later gives the pilot controls; the panel needs no distinction.
@@ -120,7 +124,7 @@ The fuel row is present from the start but reads `not modelled`, because the pla
 ## Outcomes & Retrospective
 
 
-Not yet implemented. At completion, record here what was achieved, what remains for the requester's review, the tiers used, the number of candidates and any requester interventions. The expected remaining gap before this section can be filled is only the visual part: the panel's position, size and readability on a real screen, and the two-client/passenger check, neither of which an agent session can see.
+The standard-tier implementation includes the HUD, all instrument readings and the development tests. The supplemental JUnit run passed all 107 mod unit tests; Java 21 also compiled the main sources against the cached NeoForge artifacts. No candidate has been submitted because Gradle could not run the required build, GameTest or dedicated-server smoke check. The panel's on-screen behaviour and the two-client review are pending the requester's checks.
 
 
 ## Context and Orientation
@@ -155,7 +159,7 @@ What the NeoForge and Minecraft APIs provide, checked for 1.21.1 / NeoForge 21.1
 - A `ClientTickEvent.Post` listener on the game bus (`@EventBusSubscriber(modid = ..., value = Dist.CLIENT)`) runs once per client tick; `player.getVehicle()` is the client's view of the craft the player is seated in.
 - A dedicated server loads no client classes; anything under `spacemod.client` (and anything that imports `Dist.CLIENT`-only classes) must stay out of server code paths.
 
-The known build command in an agent sandbox, from FLY-01, is `GRADLE_USER_HOME=<scratch> JAVA_TOOL_OPTIONS=-Djava.io.tmpdir=$TMPDIR ./gradlew --offline --no-daemon build`, with the private Gradle home/caches if the normal one is not writable. Any workaround must not be committed and is named in the candidate message.
+The launcher sets `GRADLE_USER_HOME` itself. The OpenCode Seatbelt restriction on the project directory is independent of the Gradle home and JVM temporary directory; changing either does not address the directory check.
 
 
 ## Plan of Work
@@ -180,7 +184,7 @@ Add `NavigationLines`, which builds the panel's lines as a `List<String>`:
 - `notOrbiting(String craftId)`;
 - `unavailable(String craftId, String bodyId)`.
 
-The header is `NAV <8-char id>  <Body>`; the body name is the catalog id's suffix with its first letter capitalised (`spacemod:earth` → `Earth`). Each row is `String.format(Locale.ROOT, "%-6s%12s", label, value)`, so the value column lines up without a table. The rows, in order, are `ALT`, `SPEED`, `Ap`, `Pe`, `PERIOD`, `FUEL`, `POS X`, `POS Y`, `POS Z`. Values are:
+The header is `NAV <8-char id>  <Body>`; the body name is the catalog id's suffix with its first letter capitalised (`spacemod:earth` → `Earth`). Each row uses `String.format(Locale.ROOT, "%-6s %12s", label, value)`, with a guaranteed space even for wide values. The rows, in order, are `ALT`, `SPEED`, `Ap`, `Pe`, `PERIOD`, `FUEL`, `POS X`, `POS Y`, `POS Z`. Values are:
 
 - altitude, periapsis, apoapsis and each position component: `String.format(Locale.ROOT, "%,.1f km", metres / 1000.0)`, one decimal place and grouped, with a value that rounds to zero shown as `0.0`, never `-0.0`, and `open` for an apoapsis that the shape reports as not finite (an unbound orbit; its periapsis stays finite);
 - speed: `String.format(Locale.ROOT, "%,.1f m/s", speed)`;
@@ -204,21 +208,9 @@ Add unit tests under `mod/src/test/java/spacemod/instruments/`:
 ### Milestone 2: the client panel
 
 
-After this milestone a client has the panel drawn in the top-left corner, but nothing in the game has yet been seen on a screen.
+`mod/src/main/java/spacemod/client/SkyState.java` calls `NavigationHud.update(player.getVehicle(), CLOCK.at(1.0f))` after updating the sole display clock on each client tick in space with a received clock. It calls `NavigationHud.clear()` when leaving space or logging out. The sky still uses the clock's interpolated value when it draws a frame.
 
-Move the client's display clock into `mod/src/main/java/spacemod/client/ClientClock.java`: a final class with one static `DisplayClock`, and static `tick(long latest)`, `at(float partialTick)`, `running()` and `reset()` that delegate to it. It needs no Minecraft imports. Change `SkyState` to use it in place of its private `CLOCK`: keep its `onTick` calling `ClientClock.tick(received.micros())`, replace `CLOCK.at(...)` and `CLOCK.isRunning()` in `drawn()`, and call `ClientClock.reset()` from `leaveSpace()`. Do not change any sky behaviour or test.
-
-`SkyState.onTick` remains the only caller of `ClientClock.tick`. `DisplayClock` advances once per `tick` call and assumes one call per client tick, so two subscribers ticking it would make the display time run at up to twice the clock's rate (clamped by the newest received value). The panel only reads the clock. Record this in the class comment of `ClientClock`.
-
-Add `mod/src/main/java/spacemod/client/hud/HudState.java`, a client-only game-bus subscriber on `ClientTickEvent.Post`, with a static cached `List<String> lines()` and a package-visible `String craftId()` if useful. Once per client tick it (never ticking the clock):
-
-1. gets `Minecraft.getInstance()`; if there is no level or player, or the level's dimension is not `SpaceDimension.KEY`, or `ClientClock.running()` is false, or `player.getVehicle()` is not a `CraftEntity`, empties the cache and returns;
-2. takes `t = ClientClock.at(1.0f)`; it does not move the orbit's anchor, because `stateAt` hops internally and is pure, so the panel cannot affect what the sky or anything else reads;
-3. caches `NavigationPanel.lines(craft.orbit(), craft.shortId(), t, Optional.empty())`, which distinguishes the not-orbiting and no-state cases. The empty `Optional` is the fuel seam: add a comment naming CTRL-01 as the node that will supply a `Fuel` here.
-
-Add `mod/src/main/java/spacemod/client/hud/NavigationHud.java`, a client-only mod-bus subscriber, with a `@SubscribeEvent` on `RegisterGuiLayersEvent` registering a layer above `VanillaGuiLayers.HOTBAR` under `ResourceLocation.fromNamespaceAndPath(SpaceMod.MOD_ID, "navigation")`, and a static `render(GuiGraphics graphics, DeltaTracker deltaTracker)`. It returns without drawing if `Minecraft.getInstance().options.hideGui` or `.getDebugOverlay().showDebugScreen()` is true, or the cached lines are empty. Otherwise it computes the widest line with `Minecraft.getInstance().font.width(line)`, fills a translucent black backdrop (`fill(x − 3, y − 3, x + width + 3, y + lines.size() * 10, 0x80000000)`), and draws each line at `x = 4`, `y = 4 + 10 * i` in white with a shadow. Do not centre, scale or animate it, and do not add a key binding.
-
-Compile and run the unit tests. There is no way to see the layer in an agent sandbox; the requester's first check is the visual one. Keep the class under `spacemod.client` so a dedicated server never loads it.
+`mod/src/main/java/spacemod/client/NavigationHud.java` caches the seated craft and `NavigationPanel.lines(craft.orbit(), craft.shortId(), t, Optional.empty())`. The empty fuel data is where CTRL-01 will supply propellant. The `Dist.CLIENT` subscriber registers `spacemod:navigation` above `VanillaGuiLayers.HOTBAR`; the loader routes `RegisterGuiLayersEvent` to the mod bus by its `IModBusEvent` type. The layer rechecks the live vehicle and dimension before drawing so a seat change cannot show the previous craft's readings. It also checks F1 and F3. The layer draws the lines in white with a shadow and a translucent black background at a four-pixel inset, with ten pixels between rows.
 
 ### Milestone 3: game tests and validation
 
@@ -233,9 +225,9 @@ and, where a number is checked, `NavigationReadout.of(Bodies.CATALOG, ((Coasting
 Cover:
 
 - `panelValuesForACircularOrbit`: after `earth circular 400`, read `WorldClock.of(server(helper)).micros()`, compare every readout field against the closed-form values written out in the test (the same constants `OrbitGameTests` uses: `MU`, the 400 km radius, the period); assert the readout's position is about 6,771 km from the Earth's centre while the craft's `getX()/getY()/getZ()` are the scene's spawn coordinates, so the two cannot be confused; and assert the panel's lines contain `400.0 km`, `7,672.6 m/s`, `1h 32m 25s` and `not modelled`.
-- `panelFollowsAnEccentricOrbit`: place the eccentric periapsis state with `earth state 6871008.8 0 0 0 9593.8586 0`, check periapsis, apoapsis and period against independent formulas, then `thenIdle(40)`, read the new clock and rebuild the readout from the current tag; assert the altitude has risen and the speed fallen, and that the readout equals the core's `stateAt(newT)` on the same decoded anchor within 1 m and 0.001 m/s (the point is that the panel uses the display time, not the placement time).
+- `panelFollowsAnEccentricOrbit`: place the eccentric periapsis state with `earth state 6871008.8 0 0 0 9593.8586 0`, check periapsis, apoapsis and period against independent formulas, then `thenIdle(200)`, read the new clock and rebuild the readout from the current tag. Assert the altitude has risen and the speed fallen and compare them with the craft's authoritative state at the new time within 1 m and 0.001 m/s.
 - `panelStatesWithoutAnOrbit`: a craft that is not orbiting gives `NavigationPanel.lines(Optional.empty(), ...)` equal to `NavigationLines.notOrbiting`, and a craft given an exactly radial anchor directly with `craft.placeInOrbit(new AstroState(body, t, new StateVector(positionOnTheXAxis, Vector3.ZERO)))` (bypassing the command validation, as FLY-01's tests do) gives `NavigationLines.unavailable` at the anchor's time plus one tick through the same call, without throwing.
-- Optionally, assert that `s.ok(s.operator(), "orbit " + id + " info")` reports the closed-form altitude and period (`altitude 400.000 km`, `period 5544.9 s`) rather than the panel's formatting, so the command the requester compares against is pinned to the same independent constants.
+- For both orbit tests, parse the values that `info` reports and compare them to the panel's rendered text at the same universe time, allowing for both formats' rounding. Compute the speed from `info`'s velocity vector.
 
 Then run the full validation: `./gradlew build`, `./gradlew :mod:runGameTestServer`, and `./gradlew :mod:runServer -PsmokeStop`. The smoke run is the check that the new client classes are not loaded on a dedicated server; a mistake there usually fails at startup with a `NoClassDefFoundError`.
 
@@ -266,7 +258,7 @@ Before the candidate:
     ./gradlew :mod:runGameTestServer
     ./gradlew :mod:runServer -PsmokeStop
 
-All three exit 0. The last one starts a dedicated server and stops it by itself. If Gradle cannot write its home directory or reach a repository from an agent sandbox, use the FLY-01 workaround (a private `GRADLE_USER_HOME` and a writable `java.io.tmpdir`), do not commit it, and list it in the candidate message.
+All three must exit 0. The last one starts a dedicated server and stops it by itself. In this worktree under OpenCode, all three failed during configuration before any task ran. As supplemental evidence, compile the main sources with Java 21 and the cached NeoForge 21.1.268 classpath. For the unit tests, compile the Minecraft-free mod packages and `core/src/main/java` against JUnit 6.1.3, then use the JUnit Platform launcher to select `spacemod`, with `mod/src/main/resources` on the runtime classpath and `-Djava.io.tmpdir` set to the session's scratch directory. This reported `107 tests successful`, `0 tests failed`; it does not cover Gradle packaging or either server run.
 
 To try the panel by hand outside the sandbox, from the repository root:
 
@@ -350,22 +342,11 @@ In `mod/src/main/java/spacemod/instruments/`, free of Minecraft imports:
                 Optional<CoastingOrbit> orbit, String craftId, long t, Optional<Fuel> fuel);
     }
 
-In `mod/src/main/java/spacemod/client/ClientClock.java`:
-
-    public final class ClientClock {
-        public static void tick(long latest);
-        public static long at(float partialTick);
-        public static boolean running();
-        public static void reset();
-    }
-
-In `mod/src/main/java/spacemod/client/hud/HudState.java` (game bus, `Dist.CLIENT`): a `ClientTickEvent.Post` listener and `public static List<String> lines()`.
-
-In `mod/src/main/java/spacemod/client/hud/NavigationHud.java` (mod bus, `Dist.CLIENT`): the `RegisterGuiLayersEvent` registration and the `LayeredDraw.Layer` render method.
+In `mod/src/main/java/spacemod/client/NavigationHud.java` (`Dist.CLIENT`): `update(Entity vehicle, long displayTime)` and `clear()` are package-private methods called by `SkyState`. The same class registers and draws the NeoForge GUI layer.
 
 Tests: `mod/src/test/java/spacemod/instruments/NavigationReadoutTest.java`, `NavigationLinesTest.java`, `NavigationPanelTest.java`, and `mod/src/main/java/spacemod/gametest/NavigationGameTests.java`.
 
-The only existing files this plan changes are `mod/src/main/java/spacemod/client/SkyState.java` (replace its private clock with `ClientClock`) and new-file additions; `core`, the commands, the sky's behaviour and the save format are untouched.
+The only existing Java file changed is `mod/src/main/java/spacemod/client/SkyState.java`, which passes its current clock sample to the HUD and clears it on space exit and logout.
 
 
 ---
@@ -373,3 +354,5 @@ The only existing files this plan changes are `mod/src/main/java/spacemod/client
 Revision note (2026-12-15): first version, written by the planning agent together with the task spec.
 
 Revision note (2026-12-15): recorded the approved contract, the first implementation milestone and the Gradle configuration failure.
+
+Revision note (2026-12-15): updated the design to reflect the single tick handler, recorded the game-test assertions, and documented the successful supplemental checks and blocked Gradle validation.
