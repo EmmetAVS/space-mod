@@ -11,8 +11,8 @@ From an orbiting craft, a player can return to the same point in an Earth orbit 
 - [x] (2026-12-15) Recovered both committed planning drafts; confirmed BODY-01, CORE-03 and FLY-01 are done on `main` and BODY-02 has no published spec or verification report.
 - [x] (2026-12-15) Checked the catalog, CORE-03 frame code, sky/shader path, display clock, game test harness and earlier contracts. Recomputed the proposed lunar model independently and checked the bounds against the repository's executable Java catalog and frame code.
 - [x] (2026-12-15) Reconciled the spec and active ExecPlan; removed the duplicate draft with erroneous Rust implementation and acceptance claims. Recorded the blocked baseline Gradle attempt below.
-- [ ] Requester approves the contract with `space-agent BODY-02 approve`.
-- [ ] M1: catalog data and CORE-03 orientation API; core development tests.
+- [x] (2026-12-15) Requester approved the contract at `7b1a8ec1aa83d13a5bba53a0370a0c498ba773c2`.
+- [x] (2026-12-15) M1: catalog data and CORE-03 orientation API; 482 core development tests passed via JDK 21 and JUnit Console 6.1.3 with the Gradle test task's tag exclusions.
 - [ ] M2: scene and renderer use the supplied basis; debug report and mod development tests.
 - [ ] M3: game tests, full build and smoke evidence; submit a candidate for requester review.
 
@@ -23,6 +23,7 @@ From an orbiting craft, a player can return to the same point in an Earth orbit 
 - `SkyScene.viewer()` and `SkyBody.centre()` are already in astronomical axes. Use their difference directly for the report; converting it from native axes would rotate it a second time. Conversely the map matrix consumes body-fixed coordinates and has **native** output, since the shader adds it to the native center direction and uses its normal for lighting.
 - `SkyState.drawn()` calls `craft.astroState(t)` at `DisplayClock.at(...)` and passes that result to `CraftSky.scene`. The clock can lag on a client as FLY-01 allows. A single absolute time must give the same axes; matching real-world frames across clients or before and after a game reopens is not an equal-time test.
 - The prior draft compared `under` longitude one hour apart on a moving craft as if the viewer had stayed fixed. The Earth orbit check instead compares after a full craft orbit: 5544.865949 s, or 110897.319 ticks, for a 23.166861° turn. The surface cap visible from that orbit has angular radius 19.79° **at the planet's center**; a shift of 23.17° moves the old center outside that cap, but the two caps still overlap. For the Moon check, a circular craft orbit in the ecliptic cannot put Earth at pitch −90°. The corrected review uses Earth's yaw and checks approximate opposition instead.
+- The implementer baseline `./gradlew :core:test` and a `--no-daemon` retry reproduced the directory error below. In this session JDK 21 reports that the worktree root exists but is not writable. Core can still be compiled and its unit tests run separately using the approved temporary directory for class output; this does not validate the Gradle build.
 
 ## Decision Log
 
@@ -30,6 +31,7 @@ From an orbiting craft, a player can return to the same point in an Earth orbit 
 - Decision (2026-12-15, planner): derive lunar phase from mean longitude plus π and use the body's own parent-relative mean motion. Rationale: a phase based on the true direction at the epoch would bias the wobble; a rate based on the real-world lunar period would drift against the catalog orbit.
 - Decision (2026-12-15, planner): share a body-fixed mesh and write its native orientation through the existing shader uniform. Rationale: the current per-body baked mesh can only be turned about native up by `MapTurn`. Three supplied axes allow a tilted Earth and arbitrary test orientations with no spin calculation on the render side. Test the transform actually used and review the renderer's dependencies; a source-token blacklist is unnecessary and would not prove separation.
 - Decision (2026-12-15, planner): keep the small `under` diagnostic from the first draft. Rationale: a requester can distinguish changes in the rotating surface from changes in where the craft is looking or whether the surface is lit.
+- Decision (2026-12-15, implementer): use the same `axes` evaluation in both frame transforms, keeping the existing position and velocity arithmetic. Validate finite input for `BodyAxes` like other frame records, and check the frame's generated values before constructing the record to preserve its arithmetic-error convention.
 
 ## Outcomes & Retrospective
 
@@ -125,3 +127,5 @@ The only new core interface needed by callers is the orientation value and its t
 The mod passes the basis in `SkyBody.orientation()` to `SkyOrientation.shaderMatrix(BodyAxes)`; `SphereMesh.build()` and `SphereMesh.build(int latCells, int lonCells)` provide body-fixed vertices. Put the report geometry behind a Minecraft-free `SkyScene` method returning the two angles. No new dependency, module, network message, save field or service is needed.
 
 Revision note (2026-12-15, planner): replaced the interrupted drafts with one active plan. Used the real frame implementation, independently checked the lunar model, corrected the frame and viewer assumptions, narrowed the test claims to what each check can actually establish, and removed the out-of-tree Rust draft and its unsupported verification claims.
+
+Revision note (2026-12-15, implementer): recorded the approved revision, completed and validated catalog rotation, and documented the Gradle configuration blocker.
