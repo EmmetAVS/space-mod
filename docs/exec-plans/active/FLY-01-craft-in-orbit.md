@@ -28,7 +28,7 @@ The craft itself never moves in Minecraft. That is the central idea and the thin
 - [x] (2026-12-15) M1: `CoastingOrbit` and orbit validation (`Placement`), Minecraft-free, with unit tests.
 - [x] (2026-12-15) M2: orbiting craft on the server: entity state, saving, commands, flight region, game tests (35 game tests pass).
 - [x] (2026-12-15) M3: clock sent to clients, client display time, sky scene from a craft, source selection, renderer and `/spacemodsky` changes, unit tests.
-- [ ] M4: full validation run, update this plan, commit `FLY-01: candidate C1` with evidence and the requester's check instructions.
+- [x] (2026-12-15) M4: full validation run, plan updated, candidate C1 committed with evidence and the requester's check instructions.
 
 
 ## Surprises & Discoveries
