@@ -100,7 +100,7 @@ Aliases are defined in [`models.json`](models.json); `space-agent models` lists 
 
     SPACE_AGENT_LIVE_OPENCODE=1 python3 -m unittest discover -s tools/harness/tests -p 'test_backends.py' -k LiveOpenCode -v
 
-It runs the real OpenCode under the real sandbox against a temporary repository and a fake local model (no model time), and unlocks only if every check passes. An OpenCode upgrade, a macOS upgrade or a change to `backends.py` or `opencode_auth.py` locks it again. Dry runs work while locked.
+It runs the real OpenCode and a real Gradle build under the real sandbox against a temporary repository and a fake local model (no model time; needs a JDK, and downloads Gradle if the wrapper's version is not already in `~/.gradle`), and unlocks only if every check passes. An OpenCode upgrade, a macOS upgrade or a change to `backends.py` or `opencode_auth.py` locks it again. Dry runs work while locked.
 
 **Subscription models.** A hosted model from any provider other than `opencode` runs on your existing OpenCode login for that provider. Log in as usual (`opencode auth login`); there is nothing to configure. `gpt` is `openai/gpt-6.2-sol`, with `--effort low`, `medium`, `high`, `xhigh` or `max`. Other models: `--backend opencode --model provider/model`. Only ChatGPT logins have been tested.
 
@@ -165,7 +165,7 @@ Check that a model can call tools through the harness before giving it a node. I
 **What an OpenCode session is restricted by.** `backends.py` generates both layers from the same `.claude/profiles/<role>.json` on `main`, and refuses the launch if a rule cannot be translated.
 
 - OpenCode permission rules for its own tools. Project-level OpenCode config is disabled, because it can override these rules.
-- A macOS Seatbelt profile (`sandbox-exec`) around the whole process, because OpenCode's rules do not constrain its shell. Writes are limited to the worktree (minus `.claude/`, `.opencode/`), git objects, the node branch's ref, and the session's own state under `~/.local/state/space-mod/`. Credential directories in `$HOME`, your own OpenCode database, other sessions' directories and unix sockets are denied.
+- A macOS Seatbelt profile (`sandbox-exec`) around the whole process, because OpenCode's rules do not constrain its shell. Writes are limited to the worktree (minus `.claude/`, `.opencode/`; the root directory itself passes `access(W_OK)`, which Gradle requires, but cannot be removed, moved or altered), git objects, the node branch's ref, and the session's own state under `~/.local/state/space-mod/`. Credential directories in `$HOME`, your own OpenCode database, other sessions' directories and unix sockets are denied.
 - An allowlisted environment and harness-owned OpenCode directories: your shell's tokens, plugins and global agents are not loaded, nor any OpenCode login except the one described under Subscription models.
 
 **What it is not.** It is not equivalent to Claude Code's sandbox:
