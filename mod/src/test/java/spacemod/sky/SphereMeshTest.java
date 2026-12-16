@@ -6,12 +6,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.HashMap;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import spacemod.frames.BodyAxes;
+import spacemod.orbit.Vector3;
 
 class SphereMeshTest {
-    private static final SphereMesh EARTH = SphereMesh.build(SkyScene.EARTH.spinAxis(),
-            SkyScene.EARTH.primeMeridian());
-    private static final SphereMesh MOON = SphereMesh.build(SkyScene.MOON.spinAxis(),
-            SkyScene.MOON.primeMeridian());
+    private static final SphereMesh MESH = SphereMesh.build();
 
     private static String key(SkyVector p) {
         return Math.round(p.x() * 1e6) + "," + Math.round(p.y() * 1e6) + "," + Math.round(p.z() * 1e6);
@@ -19,7 +18,7 @@ class SphereMeshTest {
 
     @Test
     void meshIsClosed() {
-        SphereMesh mesh = EARTH;
+        SphereMesh mesh = MESH;
         Map<String, Integer> ids = new HashMap<>();
         int[] merged = new int[mesh.vertexCount()];
         for (int i = 0; i < merged.length; i++) {
@@ -43,7 +42,7 @@ class SphereMeshTest {
 
     @Test
     void outlineErrorWithinHalfPercent() {
-        SphereMesh mesh = EARTH;
+        SphereMesh mesh = MESH;
         double minDistance = 1;
         for (int q = 0; q < mesh.quadCount(); q++) {
             SkyVector a = mesh.normal(q * 4), b = mesh.normal(q * 4 + 1);
@@ -64,15 +63,13 @@ class SphereMeshTest {
 
     @Test
     void facesWindCounterClockwiseSeenFromOutside() {
-        for (SphereMesh mesh : new SphereMesh[] {EARTH, MOON}) {
-            for (int q = 0; q < mesh.quadCount(); q++) {
-                SkyVector a = mesh.normal(q * 4), b = mesh.normal(q * 4 + 1);
-                SkyVector c = mesh.normal(q * 4 + 2), d = mesh.normal(q * 4 + 3);
-                SkyVector centroid = a.plus(b).plus(c).plus(d);
-                SkyVector n1 = b.minus(a).cross(c.minus(a));
-                SkyVector n2 = c.minus(a).cross(d.minus(a));
-                assertTrue(n1.dot(centroid) >= -1e-12 && n2.dot(centroid) >= -1e-12, "quad " + q);
-            }
+        for (int q = 0; q < MESH.quadCount(); q++) {
+            SkyVector a = MESH.normal(q * 4), b = MESH.normal(q * 4 + 1);
+            SkyVector c = MESH.normal(q * 4 + 2), d = MESH.normal(q * 4 + 3);
+            SkyVector centroid = a.plus(b).plus(c).plus(d);
+            SkyVector n1 = b.minus(a).cross(c.minus(a));
+            SkyVector n2 = c.minus(a).cross(d.minus(a));
+            assertTrue(n1.dot(centroid) >= -1e-12 && n2.dot(centroid) >= -1e-12, "quad " + q);
         }
     }
 
@@ -93,9 +90,18 @@ class SphereMeshTest {
     }
 
     private static void assertDir(double x, double y, double z, SkyVector actual) {
-        assertEquals(x, actual.x(), 1e-6);
-        assertEquals(y, actual.y(), 1e-6);
-        assertEquals(z, actual.z(), 1e-6);
+        SkyVector expected = new SkyVector(x, y, z);
+        assertEquals(0, Math.atan2(expected.cross(actual).length(), expected.dot(actual)), 1e-6);
+    }
+
+    private static SkyVector drawnAt(SkyBody body, double lon, double lat) {
+        float[] m = SkyOrientation.shaderMatrix(body.orientation());
+        SkyVector p = at(MESH, lon, lat);
+        // GLSL: Orient * Position, with basis vectors stored down the columns.
+        return new SkyVector(
+                m[0] * p.x() + m[3] * p.y() + m[6] * p.z(),
+                m[1] * p.x() + m[4] * p.y() + m[7] * p.z(),
+                m[2] * p.x() + m[5] * p.y() + m[8] * p.z());
     }
 
     @Test
@@ -104,20 +110,32 @@ class SphereMeshTest {
         // Hand-derived, astronomical -> native (X, Z, -Y):
         // k = (0, sin e, cos e) -> (0, cos e, -sin e); i0 = (1,0,0) -> (1,0,0);
         // j = k x i0 = (0, cos e, -sin e) -> (0, -sin e, -cos e).
-        assertDir(0, Math.cos(eps), -Math.sin(eps), at(EARTH, 0, 90));
-        assertDir(0, -Math.cos(eps), Math.sin(eps), at(EARTH, 0, -90));
-        assertDir(1, 0, 0, at(EARTH, 0, 0));
-        assertDir(0, -Math.sin(eps), -Math.cos(eps), at(EARTH, 90, 0));
-        assertDir(0, Math.sin(eps), Math.cos(eps), at(EARTH, -90, 0)); // west is the opposite
+        SkyBody earth = SkyScene.EARTH;
+        assertDir(0, Math.cos(eps), -Math.sin(eps), drawnAt(earth, 0, 90));
+        assertDir(0, -Math.cos(eps), Math.sin(eps), drawnAt(earth, 0, -90));
+        assertDir(1, 0, 0, drawnAt(earth, 0, 0));
+        assertDir(0, -Math.sin(eps), -Math.cos(eps), drawnAt(earth, 90, 0));
+        assertDir(0, Math.sin(eps), Math.cos(eps), drawnAt(earth, -90, 0));
     }
 
     @Test
     void moonReferencePointsLandWhereR2Puts() {
         // k = (0,0,1) -> (0,1,0); i0 = (0,1,0) -> (0,0,-1); j = k x i0 = (-1,0,0) -> (-1,0,0).
-        assertDir(0, 1, 0, at(MOON, 0, 90));
-        assertDir(0, -1, 0, at(MOON, 0, -90));
-        assertDir(0, 0, -1, at(MOON, 0, 0));
-        assertDir(-1, 0, 0, at(MOON, 90, 0));
+        SkyBody moon = SkyScene.MOON;
+        assertDir(0, 1, 0, drawnAt(moon, 0, 90));
+        assertDir(0, -1, 0, drawnAt(moon, 0, -90));
+        assertDir(0, 0, -1, drawnAt(moon, 0, 0));
+        assertDir(-1, 0, 0, drawnAt(moon, 90, 0));
+    }
+
+    @Test
+    void suppliedPoleCanBeOneTheCatalogEarthNeverHas() {
+        BodyAxes basis = new BodyAxes(new Vector3(0, 1, 0), new Vector3(0, 0, 1),
+                new Vector3(1, 0, 0));
+        SkyBody body = new SkyBody(SkyScene.EARTH_ID, SkyVector.ZERO, 6e6, basis);
+        assertDir(0, 0, -1, drawnAt(body, 0, 0));
+        assertDir(0, 1, 0, drawnAt(body, 90, 0));
+        assertDir(1, 0, 0, drawnAt(body, 0, 90));
     }
 
     @Test
@@ -125,14 +143,14 @@ class SphereMeshTest {
         // From the Moon the Earth is toward astronomical +Y, which is native -z, the 0,0 point.
         SkyVector toEarth = SkyScene.EARTH.centre().minus(SkyScene.MOON.centre()).normalized()
                 .toNative();
-        SkyVector prime = at(MOON, 0, 0);
+        SkyVector prime = drawnAt(SkyScene.MOON, 0, 0);
         assertEquals(1.0, toEarth.dot(prime), 1e-9);
     }
 
     @Test
     void seamColumnIsDuplicatedWithMapCoordinates() {
-        SkyVector west = at(EARTH, -180, 0);
-        SkyVector east = at(EARTH, 180, 0);
+        SkyVector west = at(MESH, -180, 0);
+        SkyVector east = at(MESH, 180, 0);
         assertEquals(0, west.minus(east).length(), 1e-6);
     }
 }

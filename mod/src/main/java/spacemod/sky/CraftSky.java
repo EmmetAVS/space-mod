@@ -5,6 +5,7 @@ import java.util.List;
 import spacemod.bodies.Body;
 import spacemod.bodies.BodyCatalog;
 import spacemod.frames.AstroState;
+import spacemod.frames.BodyAxes;
 import spacemod.frames.BodyFrames;
 import spacemod.frames.BodyTree;
 import spacemod.orbit.StateVector;
@@ -23,7 +24,6 @@ public final class CraftSky {
      */
     public static SkyScene scene(BodyCatalog catalog, AstroState craft) {
         BodyTree tree = BodyTree.of(catalog);
-        SkyVector earth = position(tree, BodyCatalog.EARTH, craft);
         SkyVector sun = position(tree, BodyCatalog.SUN, craft);
         Vector3 at = craft.state().position();
         SkyVector viewer = new SkyVector(at.x(), at.y(), at.z());
@@ -33,24 +33,13 @@ public final class CraftSky {
             if (viewer.minus(centre).length() - body.radius() < SkyScene.MIN_ALTITUDE) {
                 continue;
             }
-            drawn.add(withMap(body, centre, earth));
+            BodyAxes orientation = switch (body.id()) {
+                case BodyCatalog.EARTH, BodyCatalog.MOON -> catalog.axes(body.id(), craft.t());
+                default -> null;
+            };
+            drawn.add(new SkyBody(body.id(), centre, body.radius(), orientation));
         }
         return new SkyScene(drawn, viewer, sun);
-    }
-
-    private static SkyBody withMap(Body body, SkyVector centre, SkyVector earth) {
-        switch (body.id()) {
-            case BodyCatalog.EARTH:
-                return new SkyBody(body.id(), centre, body.radius(),
-                        SkyScene.EARTH.spinAxis(), SkyScene.EARTH.primeMeridian());
-            case BodyCatalog.MOON:
-                // Turned about ecliptic north so that 0 degrees longitude faces the Earth.
-                SkyVector toEarth = earth.minus(centre);
-                return new SkyBody(body.id(), centre, body.radius(), new SkyVector(0, 0, 1),
-                        new SkyVector(toEarth.x(), toEarth.y(), 0).normalized());
-            default:
-                return new SkyBody(body.id(), centre, body.radius(), null, null);
-        }
     }
 
     private static SkyVector position(BodyTree tree, String id, AstroState craft) {

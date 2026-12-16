@@ -51,15 +51,21 @@ public final class BodyFixedFrame {
         return new Vector3(v.x() / norm, v.y() / norm, v.z() / norm);
     }
 
+    /** The rotating basis at universe time {@code t}, in microseconds. */
+    public BodyAxes axes(long t) {
+        Vector3 i = Checks.result(xAxis(angle(t)));
+        return new BodyAxes(i, Checks.result(k.cross(i)), k);
+    }
+
     /** {@code state} in this frame, at the state's own instant. */
     public FixedState toFixed(AstroState state) {
         if (!Objects.requireNonNull(state, "state").body().equals(body)) {
             throw new IllegalArgumentException(
                     "state is about " + state.body() + ", frame is of " + body);
         }
-        double theta = angle(state.t());
-        Vector3 i = xAxis(theta);
-        Vector3 j = k.cross(i);
+        BodyAxes basis = axes(state.t());
+        Vector3 i = basis.primeMeridian();
+        Vector3 j = basis.east();
         Vector3 r = state.state().position();
         Vector3 w = state.state().velocity().minus(k.cross(r).scale(rate));
         return new FixedState(
@@ -70,9 +76,9 @@ public final class BodyFixedFrame {
     /** {@code state}, taken to hold at universe time {@code t}, in the body's inertial frame. */
     public AstroState toInertial(FixedState state, long t) {
         Objects.requireNonNull(state, "state");
-        double theta = angle(t);
-        Vector3 i = xAxis(theta);
-        Vector3 j = k.cross(i);
+        BodyAxes basis = axes(t);
+        Vector3 i = basis.primeMeridian();
+        Vector3 j = basis.east();
         Vector3 r = combine(i, j, state.position());
         Vector3 v = combine(i, j, state.velocity()).plus(k.cross(r).scale(rate));
         return Checks.astro(body, t, r, v);

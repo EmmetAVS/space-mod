@@ -14,6 +14,7 @@ import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
 import spacemod.SpaceMod;
 import spacemod.sky.SkyScene;
 import spacemod.sky.SkyScene.BodyView;
+import spacemod.sky.SkyScene.SurfaceCoordinates;
 import spacemod.sky.SkyVector;
 
 /**
@@ -70,16 +71,22 @@ public final class SkyCommands {
                 + " " + metres.z() / 1000.0 + " km");
     }
 
-    /** One line per body: yaw and pitch to look at its centre, angular diameter and distance. */
+    /** One line per body: direction, size, distance, and surface coordinates if mapped. */
     public static java.util.List<String> report(SkyScene scene) {
         java.util.List<String> lines = new java.util.ArrayList<>();
         for (BodyView v : scene.view()) {
             double diameter = v.angularDiameterDegrees();
-            lines.add(String.format(Locale.ROOT, "%s: yaw %.1f, pitch %.1f, %s deg across, %.0f km",
+            String line = String.format(Locale.ROOT, "%s: yaw %.1f, pitch %.1f, %s deg across, %.0f km",
                     v.body().id(), clean(v.yawDegrees()), clean(v.pitchDegrees()),
                     diameter >= 10 ? String.format(Locale.ROOT, "%.1f", diameter)
                             : String.format(Locale.ROOT, "%.2f", diameter),
-                    v.distance() / 1000.0));
+                    v.distance() / 1000.0);
+            if (v.body().hasMap()) {
+                SurfaceCoordinates under = scene.under(v.body());
+                line += String.format(Locale.ROOT, ", under %.1f, %.1f",
+                        clean(under.latitudeDegrees()), clean(under.longitudeDegrees()));
+            }
+            lines.add(line);
         }
         return lines;
     }

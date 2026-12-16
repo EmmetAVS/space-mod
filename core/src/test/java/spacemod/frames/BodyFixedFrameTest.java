@@ -43,6 +43,22 @@ class BodyFixedFrameTest {
     }
 
     @Test
+    void axesAreTheSameBasisUsedByTheFrameTransform() {
+        double tilt = 0.4;
+        BodyFixedFrame tilted = new BodyFixedFrame("e", new Vector3(0, Math.sin(tilt),
+                Math.cos(tilt)), X, RATE, 0.8);
+        long t = -1_234_567;
+        BodyAxes basis = tilted.axes(t);
+        assertEquals(basis.primeMeridian(),
+                tilted.toInertial(new FixedState(X, Vector3.ZERO), t).state().position());
+        assertEquals(basis.east(),
+                tilted.toInertial(new FixedState(new Vector3(0, 1, 0), Vector3.ZERO), t)
+                        .state().position());
+        assertEquals(basis.pole(),
+                tilted.toInertial(new FixedState(Z, Vector3.ZERO), t).state().position());
+    }
+
+    @Test
     void constructorRejections() {
         assertThrows(IllegalArgumentException.class,
                 () -> new BodyFixedFrame("e", Z.scale(1 + 2e-6), X, 0, 0));
@@ -68,5 +84,7 @@ class BodyFixedFrameTest {
         assertThrows(NullPointerException.class, () -> FRAME.toInertial(null, 0));
         assertThrows(ArithmeticException.class, () -> new BodyFixedFrame("e", Z, X, 1e300, 0)
                 .toInertial(new FixedState(X, X), Long.MAX_VALUE));
+        assertThrows(ArithmeticException.class,
+                () -> new BodyFixedFrame("e", Z, X, 1e300, 0).axes(Long.MAX_VALUE));
     }
 }

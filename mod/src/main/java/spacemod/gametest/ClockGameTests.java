@@ -20,7 +20,10 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import spacemod.SpaceMod;
+import spacemod.bodies.Body;
+import spacemod.bodies.BodyCatalog;
 import spacemod.clock.WorldClock;
+import spacemod.coast.Bodies;
 
 /**
  * Tests of the astronomical clock. Test callbacks run inside the tick, before the clock's
@@ -95,6 +98,12 @@ public final class ClockGameTests {
         TestSupport.check(helper, loaded != WorldClock.of(server), "not a fresh instance");
         TestSupport.check(helper, loaded.micros() == live,
                 "live clock is " + live + " but the file holds " + loaded.micros());
+        BodyCatalog restarted = new BodyCatalog();
+        for (Body body : restarted.bodies()) {
+            String id = body.id();
+            TestSupport.check(helper, Bodies.CATALOG.axes(id, live)
+                    .equals(restarted.axes(id, loaded.micros())), id + " axes changed after reload");
+        }
         return loaded.micros();
     }
 

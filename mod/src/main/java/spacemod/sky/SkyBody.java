@@ -1,14 +1,14 @@
 package spacemod.sky;
 
+import spacemod.frames.BodyAxes;
+
 /**
- * A celestial body of the scene, in the Earth-centred astronomical frame, in metres.
+ * A celestial body of the scene, in the scene's astronomical frame, in metres.
  *
- * @param spinAxis {@code k} of CORE-02 section 4, or null for a body with no surface map
- * @param primeMeridian {@code i0} of CORE-02 section 4, or null
+ * @param orientation basis for the surface map, or null for a body with no map
  */
-public record SkyBody(String id, SkyVector centre, double radius, SkyVector spinAxis,
-        SkyVector primeMeridian) {
+public record SkyBody(String id, SkyVector centre, double radius, BodyAxes orientation) {
     public boolean hasMap() {
-        return spinAxis != null;
+        return orientation != null;
     }
 }
