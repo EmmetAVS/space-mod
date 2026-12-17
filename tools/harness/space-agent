@@ -7,10 +7,11 @@
     space-agent NODE-ID verifier                     # V1/V2 only; may run alongside the implementer
     space-agent NODE-ID accept                       # requester only: integrate the candidate; -> done
     space-agent roadmap                              # project direction and dependencies
-    space-agent usage [NODE-ID]
+    space-agent usage [NODE-ID]                      # sessions; with a node, also tokens by model, lead and worker
     space-agent models                               # model aliases, their backends and availability
 
 options: --branch BRANCH  --tier TIER  --model MODEL  --backend BACKEND  --effort LEVEL  --resume SESSION  --dry-run
+         --worker auto|MODEL|none  --personal
 
 Every long-running session works in its own worktree; only short launcher operations update main,
 one at a time (a lock in .git/space-agent/), and never through another session's files.
@@ -49,9 +50,11 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import backends  # noqa: E402
+import delegation  # noqa: E402
 import opencode_auth  # noqa: E402
+import usage  # noqa: E402
 from harness_lib import (LEVELS, MAIN, ROADMAP_PATH, TIERS, HarnessError, Node, contract_documents,  # noqa: E402
-                         field_value, get_node, git, git_ok, load_roadmap, ls_dir, main_checkout, node_branches,
+                         field_value, get_node, git, git_ok, load_roadmap, ls_dir, main_checkout, node_branches, node_row,
                          resolve, set_row, show, unmet_deps, worktree_paths, worktrees)
 
 NODE_ROLES = ("planner", "implementer", "verifier")
@@ -386,6 +389,21 @@ def build_settings(repo: Path, role: str) -> dict:
     return settings
 
 
+def user_restrictions() -> dict:
+    """Deny and ask rules from the user's own Claude settings. A node session does not load those settings
+    (backends.LEAN_FLAGS), and leaving them out must never loosen it."""
+    path = Path(os.environ.get("CLAUDE_CONFIG_DIR") or "~/.claude").expanduser() / "settings.json"
+    if not path.exists():
+        return {}
+    try:
+        permissions = json.loads(path.read_text()).get("permissions", {})
+        kept = {k: list(permissions[k]) for k in ("deny", "ask") if permissions.get(k)}
+    except (OSError, ValueError, AttributeError, TypeError):
+        raise HarnessError(f"Cannot read the permission rules in {path}, which a node session must keep. "
+                           "Fix the file, or start with --personal to load it as is.") from None
+    return {"permissions": kept} if kept else {}
+
+
 # ------------------------------------------------------------- main-branch commits
 
 @contextlib.contextmanager
@@ -653,7 +671,7 @@ def show_usage(repo: Path, node_id: str | None) -> int:
     return 0
 
 
-def system_prompt(plan: Plan, tier: str) -> str:
+def system_prompt(repo: Path, plan: Plan, tier: str, worker: str | None) -> str:
     escalate = (f" You are running at the '{tier}' capability tier. If the work proves beyond it (for example the "
                 "same problem resists repeated attempts), stop and recommend escalating the tier instead of guessing.")
     if plan.role == "roadmap":
@@ -666,6 +684,12 @@ def system_prompt(plan: Plan, tier: str) -> str:
                 "touching any worktree, decide each conflict from what each side changed and why, never by "
                 "taking main's side wholesale, and stop and report any conflict in the node's own work." + escalate)
     n = plan.node
+    row = node_row(show(repo, MAIN, ROADMAP_PATH) or "", n.id)
+    context = (f"\n\nThis is {n.id}'s row in {ROADMAP_PATH} on {MAIN} at launch. {ROADMAP_PATH} is large: do not read it "
+               f"whole to find this; search it if you need another node.\n{row}" if row else "")
+    context += ("\n\ndocs/verification/README.md is long: list its headings (grep -n '^#') and read the sections your "
+                "task needs.")
+    escalate += (delegation.LEAD_NOTE if worker else "") + context
     records = (f"git log verify/{n.id} -- docs/verification/{n.id}/ and git show "
                f"verify/{n.id}:docs/verification/{n.id}/R<nnn>.md")
     role = {
@@ -840,12 +864,20 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--backend", choices=backends.BACKENDS, help="run a raw model ID on this backend")
     ap.add_argument("--effort", choices=EFFORTS, help="override the tier's effort")
     ap.add_argument("--resume", metavar="SESSION", help="resume this session ID or name instead of starting fresh")
+    ap.add_argument("--worker", metavar="MODEL", help="allow a read-only scout subagent on this model; 'auto' takes the "
+                    "model from models.json, 'none' is the default")
+    ap.add_argument("--personal", action="store_true", help="Claude node sessions: also load your own Claude settings, "
+                    "skills, plugins and MCP servers")
     ap.add_argument("--dry-run", action="store_true", help="print the plan and command; change nothing")
     args = ap.parse_args(argv)
     transition_sha = None
     try:
         if args.target == "usage":
-            return show_usage(main_checkout(Path.cwd()), args.role)
+            repo = main_checkout(Path.cwd())
+            show_usage(repo, args.role)
+            if args.role:
+                print("\n" + usage.report(repo, args.role))
+            return 0
         if args.target == "models":
             print(backends.describe_models(main_checkout(Path.cwd())))
             return 0
@@ -867,28 +899,44 @@ def main(argv: list[str]) -> int:
         if choice.backend == "opencode" and plan.role not in backends.OPENCODE_ROLES:
             raise HarnessError(f"The {plan.role} role runs on Claude Code only; OpenCode is enabled for "
                                f"{' and '.join(backends.OPENCODE_ROLES)} (tools/harness/README.md, 'Models and backends').")
+        if args.personal and (choice.backend != "claude" or plan.node is None):
+            raise HarnessError("--personal applies to Claude Code node sessions. OpenCode sessions never load your own "
+                               "configuration, and the roadmap session always does.")
+        worker = delegation.resolve(args.worker, choice, plan.role)
         settings = build_settings(repo, plan.role)
         scope_to_own_worktrees(repo, plan, settings)
         key = f"{plan.node.id}-{plan.role}" if plan.node else "roadmap"
         settings_path = usage_log(repo).parent / f"{key}.json"
+        hook_path = settings_path.with_name(f"{key}.scout-hook.py")
+        extra: tuple[str, ...] = ()
+        if choice.backend == "claude" and plan.node and not args.personal:
+            settings = merge(settings, user_restrictions())
+            extra += backends.LEAN_FLAGS
+        if choice.backend == "claude" and worker:
+            settings = delegation.claude_settings(settings, hook_path.resolve())
+            extra += tuple(delegation.claude_flags(worker))
         env = {"SPACE_AGENT_ROLE": plan.role, "SPACE_AGENT_NODE": plan.node.id if plan.node else "",
                "SPACE_AGENT_BRANCH": plan.branch or ""}
         launch = None
         if choice.backend == "opencode":
             launch = backends.plan_opencode(settings, choice, repo, plan.cwd, plan.branch, key,
-                                            settings_path.parent, args.resume)
+                                            settings_path.parent, args.resume, worker)
             cmd = launch.cmd
         else:
             if args.resume and args.resume.startswith("ses_"):
                 raise HarnessError(f"'{args.resume}' is an OpenCode session ID. Resume it with the OpenCode model it "
                                    "uses, e.g. --model deepseek.")
-            cmd = backends.claude_command(settings_path, choice, system_prompt(plan, tier), plan.session_name,
-                                          args.resume, COLORS[plan.role])
+            cmd = backends.claude_command(settings_path, choice, system_prompt(repo, plan, tier, worker),
+                                          plan.session_name, args.resume, COLORS[plan.role], extra)
+            if worker:
+                env["CLAUDE_CODE_SUBAGENT_MODEL"] = worker  # a value inherited from the shell would override it
 
         check_switch(repo, plan, choice, args.resume)
         claim_worktree(repo, plan, choice.backend, args.dry_run)
         plan.notes.append(f"Tier {tier} ({source}): {model}" + (f", effort {effort}" if effort else "")
                           + (f" (OpenCode, {choice.model})" if launch else "") + ".")
+        if worker:
+            plan.notes.append(f"Scout subagent enabled on {worker}.")
         for note in plan.notes:
             print(f"space-agent: {note}")
         if args.dry_run:
@@ -905,6 +953,8 @@ def main(argv: list[str]) -> int:
                 for problem in [*backends.check_static(choice), backends.stamp_problem()]:
                     if problem:
                         print(f"  a real launch would be refused: {problem}")
+                if worker:
+                    print(f"  a real launch would also mark every model except the lead's and {worker} as unavailable")
                 if opencode_auth.required(choice):
                     credential = "access token (or an opted-in API key)" if choice.allow_api_key else "access token"
                     print(f"  would lend this session the {credential} of your OpenCode login for "
@@ -915,6 +965,9 @@ def main(argv: list[str]) -> int:
                 env.update({k: v for k, v in launch.env.items()
                             if (k.startswith(("XDG_", "OPENCODE_DISABLE_")) or k in ("TMPDIR", "GRADLE_USER_HOME"))})
             else:
+                problem = delegation.stamp_problem() if worker else None
+                if problem:
+                    print(f"  a real launch would be refused: {problem}")
                 print(f"  would write {settings_path}:\n" + json.dumps(settings, indent=2))
             print(f"  would start in {plan.cwd}:\n  " + " ".join(f"{k}={shlex.quote(v)}" for k, v in env.items())
                   + " " + shlex.join(cmd))
@@ -924,6 +977,8 @@ def main(argv: list[str]) -> int:
             backends.preflight(launch)
         elif shutil.which(cmd[0]) is None:
             raise HarnessError(f"cannot find {cmd[0]!r}; is Claude Code installed (or SPACE_AGENT_CLAUDE set)?")
+        elif worker and (problem := delegation.stamp_problem()):
+            raise HarnessError(problem)
         for action in plan.actions:
             git(repo, *action)
         if plan.role in ("implementer", "verifier"):
@@ -935,9 +990,11 @@ def main(argv: list[str]) -> int:
                 print(f"space-agent: {note}")
         settings_path.parent.mkdir(parents=True, exist_ok=True)
         if launch:
-            launch.prompt_path.write_text(system_prompt(plan, tier) + backends.RECOVERY + "\n")
+            launch.prompt_path.write_text(system_prompt(repo, plan, tier, worker) + backends.RECOVERY + "\n")
         else:
             settings_path.write_text(json.dumps(settings, indent=2) + "\n")
+            if worker:
+                hook_path.write_text(delegation.HOOK)
         if plan.role == "implementer":
             advisory(repo, plan)
         if launch and opencode_auth.required(choice):
@@ -954,6 +1011,7 @@ def main(argv: list[str]) -> int:
                                   "role": plan.role, "tier": tier,
                                   "model": model, "effort": effort, "resumed": bool(args.resume),
                                   "backend": choice.backend, "model_alias": choice.alias, "model_id": choice.model,
+                                  "worker": worker, "personal": args.personal,
                                   "transition": "->".join(plan.transition) if plan.transition else None}) + "\n")
         os.chdir(plan.cwd)
         sys.stdout.flush()
