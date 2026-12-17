@@ -521,7 +521,7 @@ flowchart TD
     STAR_03 --> GATE_8
 
     class WORLD_01,CORE_09,CRAFT_05,WORLD_02,WORLD_04,WORLD_05,CORE_05,REND_09,ORB_01,ORB_03,ORB_04,SAT_01,SYS_01,SYS_02,SYS_03,SYS_04,CRAFT_07,IND_01,IND_02,IND_03,IND_04,PLAT_04,INT_01,INT_02,INT_03,INT_04,INT_05,INT_06,API_01,PLAT_05,DATA_01,SOL_01,SOL_02,SOL_03,SOL_04,SOL_05,SOL_06,STAR_01,STAR_02,STAR_03 coarse
-    class CORE_01,PLAT_01,PLAT_02,CORE_02,SPACE_01,VEH_01,VEH_02,REND_04,DEMO_1,PLAT_03,CORE_03,BODY_01,BODY_02,CORE_06,FLY_01,CTRL_01,UI_02,REND_10 done
+    class CORE_01,PLAT_01,PLAT_02,CORE_02,SPACE_01,VEH_01,VEH_02,REND_04,DEMO_1,PLAT_03,CORE_03,BODY_01,BODY_02,CORE_06,FLY_01,CTRL_01,UI_02,REND_10,DEMO_2 done
 ```
 
 ## Nodes
@@ -561,7 +561,7 @@ Columns: **Type** and **Coarse** as above; **Depends on** lists every direct dep
 | UI-02 | Minimal navigation instruments: altitude, speed, apoapsis, periapsis, period, fuel and astronomical position, kept separate from Minecraft coordinates | impl | no | FLY-01 | done | V0 | small / standard / — | The HUD values agree with the core's orbit for the piloted craft (game test plus review). | [task](tasks/UI-02-navigation-instruments.md), [ExecPlan](exec-plans/completed/UI-02-navigation-instruments.md) |
 | REND-07 | Engine exhaust and directional thruster effects for the placeholder craft, client-side and driven by the synchronized propulsion and attitude state; reads that state and changes nothing in physics, persistence or collision. Not required by DEMO-2 or DEMO-3 | impl | no | CTRL-01 | not-started | V0 | small / standard / — | Main-engine exhaust appears only while the engine is actually producing thrust (none when off or out of fuel) and follows the craft's attitude; thruster effects match the direction of commanded rotation; a passenger and an outside observer see the same; a dedicated server loads no client rendering classes. Development tests for the state-to-effect mapping plus requester review in game. |  |
 | REND-10 | Physically realistic celestial lighting and atmospheric rendering, client-side, on top of REND-04's sky and BODY-02's orientations: Earth lit from the actual Sun direction (terminator, surface response such as ocean glint); atmospheric scattering (limb glow, reddening near the terminator); a cloud layer on Earth, lit and turning with it, from appropriately licensed or original assets with provenance; exposure that handles sunlit bodies, stars and darkness in one view; solar glare. Bodies keep their physical angular sizes (glare and bloom do not enlarge the drawn discs) and night sides stay naturally dark, with no artificial ambient fill. Rendering only: orbits, body orientation, persistence and Minecraft terrain are unchanged; drag stays in CORE-09 and entry effects in REND-09. Not required by DEMO-2 | impl | no | BODY-02 | done | V0 | advanced / advanced / — | Development tests for lighting geometry (terminator and phase follow the Sun direction), unchanged angular sizes at stated distances and an unlit night side receiving no fill light; a dedicated server loads no client rendering classes; frame cost measured. Requester visual review in game from low orbit and from far away, covering day side, terminator, night side, clouds, Sun in and out of view and the Sun occulted by Earth. | [task](tasks/REND-10-realistic-celestial-lighting.md), [ExecPlan](exec-plans/completed/REND-10-realistic-celestial-lighting.md) |
-| DEMO-2 | Demonstration: orbital gameplay | gate | no | CTRL-01, UI-02 | not-started | — | — | A pilot with a passenger raises and lowers a placeholder craft's orbit with burns; the instruments, the view of Earth and the core agree; running out of fuel strands the craft on its current orbit. |  |
+| DEMO-2 | Demonstration: orbital gameplay | gate | no | CTRL-01, UI-02 | done | — | — | A pilot with a passenger raises and lowers a placeholder craft's orbit with burns; the instruments, the view of Earth and the core agree; running out of fuel strands the craft on its current orbit. | Passed on the requester's attestation (2026-12-17) that the demonstration was checked as part of CTRL-01 (accepted [4b42a35](exec-plans/completed/CTRL-01-basic-flight-controls.md)), with UI-02's instruments already done; no separate run was required. No recordings or per-check results are stored in the repository. |
 
 ### Phase 3: Independent spacecraft encounters
 
@@ -725,7 +725,7 @@ Generated from the tables by the launcher; `check-invariants roadmap` (R8) check
 - Planned (approved, awaiting execution): none.
 - In progress: none.
 - Blocked: none.
-- Gates ready to check: DEMO-2.
+- Gates ready to check: none.
 <!-- ready:end -->
 
 ## Changelog
@@ -746,3 +746,4 @@ Generated from the tables by the launcher; `check-invariants roadmap` (R8) check
 - 2026-12-15: New: BODY-02 (celestial body rotation, phase 2, after BODY-01, CORE-03 and FLY-01). A separate node so that FLY-01's scope does not change and DEMO-2 does not wait for it. V0: rotation is a stateless function of astronomical time over frames already verified at V1 by CORE-03. No existing node, dependency, level or tier changed.
 - 2026-12-15: BODY-02 tightened on the requester's decision, before planning: constant-rate rotation stays, including the Moon's optical libration, and celestial rendering consumes a body's orientation at a given universe time instead of the constant-rate formula. No dependency, level or tier changed.
 - 2026-12-16: New: REND-10 (physically realistic celestial lighting and atmospheric rendering, phase 2, after BODY-02) on the requester's request. A separate node so that BODY-02's scope does not change and DEMO-2 does not wait for it; no gate depends on it. No existing node, dependency, level or tier changed.
+- 2026-12-17: DEMO-2 done, on the requester's attestation that it was checked as part of CTRL-01; evidence recorded in its Artifacts cell. No scope or dependency changes.
