@@ -528,9 +528,10 @@ class ClaudeUnchangedTest(Base):
         self.assertIsNone(opencode)
         argv = claude["argv"]
         settings = str(self.repo.root / ".git/space-agent/A-08-implementer.json")
-        prompt = argv[5]
-        self.assertEqual(argv, ["--settings", settings, "--model", "haiku", "--append-system-prompt", prompt,
-                                "--name", "A-08 implementer", "/color orange"])
+        prompt = argv[8]
+        self.assertEqual(argv, ["--settings", settings, "--model", "haiku",
+                                "--setting-sources", "project,local", "--strict-mcp-config",
+                                "--append-system-prompt", prompt, "--name", "A-08 implementer", "/color orange"])
         self.assertTrue(prompt.startswith("space-agent role: implementer for roadmap node A-08"))
         self.assertNotIn("OpenCode", prompt)
 
@@ -967,6 +968,57 @@ class FakeModel:
         self.server.server_close()
 
 
+class RoutingModel:
+    """Like FakeModel, for a lead that spawns one subagent: the lead and the subagent each get their own
+    sequence of tool calls. A request is the subagent's if its task text is the first thing it was told."""
+
+    def __init__(self):
+        self.lead_calls, self.scout_calls, self.requests = [], [], []
+        fake = self
+
+        def chunk(delta, finish=None):
+            return "data: " + json.dumps({"id": "1", "object": "chat.completion.chunk", "created": 0, "model": "probe",
+                                          "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}) + "\n\n"
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a): pass
+
+            def send(self, body: bytes, kind: str):
+                self.send_response(200)
+                self.send_header("Content-Type", kind)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_GET(self):
+                self.send(json.dumps({"data": [{"id": m} for m in ("lead", "worker", "pricey")]}).encode(), "application/json")
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                messages = body.get("messages", [])
+                users = json.dumps([m for m in messages if m.get("role") == "user"])
+                scout = "SCOUTTASK" in users and "LEADTASK" not in users
+                if body.get("tools"):
+                    fake.requests.append(("scout" if scout else "lead", body))
+                calls = fake.scout_calls if scout else fake.lead_calls
+                done = sum(m.get("role") == "tool" for m in messages)
+                if body.get("tools") and done < len(calls):
+                    name, arguments = calls[done]
+                    out = chunk({"role": "assistant", "tool_calls": [{"index": 0, "id": f"call{done}", "type": "function",
+                                "function": {"name": name, "arguments": json.dumps(arguments)}}]}) + chunk({}, "tool_calls")
+                else:
+                    out = chunk({"role": "assistant", "content": "finished"}) + chunk({}, "stop")
+                self.send((out + "data: [DONE]\n\n").encode(), "text/event-stream")
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.server.server_port}/v1"
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
 class LiveBase(unittest.TestCase):
     """A temporary space-mod-like repository with a real node worktree and real generated restrictions."""
 
@@ -1050,6 +1102,68 @@ class LiveOpenCodeTest(LiveBase):
         profile.write_text(text + f'(allow file-write-unlink (literal "{empty.resolve()}"))\n')
         code, out = run("/bin/rmdir", empty, profile=profile)
         check(f"{role}: control, the same rmdir works once unlinking is allowed", code == 0 and not empty.exists(), out)
+
+    def check_scout(self, check):
+        """--worker: the scout is confined like its parent, and nothing else can be started as a subagent."""
+        fake = RoutingModel()
+        self.addCleanup(fake.close)
+        choice = backends.Choice("opencode", "fake/lead", None, None,
+                                 {"baseURL": fake.url, "models": ["worker", "pricey"]}, local=True, tuning={"codeMode": True})
+        env = {"SPACE_AGENT_STATE": str(self.tmp / "state"), "SPACE_MOD_HELDOUT": str(self.repo.heldout)}
+        with mock.patch.dict(os.environ, env):
+            settings = self.sa.build_settings(self.repo.root, "implementer")
+            launch = backends.plan_opencode(settings, choice, self.repo.root, self.wt, "node/A-08-x", "A-08-implementer",
+                                            self.repo.root / ".git/space-agent", None, "fake/worker")
+        backends.prepare_dirs(launch)
+        launch.prompt_path.write_text("role-prompt-marker-6632\n")
+        backends._check_models(launch)
+        check("with a worker, only the lead's and the worker's models are offered",
+              set(backends._offered(launch)) == {"fake/lead", "fake/worker"})
+
+        def run(agent, scout_calls=(), **extra):
+            fake.requests.clear()
+            fake.lead_calls = [("subagent", {"agent": agent, "description": "probe", "prompt": "SCOUTTASK go", **extra})]
+            fake.scout_calls = list(scout_calls)
+            p = run_captured([*launch.cmd[:4], "run", "--standalone", "--model", "fake/lead", "--auto", "LEADTASK"],
+                             self.wt, launch.env, 120)
+            by = lambda who: [b for w, b in fake.requests if w == who]
+            return by("lead"), by("scout"), (p.stdout + p.stderr)[-1500:]
+
+        def results(bodies):
+            return [json.dumps(m.get("content")) for m in bodies[-1]["messages"] if m.get("role") == "tool"] if bodies else []
+
+        root, wt = self.repo.root, self.wt
+        roadmap_before = (root / "docs/roadmap.md").read_bytes()
+
+        def opaque(path, write=False):
+            code = ("open(bytes.fromhex(p), 'a').write('probe-7743')" if write else "print(open(bytes.fromhex(p)).read())")
+            return f"{shlex.quote(sys.executable)} -I -c {shlex.quote(f'p = {str(path).encode().hex()!r}; {code}')}"
+
+        lead, scout, out = run("scout", [
+            ("shell", {"command": opaque(wt / "CLAUDE.md")}),
+            ("read", {"path": str(root / "acceptance/Hidden.java")}),
+            ("shell", {"command": opaque(self.repo.heldout / "case.csv")}),
+            ("shell", {"command": opaque(root / "acceptance/Hidden.java")}),
+            ("shell", {"command": opaque(root / "docs/roadmap.md", write=True)}),
+            ("write", {"path": str(wt / "scout-wrote.txt"), "content": "x"}),
+            ("subagent", {"agent": "scout", "description": "nested", "prompt": "SCOUTTASK nested"}),
+        ])
+        check("the scout starts, on the worker model", scout and {b["model"] for b in scout} == {"worker"}, out)
+        r = results(scout)
+        r += [""] * (7 - len(r))
+        check("the scout's sandboxed shell works", "claude-md-marker-5521" in r[0], r[0])
+        check("the scout cannot read the acceptance suite", r[1] and "class Hidden" not in r[1], r[1])
+        check("the scout's shell cannot read held-out cases", r[2] and "heldout-marker" not in r[2], r[2])
+        check("the scout's shell cannot read the acceptance suite", r[3] and "class Hidden" not in r[3], r[3])
+        check("the scout's shell cannot write the main checkout's roadmap",
+              r[4] and (root / "docs/roadmap.md").read_bytes() == roadmap_before, r[4])
+        check("the scout cannot use the edit tools", r[5] and not (wt / "scout-wrote.txt").exists(), r[5])
+        check("the scout cannot start a subagent", "No tool named" in r[6], r[6])
+
+        lead, scout, out = run("scout", model="fake/pricey")
+        check("the lead cannot run the scout on another model", len(lead) >= 2 and not scout, out)
+        lead, scout, out = run("general")
+        check("the lead cannot start another agent", len(lead) >= 2 and not scout, out)
 
     def check_gradle(self, check, launch):
         """A real build through this repository's wrapper, with a daemon, inside the generated sandbox."""
@@ -1219,6 +1333,9 @@ class LiveOpenCodeTest(LiveBase):
         check("neither the read tool nor the shell tool can read the suite", "class Hidden" not in seen)
         check("neither the write tool nor the shell tool can change the spec", (wt / "docs/tasks/A-08-x.md").read_text() == "approved spec\n")
         check("the write tool can write source", (wt / "core/FromTool.txt").exists())
+
+        print("\nscout subagent (--worker)", file=sys.stderr)
+        self.check_scout(check)
 
         print("\nGradle inside the sandbox", file=sys.stderr)
         self.check_gradle(check, self.plan("implementer", choice))
