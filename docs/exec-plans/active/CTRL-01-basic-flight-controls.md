@@ -12,7 +12,8 @@ A seated pilot can finally change the spacecraft's orbit. In a 400 km Earth orbi
 - [x] (2026-12-17 01:52Z) Traced the clock, craft pose, orbit, save and client display paths, and drafted the task spec and this plan.
 - [x] Requester approved the contract through the launcher (commit `be53ce4`; contract revision `be53ce48674461b91c9cc9f316db0612f775d2c6`).
 - [x] (2026-12-17 02:07Z) First implementation session: read the contract, this plan and the relevant craft, orbit, core flight, HUD and GameTest code. Stopped at the requester's instruction before writing any code. No production code, tests or resources have been changed, and no builds or tests have been run.
-- [ ] Milestone 1: add `craft/PoweredStep.java`, the powered tick in `CraftEntity`, and persisted fuel (missing = full, zero = empty, malformed = empty and logged); test against a direct `FlightPath` call and run `./gradlew :mod:test :mod:runGameTestServer`.
+- [x] (2026-12-17) Added the CORE-06 step adapter and persisted fuel (missing = full, zero = empty, malformed = empty and logged), plus the direct core comparison and save compatibility tests.
+- [ ] Milestone 1 validation: `./gradlew :mod:test :mod:runGameTestServer`. The powered tick is wired together with pilot authority in milestone 2 so there is no reachable burn path without the authority checks.
 - [ ] Milestone 2: add `craft/PilotInput.java` with server-side authority checks, timeout and resets; commanded turns in the pose and burn direction; `client/craft/PilotKeys.java` and `en_us.json`; GameTests for authority, turns and input loss.
 - [ ] Milestone 3: synchronized flight readings and telemetry accessor, fuel row and pilot throttle/engine status in `NavigationHud`, update the `NavigationGameTests` fuel assertion; remaining GameTests from Validation and Acceptance (freeze, missed tick, exhaustion, late tracker, save/load, orbit replace/clear).
 - [ ] Run all three V0 commands and commit `CTRL-01: candidate C1` with results and requester reproduction steps. Interactive one- and two-client checks have not been attempted.
@@ -30,10 +31,11 @@ A seated pilot can finally change the spacecraft's orbit. In a 400 km Earth orbi
 - Decision: Use one CORE-06 burn per eligible tick, then store its endpoint as the new coast anchor (the state and time from which the core computes a coast). Rationale: controls can change every tick, burn history stays bounded, and an unloaded craft has a complete state from which to coast. CORE-06 R6 includes chained one-tick burns; the 50 ms re-anchoring is only for powered intervals. Preserve FLY-01's existing 30-day re-anchoring grid during any unpowered stretch. Date/Author: 2026-12-17 / planner.
 - Decision: Continue sending orbit anchors, add flight readings to the same synchronized tag, and keep only committed fuel and orbit in the save. Rationale: fuel and its orbit reach observers together; coasting estimates can be rendered smoothly between updates without authorizing a client to simulate thrust or resuming a latched engine after load. Date/Author: 2026-12-17 / planner.
 - Decision: Use separate, rebindable pilot keys and fixed-rate rotation about a craft-relative axis plus a single main engine. Rationale: this keeps free-look and dismount working and gives enough control to demonstrate prograde and retrograde burns without a targeting system. The placeholder constants give 30 s at full throttle and a change large enough to see on the instruments after a short burn. Date/Author: 2026-12-17 / planner.
+- Decision: Keep `PoweredStep` and fuel persistence independently testable, and wire the entity's powered tick alongside the pilot authority checks. Rationale: the craft has no default or debug ignition path. Date/Author: 2026-12-17 / implementer.
 
 ## Outcomes & Retrospective
 
-The planning draft describes the full path from keyboard input to the core's powered motion and the passenger's display. No implementation tests or in-game checks ran during planning. The first implementation session (2026-12-17) was stopped by the requester after code reading only: all three milestones remain, there is no candidate, and resumption starts at Milestone 1. At candidate time, record the results and any limitations in this section.
+The adapter and fuel save compatibility are in place. The powered tick, controls and display remain. At candidate time, record the results and any limitations in this section.
 
 ## Context and Orientation
 
@@ -102,3 +104,5 @@ At full throttle, `20,000 N / 3,000 m/s` is about `6.667 kg/s`; 200 kg therefore
 Use `FlightPath(double mu, Propulsion propulsion, FlightState anchor, List<Burn> burns)`, `FlightPath.at(long time)`, and `NativeAxes.toAstro(Vector3)` from the existing `core` module. Keep `CraftEntity.orbit()`, `astroState(long)`, `flightRegion(long)` and `OrbitTag.decode(CompoundTag)` intact for existing callers. `PilotInput.handle(ServerPlayer)` should expose the same decision to the network registration and GameTests, for example through a boolean accepted result as in `SeatRequest.handle`. A `CraftEntity.flightTelemetry()` read-only accessor can expose mass, throttle, latch, thrust and steering without requiring a renderer. The internal names and tag layout may change during implementation; the task spec controls the observable behavior. Use existing NeoForge events and entity synchronization, with no additional mod dependency.
 
 Planning revision note: named the existing navigation integration fixture and second client task so the fuel-row and shared-view checks can be reproduced.
+
+Implementation revision note: split the independently testable adapter and save checkpoint from wiring the powered tick to authorized controls.

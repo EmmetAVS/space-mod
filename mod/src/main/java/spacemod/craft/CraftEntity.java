@@ -44,8 +44,7 @@ import spacemod.orbit.Vector3;
  * <p>A craft may be orbiting (FLY-01). That does not move it in Minecraft: its centre stands for a
  * point coasting on the orbit, which is a function of the world clock.
  *
- * <p>Saved: craft ID, position, rotation and orbit. Deliberately not saved: velocity, spin and seats,
- * so a craft comes back from a restart stopped and empty.
+ * <p>Saved: craft ID, position, rotation, orbit and fuel. Debug motion and seats are not saved.
  */
 public final class CraftEntity extends Entity implements IEntityWithComplexSpawn {
     private static final EntityDataAccessor<Quaternionf> ROTATION =
@@ -58,6 +57,7 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
             SynchedEntityData.defineId(CraftEntity.class, EntityDataSerializers.COMPOUND_TAG);
     private static final Logger LOG = LogUtils.getLogger();
     private static final int LERP_STEPS = 3;
+    private static final String FUEL_KEY = "CraftFuel";
 
     /** Both sides; null when not orbiting. On a client it is rebuilt from {@link #ORBIT}. */
     private CoastingOrbit orbit;
@@ -70,6 +70,7 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
     private Quat previousRotation = Quat.IDENTITY;
 
     // Server.
+    private double fuelKg = PoweredStep.TANK_KG;
     private CraftMotion motion = CraftMotion.still(new CraftPose(Vec.ZERO, Quat.IDENTITY));
     private long motionTicks;
     private int pendingSeat = -1;
@@ -517,6 +518,7 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
             q.add(DoubleTag.valueOf(value));
         }
         tag.put("CraftRotation", q);
+        tag.putDouble(FUEL_KEY, fuelKg);
         if (orbit != null) {
             tag.put("CraftOrbit", OrbitTag.encode(orbit));
         }
@@ -533,6 +535,19 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
                 : Quat.IDENTITY;
         setMotion(CraftMotion.still(new CraftPose(new Vec(getX(), getY(), getZ()), saved)));
         previousRotation = rotation;
+        fuelKg = readFuel(tag);
         setOrbit(OrbitTag.decode(tag.getCompound("CraftOrbit")));
+    }
+
+    private double readFuel(CompoundTag tag) {
+        if (!tag.contains(FUEL_KEY)) {
+            return PoweredStep.TANK_KG;
+        }
+        double saved = tag.getDouble(FUEL_KEY);
+        if (tag.contains(FUEL_KEY, Tag.TAG_ANY_NUMERIC) && saved >= 0 && saved <= PoweredStep.TANK_KG) {
+            return saved;
+        }
+        LOG.warn("Craft {} has an unreadable fuel quantity: {}; treating tank as empty", craftId, tag.get(FUEL_KEY));
+        return 0;
     }
 }
