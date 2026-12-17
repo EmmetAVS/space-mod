@@ -271,7 +271,10 @@ def check_node(repo: Path, node_id: str, stage: str = "acceptance", branch: str 
                 p.append(f"{final_name}: candidate {cand!r} is not the head of {branch} ({head[:12]}).")
             if not rev or resolve(repo, rev.split()[0]) != current:
                 p.append(f"{final_name}: contract revision {rev!r}; current is {current}.")
-            if not used or resolve(repo, used.split()[0]) is None or used.split()[0] != (suite_rev or "").split()[0]:
+            tag = (used or "").partition(" ")[0]
+            if (not re.fullmatch(rf"acceptance/{re.escape(node_id)}/v[0-9]+", tag)
+                    or resolve(repo, f"refs/tags/{tag}") is None
+                    or tag != (suite_rev or "").partition(" ")[0]):
                 p.append(f"{final_name}: suite revision {used!r} is missing, not a tag, or not the frozen "
                          f"suite {suite_rev!r}.")
         out.append(Result("FAIL", "M3", "A passing final evaluation covers this candidate, contract and suite",

@@ -834,6 +834,10 @@ class WorkflowTest(unittest.TestCase):
         self.refused(["V-01", "accept"], "only 'pass' counts")
         self.report(vwt, 2, c1, "pass", "yes", suite="acceptance/V-01/v9")
         self.refused(["V-01", "accept"], "suite revision")
+        self.commit_in(vwt, {"docs/verification/V-01/suite.md":
+                             f"Suite revision: acceptance/V-01/v9\nContract revision: {contract}\n"}, "V-01: suite v9")
+        r.git("branch", "acceptance/V-01/v9", "verify/V-01")
+        self.refused(["V-01", "accept"], "not a tag")
 
     # ------------------------------------------------------------------ concurrency
 

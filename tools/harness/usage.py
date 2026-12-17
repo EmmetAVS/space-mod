@@ -106,8 +106,10 @@ def _model_name(value) -> str:
 
 
 def opencode_usage(repo: Path, node_id: str, out: Totals) -> None:
-    for role in backends.OPENCODE_ROLES:
-        path = backends.session_root(repo, f"{node_id}-{role}") / "data" / "opencode" / "opencode.db"
+    keys = ["roadmap"] if node_id == "roadmap" else [
+        f"{node_id}-{role}" for role in backends.OPENCODE_ROLES if role != "roadmap"]
+    for key in keys:
+        path = backends.session_root(repo, key) / "data" / "opencode" / "opencode.db"
         if not path.exists():
             continue
         query = ("select parent_id, model, tokens_input, tokens_output, tokens_reasoning, tokens_cache_read, "
@@ -135,6 +137,8 @@ def opencode_usage(repo: Path, node_id: str, out: Totals) -> None:
 
 
 def outcomes(repo: Path, node_id: str) -> list[str]:
+    if node_id == "roadmap":
+        return []
     lines = []
     branches = git(repo, "for-each-ref", "--format=%(refname:short)", f"refs/heads/node/{node_id}-*").splitlines()
     subjects = set()

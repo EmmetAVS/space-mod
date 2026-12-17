@@ -6,6 +6,8 @@
   "deepseek":   {"backend": "opencode", "id": "opencode/deepseek-v4.1-flash-free"},
   "gpt":        {"backend": "opencode", "id": "openai/gpt-6.2-sol",
                  "efforts": {"low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh", "max": "max"}},
+  "copilot-gpt": {"backend": "opencode", "id": "github-copilot/gpt-6.2-sol"},
+  "copilot-auto": {"backend": "opencode", "id": "github-copilot/auto"},
   "mimo":       {"backend": "opencode", "id": "opencode/mimo-v2.6-flash-free"},
   "local-qwen": {"backend": "opencode", "local": true},
   "workers": {

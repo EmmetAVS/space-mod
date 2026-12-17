@@ -4,11 +4,11 @@
     space-agent NODE-ID planner      [--slug SLUG]   # not-started -> planning (also revises a spec later)
     space-agent NODE-ID approve                      # requester only: publish the spec; -> planned
     space-agent NODE-ID implementer                  # planned -> in-progress
-    space-agent NODE-ID verifier                     # V1/V2 only; may run alongside the implementer
+    space-agent NODE-ID verifier [--candidate SHA]   # V1/V2 only; exact SHA override on OpenCode
     space-agent NODE-ID accept                       # requester only: integrate the candidate; -> done
     space-agent roadmap                              # project direction and dependencies
     space-agent usage [NODE-ID]                      # sessions; with a node, also tokens by model, lead and worker
-    space-agent models                               # model aliases, their backends and availability
+    space-agent models [PROVIDER]                    # model aliases or a native provider catalog
 
 options: --branch BRANCH  --tier TIER  --model MODEL  --backend BACKEND  --effort LEVEL  --resume SESSION  --dry-run
          --worker auto|MODEL|none  --personal
@@ -55,7 +55,7 @@ import opencode_auth  # noqa: E402
 import usage  # noqa: E402
 from harness_lib import (LEVELS, MAIN, ROADMAP_PATH, TIERS, HarnessError, Node, contract_documents,  # noqa: E402
                          field_value, get_node, git, git_ok, load_roadmap, ls_dir, main_checkout, node_branches, node_row,
-                         resolve, set_row, show, unmet_deps, worktree_paths, worktrees)
+                         parse_roadmap, resolve, set_row, show, unmet_deps, worktree_paths, worktrees)
 
 NODE_ROLES = ("planner", "implementer", "verifier")
 # Statuses each role may start in. The first transition listed is recorded by the launcher.
@@ -72,10 +72,11 @@ ALLOWED_TYPES = {
 }
 SPARSE_PATTERNS = ["/*", "!/acceptance/"]
 # The verifier's worktrees omit what the verifier must not read.
-VERIFY_SPARSE_PATTERNS = ["/*", "!/docs/exec-plans/", "!/core/src/test/", "!/tools/reference/"]
+VERIFY_SPARSE_PATTERNS = ["/*", "!/docs/exec-plans/", "!/core/src/test/", "!/mod/src/test/", "!/tools/reference/"]
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 # Prompt-bar colour per role, so that concurrent sessions can be told apart.
 COLORS = {"planner": "purple", "implementer": "orange", "verifier": "green", "roadmap": "blue"}
+ROADMAP_BRANCH = "roadmap/maintenance"
 
 
 @dataclass
@@ -90,6 +91,7 @@ class Plan:
     transition: tuple[str, str] | None = None  # (from, to) status recorded on main before Claude starts
     eval_path: Path | None = None  # verifier: detached evaluation worktree
     new_worktree: bool = False  # verifier: authoring worktree created by this launch
+    candidate: str | None = None
 
 
 # ------------------------------------------------------------------ authorization
@@ -246,6 +248,31 @@ def scope_to_own_worktrees(repo: Path, plan: Plan, settings: dict) -> None:
     deny = settings.setdefault("permissions", {}).setdefault("deny", [])
     deny += [f"{kind}(/{p}/**)" for p in paths for kind in ("Read", "Edit")]
     settings["permissions"].setdefault("additionalDirectories", []).append(str(plan.eval_path.resolve()))
+
+
+def scope_opencode(repo: Path, plan: Plan, settings: dict) -> None:
+    """Keep new role scopes on their own paths, including worktrees added after launch."""
+    deny = settings["permissions"]["deny"]
+    if plan.role == "roadmap":
+        # The Claude roadmap runs at the main checkout. Here the sandbox allowlist confines writes
+        # to the dedicated roadmap worktree; the old blanket rule also matches that worktree.
+        main_only = f"Edit(/{repo.resolve()}/.claude/worktrees/**)"
+        if main_only in deny:
+            deny.remove(main_only)
+        deny += [f"Read(/{repo}/acceptance/**)", f"Read(/{repo}/.claude/worktrees/verify-*/**)",
+                 f"Read(/{repo}/.claude/worktrees/eval-*/**)"]
+    elif plan.role == "verifier":
+        deny.append(f"Read(/{repo}/acceptance/**)")
+        for path in (plan.eval_path, repo):
+            for rel in ("docs/exec-plans", "core/src/test", "mod/src/test", "tools/reference"):
+                deny.append(f"Read(/{path}/{rel}/**)")
+        for rel in ("core/src/test", "mod/src/test", "tools/reference"):
+            deny.append(f"Read(./{rel}/**)")
+    if plan.role in ("roadmap", "verifier"):
+        deny.append("Bash(git push*)")
+        own = {p.resolve() for p in (plan.cwd, plan.eval_path) if p}
+        for path in sorted(worktree_paths(repo) - own - {repo.resolve()}):
+            deny += [f"{action}(/{path}/**)" for action in ("Read", "Edit")]
 
 
 def adopt_main_changes(repo: Path, plan: Plan) -> None:
@@ -462,6 +489,80 @@ def advance_main(repo: Path, old: str, new: str) -> None:
                            "left them, have them committed or moved, and run the command again.")
 
 
+def publish_roadmap(repo: Path, plan: Plan) -> None:
+    """Publish only validated roadmap commits. Conflicts leave the draft branch recoverable."""
+    from invariants import check_roadmap
+    with main_lock(repo):
+        old, tip = resolve(repo, MAIN), resolve(repo, plan.branch)
+        if git_ok(repo, "merge-base", "--is-ancestor", tip, old):
+            return
+        base = git(repo, "merge-base", old, tip)
+        commits = git(repo, "rev-list", f"{base}..{tip}").splitlines()
+        legal_files = set(backends.ROADMAP_FILES)
+        legal_dirs = tuple(p + "/" for p in backends.ROADMAP_DIRS)
+        for sha in commits:
+            parents = git(repo, "rev-list", "--parents", "-n", "1", sha).split()[1:]
+            if len(parents) != 1:
+                raise HarnessError(f"Roadmap draft {sha[:12]} contains a merge. It was kept on {plan.branch}.")
+            paths = git(repo, "diff", "--no-renames", "--name-only", parents[0], sha).splitlines()
+            if any(p not in legal_files and not p.startswith(legal_dirs) for p in paths):
+                raise HarnessError(f"Roadmap draft {sha[:12]} changes paths outside its scope; it was not published.")
+            entries = subprocess.check_output(["git", "-C", str(repo), "diff-tree", "--no-renames", "-r",
+                                               "--no-commit-id", "-z", parents[0], sha])
+            if any(record.split()[1] not in (b"100644", b"000000") for record in entries.split(b"\0")[::2] if record):
+                raise HarnessError(f"Roadmap draft {sha[:12]} changes a file type or mode; it was not published.")
+        tree = tip
+        if base != old:
+            result = subprocess.run(["git", "-C", str(repo), "merge-tree", "--write-tree", old, tip],
+                                    capture_output=True, text=True)
+            if result.returncode:
+                raise HarnessError(f"Roadmap draft conflicts with current {MAIN}; commits are kept on {plan.branch}.")
+            tree = result.stdout.splitlines()[0]
+        before = load_roadmap(repo)
+        text = show(repo, tree, ROADMAP_PATH) or ""
+        after = parse_roadmap(text)
+        failures = [r for r in check_roadmap(repo, text) if r.status == "FAIL"]
+        if failures:
+            raise HarnessError("Roadmap draft failed invariants and was not published: "
+                               + "; ".join(f"{r.check}: {r.detail}" for r in failures))
+        bound = {"planning", "planned", "in-progress", "done"}
+        for node_id in before.nodes.keys() | after.nodes.keys():
+            was, now = before.nodes.get(node_id), after.nodes.get(node_id)
+            if was and was.type not in ("gate", "roadmap") and was.status in bound and (
+                    now is None or now.type != was.type
+                    or now.status != was.status and (now.status != "blocked" or was.status == "done")):
+                raise HarnessError(f"Roadmap draft changes the requester/launcher-controlled lifecycle of {node_id}.")
+            if now and now.type not in ("gate", "roadmap") and now.status in bound and (
+                    was is None or was.type != now.type or was.status != now.status):
+                raise HarnessError(f"Roadmap draft cannot set {node_id} to '{now.status}'.")
+            if was and now and was.status in ("planned", "in-progress", "done", "blocked") and (
+                    was.level != now.level or was.artifact("tasks/") != now.artifact("tasks/")):
+                raise HarnessError(f"Roadmap draft changes the published contract link or verification level for {node_id}.")
+        for node in before.nodes.values():
+            spec = node.artifact("tasks/") or find_artifact(repo, old, node, "tasks/", "docs/tasks")
+            if spec and (contract := show(repo, old, spec)):
+                if any(show(repo, old, p) != show(repo, tree, p) for p in contract_documents(contract)):
+                    raise HarnessError(f"Roadmap draft changes a published contract document for {node.id}.")
+        if base != old:
+            tree = commit_tree(repo, old, "roadmap: publish maintenance changes", {}, tree=tree, parents=(tip,))
+        advance_main(repo, old, tree)
+        print(f"space-agent: published roadmap changes on {MAIN} ({resolve(repo, MAIN)[:12]}).")
+
+
+def prepare_evaluation(repo: Path, plan: Plan) -> None:
+    """Pin the verifier's detached worktree before granting the agent access to it."""
+    ev = str(plan.eval_path)
+    # A restore of the suite is intentional in the existing evaluation worktree.
+    # Any other pending work belongs to the requester and is never overwritten.
+    if git(repo, "-C", ev, "status", "--porcelain", "--", ".", ":(exclude)acceptance"):
+        # Existing Gradle outputs are normally ignored by the project.
+        raise HarnessError(f"Evaluation worktree {ev} contains changes outside acceptance/. "
+                           "Preserve them before restarting the verifier.")
+    target = plan.candidate or resolve(repo, MAIN)
+    if git(repo, "-C", ev, "rev-parse", "HEAD") != target:
+        git(repo, "-C", ev, "checkout", "--detach", target)
+
+
 def record_status(repo: Path, node: Node, new: str, reason: str) -> str:
     with main_lock(repo):
         old = resolve(repo, MAIN)
@@ -657,7 +758,7 @@ def usage_log(repo: Path) -> Path:
 def show_usage(repo: Path, node_id: str | None) -> int:
     path = usage_log(repo)
     rows = [json.loads(l) for l in path.read_text().splitlines()] if path.exists() else []
-    rows = [r for r in rows if not node_id or r["node"] == node_id]
+    rows = [r for r in rows if not node_id or (r["node"] or "roadmap") == node_id]
     if not rows:
         print("No sessions recorded" + (f" for {node_id}." if node_id else "."))
         return 0
@@ -675,14 +776,17 @@ def system_prompt(repo: Path, plan: Plan, tier: str, worker: str | None) -> str:
     escalate = (f" You are running at the '{tier}' capability tier. If the work proves beyond it (for example the "
                 "same problem resists repeated attempts), stop and recommend escalating the tier instead of guessing.")
     if plan.role == "roadmap":
-        return ("space-agent role: roadmap manager, working in the main checkout on main. You maintain "
+        workspace = (f"working on {plan.branch}; the launcher validates and publishes your committed edits on exit"
+                     if plan.branch else "working in the main checkout on main")
+        return (f"space-agent role: roadmap manager, {workspace}. You maintain "
                 "docs/roadmap.md (direction, detailing, dependencies, blocked) under CLAUDE.md; you do not "
-                "plan, implement, verify or accept nodes. Commit each edit promptly (the launcher updates main "
-                "through this checkout) after tools/harness/check-invariants roadmap passes. When the requester "
+                "plan, implement, verify or accept nodes. Commit each edit promptly after "
+                "tools/harness/check-invariants roadmap passes. When the requester "
                 "asks you to repair a node's integration (the launcher reported a conflict merging main), follow "
                 "'Integration repair' in tools/harness/README.md: prepare the merge as branch integrate/<ID> without "
                 "touching any worktree, decide each conflict from what each side changed and why, never by "
-                "taking main's side wholesale, and stop and report any conflict in the node's own work." + escalate)
+                "taking main's side wholesale, and stop and report any conflict in the node's own work."
+                + escalate + (delegation.LEAD_NOTE if worker else ""))
     n = plan.node
     row = node_row(show(repo, MAIN, ROADMAP_PATH) or "", n.id)
     context = (f"\n\nThis is {n.id}'s row in {ROADMAP_PATH} on {MAIN} at launch. {ROADMAP_PATH} is large: do not read it "
@@ -710,6 +814,19 @@ def system_prompt(repo: Path, plan: Plan, tier: str, worker: str | None) -> str:
                     f"docs/verification/{n.id}/R<nnn>.md here (Verdict, Final evaluation, Candidate, Contract "
                     "revision, Suite revision lines).",
     }[plan.role]
+    if plan.role == "verifier" and plan.candidate is not None:
+        role = (f"Author the acceptance suite from the approved contract in {plan.cwd}, on verify/{n.id}. "
+                f"Commit and tag the suite as acceptance/{n.id}/v<n> before evaluating and record its revision "
+                f"and manifest in docs/verification/{n.id}/suite.md. The launcher pinned {plan.eval_path} to "
+                f"{plan.candidate or 'main because no candidate commit exists yet'}. "
+                "Do not check out another revision in the evaluation worktree. Start the verifier again after "
+                "committing to load a newer candidate. Before running a candidate, confirm the detached HEAD, "
+                "restore the frozen acceptance tree with git archive refs/tags/<suite-tag> acceptance piped to tar -xf - "
+                f"-C {plan.eval_path} (remove obsolete evaluation copies first), and verify the suite manifest "
+                "and, at V2, the held-out snapshot with tools/harness/heldout verify. Build and run only in "
+                f"{plan.eval_path}. Commit each report to docs/verification/{n.id}/R<nnn>.md; include Verdict, "
+                "Final evaluation, Candidate, Contract revision and Suite revision. If no candidate is pinned, "
+                "author and validate the suite and wait to report a final evaluation.")
     return (f"space-agent role: {plan.role} for roadmap node {n.id} ({n.title}); status on {MAIN} "
             f"{plan.transition[1] if plan.transition else n.status}; verification level {n.level or 'see spec'}; "
             f"branch {f'verify/{n.id}' if plan.role == 'verifier' else plan.branch}; "
@@ -803,10 +920,8 @@ def session_owner(record: Path) -> dict | None:
 def claim_worktree(repo: Path, plan: Plan, backend: str, dry_run: bool) -> None:
     """One agent session per worktree. The record names this process, which becomes the session
     when it execs the backend, so it needs no cleanup: it is stale as soon as the session exits."""
-    if plan.node is None:
-        return
     active = usage_log(repo).parent / "active"
-    record = active / f"{plan.cwd.name}.json"
+    record = active / f"{plan.cwd.name if plan.node else 'roadmap'}.json"
 
     def check() -> None:
         owner = session_owner(record)
@@ -828,17 +943,16 @@ def claim_worktree(repo: Path, plan: Plan, backend: str, dry_run: bool) -> None:
 
 def check_switch(repo: Path, plan: Plan, choice: backends.Choice, resume: str | None) -> None:
     """Changing backend, or model on OpenCode, happens at a committed checkpoint. Claude-to-Claude is as before."""
-    if plan.role not in ("planner", "implementer"):
-        return
     path = usage_log(repo)
     rows = [json.loads(l) for l in path.read_text().splitlines()] if path.exists() else []
-    rows = [r for r in rows if r["node"] == plan.node.id and r["role"] in ("planner", "implementer")]
+    roles = ("planner", "implementer") if plan.role in ("planner", "implementer") else (plan.role,)
+    rows = [r for r in rows if r["node"] == (plan.node.id if plan.node else "") and r["role"] in roles]
     if not rows:
         return
     if resume:
         same_role = [r for r in rows if r["role"] == plan.role]
         if same_role and all(backends.backend_of(r) != choice.backend for r in same_role):
-            raise HarnessError(f"{plan.node.id} has no {choice.backend} {plan.role} session to resume. Conversations do "
+            raise HarnessError(f"This workspace has no {choice.backend} {plan.role} session to resume. Conversations do "
                                "not carry over between backends: drop --resume to start a fresh session, which "
                                "recovers the work from the repository.")
     last = rows[-1]
@@ -846,6 +960,14 @@ def check_switch(repo: Path, plan: Plan, choice: backends.Choice, resume: str | 
     previous = last.get("model_id", last["model"])
     if before == choice.backend and (before == "claude" or previous == choice.model):
         return
+    if plan.role == "roadmap" and plan.cwd != repo and git(
+            repo, "status", "--porcelain", "--", *backends.ROADMAP_FILES, *backends.ROADMAP_DIRS):
+        raise HarnessError("The main checkout has uncommitted roadmap work. Finish it before switching backends.")
+    if plan.role == "roadmap" and plan.cwd == repo and (draft := resolve(repo, ROADMAP_BRANCH)):
+        worktree = worktrees(repo).get(ROADMAP_BRANCH)
+        if not git_ok(repo, "merge-base", "--is-ancestor", draft, MAIN) or (
+                worktree and git(repo, "-C", str(worktree), "status", "--porcelain")):
+            raise HarnessError("The OpenCode roadmap worktree has pending work. Finish it before switching backends.")
     if plan.cwd.is_dir() and plan.cwd != repo and git(repo, "-C", str(plan.cwd), "status", "--porcelain"):
         raise HarnessError(f"The last session in {plan.cwd} used {before} ({previous}) and left uncommitted work. "
                            f"Switch to {choice.backend} ({choice.model}) at a committed checkpoint: commit the work "
@@ -866,11 +988,14 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--resume", metavar="SESSION", help="resume this session ID or name instead of starting fresh")
     ap.add_argument("--worker", metavar="MODEL", help="allow a read-only scout subagent on this model; 'auto' takes the "
                     "model from models.json, 'none' is the default")
+    ap.add_argument("--candidate", metavar="SHA", help="OpenCode verifier: pin an exact candidate instead of the latest")
     ap.add_argument("--personal", action="store_true", help="Claude node sessions: also load your own Claude settings, "
                     "skills, plugins and MCP servers")
     ap.add_argument("--dry-run", action="store_true", help="print the plan and command; change nothing")
     args = ap.parse_args(argv)
     transition_sha = None
+    session = contextlib.ExitStack()
+    has_login = False
     try:
         if args.target == "usage":
             repo = main_checkout(Path.cwd())
@@ -879,7 +1004,7 @@ def main(argv: list[str]) -> int:
                 print("\n" + usage.report(repo, args.role))
             return 0
         if args.target == "models":
-            print(backends.describe_models(main_checkout(Path.cwd())))
+            print(backends.describe_models(main_checkout(Path.cwd()), args.role))
             return 0
         if args.role == "approve":
             repo = main_checkout(Path.cwd())
@@ -889,22 +1014,33 @@ def main(argv: list[str]) -> int:
             repo = main_checkout(Path.cwd())
             rm = load_roadmap(repo)
             return accept(repo, get_node(rm, args.target), rm, args)
-        if args.backend == "opencode" and args.target == "roadmap":
-            raise HarnessError("The roadmap session runs on Claude Code only: it works in the main checkout and writes main.")
         repo, plan = build_plan(args)
         if args.dry_run and plan.role in ("implementer", "verifier"):
             merge_main(repo, plan, dry_run=True)
         tier, choice, source = choose_model(plan, args)
         model, effort = choice.label if choice.backend == "opencode" else choice.model, choice.effort
-        if choice.backend == "opencode" and plan.role not in backends.OPENCODE_ROLES:
-            raise HarnessError(f"The {plan.role} role runs on Claude Code only; OpenCode is enabled for "
-                               f"{' and '.join(backends.OPENCODE_ROLES)} (tools/harness/README.md, 'Models and backends').")
+        is_open = choice.backend == "opencode"
+        if args.candidate and (not is_open or plan.role != "verifier"):
+            raise HarnessError("--candidate applies only to an OpenCode verifier.")
+        if is_open and plan.role == "roadmap":
+            plan.branch = ROADMAP_BRANCH
+            plan.cwd = repo / ".claude/worktrees/roadmap"
+            created = add_worktree(repo, plan, plan.cwd, plan.branch, MAIN)
+            sparse(repo, plan, plan.cwd, SPARSE_PATTERNS, created)
+        if is_open and plan.role == "verifier":
+            candidates = git(repo, "log", "--format=%H", "-E",
+                             f"--grep=^{plan.node.id}: candidate C[0-9]+([[:space:]]|$)", plan.branch).splitlines()
+            if args.candidate and args.candidate not in candidates:
+                raise HarnessError("--candidate needs the full SHA of a candidate commit on the node branch.")
+            plan.candidate = args.candidate or (candidates[0] if candidates else "")
         if args.personal and (choice.backend != "claude" or plan.node is None):
             raise HarnessError("--personal applies to Claude Code node sessions. OpenCode sessions never load your own "
                                "configuration, and the roadmap session always does.")
         worker = delegation.resolve(args.worker, choice, plan.role)
         settings = build_settings(repo, plan.role)
         scope_to_own_worktrees(repo, plan, settings)
+        if is_open:
+            scope_opencode(repo, plan, settings)
         key = f"{plan.node.id}-{plan.role}" if plan.node else "roadmap"
         settings_path = usage_log(repo).parent / f"{key}.json"
         hook_path = settings_path.with_name(f"{key}.scout-hook.py")
@@ -914,13 +1050,15 @@ def main(argv: list[str]) -> int:
             extra += backends.LEAN_FLAGS
         if choice.backend == "claude" and worker:
             settings = delegation.claude_settings(settings, hook_path.resolve())
-            extra += tuple(delegation.claude_flags(worker))
+            extra += tuple(delegation.claude_flags(worker, plan.role))
+        branch = f"verify/{plan.node.id}" if plan.role == "verifier" else plan.branch
         env = {"SPACE_AGENT_ROLE": plan.role, "SPACE_AGENT_NODE": plan.node.id if plan.node else "",
-               "SPACE_AGENT_BRANCH": plan.branch or ""}
+               "SPACE_AGENT_BRANCH": branch or ""}
         launch = None
-        if choice.backend == "opencode":
-            launch = backends.plan_opencode(settings, choice, repo, plan.cwd, plan.branch, key,
-                                            settings_path.parent, args.resume, worker)
+        if is_open:
+            launch = backends.plan_opencode(settings, choice, repo, plan.cwd, branch, key,
+                                            settings_path.parent, args.resume, worker, role=plan.role,
+                                            node_id=plan.node.id if plan.node else None, eval_path=plan.eval_path)
             cmd = launch.cmd
         else:
             if args.resume and args.resume.startswith("ses_"):
@@ -943,7 +1081,7 @@ def main(argv: list[str]) -> int:
             print("space-agent: dry run; nothing was changed.")
             for action in plan.actions:
                 print("  would run: " + shlex.join(["git", *(action if action[0] == "-C" else ["-C", str(repo), *action])]))
-            if plan.role == "verifier" and plan.new_worktree and git(
+            if plan.role == "verifier" and not launch and plan.new_worktree and git(
                     repo, "status", "--porcelain", "--", "acceptance", f"docs/verification/{plan.node.id}"):
                 print(f"  would move uncommitted verifier work from {repo} into {plan.cwd}:\n" + git(
                     repo, "status", "--porcelain", "--", "acceptance", f"docs/verification/{plan.node.id}"))
@@ -953,10 +1091,12 @@ def main(argv: list[str]) -> int:
                 for problem in [*backends.check_static(choice), backends.stamp_problem()]:
                     if problem:
                         print(f"  a real launch would be refused: {problem}")
-                if worker:
-                    print(f"  a real launch would also mark every model except the lead's and {worker} as unavailable")
+                if plan.candidate:
+                    print(f"  would pin evaluation at {plan.candidate}")
                 if opencode_auth.required(choice):
-                    credential = "access token (or an opted-in API key)" if choice.allow_api_key else "access token"
+                    credential = ("long-lived Copilot login (requires opt-in)" if
+                                  opencode_auth.provider_of(choice) == "github-copilot" else
+                                  "access token (or an opted-in API key)" if choice.allow_api_key else "access token")
                     print(f"  would lend this session the {credential} of your OpenCode login for "
                           f"'{opencode_auth.provider_of(choice)}' (not read in a dry run)")
                 print(f"  would write {launch.profile_path}:\n" + launch.profile)
@@ -975,22 +1115,30 @@ def main(argv: list[str]) -> int:
 
         if launch:
             backends.preflight(launch)
+            backends.bind_resume(launch, args.resume)
+            cmd = launch.cmd
         elif shutil.which(cmd[0]) is None:
             raise HarnessError(f"cannot find {cmd[0]!r}; is Claude Code installed (or SPACE_AGENT_CLAUDE set)?")
         elif worker and (problem := delegation.stamp_problem()):
             raise HarnessError(problem)
         for action in plan.actions:
             git(repo, *action)
+        if launch and plan.role == "roadmap":
+            publish_roadmap(repo, plan)
+            if git(repo, "-C", str(plan.cwd), "rev-parse", "HEAD") != resolve(repo, MAIN):
+                git(repo, "-C", str(plan.cwd), "merge", "--ff-only", MAIN)
         if plan.role in ("implementer", "verifier"):
             seen = len(plan.notes)
-            if plan.role == "verifier" and plan.new_worktree:  # never into a node worktree, which has no suites
+            if not launch and plan.role == "verifier" and plan.new_worktree:
                 adopt_main_changes(repo, plan)
             merge_main(repo, plan, dry_run=False)  # before recording a transition, so a conflict records nothing
+            if launch and plan.role == "verifier":
+                prepare_evaluation(repo, plan)
             for note in plan.notes[seen:]:
                 print(f"space-agent: {note}")
         settings_path.parent.mkdir(parents=True, exist_ok=True)
         if launch:
-            launch.prompt_path.write_text(system_prompt(repo, plan, tier, worker) + backends.RECOVERY + "\n")
+            launch.prompt_path.write_text(system_prompt(repo, plan, tier, worker) + backends.recovery(plan.role) + "\n")
         else:
             settings_path.write_text(json.dumps(settings, indent=2) + "\n")
             if worker:
@@ -1001,6 +1149,11 @@ def main(argv: list[str]) -> int:
             sys.stdout.flush()
             sys.stderr.flush()
             opencode_auth.start(launch)  # before the transition is recorded, so a failure records nothing
+            has_login = True
+        client_env = {**launch.env, **env} if launch else {**os.environ, **env}
+        copilot = launch and opencode_auth.provider_of(choice) == "github-copilot"
+        if copilot:
+            cmd, client_env = session.enter_context(backends.copilot_session(launch, plan.cwd, cmd, env))
         if plan.transition:
             transition_sha = record_status(repo, plan.node, plan.transition[1],
                                            f"Recorded by space-agent when starting the {plan.role} session.")
@@ -1016,7 +1169,13 @@ def main(argv: list[str]) -> int:
         os.chdir(plan.cwd)
         sys.stdout.flush()
         sys.stderr.flush()
-        os.execvpe(cmd[0], cmd, {**launch.env, **env} if launch else {**os.environ, **env})
+        if copilot or (launch and plan.role == "roadmap"):
+            result = subprocess.run(cmd, env=client_env)
+            session.close()
+            if plan.role == "roadmap":
+                publish_roadmap(repo, plan)
+            return result.returncode
+        os.execvpe(cmd[0], cmd, client_env)
     except HarnessError as e:
         print(f"space-agent: error: {e}", file=sys.stderr)
         return 2
@@ -1032,6 +1191,15 @@ def main(argv: list[str]) -> int:
                 print(f"space-agent: error: could not revert the status: {e2}. Set {plan.node.id} back to "
                       f"'{plan.transition[0]}' in docs/roadmap.md on {MAIN} by hand.", file=sys.stderr)
         return 2
+    finally:
+        session.close()
+        if has_login:
+            try:
+                with opencode_auth.login_lock(launch):
+                    if opencode_auth.owns_login(launch, os.getpid()):
+                        opencode_auth.take_back(launch)
+            except (OSError, HarnessError):
+                print("space-agent: credential cleanup failed; the login keeper will retry.", file=sys.stderr)
 
 
 def advisory(repo: Path, plan: Plan) -> None:

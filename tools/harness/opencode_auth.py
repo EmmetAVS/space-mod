@@ -15,8 +15,9 @@ provider only:
 - leaves refreshing to OpenCode itself, run against the user's own database and state directory, so
   that its refresh lock and compare-and-set apply. No OAuth is implemented here.
 
-OAuth refresh tokens stay private. The agent's shell shares the session's sandbox and can read
-the lent access token or API key while the session runs.
+OAuth refresh tokens stay private except for an explicitly opted-in GitHub Copilot device login:
+OpenCode's native plugin requires that long-lived credential in its refresh field. The agent's shell
+shares the session's sandbox and can read any lent credential while the session runs.
 """
 
 from __future__ import annotations
@@ -61,9 +62,28 @@ def store_dirs() -> tuple[Path, Path]:
     return xdg("DATA", ".local/share"), xdg("STATE", ".local/state")
 
 
-def read_login(provider: str, *, allow_api_key: bool = False) -> dict:
+def store_db() -> Path:
+    data = store_dirs()[0]
+    path = Path(os.environ.get("OPENCODE_DB") or data / "opencode.db").expanduser().resolve()
+    if not path.is_relative_to(data):
+        raise HarnessError("OPENCODE_DB must be inside OpenCode's data directory so the sandbox can protect it.")
+    return path
+
+
+def safe_endpoint(value) -> bool:
+    if not isinstance(value, str) or not value or any(c.isspace() or ord(c) < 32 for c in value):
+        return False
+    try:
+        url = urllib.parse.urlsplit(value)
+        return (url.scheme == "https" and bool(url.hostname) and url.username is None and url.password is None
+                and url.port != 0 and not url.query and not url.fragment and "\\" not in value)
+    except ValueError:
+        return False
+
+
+def read_login(provider: str, *, allow_api_key: bool = False, allow_copilot_login: bool = False) -> dict:
     """The provider's active credential from the user's store. Errors never quote stored values."""
-    path = store_dirs()[0] / "opencode.db"
+    path = store_db()
     missing = f"OpenCode has no stored login for '{provider}'. Log in with: opencode auth login"
     if not path.exists():
         raise HarnessError(missing)
@@ -88,6 +108,8 @@ def read_login(provider: str, *, allow_api_key: bool = False) -> dict:
         kind = value["type"]
     except (ValueError, TypeError, KeyError):
         raise HarnessError(malformed) from None
+    if provider == "github-copilot" and (kind != "oauth" or value.get("methodID") != "device"):
+        raise HarnessError(malformed)
     if kind == "key":
         if not allow_api_key:
             raise HarnessError(f"OpenCode's active login for '{provider}' is an API key. To allow it, set "
@@ -99,6 +121,18 @@ def read_login(provider: str, *, allow_api_key: bool = False) -> dict:
     if kind != "oauth":
         raise HarnessError(malformed)
     access, expires = value.get("access"), value.get("expires")
+    if provider == "github-copilot" and value.get("methodID") == "device":
+        if not allow_copilot_login:
+            raise HarnessError("OpenCode's GitHub Copilot login is a long-lived credential. To allow it, set "
+                               "providers.github-copilot.allowCopilotLogin to true in "
+                               f"{backends.local_config_path()}.")
+        metadata = value.get("metadata", {})
+        if not (isinstance(access, str) and access.strip() and value.get("refresh") == access
+                and type(expires) in (int, float) and expires == 0 and isinstance(metadata, dict)
+                and all(safe_endpoint(metadata[k])
+                        for k in ("apiEndpoint", "enterpriseUrl") if k in metadata)):
+            raise HarnessError(malformed)
+        return value
     if not (isinstance(access, str) and access and isinstance(value.get("methodID"), str)
             and isinstance(expires, (int, float))):
         raise HarnessError(malformed)
@@ -108,9 +142,14 @@ def read_login(provider: str, *, allow_api_key: bool = False) -> dict:
     return value
 
 
-def session_value(login: dict) -> dict:
+def session_value(login: dict, *, copilot: bool = False) -> dict:
     if login["type"] == "key":
         return {"type": "key", "key": login["key"]}
+    if copilot:
+        metadata = login.get("metadata", {})
+        return {"type": "oauth", "methodID": "device", "access": login["access"],
+                "refresh": login["refresh"], "expires": 0,
+                "metadata": {k: metadata[k] for k in ("apiEndpoint", "enterpriseUrl") if k in metadata}}
     metadata = login.get("metadata") or {}
     return {"type": "oauth", "methodID": login["methodID"], "access": login["access"], "refresh": "", "expires": 0,
             "metadata": {k: metadata[k] for k in METADATA if k in metadata}}
@@ -123,7 +162,10 @@ def seconds_left(login: dict) -> float:
 def current_login(choice, *, oauth_only: bool = False) -> dict:
     """The provider's login, refreshed by OpenCode first if its OAuth token is about to expire."""
     provider = provider_of(choice)
-    login = read_login(provider, allow_api_key=choice.allow_api_key and not oauth_only)
+    login = read_login(provider, allow_api_key=choice.allow_api_key and not oauth_only,
+                       allow_copilot_login=getattr(choice, "allow_copilot_login", False))
+    if provider == "github-copilot" and login["type"] == "oauth" and login["methodID"] == "device":
+        return login
     if login["type"] == "key" or seconds_left(login) > REFRESH_WITHIN:
         return login
     lock_path = backends.state_root() / "opencode-refresh.lock"
@@ -172,7 +214,9 @@ def refresh_with_opencode(choice, stale_access: str, extra_env: dict | None = No
     env.update({"XDG_DATA_HOME": str(data.parent), "XDG_STATE_HOME": str(state.parent),
                 "XDG_CONFIG_HOME": str(root / "config"), "XDG_CACHE_HOME": str(root / "cache"), "TMPDIR": str(root / "tmp"),
                 "OPENCODE_DISABLE_PROJECT_CONFIG": "1", "OPENCODE_DISABLE_CLAUDE_CODE": "1", "OPENCODE_DISABLE_AUTOUPDATE": "1",
-                "OPENCODE_CONFIG_CONTENT": json.dumps(config), **(extra_env or {})})
+                 "OPENCODE_CONFIG_CONTENT": json.dumps(config), **(extra_env or {})})
+    if os.environ.get("OPENCODE_DB"):
+        env["OPENCODE_DB"] = str(store_db())
     binary = backends.opencode_binary()
     cmd = [backends.SANDBOX_EXEC, "-f", str(profile), backends.shutil.which(binary) or binary,
            "run", "--standalone", "--model", choice.model.split("#")[0], "token refresh"]
@@ -230,14 +274,18 @@ def put(launch, value: dict | None) -> None:
 
 def lend(launch, *, warn: bool = False) -> str:
     login = current_login(launch.choice)
+    copilot = provider_of(launch.choice) == "github-copilot" and login["type"] == "oauth" and login["methodID"] == "device"
     if warn and login["type"] == "key":
         print(f"space-agent: warning: lending the OpenCode API key for '{provider_of(launch.choice)}'. "
               "API keys may incur charges and remain valid after the session ends. "
               "The agent can read the key during the session.", file=sys.stderr, flush=True)
+    if warn and copilot:
+        print("space-agent: warning: lending the long-lived GitHub Copilot login. "
+              "The agent can read it and it remains valid after the session ends.", file=sys.stderr, flush=True)
     if not session_db(launch).exists():
         backends._sandboxed(launch, "models", "--standalone")  # OpenCode creates its schema
-    put(launch, session_value(login))
-    return login["type"]
+    put(launch, session_value(login, copilot=copilot))
+    return "copilot" if copilot else login["type"]
 
 
 def owner_path(launch) -> Path:
@@ -264,11 +312,11 @@ def start(launch) -> None:
     owner = os.getpid()  # survives the exec, so it is also the session's pid
     with login_lock(launch):
         owner_path(launch).write_text(str(owner))
-        kind = lend(launch, warn=True)
         try:
+            kind = lend(launch, warn=True)
             if os.fork():
                 return
-        except OSError:
+        except BaseException:
             take_back(launch)
             raise
     try:

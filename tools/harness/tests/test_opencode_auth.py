@@ -7,7 +7,9 @@ between sessions under the real sandbox are checked by test_backends.LiveOpenCod
 
 from __future__ import annotations
 
+from contextlib import closing
 import json
+import dataclasses
 import os
 import shlex
 import sqlite3
@@ -25,6 +27,7 @@ import opencode_auth as auth  # noqa: E402
 
 GPT = "openai/gpt-6.2-sol"
 GEMINI = "google/gemini-2.5-flash-lite"
+COPILOT = "github-copilot/auto"
 API_KEY = "gemini-key-marker-7329"
 ACCESS, REFRESH, OTHER = "access-token-marker-4417", "refresh-token-marker-8823", "other-provider-marker-2291"
 SCHEMA = """CREATE TABLE IF NOT EXISTS credential (id text PRIMARY KEY, integration_id text, label text NOT NULL,
@@ -35,6 +38,12 @@ SCHEMA = """CREATE TABLE IF NOT EXISTS credential (id text PRIMARY KEY, integrat
 def oauth(access=ACCESS, refresh=REFRESH, expires_in=86400, **metadata):
     return {"type": "oauth", "methodID": "chatgpt-browser", "access": access, "refresh": refresh,
             "expires": int((time.time() + expires_in) * 1000), "metadata": {"accountID": "acct-1", **metadata}}
+
+
+def copilot(**changes):
+    return {"type": "oauth", "methodID": "device", "access": ACCESS, "refresh": ACCESS, "expires": 0,
+            "metadata": {"apiEndpoint": "https://api.example.test", "enterpriseUrl": "https://example.test",
+                         "private": OTHER}, **changes}
 
 
 def make_store(path: Path, rows):
@@ -184,6 +193,55 @@ class SessionValueTest(unittest.TestCase):
         self.assertEqual(value, {"type": "oauth", "methodID": "chatgpt-browser", "access": ACCESS, "refresh": "",
                                  "expires": 0, "metadata": {"accountID": "acct-1", "clientID": "client-1"}})
         self.assertNotIn(REFRESH, json.dumps(value))
+
+
+class CopilotLoginTest(Base):
+    def setUp(self):
+        super().setUp()
+        make_store(self.store, [("github-copilot", copilot(), 1), ("openai", oauth(), 1)])
+
+    def test_explicit_opt_in_and_minimal_native_fields(self):
+        with self.assertRaisesRegex(harness_lib.HarnessError, "allowCopilotLogin"):
+            auth.read_login("github-copilot")
+        login = auth.read_login("github-copilot", allow_copilot_login=True)
+        self.assertEqual(auth.session_value(login, copilot=True),
+                         {"type": "oauth", "methodID": "device", "access": ACCESS, "refresh": ACCESS, "expires": 0,
+                          "metadata": {"apiEndpoint": "https://api.example.test",
+                                       "enterpriseUrl": "https://example.test"}})
+        self.assertNotIn(OTHER, json.dumps(auth.session_value(login, copilot=True)))
+
+    def test_missing_and_malformed_credentials(self):
+        for value in (copilot(access=""), copilot(refresh=REFRESH), copilot(expires=True),
+                      copilot(metadata=None), copilot(metadata={"apiEndpoint": []}),
+                      copilot(metadata={"apiEndpoint": "http://example.test"}),
+                      copilot(metadata={"enterpriseUrl": "https://user:password@example.test"}),
+                      copilot(metadata={"apiEndpoint": "https://example.test/?secret=token"}),
+                      oauth(), {"type": "key", "key": API_KEY}):
+            make_store(self.store, [("github-copilot", value, 1)])
+            with self.assertRaises(harness_lib.HarnessError) as caught:
+                auth.read_login("github-copilot", allow_copilot_login=True, allow_api_key=True)
+            self.assertNotIn(ACCESS, str(caught.exception))
+        make_store(self.store, [])
+        with self.assertRaisesRegex(harness_lib.HarnessError, "no stored login"):
+            auth.read_login("github-copilot", allow_copilot_login=True)
+
+    def test_start_failure_clears_stale_credentials_and_owner(self):
+        launch = self.prepared()
+        auth.put(launch, {"type": "key", "key": ACCESS})
+        with mock.patch.object(auth, "lend", side_effect=harness_lib.HarnessError("failed")):
+            with self.assertRaises(harness_lib.HarnessError):
+                auth.start(launch)
+        self.assertEqual(stored(auth.session_db(launch)), [])
+        self.assertFalse(auth.owner_path(launch).exists())
+
+    def test_custom_database_inside_protected_data_directory(self):
+        custom = self.store.parent / "custom.db"
+        make_store(custom, [("github-copilot", copilot(), 1)])
+        with mock.patch.dict(os.environ, {"OPENCODE_DB": str(custom)}):
+            self.assertEqual(auth.read_login("github-copilot", allow_copilot_login=True)["access"], ACCESS)
+        with mock.patch.dict(os.environ, {"OPENCODE_DB": str(self.tmp / "outside.db")}):
+            with self.assertRaisesRegex(harness_lib.HarnessError, "inside OpenCode's data directory"):
+                auth.read_login("github-copilot", allow_copilot_login=True)
 
 
 class SessionDatabaseTest(Base):
@@ -423,9 +481,80 @@ class LaunchTest(Base):
                 models = [{tb.DEEPSEEK!r}]
                 providers = {{p for p, _ in rows}}
                 models += [m for m in c["models"] if m.split("/")[0] in providers]
+                config = json.loads(os.environ.get("OPENCODE_CONFIG_CONTENT", "{{}}"))
+                disabled = config.get("providers", {{}})
+                policies = config.get("policies", [])
+                allowed = {{p["resource"] for p in policies if p.get("action") == "provider.use"
+                            and p.get("effect") == "allow"}}
+                denied_all = any(p.get("action") == "provider.use" and p.get("resource") == "*"
+                                 and p.get("effect") == "deny" for p in policies)
+                models = [m for m in models if not disabled.get(m.split("/", 1)[0], {{}}).get("disabled")
+                          and not disabled.get(m.split("/", 1)[0], {{}}).get("models", {{}})
+                          .get(m.split("/", 1)[1], {{}}).get("disabled")
+                          and (not denied_all or m.split("/", 1)[0] in allowed)]
                 print("\\n".join(models))
+            elif a[:1] == ["serve"]:
+                import base64, http.server, threading
+                c = json.load(open({str(self.control)!r}))
+                config = json.loads(os.environ.get("OPENCODE_CONFIG_CONTENT", "{{}}"))
+                credentials = {{p for p, _ in rows}}
+                policies = config.get("policies", [])
+                allowed = {{p["resource"] for p in policies
+                            if p.get("action") == "provider.use" and p.get("effect") == "allow"}}
+                denied_all = any(p.get("action") == "provider.use" and p.get("resource") == "*"
+                                 and p.get("effect") == "deny" for p in policies)
+                provider_config = config.get("providers", {{}})
+                def cards(names, live):
+                    result = []
+                    for name in sorted(set(names)):
+                        provider, model = name.split("/", 1)
+                        entry = provider_config.get(provider, {{}})
+                        item = entry.get("models", {{}}).get(model, {{}})
+                        if (provider != "opencode" and provider not in credentials
+                                or denied_all and provider not in allowed
+                                or entry.get("disabled") or item.get("disabled") is True):
+                            continue
+                        card = {{"id": model, "providerID": provider,
+                                "capabilities": item.get("capabilities", {{"tools": True}}),
+                                "variants": [{{"id": v}} for v in ("low", "medium", "high", "xhigh", "max")]}}
+                        if provider == "github-copilot" and live:
+                            card.update(cost=[{{"cache": {{"write": 0}}}}], limit={{"input": 128000}})
+                        result.append(card)
+                    return result
+                class Handler(http.server.BaseHTTPRequestHandler):
+                    calls = 0
+                    def log_message(self, *args): pass
+                    def do_GET(self):
+                        expected = "Basic " + base64.b64encode(
+                            ("opencode:" + os.environ["OPENCODE_SERVER_PASSWORD"]).encode()).decode()
+                        if self.headers.get("Authorization") != expected:
+                            self.send_error(401); return
+                        if self.path.split("?", 1)[0] == "/api/model":
+                            self.__class__.calls += 1
+                            live = self.__class__.calls > 1
+                            names = c.get("live_models", c["models"]) if live else c["models"]
+                            payload = json.dumps({{"data": cards([{tb.DEEPSEEK!r}, *names], live)}}).encode()
+                        elif self.path == "/fixture-credentials":
+                            payload = json.dumps(rows).encode()
+                        else:
+                            self.send_error(404); return
+                        self.send_response(200); self.send_header("Content-Length", str(len(payload)))
+                        self.end_headers(); self.wfile.write(payload)
+                server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+                threading.Thread(target=server.serve_forever, daemon=True).start()
+                print(json.dumps({{"url": "http://127.0.0.1:%d" % server.server_port}}), flush=True)
+                sys.stdin.read()
+                server.shutdown(); server.server_close()
             else:
-                json.dump({{"argv": a, "env": dict(os.environ), "credentials": rows}}, open({str(self.out)!r}, "w"))
+                server_rows = None
+                if "--server" in a:
+                    import base64, urllib.request
+                    url = a[a.index("--server") + 1]
+                    token = base64.b64encode(("opencode:" + os.environ["OPENCODE_SERVER_PASSWORD"]).encode()).decode()
+                    request = urllib.request.Request(url + "/fixture-credentials", headers={{"Authorization": "Basic " + token}})
+                    server_rows = json.load(urllib.request.urlopen(request))
+                json.dump({{"argv": a, "env": dict(os.environ), "credentials": rows,
+                           "server_credentials": server_rows}}, open({str(self.out)!r}, "w"))
         """)
         os.environ["SPACE_AGENT_OPENCODE"] = str(self.opencode)
         self.set_opencode(models=(GPT,))
@@ -482,6 +611,49 @@ class LaunchTest(Base):
         self.set_opencode(models=(GEMINI, GPT))
         return ["A-08", "implementer", "--backend", "opencode", "--model", GEMINI]
 
+    def copilot_login(self, enabled):
+        self.local.write_text(json.dumps({"providers": {"github-copilot": {"allowCopilotLogin": enabled}}}))
+        make_store(self.store, [("github-copilot", copilot(), 1), ("openai", oauth(), 1)])
+        self.set_opencode(models=("github-copilot/static-only",))
+        control = json.loads(self.control.read_text())
+        self.control.write_text(json.dumps({**control, "live_models": [COPILOT, "github-copilot/live-other"]}))
+        return ["A-08", "implementer", "--backend", "opencode", "--model", COPILOT]
+
+    def test_copilot_without_opt_in_never_lends(self):
+        args = self.copilot_login(False)
+        self.local.write_text("{}")
+        proc = self.refused(args, "allowCopilotLogin")
+        self.assertNotIn(ACCESS, proc.stdout + proc.stderr)
+        self.assertEqual(self.status(), "planned")
+        self.assert_taken_back()
+
+    def test_copilot_static_catalog_does_not_authorize_missing_live_model(self):
+        args = self.copilot_login(True)
+        args[-1] = "github-copilot/static-only"
+        proc = self.refused(args, "active account does not offer")
+        self.assertNotIn(ACCESS, proc.stdout + proc.stderr)
+        self.assert_taken_back()
+        self.assertEqual([stored(p) for p in self.session_dbs()], [[]])
+
+    def test_copilot_live_inventory_warm_server_and_cleanup(self):
+        args = self.copilot_login(True)
+        original = self.store.read_bytes()
+        proc, _, session = self.ok(*args)
+        expected = [["github-copilot", auth.session_value(copilot(), copilot=True)]]
+        self.assertEqual(session["credentials"], expected)
+        self.assertEqual(session["server_credentials"], expected)
+        self.assertIn("--server", session["argv"])
+        self.assertNotIn("--standalone", session["argv"])
+        config = json.loads(session["env"]["OPENCODE_CONFIG_CONTENT"])
+        models = config["providers"]["github-copilot"]["models"]
+        self.assertTrue(models["static-only"]["disabled"])
+        self.assertTrue(models["live-other"]["disabled"])
+        self.assertNotIn(ACCESS, proc.stdout + proc.stderr)
+        self.assert_taken_back()
+        self.assertEqual(self.store.read_bytes(), original)
+        for path in self.session_dbs():
+            self.assertEqual(stored(path), [])
+
     def test_gemini_key_needs_its_own_explicit_opt_in(self):
         for providers in ({}, {"google": {"allowApiKey": False}}, {"openai": {"allowApiKey": True}}):
             with self.subTest(providers=providers):
@@ -533,10 +705,6 @@ class LaunchTest(Base):
         _, _, session = self.ok("A-08", "implementer", "--model", "deepseek")
         self.assertEqual(session["credentials"], [])
 
-    def test_verifier_is_still_refused(self):
-        self.repo.git("branch", "node/A-03-x", "main")
-        self.refused(["A-03", "verifier", "--model", "gpt"], "Claude Code only")
-
     def test_dry_run_does_not_read_the_login(self):
         self.store.write_bytes(b"not a database")
         proc, _, session = self.ok("A-08", "implementer", "--model", "gpt", "--dry-run")
@@ -566,18 +734,26 @@ class LiveLoginTest(tb.LiveBase):
     def test_discovery_and_tool_call(self):
         name = os.environ["SPACE_AGENT_LIVE_LOGIN"]
         choice = backends.resolve_model(name, None if name in backends.registry() else "opencode", None, "", None)
+        if auth.provider_of(choice) == "github-copilot":
+            if os.environ.get("SPACE_AGENT_LIVE_COPILOT_LOGIN") != "1":
+                self.skipTest("set SPACE_AGENT_LIVE_COPILOT_LOGIN=1 to lend the long-lived Copilot login")
+            choice = dataclasses.replace(choice, allow_copilot_login=True)
         self.assertTrue(auth.required(choice), f"{name} does not run on a stored login")
         provider = auth.provider_of(choice)
         launch = self.plan("implementer", choice)
         ok = lambda label: print(f"  ok   {label}", file=__import__("sys").stderr)
         try:
             auth.lend(launch)
-            login = auth.read_login(provider)
+            copilot_login = provider == "github-copilot"
+            login = auth.read_login(provider, allow_copilot_login=copilot_login)
             rows = stored(auth.session_db(launch))
             self.assertEqual([p for p, _ in rows], [provider])
-            self.assertEqual(rows[0][1]["refresh"], "")
-            self.assertFalse(login["refresh"] and login["refresh"] in json.dumps(rows), "refresh token was copied")
-            ok(f"session holds one credential, for {provider}, without its refresh token")
+            if copilot_login:
+                self.assertTrue(rows[0][1] == auth.session_value(login, copilot=True), "wrong Copilot credential shape")
+            else:
+                self.assertEqual(rows[0][1]["refresh"], "")
+                self.assertFalse(login["refresh"] and login["refresh"] in json.dumps(rows), "refresh token was copied")
+            ok(f"session holds only the intended credential for {provider}")
 
             store = auth.store_dirs()[0] / "opencode.db"
             p = subprocess.run([*launch.cmd[:3], "/bin/sh", "-c",
@@ -586,17 +762,42 @@ class LiveLoginTest(tb.LiveBase):
             self.assertNotIn("readable-6630", p.stdout)
             ok("your own OpenCode database is unreadable from inside the session sandbox")
 
-            self.assertIn(choice.model.split("#")[0], backends._offered(launch))
+            scout = os.environ.get("SPACE_AGENT_LIVE_LOGIN_SCOUT")
+            if scout:
+                import delegation
+                launch.worker = delegation.resolve(scout, choice, "verifier" if copilot_login else "implementer")
+                delegation.opencode_apply(launch.config, launch.worker, "verifier")
+                launch.env["OPENCODE_CONFIG_CONTENT"] = json.dumps(launch.config)
+            self.assertIn(choice.model.split("#")[0], backends.verify_models(launch))
             ok(f"OpenCode offers {choice.model.split('#')[0]} inside the sandbox")
 
-            p = self.opencode_run(launch, "Use the write tool to create the file core/smoke.txt with the exact content "
-                                          "tool-calling-works. Do nothing else.", timeout=300)
+            def run_probe(prompt):
+                if not copilot_login:
+                    return self.opencode_run(launch, prompt, timeout=150, flags=("--title", "space-agent smoke"))
+                cmd = [*launch.cmd[:4], "run", "--standalone", "--model", choice.model,
+                       "--title", "space-agent smoke", prompt]
+                with backends.copilot_session(launch, self.wt, cmd) as (argv, env):
+                    return tb.run_captured(argv, self.wt, env, 150)
+
+            p = run_probe("Use the write tool to create the file core/smoke.txt with the exact content "
+                          "tool-calling-works. Do nothing else.")
             target = self.wt / "core/smoke.txt"
-            detail = f"exit {p.returncode}\n{p.stdout[-2000:]}\n{p.stderr[-2000:]}".replace(login["access"], "***")
+            detail = f"exit {p.returncode} (model output suppressed)"
+            for error in ("Model unavailable", "could not select", "rate limit", "401", "403", "429"):
+                if error.lower() in (p.stdout + p.stderr).lower():
+                    detail += f"; detected {error}"
             self.assertTrue(target.exists(), f"{choice.model} did not create the file through a tool call.\n{detail}")
             self.assertIn("tool-calling-works", target.read_text())
             self.assertEqual(p.returncode, 0, detail)
             ok(f"{choice.model} created a file through a tool call and finished normally")
+            if scout:
+                p = run_probe("Call the scout subagent once to read core/smoke.txt. "
+                              "Wait for the scout to report the value, then stop.")
+                with closing(sqlite3.connect(auth.session_db(launch))) as db:
+                    children = db.execute("SELECT model FROM session_v2 WHERE parent_id IS NOT NULL").fetchall()
+                child = json.loads(children[0][0]) if len(children) == 1 and children[0][0] else {}
+                self.assertEqual(f"{child.get('providerID')}/{child.get('id')}", launch.worker)
+                self.assertEqual(p.returncode, 0, "scout smoke output suppressed")
         finally:
             if auth.session_db(launch).exists():
                 auth.put(launch, None)

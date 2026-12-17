@@ -15,11 +15,11 @@ Put the folder on your `PATH`, or alias it, e.g. `alias space-agent=~/dev/space-
     space-agent NODE-ID planner      [--slug SLUG]   # not-started -> planning; later also revises the spec
     space-agent NODE-ID approve                      # requester only: publish the spec -> planned
     space-agent NODE-ID implementer                  # planned -> in-progress when it first starts
-    space-agent NODE-ID verifier                     # V1/V2 nodes, once planned; alongside the implementer
+    space-agent NODE-ID verifier [--candidate SHA]   # V1/V2 nodes; exact SHA override on OpenCode
     space-agent NODE-ID accept                       # requester only: integrate the candidate -> done
     space-agent roadmap
     space-agent usage [NODE-ID]
-    space-agent models                               # model aliases, backends, availability
+    space-agent models [PROVIDER]                    # aliases, or a provider's models and variants
     common options: --branch BRANCH  --tier TIER  --model MODEL  --backend BACKEND  --effort LEVEL  --resume SESSION  --dry-run
                     --worker auto|MODEL|none  --personal
 
@@ -39,7 +39,8 @@ Put the folder on your `PATH`, or alias it, e.g. `alias space-agent=~/dev/space-
 | planner, then implementer | `.claude/worktrees/<ID>-<slug>` | `node/<ID>-<slug>` (the planner names the slug) | everything except `acceptance/` |
 | verifier | `.claude/worktrees/verify-<ID>` | `verify/<ID>`, from `main` | everything except `docs/exec-plans/`, `core/src/test/`, `tools/reference/` |
 | verifier (evaluation) | `.claude/worktrees/eval-<ID>` | detached at the candidate | the same, plus the tagged suite restored for the run |
-| roadmap | the main checkout | `main` | — |
+| roadmap (Claude Code) | the main checkout | `main` | Existing workflow and conversation history |
+| roadmap (OpenCode) | `.claude/worktrees/roadmap` | `roadmap/maintenance` | No `acceptance/`; sandboxed planning-document edits |
 
 Verifier branches live outside `node/`, so they are never mistaken for a node's development branch.
 
@@ -50,6 +51,7 @@ Verifier branches live outside `node/`, so they are never mistaken for a node's 
 - the `planning` and `in-progress` transitions, recorded once every check has passed and reverted if the session fails to start;
 - `approve`;
 - `accept`.
+- OpenCode roadmap publication, after the agent exits: validate the draft's changed paths, Git history, contracts and roadmap invariants, then integrate under the same lock. A conflict or protected change leaves the draft on `roadmap/maintenance`.
 
 Each builds its commits without touching any working tree, then fast-forwards `main` in the main checkout under a lock (`.git/space-agent/main.lock`). If uncommitted files there would be overwritten, git refuses and nothing changes; nothing is ever stashed or discarded.
 
@@ -83,27 +85,30 @@ It keeps all branches and worktrees.
 - **Environment:** sessions receive `SPACE_AGENT_ROLE`, `SPACE_AGENT_NODE` and `SPACE_AGENT_BRANCH`.
 - **Overrides:** `SPACE_AGENT_CLAUDE` selects the Claude executable (the tests use a mock), `SPACE_MOD_HELDOUT` moves the held-out store, and `SPACE_AGENT_LOCK_TIMEOUT` sets how long to wait for the lock (default 60 s).
 - **Verifier scope:** the verifier is denied every other worktree by explicit path (computed at start), plus `<ID>-*` for the node's development worktree, and its evaluation worktree is added as an extra working directory. Worktrees created later are not covered.
-- **Migration:** the first verifier start for a node moves verifier work that the old workflow left uncommitted in the main checkout (`acceptance/`, `docs/verification/<ID>/`) into the new worktree, unchanged and still uncommitted. A copy is kept in `.git/space-agent/migrated/`.
+- **Migration:** the legacy Claude verifier's first start can move verification work left uncommitted in the main checkout into the verifier worktree and back it up under `.git/space-agent/migrated/`. An OpenCode verifier start leaves any such files in the main checkout alone.
 
 ### Models and backends
 
-A session runs on Claude Code or on OpenCode 2.x. The model decides which. Without `--model`, the tier picks a Claude model as described above.
+A session runs on Claude Code or on OpenCode 2.x. Each runtime supports all four roles. The model selects the runtime; eligibility and requester decisions stay the same. Without `--model`, the tier selects the configured default (Claude Code out of the box).
 
     space-agent UI-02 implementer --model opus                                  # Claude Code
     space-agent UI-02 implementer --model deepseek                              # OpenCode, free hosted model
     space-agent UI-02 implementer --model gpt --effort high                     # OpenCode, your ChatGPT subscription
     space-agent UI-02 implementer --model local-qwen                            # OpenCode, model on this machine
     space-agent UI-02 implementer --backend opencode --model ollama/qwen2.5:14b  # OpenCode, raw provider/model ID
+    space-agent CORE-03 verifier --model gpt                                   # OpenCode, where the node is eligible
+    space-agent roadmap --model copilot-auto                                   # OpenCode, explicitly select Copilot routing
+    space-agent roadmap --model local-qwen                                     # OpenCode, same roadmap workflow
 
-Aliases are defined in [`models.json`](models.json); `space-agent models` lists them. A raw ID without `--backend` goes to Claude Code, as it always has. A model that is unknown, unconfigured or unavailable is an error: nothing is ever substituted. `--effort` works on an OpenCode alias only if the alias declares `efforts`.
+[`models.json`](models.json) defines the built-in aliases. Add personal aliases and default scout choices to `models.local.json`, for example `{"aliases":{"my-gemini":"google/<model-id>"},"workers":{"google":"my-gemini"}}`. Use `space-agent models` for aliases and `space-agent models PROVIDER` for OpenCode's model IDs, tool capability and variants. Pass `--backend opencode` for a raw `provider/model[#variant]`. The launcher checks tool support and the exact variant against OpenCode's catalog. A missing model, worker or variant fails the launch. Only an explicit selection of a native router such as Copilot Auto permits model routing.
 
 **Enable OpenCode (once per machine).** OpenCode sessions are locked until enforcement has been demonstrated here. In a normal terminal, not inside an agent session:
 
     SPACE_AGENT_LIVE_OPENCODE=1 python3 -m unittest discover -s tools/harness/tests -p 'test_backends.py' -k LiveOpenCode -v
 
-It runs the real OpenCode and a real Gradle build under the real sandbox against a temporary repository and a fake local model (no model time; needs a JDK, and downloads Gradle if the wrapper's version is not already in `~/.gradle`), and unlocks only if every check passes. An OpenCode upgrade, a macOS upgrade or a change to `backends.py` or `opencode_auth.py` locks it again. Dry runs work while locked.
+It uses the installed OpenCode, Seatbelt and Gradle against throwaway fixtures and a scripted local model (no model quota; needs a JDK and the Gradle distribution). It includes verifier and roadmap probes, and unlocks only if all checks pass. OpenCode, macOS or harness enforcement changes invalidate the result. Dry runs work while locked.
 
-**Hosted models.** A hosted model from a provider other than `opencode` runs on your existing OpenCode login for that provider. OAuth needs no opt-in. `gpt` is `openai/gpt-6.2-sol`, with `--effort low`, `medium`, `high`, `xhigh` or `max`. Other models: `--backend opencode --model provider/model`.
+**Hosted models.** A hosted model from a provider other than `opencode` uses the selected provider's saved OpenCode connection. Short-lived OAuth needs no opt-in; GitHub Copilot and saved API keys have their own opt-ins. `gpt` is `openai/gpt-6.2-sol`, with `--effort low`, `medium`, `high`, `xhigh` or `max`. Other models: `--backend opencode --model provider/model`.
 
 How a session gets the login (`opencode_auth.py`):
 
@@ -116,6 +121,21 @@ How a session gets the login (`opencode_auth.py`):
 To check discovery and a real tool call with your login (uses a little quota, in a throwaway repository):
 
     SPACE_AGENT_LIVE_LOGIN=gpt python3 -m unittest discover -s tools/harness/tests -p 'test_opencode_auth.py' -k LiveLogin -v
+
+**GitHub Copilot (separate, explicit opt-in).** Use `opencode auth login github-copilot` in a terminal and complete GitHub's device sign-in. Then add `{"providers":{"github-copilot":{"allowCopilotLogin":true}}}` to `models.local.json`. GitHub Copilot's native OpenCode login lends the **long-lived GitHub device credential itself**. The role's shell can read it while running; cleaning the isolated database at exit does not invalidate a copied credential. Revoke the authorization in GitHub if necessary. The harness passes only that provider's active credential and its required endpoint metadata; it does not pass `GITHUB_TOKEN`, `COPILOT_GITHUB_TOKEN` or other provider logins. Removing the opt-in stops new launches.
+
+Use `space-agent models github-copilot` to see the account's inventory after native discovery. The launcher keeps Copilot's private loopback server alive from the final inventory check through the session, so the client starts with the validated model. `--model copilot-gpt` needs the fixed `github-copilot/gpt-6.2-sol` model to be enabled on the account. If the account offers only `auto`, select `--model copilot-auto` or explicitly choose a listed routing tier, for example `--backend opencode --model github-copilot/auto#efficiency`. Auto delegates model choice to Copilot. It is unavailable as a scout or with `--worker`. Fixed models support `--effort` only when the matching native variant is offered. Neither the ChatGPT model aliases nor their limits apply to Copilot.
+
+Copilot billing and entitlement are account- and plan-specific. On credit-based plans, use [GitHub's Copilot usage and billing](https://docs.github.com/en/copilot/concepts/billing-and-usage/individuals/billing) for remaining allowance, additional-usage budgets and model charges. Some older annual plans use legacy premium requests. OpenCode tokens and price estimates are useful for comparing runs; GitHub is the source for the subscription balance. Background turns and scouts may contribute to usage; `--worker auto` takes the configured model, whose costs depend on the plan.
+
+The small real tool-call test uses a throwaway worktree and may consume quota. Both flags are required for Copilot:
+
+```sh
+SPACE_AGENT_LIVE_COPILOT_LOGIN=1 SPACE_AGENT_LIVE_LOGIN='github-copilot/auto#efficiency' \
+  python3 -m unittest discover -s tools/harness/tests -p test_opencode_auth.py -k LiveLogin -v
+```
+
+On accounts that offer two fixed Copilot models, pass an exact available lead in `SPACE_AGENT_LIVE_LOGIN` and an available same-provider scout in `SPACE_AGENT_LIVE_LOGIN_SCOUT` to exercise native delegation. Use models you have approved for billing.
 
 **Hosted API keys (explicit opt-in).** Connect the provider in OpenCode first. For Gemini, run `opencode auth login google --method key` and enter your Gemini API key. Then add this provider entry to `~/.config/space-mod/models.local.json` (or the file selected by `SPACE_AGENT_LOCAL_MODELS`):
 
@@ -169,9 +189,13 @@ Check that a model can call tools through the harness before giving it a node. I
 
     SPACE_AGENT_LIVE_LOCAL=local-qwen python3 -m unittest discover -s tools/harness/tests -p 'test_backends.py' -k LiveLocalModel -v
 
-**Switching.** Commit, end the session, and start the role again with another `--model`. It gets the same worktree and branch and recovers the work from the spec, ExecPlan, commits and reports; conversation history is not translated. Changing backend (or OpenCode model) is refused while the worktree has uncommitted changes. Resuming stays within a backend: `--resume <name>` on Claude Code, `--model <alias> --resume last` or `--resume ses_...` on OpenCode.
+**Switching.** Commit, end the session, and start the role again with another `--model`. Node worktrees and verifier artifacts are reused. Roadmap changes pass between backends through `main`. Recovery comes from the appropriate repository artifacts and commits. An OpenCode resume requires a conversation from that role's workspace on the exact original model/variant: `--model <alias> --resume last` or `--resume ses_...`. Use a fresh session for provider changes; Claude Code still supports its native `--resume <name>`.
 
-**One session per worktree.** The launcher refuses to start a node session while another one, on either backend, is running in the same worktree.
+**One session per workspace.** The launcher refuses overlapping sessions in a node worktree and overlapping roadmap sessions, including across backends.
+
+**OpenCode verifier.** The launcher keeps the existing `verify/<ID>` authoring worktree and detached evaluation worktree. It pins the newest candidate at startup (or use `--candidate FULL_SHA` to select an earlier submitted commit). The agent can author and freeze the suite, run the frozen suite against that commit in the evaluation worktree, and commit reports. Candidate source and the evaluation `HEAD` are read-only. The verifier checks the suite manifest and, for V2, the node's held-out snapshot before the final evaluation. Restart after committing to pick up a later candidate. A conflicting checkout or outside change is refused; the launcher does not reset prior evaluation work.
+
+**OpenCode roadmap.** Edit `docs/roadmap.md`, `docs/architecture.md`, `docs/vision.md` and `docs/decisions/` in the dedicated draft worktree. Publish by committing and ending the session. The launcher checks invariants and rejects implementation changes, contract changes and unauthorized lifecycle transitions. It integrates compatible changes made on `main` while the session ran. If publication is refused, draft commits remain available in that worktree; return there to resolve the problem. Normal node worktree and acceptance gates remain in force.
 
 **What an OpenCode session is restricted by.** `backends.py` generates both layers from the same `.claude/profiles/<role>.json` on `main`, and refuses the launch if a rule cannot be translated.
 
@@ -185,23 +209,23 @@ Check that a model can call tools through the harness before giving it a node. I
 - Reads are a denylist. Anything in `$HOME` that neither the role profile nor `backends.py` names is readable.
 - `sandbox-exec` is deprecated by Apple, and the live test covers the probes it lists and nothing more.
 - Free hosted models receive what the agent reads, under their providers' data terms.
-- Only the planner and implementer can run on OpenCode. The verifier and roadmap sessions are Claude Code only.
+- The verifier and roadmap have narrower write scopes. The verifier can read approved material and its own held-out snapshots. Existing shared Git objects remain outside the confidentiality boundary described in [verification policy §8](../../docs/verification/README.md#8-access-and-enforcement).
 
 ### Context, delegation and usage
 
 **Lean node sessions.** Planner, implementer and verifier sessions on Claude Code start with `--setting-sources project,local --strict-mcp-config`: the user's own skills, plugins, MCP servers and user settings are not loaded, since they would be sent with every request. `permissions.deny` and `permissions.ask` from the user's settings are copied into the session's settings, so this cannot loosen a session; nothing else is copied. `--personal` starts the session with the user's configuration as before. The role prompt includes the node's row of the roadmap, so agents need not read `roadmap.md` to find it.
 
-**The scout.** `--worker auto` lets a planner or implementer session delegate investigation to one native subagent, `scout`, on the model that `"workers"` in [`models.json`](models.json) gives for the lead's provider; `--worker MODEL` names another model of the same provider. The default is `--worker none`. There is no cross-provider delegation and none for local models.
+**The scout.** `--worker auto` enables the native `scout` on the lead provider's configured worker (`"workers"` in [`models.json`](models.json) or `models.local.json`). `--worker MODEL` selects a worker directly. The default is off. The lead decides whether to delegate. Hosted and local workers must use the same provider and have native tool support. For verifier, roadmap and Copilot scouts, the configuration also denies the shell and indirect execution paths.
 
 What a session with a scout may do, and what enforces it:
 
 | | Claude Code | OpenCode |
 |---|---|---|
 | Start any other subagent | `PreToolUse` hook refuses; `Workflow` and `Skill` denied | `subagent` permission rules |
-| Run the scout on another model | the hook refuses a `model` argument | every model except the lead's and the worker's is marked deprecated; the launch is refused if OpenCode still lists another. The lead's own model remains selectable |
+| Run the scout on another model | the hook refuses a `model` argument | alternate models in the discovered catalog are disabled and other providers are denied; the lead's own model remains selectable |
 | Scout starts a subagent | no Agent tool | `subagent` denied for the scout |
 | Scout edits files | no Edit or Write tool | `edit` denied for the scout |
-| Scout writes through the shell | **not prevented beyond the role's own sandbox** | **not prevented beyond the role's own sandbox** |
+| Scout writes through the shell | verifier/roadmap scouts have no Bash tool; other roles inherit the role's sandbox | verifier/roadmap and Copilot scouts have no shell or Code Mode; other roles inherit the role's sandbox |
 | Scout reads suites or held-out cases | the role's deny rules and Claude's sandbox | the role's deny rules and Seatbelt |
 
 The scout stops after 15 turns (OpenCode: steps). An unavailable worker model is an error returned to the lead; nothing is substituted.
@@ -212,7 +236,7 @@ The scout stops after 15 turns (OpenCode: steps). An unavailable worker model is
 SPACE_AGENT_LIVE_DELEGATION=1 python3 -m unittest discover -s tools/harness/tests -p 'test_delegation.py' -k LiveClaude -v
 ```
 
-**Usage.** `space-agent usage NODE-ID` adds tokens by backend, model and lead/worker, read from Claude Code's transcripts for the node's worktrees and from the OpenCode session databases in `~/.local/state/space-mod/opencode/`. Nothing extra is collected, so deleted transcripts or state are missing from it. The weighted column is a relative measure for comparing runs. All models count the same unless `~/.config/space-mod/usage-weights.json` gives multipliers, e.g. `{"haiku": 0.33}` (matched as a substring of the model ID); no prices are built in.
+**Usage.** `space-agent usage NODE-ID` adds tokens by backend, model and lead/worker, from Claude Code's node transcripts and the OpenCode session databases in `~/.local/state/space-mod/opencode/`. `space-agent usage roadmap` includes OpenCode roadmap tokens. Deleted transcripts or databases are missing from it. Weighted tokens compare runs; give per-model factors in `~/.config/space-mod/usage-weights.json`, e.g. `{"haiku": 0.33}`. Provider quota, bills and rates are separate.
 
 ### Integration repair
 

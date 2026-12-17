@@ -31,14 +31,15 @@ import backends
 from harness_lib import HarnessError
 
 NAME = "scout"
-ROLES = ("planner", "implementer")
+ROLES = ("planner", "implementer", "verifier", "roadmap")
+READ_ONLY_ROLES = frozenset(("verifier", "roadmap"))
 MAX_TURNS = 15
 
-DESCRIPTION = ("Read-only investigator on a cheaper model, with its own context. Use it when answering a question "
+DESCRIPTION = ("Investigator on the configured worker model, with its own context. Use it when answering a question "
                "means reading a lot that you will not need afterwards.")
 PROMPT = """You investigate one question for the agent that called you, who owns all decisions and all changes.
 
-- Do not modify anything: no edits, no commits, no commands that write to the repository. Use the shell to search and read.
+- Do not modify anything: no edits, no commits, no commands that write to the repository. Use the available search and read tools.
 - Search before reading, and read the relevant parts of files rather than whole files.
 - Stay within the question. If it cannot be answered in about ten tool calls, report what you have.
 - Never state an API, signature or behavior you did not see in a file or a source. Say what you did not check.
@@ -48,7 +49,7 @@ Reply with at most 400 words, no code dumps:
 2. Evidence: file:line or URL for each claim.
 3. Not checked or uncertain: anything the caller should verify."""
 
-LEAD_NOTE = f""" You can delegate investigation to the `{NAME}` subagent, which runs on a cheaper model and cannot see this \
+LEAD_NOTE = f""" You can delegate investigation to the `{NAME}` subagent, which runs on the configured worker model and cannot see this \
 conversation. It is worth it when finding the answer takes much more reading than the answer itself: locating code, \
 API or documentation research, feasibility checks, diagnosing a routine failure. It is not worth it for a file you \
 already know you need, or a question of a few tool calls. Give it the question, the relevant paths, any contract \
@@ -60,30 +61,35 @@ it a model."""
 # ------------------------------------------------------------------ choosing the worker
 
 def resolve(flag: str | None, choice: backends.Choice, role: str) -> str | None:
-    """The worker's model for this session (a Claude model name, or provider/model), or None. Never substitutes."""
+    """Resolve the worker through the same registry as the lead, or None. Never substitutes."""
     if flag in (None, "none"):
         return None
     if role not in ROLES:
         raise HarnessError(f"--worker applies to the {' and '.join(ROLES)} roles; the {role} session does not delegate.")
-    if choice.backend == "opencode" and (choice.local or choice.provider):
-        raise HarnessError("--worker is not supported with local models or custom endpoints.")
     provider = "claude" if choice.backend == "claude" else choice.model.split("/", 1)[0]
     name = flag
     if flag == "auto":
         name = backends.workers().get(provider)
-        if not name:
+        if isinstance(name, dict):
+            name = name.get("model", name.get("alias", name.get("id")))
+        if not isinstance(name, str) or not name:
             raise HarnessError(f"No worker model is configured for '{provider}' (\"workers\" in tools/harness/models.json). "
                                "Name one with --worker MODEL, or drop --worker.")
-    entry = backends.registry().get(name)
-    backend, model = (entry["backend"], entry.get("id")) if entry else (choice.backend, name)
-    if backend != choice.backend or not model:
+    try:
+        worker = backends.resolve_model(name, choice.backend, None, name, None)
+    except HarnessError as exc:
+        raise HarnessError(f"Invalid worker model '{name}': {exc}") from None
+    model = worker.model
+    if worker.backend != choice.backend:
         raise HarnessError(f"Worker '{name}' does not run on {choice.backend}. The worker uses the lead's backend and provider.")
-    if choice.backend == "opencode":
-        if not re.fullmatch(r"[^/\s#]+/[^\s#]+", model) or model.split("/", 1)[0] != provider:
-            raise HarnessError(f"Worker '{model}' is not a model of the lead's provider '{provider}'. Delegation across "
-                               "providers is not supported; give a provider/model ID without a variant.")
-    elif "/" in model:
+    worker_provider = "claude" if worker.backend == "claude" else model.split("/", 1)[0]
+    if worker_provider != provider:
+        raise HarnessError(f"Worker '{model}' is not a model of the lead's provider '{provider}'. Delegation across "
+                           "providers is not supported.")
+    if worker.backend == "claude" and "/" in model:
         raise HarnessError(f"Worker '{model}' is not a Claude model.")
+    if any(ref.split("#")[0] == "github-copilot/auto" for ref in (choice.model, model)):
+        raise HarnessError("Copilot Auto cannot be used with --worker. Select fixed models for delegation.")
     return model
 
 
@@ -114,9 +120,10 @@ def claude_settings(settings: dict, hook_path: Path) -> dict:
     return out
 
 
-def claude_flags(model: str) -> list[str]:
+def claude_flags(model: str, role: str = "implementer") -> list[str]:
     agent = {"description": DESCRIPTION, "prompt": PROMPT, "model": model, "maxTurns": MAX_TURNS,
-             "tools": ["Read", "Bash", "WebFetch", "WebSearch"]}
+             "tools": ["Read", "WebFetch", "WebSearch"] if role in READ_ONLY_ROLES
+             else ["Read", "Bash", "WebFetch", "WebSearch"]}
     return ["--agents", json.dumps({NAME: agent}, separators=(",", ":"))]
 
 
@@ -165,18 +172,21 @@ def write_stamp(version: str) -> None:
 
 # -------------------------------------------------------------------------- OpenCode
 
-def opencode_apply(config: dict, worker: str) -> None:
-    """Allow the scout, and nothing else, as a subagent. `config` already denies all subagents."""
+def opencode_apply(config: dict, worker: str, role: str = "implementer") -> None:
+    """Allow only the scout; read-only roles also lose shell access."""
     config["permissions"].append({"action": "subagent", "resource": NAME, "effect": "allow"})
-    config["agents"] = {NAME: {
+    denied = ["subagent", "edit"]
+    if role in READ_ONLY_ROLES or worker.startswith("github-copilot/"):
+        denied.extend(("shell", "execute", "opencode_*"))
+    config.setdefault("agents", {})[NAME] = {
         "mode": "subagent", "model": worker, "description": DESCRIPTION, "system": PROMPT, "steps": MAX_TURNS,
-        "permissions": [{"action": a, "resource": "*", "effect": "deny"} for a in ("subagent", "edit")]}}
+        "permissions": [{"action": a, "resource": "*", "effect": "deny"} for a in denied]}
 
 
 def opencode_allow_only(config: dict, offered: list[str], keep: set[str]) -> None:
-    """Mark every offered model outside `keep` deprecated, so that no model argument can select it."""
-    providers = config.setdefault("provider", {})
+    """Disable every offered model outside `keep`, so that no model argument can select it."""
+    providers = config.setdefault("providers", {})
     for model in offered:
         if "/" in model and model not in keep:
             provider, name = model.split("/", 1)
-            providers.setdefault(provider, {}).setdefault("models", {}).setdefault(name, {})["status"] = "deprecated"
+            providers.setdefault(provider, {}).setdefault("models", {}).setdefault(name, {})["disabled"] = True

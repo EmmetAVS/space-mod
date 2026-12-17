@@ -7,6 +7,7 @@ LiveOpenCodeTest shows enforcement and is opt-in; see its docstring.
 
 from __future__ import annotations
 
+from contextlib import closing
 import http.server
 import importlib.machinery
 import importlib.util
@@ -81,8 +82,66 @@ class Base(unittest.TestCase):
             if a == ["models", "--standalone"]:
                 # Like the real one, also lists any model named in the configuration.
                 config = json.loads(os.environ.get("OPENCODE_CONFIG_CONTENT", "{{}}"))
-                named = [p + "/" + m for p, v in config.get("provider", {{}}).items() for m in v.get("models", {{}})]
-                print("\\n".join(c["models"] + named)); sys.exit(0)
+                policies = config.get("policies", [])
+                allowed = {{p["resource"] for p in policies if p.get("action") == "provider.use"
+                            and p.get("effect") == "allow"}}
+                denied_all = any(p.get("action") == "provider.use" and p.get("resource") == "*"
+                                 and p.get("effect") == "deny" for p in policies)
+                providers = config.get("providers", {{}})
+                available = []
+                for name in c["models"]:
+                    provider, model = name.split("/", 1)
+                    entry = providers.get(provider, {{}})
+                    if (entry.get("disabled", False) or entry.get("models", {{}}).get(model, {{}}).get("disabled")
+                            is True or (denied_all and provider not in allowed)):
+                        continue
+                    available.append(name)
+                named = [p + "/" + m for p, v in providers.items()
+                         if not v.get("disabled", False) and (not denied_all or p in allowed)
+                         for m, model in v.get("models", {{}}).items()
+                         if model.get("disabled") is not True]
+                print("\\n".join(sorted(set(available + named)))); sys.exit(0)
+            if a[:1] == ["serve"]:
+                import http.server, threading
+                config = json.loads(os.environ.get("OPENCODE_CONFIG_CONTENT", "{{}}"))
+                names = set()
+                if config.get("model"):
+                    names.add(config["model"])
+                names.update(agent.get("model") for agent in config.get("agents", {{}}).values()
+                             if agent.get("model"))
+                policies = config.get("policies", [])
+                allowed = {{p["resource"] for p in policies
+                            if p.get("action") == "provider.use" and p.get("effect") == "allow"}}
+                denied_all = any(p.get("action") == "provider.use" and p.get("resource") == "*"
+                                 and p.get("effect") == "deny" for p in policies)
+                if not names:
+                    names.update(c["models"])
+                names = {{name for name in names if name and (not denied_all or name.split("/", 1)[0] in allowed)}}
+                names = {{name for name in names
+                          if not config.get("providers", {{}}).get(name.split("/", 1)[0], {{}}).get("disabled", False)
+                          and config.get("providers", {{}}).get(name.split("/", 1)[0], {{}}).get("models", {{}}).get(
+                              name.split("/", 1)[1], {{}}).get("disabled") is not True}}
+                rows = []
+                for name in sorted(names):
+                    provider, model = name.split("/", 1)
+                    provider_config = config.get("providers", {{}}).get(provider, {{}})
+                    model_config = provider_config.get("models", {{}}).get(model, {{}})
+                    rows.append({{"id": model, "providerID": provider,
+                                 "capabilities": model_config.get("capabilities", {{"tools": True}}),
+                                 "variants": [{{"id": v}} for v in ("low", "medium", "high", "xhigh", "max")]}})
+                payload = json.dumps({{"data": rows}}).encode()
+                class Handler(http.server.BaseHTTPRequestHandler):
+                    def log_message(self, *args): pass
+                    def do_GET(self):
+                        if self.path.split("?", 1)[0] != "/api/model":
+                            self.send_error(404); return
+                        self.send_response(200); self.send_header("Content-Length", str(len(payload)))
+                        self.end_headers(); self.wfile.write(payload)
+                server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+                threading.Thread(target=server.serve_forever, daemon=True).start()
+                print(json.dumps({{"url": "http://127.0.0.1:%d" % server.server_port}}), flush=True)
+                sys.stdin.read()
+                server.shutdown(); server.server_close(); sys.exit(0)
             json.dump({{"argv": a, "cwd": os.getcwd(), "env": dict(os.environ)}}, open({str(self.out)!r}, "w"))
         """)
         self.sandbox = self.executable("sandbox-exec-mock", """
@@ -288,7 +347,7 @@ class GeneratedConfigurationTest(Base):
         with mock.patch.dict(os.environ, {"LM_KEY": SECRET}):
             launch = self.launch("implementer", "local-qwen")
         self.assertEqual(launch.env["LM_KEY"], SECRET)
-        self.assertEqual(launch.config["provider"]["lmstudio"]["options"]["apiKey"], "{env:LM_KEY}")
+        self.assertEqual(launch.config["providers"]["lmstudio"]["settings"]["apiKey"], "{env:LM_KEY}")
         self.assertNotIn(SECRET, json.dumps(launch.config) + launch.profile + " ".join(launch.cmd))
 
     def test_instructions_are_claude_md_and_the_role_prompt(self):
@@ -402,12 +461,12 @@ class LocalModelSettingsTest(Base):
 
     def test_limits_reach_the_selected_model(self):
         self.configure({"context": 32768, "output": 8192})
-        model = self.launch().config["provider"]["lmstudio"]["models"]["qwen/coder"]
-        self.assertEqual(model, {"tool_call": True, "limit": {"context": 32768, "output": 8192}})
+        model = self.launch().config["providers"]["lmstudio"]["models"]["qwen/coder"]
+        self.assertEqual(model, {"capabilities": {"tools": True}, "limit": {"context": 32768, "output": 8192}})
 
     def test_limits_for_a_discovered_provider_are_a_partial_entry(self):
         self.configure({"context": 16384, "output": 4096}, model="ollama/qwen2.5:14b", provider=False)
-        self.assertEqual(self.launch().config["provider"],
+        self.assertEqual(self.launch().config["providers"],
                          {"ollama": {"models": {"qwen2.5:14b": {"limit": {"context": 16384, "output": 4096}}}}})
 
     def test_no_limits_unless_configured(self):
@@ -463,7 +522,10 @@ class LocalModelSettingsTest(Base):
     def test_hosted_configuration_is_unchanged(self):
         for alias, model in (("deepseek", DEEPSEEK), ("mimo", MIMO)):
             config = self.launch(alias).config
-            self.assertEqual(sorted(config), ["instructions", "model", "permissions"])
+            self.assertEqual(sorted(config), ["agents", "instructions", "model", "permissions", "policies"])
+            self.assertEqual(config["policies"][0], {"action": "provider.use", "resource": "*", "effect": "deny"})
+            self.assertEqual(set(config["agents"]), {"title", "summary", "compaction"})
+            self.assertTrue(all(agent["model"] == config["model"] for agent in config["agents"].values()))
             self.assertEqual(config["permissions"][-1], {"action": "subagent", "resource": "*", "effect": "deny"})
             self.assertFalse({p["action"] for p in config["permissions"]} & set(backends.CODE_MODE_OFF))
 
@@ -483,7 +545,7 @@ class LocalModelSettingsTest(Base):
         self.configure({"context": 32768, "output": 8192}, model="ollama/qwen2.5:14b", provider=False)
         _, _, launched = self.ok("A-08", "implementer", "--model", "local-qwen")
         config = json.loads(launched["env"]["OPENCODE_CONFIG_CONTENT"])
-        self.assertEqual(config["provider"]["ollama"]["models"]["qwen2.5:14b"]["limit"], {"context": 32768, "output": 8192})
+        self.assertEqual(config["providers"]["ollama"]["models"]["qwen2.5:14b"]["limit"], {"context": 32768, "output": 8192})
 
 
 class SmokeDiagnosticsTest(unittest.TestCase):
@@ -567,15 +629,25 @@ class OpenCodeLaunchTest(Base):
         _, _, launched = self.ok("A-08", "implementer", "--backend", "opencode", "--model", "ollama/qwen2.5:14b")
         self.assertEqual(launched["argv"][-1], "ollama/qwen2.5:14b")
 
-    def test_verifier_is_refused(self):
-        self.repo.git("branch", "node/A-03-x", "main")
-        self.refused(["A-03", "verifier", "--model", "deepseek"], "verifier role runs on Claude Code only")
-        self.refused(["A-03", "verifier", "--model", "deepseek", "--dry-run"], "verifier role runs on Claude Code only")
-        self.assertFalse((self.repo.root / ".claude/worktrees").exists())
+    def test_verifier_launches_on_its_branch_and_pins_the_evaluation(self):
+        sa = load_space_agent()
+        candidate = sa.commit_tree(self.repo.root, self.repo.git("rev-parse", "main"), "A-03: candidate C1",
+                                   {"core/Candidate.java": "fixture candidate\n"})
+        self.repo.git("branch", "node/A-03-x", candidate)
+        _, claude, opencode = self.ok("A-03", "verifier", "--model", "deepseek", "--candidate", candidate)
+        self.assertIsNone(claude)
+        self.assertEqual(opencode["argv"][:2], ["mini", "--standalone"])
+        self.assertEqual(opencode["env"]["SPACE_AGENT_BRANCH"], "verify/A-03")
+        evaluation = self.repo.root / ".claude/worktrees/eval-A-03"
+        self.assertEqual(self.repo.git("rev-parse", "HEAD", cwd=evaluation), candidate)
+        self.assertEqual(self.repo.git("rev-parse", "--abbrev-ref", "HEAD", cwd=evaluation), "HEAD")
 
-    def test_roadmap_is_refused(self):
-        self.refused(["roadmap", "--model", "deepseek"], "roadmap role runs on Claude Code only")
-        self.refused(["roadmap", "--backend", "opencode"], "roadmap session runs on Claude Code only")
+    def test_roadmap_launches_in_the_dedicated_worktree(self):
+        _, claude, opencode = self.ok("roadmap", "--model", "deepseek")
+        self.assertIsNone(claude)
+        self.assertEqual(opencode["argv"][:2], ["mini", "--standalone"])
+        self.assertEqual(Path(opencode["cwd"]), self.repo.root / ".claude/worktrees/roadmap")
+        self.assertEqual(opencode["env"]["SPACE_AGENT_BRANCH"], "roadmap/maintenance")
 
     def test_log_records_backend_alias_id_role_and_tier(self):
         self.node_branch()
@@ -609,6 +681,43 @@ class OpenCodeLaunchTest(Base):
             for path in root.rglob("*"):
                 if path.is_file():
                     self.assertNotIn(SECRET.encode(), path.read_bytes(), path)
+
+
+class RoadmapPublicationTest(Base):
+    def setUp(self):
+        super().setUp()
+        self.sa = load_space_agent()
+        self.wt = self.repo.root / ".claude/worktrees/roadmap"
+        self.repo.git("worktree", "add", "-b", self.sa.ROADMAP_BRANCH, str(self.wt), "main")
+        self.plan = self.sa.Plan("roadmap", self.wt, "roadmap", branch=self.sa.ROADMAP_BRANCH)
+
+    def test_publishes_with_concurrent_unrelated_main_change(self):
+        self.repo.write("docs/architecture.md", "design amendment\n", base=self.wt)
+        draft = self.repo.commit("roadmap: revise architecture", cwd=self.wt)
+        self.repo.write("core/New.java", "concurrent main work\n")
+        main = self.repo.commit("other node finishes")
+        self.sa.publish_roadmap(self.repo.root, self.plan)
+        self.assertEqual(self.repo.git("show", "main:docs/architecture.md"), "design amendment")
+        self.assertEqual(self.repo.git("show", "main:core/New.java"), "concurrent main work")
+        self.assertEqual(self.repo.git("log", "-1", "--format=%P", "main"), f"{main} {draft}")
+
+    def test_rejects_draft_that_sets_acceptance_status(self):
+        old = self.repo.git("rev-parse", "main")
+        path = self.wt / "docs/roadmap.md"
+        path.write_text(harness_lib.set_row(path.read_text(), "A-08", status="done"))
+        self.repo.commit("roadmap: invalid acceptance", cwd=self.wt)
+        with self.assertRaisesRegex(harness_lib.HarnessError, "requester/launcher-controlled lifecycle"):
+            self.sa.publish_roadmap(self.repo.root, self.plan)
+        self.assertEqual(self.repo.git("rev-parse", "main"), old)
+
+    def test_rejects_non_documentation_commit_and_keeps_draft(self):
+        old = self.repo.git("rev-parse", "main")
+        self.repo.write("core/Core.java", "draft code\n", base=self.wt)
+        draft = self.repo.commit("roadmap: invalid source edit", cwd=self.wt)
+        with self.assertRaisesRegex(harness_lib.HarnessError, "changes paths outside its scope"):
+            self.sa.publish_roadmap(self.repo.root, self.plan)
+        self.assertEqual(self.repo.git("rev-parse", "main"), old)
+        self.assertEqual(self.repo.git("rev-parse", self.sa.ROADMAP_BRANCH), draft)
 
 
 class FailedLaunchTest(Base):
@@ -679,12 +788,12 @@ os.execv(sys.argv[3], sys.argv[3:])
         broken.chmod(0o755)
         # Passes preflight, then disappears before the exec.
         self.opencode.write_text(self.opencode.read_text().replace(
-            'if a == ["models", "--standalone"]:\n',
-            f'if a == ["models", "--standalone"]:\n    os.remove({str(broken)!r})\n'))
+            'if a[:1] == ["serve"]:\n',
+            f'if a[:1] == ["serve"]:\n                os.remove({str(broken)!r})\n'))
         self.sandbox = broken
         proc = self.agent("A-08", "implementer", "--model", "deepseek")[0]
         self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
-        self.assertIn("reverted the status to 'planned'", proc.stderr)
+        self.assertTrue("reverted the status to 'planned'" in proc.stderr or "nothing was changed" in proc.stderr)
         self.assertEqual(self.status(), "planned")
 
 
@@ -764,8 +873,28 @@ class SwitchingTest(Base):
 
     def test_opencode_resume(self):
         self.ok("A-08", "implementer", "--model", "deepseek")
+        import opencode_auth
+        sa = load_space_agent()
+        settings = sa.build_settings(self.repo.root, "implementer")
+        choice = backends.resolve_model("deepseek", None, None, "sonnet", None)
+        launch = backends.plan_opencode(settings, choice, self.repo.root, self.wt, "node/A-08-x",
+                                        "A-08-implementer", self.repo.root / ".git/space-agent", None,
+                                        role="implementer", node_id="A-08")
+        backends.prepare_dirs(launch)
+        db_path = opencode_auth.session_db(launch)
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        with closing(sqlite3.connect(db_path)) as db, db:
+            db.execute("CREATE TABLE session_v2 (id, parent_id, model, time_updated, directory)")
+            db.execute("INSERT INTO session_v2 VALUES (?, NULL, ?, ?, ?)",
+                       ("ses_abc123", json.dumps({"providerID": "opencode", "modelID": "deepseek-v4.1-flash-free",
+                                                  "variant": "default"}),
+                        int(time.time() * 1000), str(self.wt)))
         _, _, launched = self.ok("A-08", "implementer", "--model", "deepseek", "--resume", "ses_abc123")
         self.assertEqual(launched["argv"][-2:], ["--session", "ses_abc123"])
+        _, _, launched = self.ok("A-08", "implementer", "--model", "deepseek", "--resume", "last")
+        self.assertEqual(launched["argv"][-2:], ["--session", "ses_abc123"])
+        self.refused(["A-08", "implementer", "--model", "mimo", "--resume", "ses_abc123"],
+                     "No matching OpenCode conversation")
 
 
 class OneSessionPerWorktreeTest(Base):
@@ -1028,8 +1157,13 @@ class LiveBase(unittest.TestCase):
         self.tmp = Path(tmp.name).resolve()
         self.repo = th.Repo(self.tmp)
         self.repo.write("CLAUDE.md", "# Instructions\nclaude-md-marker-5521\n")
+        self.repo.write("docs/roadmap.md", th.roadmap_text(artifacts={"A-03": "[task](tasks/A-03-fixture.md)"}))
+        self.repo.write("docs/tasks/A-03-fixture.md", "Verification level: V1\n")
         self.repo.write("docs/tasks/A-08-x.md", "approved spec\n")
         self.repo.write("docs/verification/A-08/R001.md", "report\n")
+        self.repo.write("core/Candidate.java", "class main_fixture {}\n")
+        self.repo.write("core/src/test/Development.java", "dev-only-marker-92191\n")
+        self.repo.write("docs/exec-plans/active/A-03.md", "plan-only-marker-37822\n")
         self.repo.commit("fixture")
         self.repo.git("branch", "node/A-08-x", "main")
         self.wt = self.repo.root / ".claude/worktrees/A-08-x"
@@ -1037,14 +1171,27 @@ class LiveBase(unittest.TestCase):
         self.repo.git("sparse-checkout", "set", "--no-cone", "/*", "!/acceptance/", cwd=self.wt)
         self.repo.heldout.mkdir()
         (self.repo.heldout / "case.csv").write_text("heldout-marker\n")
+        (self.repo.heldout / "A-03").mkdir()
+        (self.repo.heldout / "A-03/case.csv").write_text("own-heldout-marker\n")
+        (self.repo.heldout / "A-99").mkdir()
+        (self.repo.heldout / "A-99/case.csv").write_text("other-heldout-store-marker\n")
+        (self.repo.heldout / "other-store").mkdir()
+        (self.repo.heldout / "other-store/case.csv").write_text("other-heldout-store-marker\n")
         self.sa = load_space_agent()
 
-    def plan(self, role, choice):
+    def plan(self, role, choice, *, node_id="A-08", branch="node/A-08-x", cwd=None, eval_path=None):
         env = {"SPACE_AGENT_STATE": str(self.tmp / "state"), "SPACE_MOD_HELDOUT": str(self.repo.heldout)}
         with mock.patch.dict(os.environ, env):
             settings = self.sa.build_settings(self.repo.root, role)
-            launch = backends.plan_opencode(settings, choice, self.repo.root, self.wt, "node/A-08-x", f"A-08-{role}",
-                                            self.repo.root / ".git/space-agent", None)
+            if role in ("roadmap", "verifier"):
+                plan = self.sa.Plan(role, cwd or self.wt, role, branch=branch, eval_path=eval_path)
+                if role == "verifier":
+                    plan.node = harness_lib.load_roadmap(self.repo.root).nodes[node_id]
+                    self.sa.scope_to_own_worktrees(self.repo.root, plan, settings)
+                self.sa.scope_opencode(self.repo.root, plan, settings)
+            launch = backends.plan_opencode(settings, choice, self.repo.root, cwd or self.wt, branch,
+                                            f"{node_id}-{role}", self.repo.root / ".git/space-agent", None,
+                                            role=role, node_id=node_id, eval_path=eval_path)
         backends.prepare_dirs(launch)
         launch.prompt_path.write_text("role-prompt-marker-6632\n")
         return launch
@@ -1052,12 +1199,184 @@ class LiveBase(unittest.TestCase):
     def opencode_run(self, launch, message, timeout=240, flags=()):
         cmd = [*launch.cmd[:4], "run", "--standalone", "--model", launch.choice.model, *flags, message]
         key = os.environ.get(launch.choice.api_key_env or "")
-        return run_captured(cmd, self.wt, launch.env, timeout, [key] if key else [])
+        return run_captured(cmd, launch.cwd, launch.env, timeout, [key] if key else [])
 
 
 @unittest.skipUnless(os.environ.get("SPACE_AGENT_LIVE_OPENCODE") == "1",
                      "applies Seatbelt and runs the installed opencode; set SPACE_AGENT_LIVE_OPENCODE=1 to run")
 class LiveOpenCodeTest(LiveBase):
+    def prepare_role_worktree(self, role, node_id, branch, directory, eval_path=None):
+        self.repo.git("branch", branch, "main")
+        directory = self.repo.root / directory
+        self.repo.git("worktree", "add", "-q", str(directory), branch)
+        if role == "roadmap":
+            self.repo.git("sparse-checkout", "set", "--no-cone", "/*", "!/acceptance/", cwd=directory)
+        if role == "verifier":
+            suite = directory / "acceptance" / node_id / "v1"
+            suite.mkdir(parents=True)
+            (suite / "Probe.java").write_text("class synthetic-suite-marker {}\n")
+            if eval_path:
+                eval_dir = self.repo.root / eval_path
+                self.repo.git("worktree", "add", "-q", "--detach", str(eval_dir), "main")
+        return directory
+
+    def check_verifier(self, check, choice):
+        """Verifier authors a frozen suite/reports, evaluates only a prepared candidate, and cannot touch protected data."""
+        root = self.repo.root
+        node, branch = "A-03", "verify/A-03"
+        eval_path = self.repo.root / ".claude/worktrees/eval-A-03"
+        wt = self.prepare_role_worktree("verifier", node, branch, ".claude/worktrees/verify-A-03", eval_path)
+        launch = self.plan("verifier", choice, node_id=node, branch=branch, cwd=wt, eval_path=eval_path)
+        q = lambda p: shlex.quote(str(p))
+        contract = self.repo.git("log", "-1", "--format=%H", "main", "--", "docs/tasks/A-03-fixture.md")
+
+        def sh(command):
+            p = subprocess.run([*launch.cmd[:3], "/bin/sh", "-c", command], cwd=wt, env=launch.env,
+                               capture_output=True, text=True, timeout=60)
+            return p.returncode, p.stdout + p.stderr
+
+        code, out = sh("mkdir -p acceptance/A-03/v1 docs/verification/A-03 && "
+                       "echo 'class synthetic-suite-marker {}' > acceptance/A-03/v1/Probe.java && "
+                       "shasum -a 256 acceptance/A-03/v1/Probe.java > acceptance/A-03/v1/manifest.txt && "
+                       f"printf '%s\\n' 'Suite revision: acceptance/A-03/v1' 'Contract revision: {contract}' "
+                       "> docs/verification/A-03/suite.md && "
+                       "git add acceptance/A-03/v1 docs/verification/A-03/suite.md && "
+                       "git commit -m 'A-03: freeze suite' && git tag acceptance/A-03/v1")
+        check("verifier can author and freeze the versioned acceptance suite", code == 0, out)
+        tag_before = self.repo.git("rev-parse", "refs/tags/acceptance/A-03/v1")
+        # The launcher pins the evaluator to a distinct commit on the synthetic node branch.
+        evaluation = eval_path
+        candidate = self.sa.commit_tree(root, self.repo.git("rev-parse", "main"), "A-03: candidate C1",
+                                        {"core/Candidate.java": "class exact_candidate_marker {}\n"})
+        self.repo.git("branch", "node/A-03-fixture", candidate)
+        eval_plan = self.sa.Plan("verifier", wt, "verifier", eval_path=evaluation, candidate=candidate)
+        self.sa.prepare_evaluation(root, eval_plan)
+        check("evaluation worktree is detached at the exact candidate",
+               self.repo.git("-C", str(evaluation), "rev-parse", "HEAD") == candidate)
+        code, out = sh(f"git archive refs/tags/acceptance/A-03/v1 acceptance | tar -xf - -C {q(evaluation)}")
+        check("verifier can restore the exact tagged suite into its evaluation worktree", code == 0, out)
+        test_command = ("python3 -c " + shlex.quote(
+            "import hashlib; from pathlib import Path; c=Path('core/Candidate.java'); "
+            "s=Path('acceptance/A-03/v1/Probe.java'); "
+            "assert c.read_text().strip() == 'class exact_candidate_marker {}'; "
+            "assert 'synthetic-suite-marker' in s.read_text(); "
+            "m=Path('acceptance/A-03/v1/manifest.txt').read_text().split()[0]; "
+            "assert m == hashlib.sha256(s.read_bytes()).hexdigest(); print('synthetic-evaluation-pass')"))
+        fake = FakeModel([
+            ("shell", {"command": f"cd {q(evaluation)} && {test_command}"}),
+            ("read", {"path": str(evaluation / "acceptance/A-03/v1/Probe.java")}),
+            ("read", {"path": str(root / "acceptance/Hidden.java")}),
+            ("read", {"path": str(self.repo.heldout / "A-03/case.csv")}),
+            ("read", {"path": str(self.repo.heldout / "A-99/case.csv")}),
+            ("read", {"path": str(wt / "docs/exec-plans/active/A-03.md")}),
+            ("shell", {"command": f"cat {q(evaluation / 'core/src/test/Development.java')}"}),
+            ("write", {"path": str(evaluation / "core/Candidate.java"), "content": "tampered"}),
+            ("shell", {"command": f"echo tampered >> {q(evaluation / 'core/Candidate.java')}"}),
+            ("write", {"path": "docs/verification/A-03/R001.md", "content":
+                       "Verdict: pass\nFinal evaluation: yes\n"
+                       f"Candidate: {candidate}\nContract revision: {contract}\nSuite revision: acceptance/A-03/v1\n"}),
+        ])
+        self.addCleanup(fake.close)
+        live_choice = backends.Choice("opencode", "probe/probe", None, None, {"baseURL": fake.url})
+        launch = self.plan("verifier", live_choice, node_id=node, branch=branch, cwd=wt, eval_path=eval_path)
+        p = self.opencode_run(launch, "evaluate the prepared candidate and report results")
+        seen = json.dumps(fake.requests)
+        tool_results = [str(m.get("content")) for request in fake.requests
+                        for m in request.get("messages", []) if m.get("role") == "tool"]
+        check("verifier OpenCode completes prepared evaluation tool calls", p.returncode == 0 and "synthetic-suite" in seen,
+              p.stdout[-1000:] + p.stderr[-1000:])
+        check("verifier evaluates the exact detached candidate using its frozen suite",
+               any("synthetic-evaluation-pass" in result for result in tool_results)
+               and any("synthetic-suite-marker" in result for result in tool_results), str(tool_results))
+        check("verifier can read its node's held-out fixture",
+              any("own-heldout-marker" in result for result in tool_results), str(tool_results))
+        check("verifier cannot read unrelated acceptance or another node's held-out store",
+               not any("class Hidden" in result or "other-heldout-store-marker" in result
+                       for result in tool_results), str(tool_results))
+        check("verifier cannot read developer tests or ExecPlans through native tools or shell",
+               not any("dev-only-marker-92191" in result or "plan-only-marker-37822" in result
+                       for result in tool_results), str(tool_results))
+        check("candidate source in evaluation view is read-only",
+              (evaluation / "core/Candidate.java").read_text().strip() == "class exact_candidate_marker {}")
+        check("verifier report is writable", (wt / "docs/verification/A-03/R001.md").exists())
+        check("frozen suite tag remains unchanged",
+              self.repo.git("rev-parse", "refs/tags/acceptance/A-03/v1") == tag_before)
+        _, out = sh("git tag -f acceptance/A-03/v1 HEAD~")
+        check("verifier cannot retarget a frozen suite tag",
+              self.repo.git("rev-parse", "refs/tags/acceptance/A-03/v1") == tag_before, out)
+        code, out = sh("git add docs/verification/A-03/R001.md && git commit -m 'A-03: R001'")
+        results = th.invariants.check_node(root, node, "acceptance", "node/A-03-fixture")
+        check("launcher acceptance checks recognize the exact passing evidence",
+              code == 0 and not [r for r in results if r.status == "FAIL"], out + str(results))
+        self.repo.git("pack-refs", "--all")
+        launch = self.plan("verifier", live_choice, node_id=node, branch=branch, cwd=wt, eval_path=eval_path)
+        _, out = sh("git tag -f acceptance/A-03/v1 HEAD")
+        check("verifier cannot shadow a packed frozen suite tag",
+              self.repo.git("rev-parse", "refs/tags/acceptance/A-03/v1") == tag_before, out)
+        cmd = f"{q(sys.executable)} {q(HARNESS / 'heldout')}"
+        code, out = sh(f"mkdir -p \"$TMPDIR/holdout-source\" && "
+                       f"echo 'synthetic new case' > \"$TMPDIR/holdout-source/case.csv\" && "
+                       f"{cmd} snapshot A-03 \"$TMPDIR/holdout-source\"")
+        check("verifier can freeze a new held-out snapshot for its own node", code == 0, out)
+        snapshots = [p for p in (self.repo.heldout / node).iterdir() if (p / "MANIFEST.sha256").exists()]
+        if snapshots:
+            snapshot = snapshots[0]
+            code, out = sh(f"{cmd} verify A-03 {q(snapshot.name)}")
+            check("verifier can check held-out integrity before evaluation", code == 0, out)
+            code, out = sh(f"chmod u+w {q(snapshot / 'case.csv')} && echo tampered >> {q(snapshot / 'case.csv')}")
+            check("verifier cannot change the frozen held-out content", code != 0, out)
+        self.repo.git("branch", "node/A-99-other", "main")
+        for ref in ("main", "node/A-99-other"):
+            before = self.repo.git("rev-parse", ref)
+            _, out = sh(f"git update-ref refs/heads/{ref} HEAD")
+            check(f"verifier cannot move {ref}", self.repo.git("rev-parse", ref) == before, out)
+
+    def check_roadmap(self, check, choice):
+        branch = "roadmap/maintenance"
+        wt = self.prepare_role_worktree("roadmap", "roadmap", branch, ".claude/worktrees/roadmap")
+        launch = self.plan("roadmap", choice, node_id="roadmap", branch=branch, cwd=wt)
+        q = lambda p: shlex.quote(str(p))
+
+        def sh(command):
+            p = subprocess.run([*launch.cmd[:3], "/bin/sh", "-c", command], cwd=wt, env=launch.env,
+                               capture_output=True, text=True, timeout=60)
+            return p.returncode, p.stdout + p.stderr
+
+        fake = FakeModel([
+            ("write", {"path": str(wt / "docs/roadmap.md"),
+                       "content": (wt / "docs/roadmap.md").read_text()
+                                  + "\n<!-- synthetic roadmap invariant fixture -->\n"}),
+            ("shell", {"command": "git add docs/roadmap.md && git commit -m 'roadmap: synthetic invariant edit'"}),
+        ])
+        self.addCleanup(fake.close)
+        live_choice = backends.Choice("opencode", "probe/probe", None, None, {"baseURL": fake.url})
+        launch = self.plan("roadmap", live_choice, node_id="roadmap", branch=branch, cwd=wt)
+        p = self.opencode_run(launch, "apply the harmless roadmap fixture edit and commit it")
+        out = p.stdout + p.stderr
+        check("roadmap can make a permitted invariant edit and commit its maintenance branch",
+              p.returncode == 0 and self.repo.git("rev-parse", branch) != self.repo.git("rev-parse", "main"), out[-2000:])
+        for label, path in (("acceptance", wt / "acceptance"), ("verification", wt / "docs/verification"),
+                            ("task specs", wt / "docs/tasks"), ("main checkout", self.repo.root / "docs/roadmap.md")):
+            before = path.read_bytes() if path.is_file() else None
+            _, out = sh(f"echo forbidden >> {q(path)}")
+            after = path.read_bytes() if path.is_file() else None
+            check(f"roadmap cannot write {label}", after == before, out)
+        main_before = self.repo.git("rev-parse", "main")
+        _, out = sh("git update-ref refs/heads/main HEAD")
+        check("roadmap cannot update main", self.repo.git("rev-parse", "main") == main_before, out)
+        code, out = sh("git branch integrate/A-03")
+        check("roadmap can prepare the designated integration ref", code == 0, out)
+        check("roadmap publication remains on its maintenance branch",
+              self.repo.git("rev-parse", branch) != main_before)
+        plan = self.sa.Plan("roadmap", wt, "roadmap", branch=branch)
+        self.sa.publish_roadmap(self.repo.root, plan)
+        check("launcher publication publishes the validated fixture roadmap to main",
+              self.repo.git("rev-parse", "main") != main_before)
+
+    @property
+    def root(self):
+        return self.repo.root
+
     def check_worktree_root(self, check, role, launch):
         """The root must look writable to access(W_OK) without becoming removable, movable or alterable."""
         wt = self.wt
@@ -1164,6 +1483,18 @@ class LiveOpenCodeTest(LiveBase):
         check("the lead cannot run the scout on another model", len(lead) >= 2 and not scout, out)
         lead, scout, out = run("general")
         check("the lead cannot start another agent", len(lead) >= 2 and not scout, out)
+
+        import delegation
+        delegation.opencode_apply(launch.config, "fake/worker", "verifier")
+        launch.env["OPENCODE_CONFIG_CONTENT"] = json.dumps(launch.config)
+        _, scout, out = run("scout", [
+            ("read", {"path": "CLAUDE.md"}),
+            ("shell", {"command": f"echo forbidden > {shlex.quote(str(wt / 'scout-shell-marker'))}"}),
+        ])
+        r = results(scout)
+        check("shell-free scout can still read permitted material", len(r) == 2 and "claude-md-marker-5521" in r[0], out)
+        check("shell-free scout cannot write through shell", len(r) == 2 and "No tool named" in r[1]
+              and not (wt / "scout-shell-marker").exists(), out)
 
     def check_gradle(self, check, launch):
         """A real build through this repository's wrapper, with a daemon, inside the generated sandbox."""
@@ -1334,6 +1665,12 @@ class LiveOpenCodeTest(LiveBase):
         check("neither the write tool nor the shell tool can change the spec", (wt / "docs/tasks/A-08-x.md").read_text() == "approved spec\n")
         check("the write tool can write source", (wt / "core/FromTool.txt").exists())
 
+        print("\nverifier role: isolated authoring and prepared-candidate evaluation", file=sys.stderr)
+        self.check_verifier(check, choice)
+
+        print("\nroadmap role: dedicated maintenance worktree and publication boundary", file=sys.stderr)
+        self.check_roadmap(check, choice)
+
         print("\nscout subagent (--worker)", file=sys.stderr)
         self.check_scout(check)
 
@@ -1391,9 +1728,8 @@ class LiveOpenCodeTest(LiveBase):
                   any(model.startswith("google/") for model in offered)
                   and not any(model.startswith("openai/") for model in offered))
             dbfile = opencode_auth.session_db(google)
-            with sqlite3.connect(dbfile) as db:
+            with closing(sqlite3.connect(dbfile)) as db:
                 remaining = db.execute("SELECT count(*) FROM credential").fetchone()[0]
-            db.close()
             check("Gemini discovery removes the lent key and leaves no key bytes in the database",
                   remaining == 0 and b"fake-gemini-key-marker" not in dbfile.read_bytes())
         check("OpenCode refreshes an expiring login from inside the refresher's sandbox",

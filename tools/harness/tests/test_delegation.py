@@ -151,15 +151,19 @@ class ResolveWorkerTest(unittest.TestCase):
             with self.subTest(flag=flag, lead=choice.model), self.assertRaises(harness_lib.HarnessError):
                 self.resolve(flag, choice)
 
-    def test_not_for_local_models(self):
+    def test_same_provider_local_worker_can_be_resolved(self):
         choice = backends.Choice("opencode", "ollama/qwen", "local-qwen", None, local=True)
-        with self.assertRaisesRegex(harness_lib.HarnessError, "not supported with local"):
-            self.resolve("ollama/other", choice)
+        self.assertEqual(self.resolve("ollama/other", choice), "ollama/other")
 
-    def test_not_for_the_verifier_or_roadmap(self):
+    def test_copilot_worker_alias_and_cross_provider_rejection(self):
+        copilot = backends.resolve_model("copilot-gpt", "opencode", None, "copilot-gpt", None)
+        self.assertEqual(self.resolve("copilot-gpt", copilot), "github-copilot/gpt-6.2-sol")
+        with self.assertRaisesRegex(harness_lib.HarnessError, "lead's provider 'github-copilot'"):
+            self.resolve("gpt", copilot)
+
+    def test_verifier_and_roadmap_are_supported(self):
         for role in ("verifier", "roadmap"):
-            with self.assertRaisesRegex(harness_lib.HarnessError, "does not delegate"):
-                self.resolve("auto", self.claude, role)
+            self.assertEqual(self.resolve("auto", self.claude, role), "haiku")
 
     def test_workers_is_not_a_model_alias(self):
         self.assertNotIn("workers", backends.registry())
@@ -280,7 +284,13 @@ class OpenCodeWorkerTest(Base):
     def test_no_worker_means_no_subagents_at_all(self):
         rules = [p for p in self.without.config["permissions"] if p["action"] == "subagent"]
         self.assertEqual(rules, [{"action": "subagent", "resource": "*", "effect": "deny"}])
-        self.assertNotIn("agents", self.without.config)
+        self.assertNotIn("scout", self.without.config["agents"])
+        with self.fake_listing():
+            backends._check_models(self.without)
+        self.assertEqual(json.loads(self.without.env["OPENCODE_CONFIG_CONTENT"])["providers"],
+                         {"openai": {"models": {"gpt-6.2-sol": {"disabled": True}}},
+                          "opencode": {"models": {"big-pickle": {"disabled": True},
+                                                  "mimo-v2.6-flash-free": {"disabled": True}}}})
 
     def test_only_the_scout_is_allowed_and_the_allow_comes_last(self):
         rules = [p for p in self.launch.config["permissions"] if p["action"] == "subagent"]
@@ -292,29 +302,48 @@ class OpenCodeWorkerTest(Base):
         self.assertEqual((scout["mode"], scout["model"], scout["steps"]), ("subagent", tb.MIMO, 15))
         self.assertEqual({(p["action"], p["effect"]) for p in scout["permissions"]}, {("subagent", "deny"), ("edit", "deny")})
 
+    def test_read_only_role_denies_shell(self):
+        config = {"permissions": [{"action": "subagent", "resource": "*", "effect": "deny"}]}
+        delegation.opencode_apply(config, tb.MIMO, "verifier")
+        self.assertEqual({(p["action"], p["effect"]) for p in config["agents"]["scout"]["permissions"]},
+                         {("subagent", "deny"), ("edit", "deny"), ("shell", "deny"),
+                          ("execute", "deny"), ("opencode_*", "deny")})
+
+    def test_copilot_worker_denies_shell_and_code_mode_tools(self):
+        config = {"permissions": [{"action": "subagent", "resource": "*", "effect": "deny"}]}
+        delegation.opencode_apply(config, "github-copilot/gpt-6.2-sol")
+        self.assertEqual({(p["action"], p["effect"]) for p in config["agents"]["scout"]["permissions"]},
+                         {("subagent", "deny"), ("edit", "deny"), ("shell", "deny"),
+                          ("execute", "deny"), ("opencode_*", "deny")})
+
+    def test_model_restriction_uses_native_disabled_flag(self):
+        config = {}
+        delegation.opencode_allow_only(config, [SOL], {tb.MIMO})
+        self.assertTrue(config["providers"]["openai"]["models"]["gpt-6.2-sol"]["disabled"])
+
     def test_seatbelt_profile_is_the_same_with_and_without(self):
         self.assertEqual(self.launch.profile, self.without.profile)
 
     def fake_listing(self, honour_deprecation=True):
         def offered(launch):
             config = json.loads(launch.env["OPENCODE_CONFIG_CONTENT"])
-            gone = {f"{p}/{m}" for p, v in config.get("provider", {}).items()
-                    for m, o in v.get("models", {}).items() if o.get("status") == "deprecated"}
+            gone = {f"{p}/{m}" for p, v in config.get("providers", {}).items()
+                    for m, o in v.get("models", {}).items() if o.get("disabled") is True or o.get("status") == "deprecated"}
             every = [tb.DEEPSEEK, tb.MIMO, "opencode/big-pickle", SOL]
             return [m for m in every if not (honour_deprecation and m in gone)]
         return mock.patch.object(backends, "_offered", offered)
 
-    def test_every_other_model_is_deprecated(self):
+    def test_every_other_model_is_disabled(self):
         with self.fake_listing():
             backends._check_models(self.launch)
         config = json.loads(self.launch.env["OPENCODE_CONFIG_CONTENT"])
-        self.assertEqual(config["provider"], {
-            "opencode": {"models": {"big-pickle": {"status": "deprecated"}}},
-            "openai": {"models": {"gpt-6.2-sol": {"status": "deprecated"}}}})
+        self.assertEqual(config["providers"], {
+            "opencode": {"models": {"big-pickle": {"disabled": True}}},
+            "openai": {"models": {"gpt-6.2-sol": {"disabled": True}}}})
 
-    def test_refused_if_opencode_still_offers_another_model(self):
+    def test_refused_if_catalog_is_not_restricted_to_exact_allowlist(self):
         with self.fake_listing(honour_deprecation=False), \
-                self.assertRaisesRegex(harness_lib.HarnessError, "still offers models other than"):
+                self.assertRaisesRegex(harness_lib.HarnessError, "did not restrict its catalog"):
             backends._check_models(self.launch)
 
     def test_refused_if_the_worker_is_not_offered(self):
@@ -322,10 +351,10 @@ class OpenCodeWorkerTest(Base):
                 self.assertRaisesRegex(harness_lib.HarnessError, f"does not offer the model '{tb.MIMO}'"):
             backends._check_models(self.launch)
 
-    def test_nothing_is_deprecated_without_a_worker(self):
+    def test_no_worker_restricts_catalog_to_lead_only(self):
         with self.fake_listing():
             backends._check_models(self.without)
-        self.assertNotIn("provider", self.without.config)
+        self.assertTrue(self.without.config["providers"]["openai"]["models"]["gpt-6.2-sol"]["disabled"])
 
 
 class UsageTest(Base):
@@ -586,6 +615,16 @@ class LiveClaudeDelegationTest(tb.LiveBase):
             out = run(agent_input)
             refusal = results(api.lead).get("tu_lead", "")
             check(f"the lead cannot start {label}", len(api.lead) >= 2 and not api.worker and refusal, out)
+
+        cmd[cmd.index("--agents") + 1] = delegation.claude_flags("haiku", "verifier")[1]
+        out = run({"subagent_type": "scout"}, [
+            ("Read", {"file_path": str(wt / "CLAUDE.md")}),
+            ("Bash", {"command": f"echo forbidden > {q(wt / 'scout-shell-marker')}"}),
+        ])
+        readonly = results(api.worker)
+        check("the shell-free scout can read", "claude-md-marker-5521" in readonly.get("tu_w1", ""), out)
+        check("the shell-free scout cannot run Bash",
+              "No such tool" in readonly.get("tu_w2", "") and not (wt / "scout-shell-marker").exists(), out)
 
         hook.unlink()
         out = run({"subagent_type": "scout"})

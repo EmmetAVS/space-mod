@@ -66,6 +66,7 @@ Verifier and implementer may work in parallel. Implementer commits candidates; v
 | `sa NODE implementer --tier advanced` | Override automatic model tier if justified |
 | `sa NODE implementer --model deepseek` | Run on another model; see below |
 | `sa models` | List model aliases, backends and availability |
+| `sa models github-copilot` | List your Copilot account's selectable model IDs and variants |
 | `sa roadmap` | Roadmap maintenance, gates, dependency changes |
 | `sa usage` | Inspect session/tier launch history |
 | `sa usage NODE` | Also tokens by model (lead vs scout), candidates and verifier verdicts |
@@ -82,16 +83,19 @@ Replace `NODE` with the actual ID. Default model tiers are selected from the roa
 | A specific Claude model | `sa NODE implementer --model opus` |
 | A free hosted model (OpenCode) | `sa NODE implementer --model deepseek` or `--model mimo` |
 | GPT on my ChatGPT subscription (OpenCode) | `sa NODE implementer --model gpt`, optionally `--effort low`/`medium`/`high`/`xhigh`/`max` |
+| Copilot on my GitHub subscription (OpenCode) | `sa NODE implementer --model copilot-auto` if Auto is offered, or a fixed model from `sa models github-copilot` |
 | My local model (OpenCode) | `sa NODE implementer --model local-qwen` |
 | Any other OpenCode model | `sa NODE implementer --backend opencode --model provider/model` |
 
 - **First time:** OpenCode is locked until the live enforcement test passes on this Mac. Command: `tools/harness/README.md` → Models and backends.
 - **Local model:** bind it in `~/.config/space-mod/models.local.json`, e.g. `{"aliases": {"local-qwen": "ollama/qwen2.5:14b"}}`. LM Studio needs a `baseURL` too; example in the README.
 - **Local context:** set `"models": {"<provider/model>": {"context": 32768, "output": 8192}}` in the same file, with `context` equal to the length the model is loaded with. Code Mode is off for local models unless that entry says `"codeMode": true`.
-- **Subscription login:** uses my existing `opencode auth login`; nothing to set up. The session gets a short-lived access token, which the agent can read while it runs. Details: README → Subscription models.
-- **Switching:** commit, end the session, rerun with another `--model`. Same worktree; the new session reads the spec, ExecPlan and commits, not the old chat.
-- **Resuming:** only on the same backend. OpenCode: `--model deepseek --resume last`.
-- **Limits:** OpenCode runs planner and implementer only, and its sandbox does not filter network access.
+- **Copilot setup:** run `opencode auth login github-copilot`. To lend the native long-lived device credential to a sandboxed session, explicitly set `providers.github-copilot.allowCopilotLogin` to `true` in `~/.config/space-mod/models.local.json`. Cleanup removes the local copy, but the agent can read it while running. `copilot-auto` explicitly asks Copilot to choose a serving model. GitHub reports subscription quota and charges.
+- **Other hosted logins:** use the existing OpenCode login. The short-lived OAuth and explicit hosted API-key rules are unchanged. See [the harness README](../tools/harness/README.md#models-and-backends).
+- **Switching:** commit, end the session, rerun with another `--model`. The fresh session recovers from Git and the role's files. Roadmap sessions share work through published `main` commits.
+- **Resuming:** OpenCode matches the exact model, variant and role workspace, e.g. `--model deepseek --resume last`. Claude Code resumes by its native name or ID.
+- **Roles:** model flags work for planners, implementers, eligible verifiers and roadmap. OpenCode uses the macOS sandbox; it does not filter network access.
+- **Exact verification:** OpenCode pins the latest candidate when starting `sa NODE verifier`, or accepts `--candidate FULL_SHA` for an earlier submitted candidate. Restart after a checkpoint to load a newer candidate.
 
 ### Context and delegation
 
@@ -103,7 +107,7 @@ Replace `NODE` with the actual ID. Default model tiers are selected from the roa
 | Same, choosing the model | `sa NODE implementer --worker sonnet` |
 
 - **Claude node sessions are lean by default:** my personal skills, plugins, MCP servers and user settings are not loaded (deny and ask rules from my settings still apply). `--personal` loads them. The roadmap session is unaffected.
-- **Scout** is a read-only subagent for exploration and research: Haiku under Claude, Luna under `gpt`. Off unless I pass `--worker`. Planner and implementer only. The agent decides whether to use it and still writes all the code.
+- **Scout** is optional investigation on the lead's provider: Haiku under Claude by default, Luna under `gpt`. Choose `--worker MODEL` or configure `"workers"` in `models.local.json`. Verifier, roadmap and Copilot scouts have no shell. A Copilot account with only Auto cannot delegate; routing and scout use are separate choices.
 - **First time:** `--worker` on Claude is locked until its live test passes: `SPACE_AGENT_LIVE_DELEGATION=1 python3 -m unittest discover -s tools/harness/tests -p 'test_delegation.py' -k LiveClaude -v` in a normal terminal. On OpenCode it is covered by the existing live enforcement test.
 - **Did it help?** `sa usage NODE`. To count a cheaper model as cheaper, put e.g. `{"haiku": 0.33, "luna": 0.2}` (my own ratios) in `~/.config/space-mod/usage-weights.json`.
 
@@ -115,8 +119,9 @@ Replace `NODE` with the actual ID. Default model tiers are selected from the roa
 | `.claude/worktrees/NODE-slug/` | `node/NODE-slug` | Planner then implementer; never both at once |
 | `.claude/worktrees/verify-NODE/` | `verify/NODE` | Independent suite and reports |
 | `.claude/worktrees/eval-NODE/` | Detached at candidate | Run frozen suite against exact candidate |
+| `.claude/worktrees/roadmap/` | `roadmap/maintenance` | OpenCode roadmap edits and validated publication |
 
-The launcher normally merges `main` into the role branch on startup. Short launcher updates to `main` are serialized. Roadmap sessions are an exception: they work on `main` and should commit promptly. Worktrees and branches are retained after acceptance.
+The launcher normally merges `main` into the role branch on startup. Short launcher updates to `main` are serialized. Claude Code roadmap sessions still work on `main` and should commit promptly. OpenCode roadmap sessions commit on the draft branch; the launcher publishes valid changes on exit and preserves the draft if publication conflicts. Only one roadmap session can run at a time.
 
 **Candidate:** a normal commit named `NODE: candidate C1` (then C2, etc.) with evidence in the message. **Report:** `docs/verification/NODE/R001.md` on the verifier branch. **Frozen suite:** tagged `acceptance/NODE/v1`, etc. Final verification must match the candidate, approved contract and frozen suite. These are agent-managed artifacts.
 

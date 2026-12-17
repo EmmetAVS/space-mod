@@ -78,7 +78,7 @@ def cmd_snapshot(node: str, source: Path) -> int:
     make_read_only(tmp)
     tmp.chmod(0o700)
     tmp.rename(dest)
-    make_read_only(dest)
+    dest.chmod(dest.stat().st_mode & ~(stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH))
     print(f"Snapshot {sid} created at {dest}\nManifest SHA-256: {full}\n"
           f"Files: {manifest.count(chr(10))}\nRecord both values in docs/verification/{node}/suite.md.")
     return 0
