@@ -10,16 +10,20 @@ A seated pilot can finally change the spacecraft's orbit. In a 400 km Earth orbi
 
 - [x] (2026-12-17 01:52Z) Recovered the branch and confirmed FLY-01 and CORE-06 are done on `main`. Found no prior CTRL-01 contract, plan or verification report.
 - [x] (2026-12-17 01:52Z) Traced the clock, craft pose, orbit, save and client display paths, and drafted the task spec and this plan.
-- [ ] Requester approves the contract through the launcher.
-- [ ] Implement and test a server-owned powered step and persisted fuel.
-- [ ] Connect authorized pilot input, commanded turns and synchronized display.
-- [ ] Run V0 validation and submit a candidate with results and requester reproduction steps.
+- [x] Requester approved the contract through the launcher (commit `be53ce4`; contract revision `be53ce48674461b91c9cc9f316db0612f775d2c6`).
+- [x] (2026-12-17 02:07Z) First implementation session: read the contract, this plan and the relevant craft, orbit, core flight, HUD and GameTest code. Stopped at the requester's instruction before writing any code. No production code, tests or resources have been changed, and no builds or tests have been run.
+- [ ] Milestone 1: add `craft/PoweredStep.java`, the powered tick in `CraftEntity`, and persisted fuel (missing = full, zero = empty, malformed = empty and logged); test against a direct `FlightPath` call and run `./gradlew :mod:test :mod:runGameTestServer`.
+- [ ] Milestone 2: add `craft/PilotInput.java` with server-side authority checks, timeout and resets; commanded turns in the pose and burn direction; `client/craft/PilotKeys.java` and `en_us.json`; GameTests for authority, turns and input loss.
+- [ ] Milestone 3: synchronized flight readings and telemetry accessor, fuel row and pilot throttle/engine status in `NavigationHud`, update the `NavigationGameTests` fuel assertion; remaining GameTests from Validation and Acceptance (freeze, missed tick, exhaustion, late tracker, save/load, orbit replace/clear).
+- [ ] Run all three V0 commands and commit `CTRL-01: candidate C1` with results and requester reproduction steps. Interactive one- and two-client checks have not been attempted.
 
 ## Surprises & Discoveries
 
 - `ClockTicks.afterTick` advances the universe clock after entities finish ticking, and only on normal ticks. `CraftEntity.tick` already reads that clock; counting entity calls or using wall time for propulsion would give a different answer during freeze, lag or a gap in ticking.
 - `OrbitCommands.info`, `CraftEntity.flightRegion`, `SkyState` and `NavigationPanel` all already read a `CoastingOrbit`, the core-backed state from a known position and velocity at a known time. `NavigationHud.update` currently passes `Optional.empty()` explicitly for fuel. No second client-side flight model is needed.
 - `FlightResult.Success.thrusting()` is false at the end of a closed burn, because `Burn` covers `[start, end)`. This does not mean the step ran without thrust. Compute the displayed active status after a committed step from the successful applied burn, remaining fuel and eligible controls.
+- Notes for the next implementer, from reading the code on 2026-12-17 (none tried in code yet). `CoastingOrbit` deliberately moves its anchor only by 30-day hops, so committing a powered endpoint most likely means replacing the `CoastingOrbit` instance rather than adding a mutator. The `ORBIT` entity data is encoded in two places in `CraftEntity` (`setOrbit` and `tickOrbit`), so both must include any nested flight readings; `orbitTag()` returns that synced tag, and `OrbitGameTests.anOrbitingCraftStaysPut` compares it for equality across spin and stop, while the save calls `OrbitTag.encode(orbit)` directly.
+- The GameTest ticker does not run while the game is frozen. A freeze test can follow `ClockGameTests.freezeStopsItAndStepAdvancesIt`, which drives from a `ServerTickEvent.Pre` listener in its own batch. Mock players from `TestSupport.join` have no custom payload channel, so call `PilotInput.handle` directly. `NavigationGameTests.panelValuesForACircularOrbit` currently asserts the fuel row is `not modelled`. There is no `mod/src/main/resources/assets/spacemod/lang/` directory yet.
 
 ## Decision Log
 
@@ -29,7 +33,7 @@ A seated pilot can finally change the spacecraft's orbit. In a 400 km Earth orbi
 
 ## Outcomes & Retrospective
 
-The planning draft describes the full path from keyboard input to the core's powered motion and the passenger's display. No implementation tests or in-game checks ran during planning. At candidate time, record the results and any limitations in this section.
+The planning draft describes the full path from keyboard input to the core's powered motion and the passenger's display. No implementation tests or in-game checks ran during planning. The first implementation session (2026-12-17) was stopped by the requester after code reading only: all three milestones remain, there is no candidate, and resumption starts at Milestone 1. At candidate time, record the results and any limitations in this section.
 
 ## Context and Orientation
 
