@@ -1,0 +1,12 @@
+{
+  "key.categories.spacemod": "Space Mod",
+  "key.spacemod.pitch_up": "Pitch up",
+  "key.spacemod.pitch_down": "Pitch down",
+  "key.spacemod.yaw_left": "Yaw left",
+  "key.spacemod.yaw_right": "Yaw right",
+  "key.spacemod.roll_left": "Roll left",
+  "key.spacemod.roll_right": "Roll right",
+  "key.spacemod.throttle_up": "Increase throttle",
+  "key.spacemod.throttle_down": "Decrease throttle",
+  "key.spacemod.engine": "Toggle main engine"
+}

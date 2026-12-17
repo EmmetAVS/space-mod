@@ -16,9 +16,11 @@ import spacemod.clock.WorldClock;
 import spacemod.coast.Bodies;
 import spacemod.coast.CoastingOrbit;
 import spacemod.craft.CraftEntity;
+import spacemod.craft.FlightTelemetry;
 import spacemod.craft.OrbitTag;
 import spacemod.frames.AstroState;
 import spacemod.gametest.CraftGameTests.Scene;
+import spacemod.instruments.Fuel;
 import spacemod.instruments.NavigationPanel;
 import spacemod.instruments.NavigationReadout;
 import spacemod.instruments.NavigationText;
@@ -67,7 +69,7 @@ public final class NavigationGameTests {
                     NavigationPanel.Readings readings = (NavigationPanel.Readings) panel(craft, synced, t);
                     check(helper, readings.craftId().equals(craft.shortId()) && readings.title().equals("Earth orbit"),
                             "wrong header");
-                    check(helper, readings.values().fuel().equals("not modelled"), "wrong fuel row");
+                    check(helper, readings.values().fuel().equals("200 / 200 kg (100%)"), "wrong fuel row");
                     checkInfo(helper, s.ok(s.operator(), command + " info"), readings, t);
                 }))
                 .thenExecute(s::close)
@@ -168,7 +170,9 @@ public final class NavigationGameTests {
     }
 
     private static NavigationPanel panel(CraftEntity craft, Optional<CoastingOrbit> orbit, long t) {
-        return NavigationPanel.at(orbit, craft.shortId(), t, Optional.empty());
+        Optional<Fuel> fuel = FlightTelemetry.fromOrbitTag(craft.orbitTag())
+                .map(reading -> new Fuel(reading.fuelKg(), FlightTelemetry.CAPACITY_KG));
+        return NavigationPanel.at(orbit, craft.shortId(), t, fuel);
     }
 
     private static void checkInfo(GameTestHelper helper, String info, NavigationPanel.Readings readings, long t) {

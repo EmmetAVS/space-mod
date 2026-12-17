@@ -15,6 +15,8 @@ import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
 import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 import spacemod.SpaceMod;
 import spacemod.craft.CraftEntity;
+import spacemod.craft.FlightTelemetry;
+import spacemod.instruments.Fuel;
 import spacemod.instruments.NavigationPanel;
 import spacemod.instruments.NavigationText;
 import spacemod.space.SpaceDimension;
@@ -34,13 +36,15 @@ public final class NavigationHud {
 
     private static CraftEntity seatedCraft;
     private static NavigationPanel panel;
+    private static Optional<FlightTelemetry> flight = Optional.empty();
 
     /** Called once per client tick in space, after receiving and updating display time. */
     static void update(Entity vehicle, long displayTime) {
         if (vehicle instanceof CraftEntity craft && !craft.isRemoved()) {
             seatedCraft = craft;
-            // CTRL-01 supplies the propellant reading when it adds the fuel model.
-            panel = NavigationPanel.at(craft.orbit(), craft.shortId(), displayTime, Optional.empty());
+            flight = craft.flightTelemetry();
+            Optional<Fuel> fuel = flight.map(reading -> new Fuel(reading.fuelKg(), FlightTelemetry.CAPACITY_KG));
+            panel = NavigationPanel.at(craft.orbit(), craft.shortId(), displayTime, fuel);
         } else {
             clear();
         }
@@ -49,6 +53,7 @@ public final class NavigationHud {
     static void clear() {
         seatedCraft = null;
         panel = null;
+        flight = Optional.empty();
     }
 
     @SubscribeEvent
@@ -66,18 +71,25 @@ public final class NavigationHud {
         }
 
         Font font = minecraft.font;
+        Optional<FlightTelemetry> pilot = seatedCraft.seatOf(minecraft.player) == 0
+                ? flight : Optional.empty();
+        String engine = pilot.map(NavigationHud::engineText).orElse("");
         if (panel instanceof NavigationPanel.Readings readings) {
-            drawReadings(graphics, font, readings);
+            drawReadings(graphics, font, readings, engine);
         } else if (panel instanceof NavigationPanel.Status status) {
             int width = Math.max(132, font.width(status.title().toUpperCase(Locale.ROOT)) + 2 * PADDING);
-            beginCard(graphics, width, 48);
+            width = Math.max(width, font.width(engine) + 2 * PADDING);
+            beginCard(graphics, width, 48 + (engine.isEmpty() ? 0 : ROW_HEIGHT));
             drawHeader(graphics, font, status, width);
             graphics.drawString(font, status.message(), PADDING, 34, LABEL, false);
+            if (!engine.isEmpty()) {
+                graphics.drawString(font, engine, PADDING, 34 + ROW_HEIGHT, VALUE, false);
+            }
             graphics.pose().popPose();
         }
     }
 
-    private static void drawReadings(GuiGraphics graphics, Font font, NavigationPanel.Readings readings) {
+    private static void drawReadings(GuiGraphics graphics, Font font, NavigationPanel.Readings readings, String engine) {
         NavigationText values = readings.values();
         boolean narrow = graphics.guiWidth() < 360;
         int width = narrow ? 164 : 200;
@@ -86,6 +98,7 @@ public final class NavigationHud {
                 + PADDING + 10));
         width = Math.max(width, font.width(NavigationText.PERIOD) + font.width(values.period()) + 3 * PADDING);
         width = Math.max(width, font.width(NavigationText.FUEL) + font.width(values.fuel()) + 3 * PADDING);
+        width = Math.max(width, font.width(engine) + 2 * PADDING);
         int right = width - PADDING;
         int middle = width / 2;
         int positionValueWidth = Math.max(font.width(values.z()),
@@ -93,7 +106,8 @@ public final class NavigationHud {
         boolean stackPosition = narrow
                 || positionValueWidth + font.width(NavigationText.X) + PADDING > middle - 2 * PADDING;
 
-        beginCard(graphics, width, stackPosition ? 164 : 153);
+        int height = stackPosition ? 164 : 153;
+        beginCard(graphics, width, height + (engine.isEmpty() ? 0 : ROW_HEIGHT));
         drawHeader(graphics, font, readings, width);
 
         graphics.fill(PADDING, 33, middle - 2, 60, INSET);
@@ -119,7 +133,22 @@ public final class NavigationHud {
         }
         drawRow(graphics, font, NavigationText.Z, values.z(), PADDING, stackPosition ? right : middle - PADDING,
                 126 + (stackPosition ? 2 : 1) * ROW_HEIGHT);
+        if (!engine.isEmpty()) {
+            graphics.drawString(font, engine, PADDING, height - 3, VALUE, false);
+        }
         graphics.pose().popPose();
+    }
+
+    private static String engineText(FlightTelemetry flight) {
+        String status;
+        if (flight.fuelKg() == 0) {
+            status = "Out of fuel";
+        } else if (!flight.engineEnabled()) {
+            status = "Off";
+        } else {
+            status = flight.thrusting() ? "Firing" : "Idle";
+        }
+        return "Throttle " + Math.round(flight.throttle() * 100) + "% · " + status;
     }
 
     private static void beginCard(GuiGraphics graphics, int width, int height) {
