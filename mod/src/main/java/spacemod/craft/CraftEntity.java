@@ -4,6 +4,7 @@ import com.mojang.logging.LogUtils;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import net.minecraft.nbt.CompoundTag;
@@ -33,19 +34,23 @@ import spacemod.craft.math.CraftMotion;
 import spacemod.craft.math.CraftPose;
 import spacemod.craft.math.Quat;
 import spacemod.craft.math.Vec;
+import spacemod.flight.FlightResult;
+import spacemod.flight.FlightState;
 import spacemod.frames.AstroState;
+import spacemod.frames.NativeAxes;
 import spacemod.frames.RegionFrame;
 import spacemod.orbit.Vector3;
+import spacemod.space.SpaceDimension;
+import spacemod.time.UniverseClock;
 
 /**
  * One spawned spacecraft. The entity's position is the craft's centre. The server computes the pose
  * from a {@link CraftMotion}; clients blend towards the position packets and the synced rotation.
  *
  * <p>A craft may be orbiting (FLY-01). That does not move it in Minecraft: its centre stands for a
- * point coasting on the orbit, which is a function of the world clock.
+ * point on the orbit, which is evaluated at the world clock's time.
  *
- * <p>Saved: craft ID, position, rotation and orbit. Deliberately not saved: velocity, spin and seats,
- * so a craft comes back from a restart stopped and empty.
+ * <p>Saved: craft ID, position, rotation, orbit and fuel. Debug motion and seats are not saved.
  */
 public final class CraftEntity extends Entity implements IEntityWithComplexSpawn {
     private static final EntityDataAccessor<Quaternionf> ROTATION =
@@ -53,11 +58,16 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
     /** Seat number to the UUID of the player in it. */
     private static final EntityDataAccessor<CompoundTag> SEATS =
             SynchedEntityData.defineId(CraftEntity.class, EntityDataSerializers.COMPOUND_TAG);
-    /** The orbit's anchor as {@link OrbitTag} writes it; empty when not orbiting. */
+    /** The committed orbit anchor and flight readings; empty when not orbiting. */
     private static final EntityDataAccessor<CompoundTag> ORBIT =
             SynchedEntityData.defineId(CraftEntity.class, EntityDataSerializers.COMPOUND_TAG);
     private static final Logger LOG = LogUtils.getLogger();
     private static final int LERP_STEPS = 3;
+    private static final String FUEL_KEY = "CraftFuel";
+    private static final long INPUT_TIMEOUT_MICROS = 500_000;
+    private static final long TICK_MICROS = UniverseClock.NORMAL_TICK_MICROS;
+    private static final double TICK_SECONDS = TICK_MICROS / 1e6;
+    private static final Vec NOSE = new Vec(0, 0, 1);
 
     /** Both sides; null when not orbiting. On a client it is rebuilt from {@link #ORBIT}. */
     private CoastingOrbit orbit;
@@ -70,6 +80,18 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
     private Quat previousRotation = Quat.IDENTITY;
 
     // Server.
+    private double fuelKg = PoweredStep.TANK_KG;
+    /** World time seen before the previous normal orbital craft tick finished. */
+    private long lastFlightTick = -1;
+    private ServerPlayer pilot;
+    private long lastInput;
+    private double throttle;
+    private boolean engineEnabled;
+    private Vec steering = Vec.ZERO;
+    private boolean thrusting;
+    private Vec appliedSteering = Vec.ZERO;
+    private AstroState publishedAnchor;
+    private FlightTelemetry publishedFlight;
     private CraftMotion motion = CraftMotion.still(new CraftPose(Vec.ZERO, Quat.IDENTITY));
     private long motionTicks;
     private int pendingSeat = -1;
@@ -143,12 +165,33 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
     private void setOrbit(CoastingOrbit newOrbit) {
         orbit = newOrbit;
         orbitFailureLogged = false;
-        entityData.set(ORBIT, OrbitTag.encode(newOrbit));
+        lastFlightTick = -1;
+        resetControls();
+        publishOrbit();
     }
 
-    /** What clients are given of the orbit, and what is saved. */
+    /** What clients are given of the orbit and flight readings. */
     public CompoundTag orbitTag() {
         return entityData.get(ORBIT).copy();
+    }
+
+    public Optional<FlightTelemetry> flightTelemetry() {
+        return FlightTelemetry.fromOrbitTag(entityData.get(ORBIT));
+    }
+
+    private void publishOrbit() {
+        AstroState anchor = orbit == null ? null : orbit.anchor();
+        FlightTelemetry readings = orbit == null ? null
+                : new FlightTelemetry(fuelKg, throttle, engineEnabled, thrusting, appliedSteering);
+        if (anchor != publishedAnchor || !Objects.equals(readings, publishedFlight)) {
+            CompoundTag tag = OrbitTag.encode(orbit);
+            if (readings != null) {
+                readings.writeTo(tag);
+            }
+            entityData.set(ORBIT, tag);
+            publishedAnchor = anchor;
+            publishedFlight = readings;
+        }
     }
 
     /** The craft's astronomical state at {@code t}, if it is orbiting and core can compute one. */
@@ -162,18 +205,132 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
         return astroState(t).map(state -> new RegionFrame(new Vector3(getX(), getY(), getZ()), state));
     }
 
-    private void tickOrbit() {
-        if (orbit == null || !(level() instanceof ServerLevel serverLevel)) {
-            return;
-        }
-        long now = WorldClock.of(serverLevel.getServer()).micros();
-        if (orbit.advanceTo(now)) {
-            entityData.set(ORBIT, OrbitTag.encode(orbit));
-        }
+    private void checkOrbit(long now) {
         if (!orbitFailureLogged && orbit.stateAt(now) instanceof CoastingOrbit.Failed failed) {
             orbitFailureLogged = true;
             LOG.warn("Craft {} has no astronomical state: {}, {}", craftId, failed.reason(), failed.message());
         }
+    }
+
+    // Flight controls. Server only.
+
+    private boolean isFlightCraft() {
+        return isAlive() && level().dimension() == SpaceDimension.KEY && orbit != null;
+    }
+
+    private boolean canPilot(ServerPlayer player) {
+        return isFlightCraft() && player.level() == level() && player.isAlive() && !player.isSpectator()
+                && !player.hasDisconnected() && player.getVehicle() == this && seatOf(player) == 0;
+    }
+
+    boolean acceptPilotInput(ServerPlayer player, PilotInput input) {
+        if (!canPilot(player)) {
+            return false;
+        }
+        long now = WorldClock.of(player.server).micros();
+        if (pilot != player) {
+            resetControls();
+            pilot = player;
+        } else {
+            expireInput(now);
+        }
+        lastInput = now;
+        steering = input.localAngularVelocity();
+        throttle = Math.clamp(throttle + input.throttleStep() * 0.25, 0, 1);
+        if (input.toggleEngine()) {
+            engineEnabled = !engineEnabled && fuelKg > 0;
+        }
+        if (!engineEnabled || throttle == 0) {
+            thrusting = false;
+        }
+        publishOrbit();
+        return true;
+    }
+
+    private void expireInput(long now) {
+        if (now < lastInput || now - lastInput >= INPUT_TIMEOUT_MICROS) {
+            engineEnabled = false;
+            thrusting = false;
+            steering = Vec.ZERO;
+            appliedSteering = Vec.ZERO;
+        }
+    }
+
+    private void resetControls() {
+        pilot = null;
+        engineEnabled = false;
+        thrusting = false;
+        steering = Vec.ZERO;
+        appliedSteering = Vec.ZERO;
+        throttle = 0;
+    }
+
+    /** @return whether propulsion attempted this interval, even if the core refused it */
+    private boolean tickFlight(long now) {
+        long start = lastFlightTick;
+        lastFlightTick = now;
+        thrusting = false;
+        appliedSteering = Vec.ZERO;
+        boolean continuous = start >= 0 && now - start == TICK_MICROS;
+        if ((pilot != null && !canPilot(pilot)) || (start >= 0 && !continuous)) {
+            resetControls();
+        }
+        if (!continuous) {
+            return false;
+        }
+        expireInput(now);
+        appliedSteering = steering;
+        boolean turning = !steering.equals(Vec.ZERO);
+        boolean powered = engineEnabled && throttle > 0;
+        if (powered) {
+            burn(start, now, turning ? steering : motion.localAngularVelocity());
+        }
+        if (turning) {
+            double rate = steering.length();
+            Quat turn = Quat.about(steering.scale(1 / rate), rate * TICK_SECONDS);
+            setMotion(CraftMotion.still(new CraftPose(pose().position(), rotation.mul(turn).normalized())));
+        }
+        return powered;
+    }
+
+    private void burn(long start, long end, Vec angularVelocity) {
+        CoastingOrbit.Result startingOrbit = orbit.stateAt(start);
+        if (startingOrbit instanceof CoastingOrbit.Failed failed) {
+            stopFailedBurn(failed.reason() + ": " + failed.message());
+            return;
+        }
+        AstroState initial = ((CoastingOrbit.At) startingOrbit).state();
+        FlightResult result;
+        try {
+            result = PoweredStep.advance(initial, end, fuelKg, throttle,
+                    astroVector(rotation.apply(NOSE)), astroVector(rotation.apply(angularVelocity)));
+        } catch (IllegalArgumentException refused) {
+            // A loaded anchor can be finite and still be unusable by CORE-06 (e.g. zero radius).
+            stopFailedBurn(refused.getMessage());
+            return;
+        }
+        if (result instanceof FlightResult.Success success) {
+            FlightState state = success.state();
+            orbit = new CoastingOrbit(new AstroState(initial.body(), state.time(), state.state()), Bodies.CATALOG);
+            orbitFailureLogged = false;
+            fuelKg = state.propellant();
+            if (fuelKg == 0) {
+                engineEnabled = false;
+            }
+            // CORE-06 uses a half-open burn; at the endpoint it has already ended.
+            thrusting = engineEnabled;
+        } else if (result instanceof FlightResult.Failure failed) {
+            stopFailedBurn(failed.reason() + ": " + failed.message());
+        }
+    }
+
+    private void stopFailedBurn(String diagnostic) {
+        engineEnabled = false;
+        LOG.warn("Craft {} stopped its engine: {}", craftId, diagnostic);
+    }
+
+    private static Vector3 astroVector(Vec nativeVector) {
+        return NativeAxes.toAstro(new Vector3(nativeVector.x(), nativeVector.y(), nativeVector.z()));
     }
 
     // Motion. Server only.
@@ -214,7 +371,18 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
             clientTick();
             return;
         }
-        tickOrbit();
+        if (orbit != null && level() instanceof ServerLevel serverLevel) {
+            long now = WorldClock.of(serverLevel.getServer()).micros();
+            boolean flightCraft = isFlightCraft();
+            if (flightCraft && (!serverLevel.getServer().tickRateManager().runsNormally() || now == lastFlightTick)) {
+                return;
+            }
+            if (!flightCraft || !tickFlight(now)) {
+                orbit.advanceTo(now);
+            }
+            checkOrbit(now);
+            publishOrbit();
+        }
         motionTicks++;
         CraftPose pose = motion.poseAt(motionTicks);
         setPos(pose.position().x(), pose.position().y(), pose.position().z());
@@ -296,6 +464,10 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
             seats.putUUID(Integer.toString(seat), rider);
         }
         entityData.set(SEATS, seats);
+        if (seat == 0) {
+            resetControls();
+            publishOrbit();
+        }
     }
 
     /**
@@ -517,6 +689,7 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
             q.add(DoubleTag.valueOf(value));
         }
         tag.put("CraftRotation", q);
+        tag.putDouble(FUEL_KEY, fuelKg);
         if (orbit != null) {
             tag.put("CraftOrbit", OrbitTag.encode(orbit));
         }
@@ -533,6 +706,19 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
                 : Quat.IDENTITY;
         setMotion(CraftMotion.still(new CraftPose(new Vec(getX(), getY(), getZ()), saved)));
         previousRotation = rotation;
+        fuelKg = readFuel(tag);
         setOrbit(OrbitTag.decode(tag.getCompound("CraftOrbit")));
+    }
+
+    private double readFuel(CompoundTag tag) {
+        if (!tag.contains(FUEL_KEY)) {
+            return PoweredStep.TANK_KG;
+        }
+        double saved = tag.getDouble(FUEL_KEY);
+        if (tag.contains(FUEL_KEY, Tag.TAG_ANY_NUMERIC) && saved >= 0 && saved <= PoweredStep.TANK_KG) {
+            return saved;
+        }
+        LOG.warn("Craft {} has an unreadable fuel quantity: {}; treating tank as empty", craftId, tag.get(FUEL_KEY));
+        return 0;
     }
 }

@@ -31,6 +31,11 @@ public record CraftMotion(CraftPose start, Vec velocity, Axis axis, double degre
         return new CraftMotion(pose, Vec.ZERO, Axis.YAW, 0);
     }
 
+    /** The spin in craft-local axes, in radians per second. */
+    public Vec localAngularVelocity() {
+        return axis.vector.scale(Math.toRadians(degreesPerSecond));
+    }
+
     public CraftPose poseAt(long ticks) {
         double seconds = ticks / TICKS_PER_SECOND;
         Quat spin = Quat.about(axis.vector, Math.toRadians(degreesPerSecond) * seconds);
