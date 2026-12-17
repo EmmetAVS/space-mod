@@ -19,10 +19,10 @@ In the space dimension, look down from an orbiting craft and see Earth's bright 
 - [x] (2026-12-16) Completed the requested daylight, exposure and cloud pass. Compared NASA reference photography, checked rendered pixels on the GPU, and measured matched before/after sky rendering at the close limb and distant crescent.
 - [x] (2026-12-16 11:57Z) The requester liked the fixed-view screenshots and reported brighter glare for the clear Sun (`viewer at -384400 12000 0`) than for the centered eclipse (`viewer at -384400 0 0`). The feedback did not separately confirm partial coverage or complete removal of the solar disc and glare at totality.
 - [x] (2026-12-16 12:03Z) Reviewed the distant and eclipse screenshots and the craft screenshots from before and after the tick sprint. The requester reported that the craft view looked mostly good apart from a painted-looking yellow patch. Reproduced the strong ocean glint with the same Earth–Sun geometry offscreen and softened it.
-- [ ] Confirm the revised ocean glint in the Minecraft client and finish the frame-time comparison. The requester captured all six post-change runs; the corresponding pre-change runs remain.
 - [x] (2026-12-16) The requester said the result was good enough for acceptance after reviewing the in-game screenshots and receiving the offscreen glint results. Recorded the remaining timing requirement for a requester decision before candidate submission.
 - [x] (2026-12-16 12:17Z) Matched the requester's six F3+L captures to the two scenes using the client log, extracted the frame-loop times, and built the pre-change snapshot for a matched baseline capture.
-- [ ] Submit the candidate evidence after the remaining client checks.
+- [x] (2026-12-17 00:55Z) Processed all six baseline runs, confirmed matching client settings, and completed the comparison under the original requirement. Withdrew the proposal to defer the measurement.
+- [x] (2026-12-17 00:55Z) Rechecked the build, GameTests, dedicated server and class-load evidence for candidate C1.
 
 ## Surprises & Discoveries
 
@@ -45,13 +45,13 @@ The Earth texture is an untagged RGB image derived from an already processed Blu
 - Decision: Use a 4096 × 2048 cloud map with seam-wrapped fine detail and use a water reflection based on the distribution of small wave slopes. Rationale: The earlier cloud field showed square gaps at low orbit, and the strong surface reflection read as a separate solar halo at twice Earth's radius. The new detail costs no additional texture fetches, and water and cloud maps only need one color channel. Date/Author: 2026-12-16, REND-10 implementer.
 - Decision: Filter color maps in hardware sRGB textures and use a black-preserving highlight shoulder with a linear midtone region. Estimate exposure and star visibility from each solid body's in-frustum angular area and illuminated phase, weighting a visible Sun as a concentrated source. The Earth/cloud shader keeps the same lighting, cloud altitude and texture fetch count; only the close-view cloud mip footprint and opacity vary. Rationale: Preserve daylight contrast and give faint stars room to fade in bright views without a framebuffer readback, temporal exposure state, or night-side fill. Date/Author: 2026-12-16, REND-10 implementer.
 - Decision: Increase the ocean wave-slope roughness from 0.155 to 0.26 and halve the strength of the smooth reflection lobe. Rationale: The low-orbit grazing reflection dominated the surrounding ocean and cloud detail; the wider, lower peak keeps the highlight localized by Sun/view geometry while preserving tonal variation. Date/Author: 2026-12-16, REND-10 implementer.
-- CR-1 (proposed) — Task spec Acceptance item 3 and the matching frame-cost entry in the roadmap. The requester signaled readiness after the visual review. The only timing data on record compare the sky GPU pass before and after the exposure refinement; there is no matched Minecraft client frame-time comparison against the pre-REND-10 renderer. If the requester wants to accept with that gap, proposed wording for item 3: “Record available timing evidence, labeling the revisions, scenes, settings, method and limits. A matched in-game frame-time comparison against the pre-REND-10 renderer is deferred and is not required for this node’s acceptance.” Align the roadmap criterion with the approved wording. Otherwise retain item 3 and capture the matched in-game timings before submitting a candidate.
+- CR-1 (withdrawn) — Proposed deferring the in-game frame-time comparison in Acceptance item 3. The requester subsequently ran both builds and completed the comparison, so no contract change is needed.
 
 ## Outcomes & Retrospective
 
 The Earth renderer now draws the surface, ground-shadowed cloud shell and wavelength-dependent atmospheric scattering in the existing celestial body order. An 800 × 600 offscreen run on the Apple M5 Pro (OpenGL 4.1 Metal - 90.5) linked all four GLSL programs. Pixel checks covered black solid occlusion, a blue illuminated limb beyond the ground radius, finite output inside the shells, partial versus clear glare, bounded glare support, and preservation of a radiance value of 40 through the floating-point target before resolve. These checks exercised real shader output without a desktop window; Minecraft-specific binding, resize, foreground ordering and integrated frame times still need client evidence.
 
-Approved contract revision: `9a2c099714510806e59dbc3f1c3e16bb22996c14`. The pre-change client launch used `a7eace086f42c28b1dcaaba4c0936eb8551b1d4c` and the requester later entered space in that client. There is no baseline or post-change frame-time capture. The rendering implementation is checkpointed at `cebb7eacf0f73bfe6f0db2f75adccbb10fe083c1`.
+Approved contract revision: `9a2c099714510806e59dbc3f1c3e16bb22996c14`. The initial pre-change client used `a7eace086f42c28b1dcaaba4c0936eb8551b1d4c`; the initial rendering implementation was checkpointed at `cebb7eacf0f73bfe6f0db2f75adccbb10fe083c1`. The requester later measured the same pre-change revision against the completed renderer; see the comparison below.
 
 ## Context and Orientation
 
@@ -162,6 +162,16 @@ The requester subsequently captured Minecraft's F3+L client metrics on the post-
 
 The local baseline in `mod/run/rend10-baseline/` is a source export of pre-renderer revision `a7eace086f42c28b1dcaaba4c0936eb8551b1d4c`, with its own run directory and a copy of the captured client options. `./mod/run/rend10-baseline/gradlew -p mod/run/rend10-baseline -g "$PWD/.gradle-home" :mod:classes` passed from the assigned worktree. Start it by replacing `:mod:classes` with `:mod:runClient`. Its profiling ZIPs will be in `mod/run/rend10-baseline/mod/run/debug/profiling/`.
 
+The requester opened a verified copy of the same world in the baseline client. Its close-limb captures are `16_52_51`, `16_53_21`, and `16_53_49`; its distant captures are `16_54_15`, `16_54_29`, and `16_54_52`. All twelve archives reported the same framebuffer size, FOV, renderer, JDK, and graphics settings listed above. The baseline samples use the same warm-up exclusion and percentile calculation:
+
+    Client frame loop     Baseline samples   Baseline med/p95   REND-10 med/p95   Delta med/p95 (ms)
+    Close Earth limb      30,767              0.783 / 2.084      1.618 / 3.466     +0.835 / +1.382
+    Distant Earth         30,835              0.788 / 2.036      1.041 / 2.386     +0.253 / +0.350
+
+These are whole-client measurements with the F3+L profiler active, collected in separate sessions. The player moved slightly between sessions in Minecraft space, but the manual viewer overrides that position for sky rendering. The requester accepted the visual result; there is no separate before/after Minecraft screenshot of the final glint adjustment, which was checked using actual shader output offscreen.
+
+For C1, `JAVA_TOOL_OPTIONS="$JAVA_TOOL_OPTIONS -Xlog:class+load=info:file=$PWD/mod/build/rend10-c1-load-%p.log" ./gradlew --no-daemon build :mod:runGameTestServer :mod:runServer -PsmokeStop` succeeded: 482 core and 114 mod unit tests passed, all 39 required GameTests passed, and the smoke server started and stopped normally. Its process log, `mod/build/rend10-c1-load-27488.log`, contains `net.minecraft.server.Main`, `net.minecraft.server.dedicated.DedicatedServer`, and `spacemod.SpaceMod`, with no entries for `spacemod.client.*` or `net.minecraft.client.renderer.*`.
+
 ## Interfaces and Dependencies
 
 Preserve `SkyRenderer.render(SkyScene, Matrix4f, Matrix4f)`, the `SkyScene` and `BodyView` contracts, and `/spacemodsky` behavior. Keep the framebuffer and shader registrations in `spacemod.client`. Share Minecraft-free Java draw calculations with development tests under `spacemod.sky`; for example, add `SolarVisibility.visibleFraction(BodyView sun, List<BodyView> views)` for the CPU result sent to the glare shader. In the Earth pass, the shader interface carries `CentreDir`, `RadiusRatio`, `Orient`, `SunDir`, the physical radius, the inverse directional projection and the Earth color/water/cloud and optical-depth textures. Keep names and types consistent across GLSL, shader JSON and Java bindings. The Moon and Sun still use `SphereMesh`; stars still use `StarField` and the existing catalog. Use existing NeoForge/Minecraft shader APIs, the bundled graphics bindings and Java/JOML math. Add no game or simulation dependencies.
@@ -185,3 +195,5 @@ Revision note (2026-12-16): Recorded the eclipse and craft screenshots and the s
 Revision note (2026-12-16): Recorded the requester's visual readiness and proposed making the outstanding in-game frame-time comparison optional if the requester elects to accept without it.
 
 Revision note (2026-12-16): Recorded the six post-change client captures, their metrics, and the prepared pre-change baseline.
+
+Revision note (2026-12-17 UTC): Recorded the matched baseline captures and C1 verification, and withdrew the timing change proposal.
