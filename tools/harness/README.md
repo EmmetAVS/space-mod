@@ -21,6 +21,7 @@ Put the folder on your `PATH`, or alias it, e.g. `alias space-agent=~/dev/space-
     space-agent usage [NODE-ID]
     space-agent models                               # model aliases, backends, availability
     common options: --branch BRANCH  --tier TIER  --model MODEL  --backend BACKEND  --effort LEVEL  --resume SESSION  --dry-run
+                    --worker auto|MODEL|none  --personal
 
 **Everyday use.** For a node: `planner`, review the plan, `approve`, `implementer` (and `verifier` at V1/V2), review the result, `accept`. Start or resume sessions as needed. The launcher and the agents handle branches, merges, reports and records.
 
@@ -71,7 +72,7 @@ Each builds its commits without touching any working tree, then fast-forwards `m
 
 It keeps all branches and worktrees.
 
-**Model tiers.** The roadmap's Tiers column recommends `small`, `standard`, `advanced` or `frontier` per role. [`tiers.json`](tiers.json) maps tiers to models and holds role defaults. `--tier`, `--model` and `--effort` override them. Every start is logged to `.git/space-agent/sessions.jsonl`; `space-agent usage [NODE-ID]` summarises the log.
+**Model tiers.** The roadmap's Tiers column recommends `small`, `standard`, `advanced` or `frontier` per role. [`tiers.json`](tiers.json) maps tiers to models and holds role defaults. `--tier`, `--model` and `--effort` override them. Every start is logged to `.git/space-agent/sessions.jsonl`; `space-agent usage [NODE-ID]` summarises the log (see [Context, delegation and usage](#context-delegation-and-usage)).
 
 **Other details.** (Claude Code specifics; for OpenCode see [Models and backends](#models-and-backends).)
 
@@ -185,6 +186,33 @@ Check that a model can call tools through the harness before giving it a node. I
 - `sandbox-exec` is deprecated by Apple, and the live test covers the probes it lists and nothing more.
 - Free hosted models receive what the agent reads, under their providers' data terms.
 - Only the planner and implementer can run on OpenCode. The verifier and roadmap sessions are Claude Code only.
+
+### Context, delegation and usage
+
+**Lean node sessions.** Planner, implementer and verifier sessions on Claude Code start with `--setting-sources project,local --strict-mcp-config`: the user's own skills, plugins, MCP servers and user settings are not loaded, since they would be sent with every request. `permissions.deny` and `permissions.ask` from the user's settings are copied into the session's settings, so this cannot loosen a session; nothing else is copied. `--personal` starts the session with the user's configuration as before. The role prompt includes the node's row of the roadmap, so agents need not read `roadmap.md` to find it.
+
+**The scout.** `--worker auto` lets a planner or implementer session delegate investigation to one native subagent, `scout`, on the model that `"workers"` in [`models.json`](models.json) gives for the lead's provider; `--worker MODEL` names another model of the same provider. The default is `--worker none`. There is no cross-provider delegation and none for local models.
+
+What a session with a scout may do, and what enforces it:
+
+| | Claude Code | OpenCode |
+|---|---|---|
+| Start any other subagent | `PreToolUse` hook refuses; `Workflow` and `Skill` denied | `subagent` permission rules |
+| Run the scout on another model | the hook refuses a `model` argument | every model except the lead's and the worker's is marked deprecated; the launch is refused if OpenCode still lists another. The lead's own model remains selectable |
+| Scout starts a subagent | no Agent tool | `subagent` denied for the scout |
+| Scout edits files | no Edit or Write tool | `edit` denied for the scout |
+| Scout writes through the shell | **not prevented beyond the role's own sandbox** | **not prevented beyond the role's own sandbox** |
+| Scout reads suites or held-out cases | the role's deny rules and Claude's sandbox | the role's deny rules and Seatbelt |
+
+The scout stops after 15 turns (OpenCode: steps). An unavailable worker model is an error returned to the lead; nothing is substituted.
+
+**Unlocking.** On OpenCode, the checks are part of the existing live enforcement test above. On Claude Code, `--worker` is refused until this passes in a normal terminal (real Claude Code and sandbox, fake local API, no model time). A Claude Code upgrade, a macOS upgrade or a change to `delegation.py` locks it again:
+
+```sh
+SPACE_AGENT_LIVE_DELEGATION=1 python3 -m unittest discover -s tools/harness/tests -p 'test_delegation.py' -k LiveClaude -v
+```
+
+**Usage.** `space-agent usage NODE-ID` adds tokens by backend, model and lead/worker, read from Claude Code's transcripts for the node's worktrees and from the OpenCode session databases in `~/.local/state/space-mod/opencode/`. Nothing extra is collected, so deleted transcripts or state are missing from it. The weighted column is a relative measure for comparing runs. All models count the same unless `~/.config/space-mod/usage-weights.json` gives multipliers, e.g. `{"haiku": 0.33}` (matched as a substring of the model ID); no prices are built in.
 
 ### Integration repair
 

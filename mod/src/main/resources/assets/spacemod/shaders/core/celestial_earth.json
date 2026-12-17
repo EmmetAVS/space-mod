@@ -1,0 +1,19 @@
+{
+    "vertex": "spacemod:celestial_screen",
+    "fragment": "spacemod:celestial_earth",
+    "samplers": [
+        { "name": "Background" },
+        { "name": "SurfaceMap" },
+        { "name": "WaterMap" },
+        { "name": "CloudMap" },
+        { "name": "SolarColumns" }
+    ],
+    "uniforms": [
+        { "name": "RayFromClip", "type": "matrix3x3", "count": 9, "values": [ 1, 0, 0, 0, 1, 0, 0, 0, 1 ] },
+        { "name": "CentreDir", "type": "float", "count": 3, "values": [ 0, 0, 1 ] },
+        { "name": "RadiusRatio", "type": "float", "count": 1, "values": [ 0 ] },
+        { "name": "GroundRadius", "type": "float", "count": 1, "values": [ 6371000 ] },
+        { "name": "Orient", "type": "matrix3x3", "count": 9, "values": [ 1, 0, 0, 0, 1, 0, 0, 0, 1 ] },
+        { "name": "SunDir", "type": "float", "count": 3, "values": [ 0, 0, 0 ] }
+    ]
+}

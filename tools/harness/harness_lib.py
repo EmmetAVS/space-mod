@@ -115,6 +115,20 @@ def _column(header: list[str], name: str) -> int | None:
     return next((i for i, h in enumerate(header) if h.lower().startswith(name.lower())), None)
 
 
+def node_row(text: str, node_id: str) -> str:
+    """The node's row of the roadmap as "Column: value" lines, or "" if it has none."""
+    header: list[str] | None = None
+    for line in text.splitlines():
+        if not line.startswith("| "):
+            continue
+        cells = _cells(line)
+        if cells[0] == "ID":
+            header = cells
+        elif header and cells[0] == node_id and len(cells) == len(header):
+            return "\n".join(f"{h}: {c}" for h, c in zip(header, cells) if c)
+    return ""
+
+
 def parse_roadmap(text: str) -> Roadmap:
     """Parse node tables by their header names, plus the Mermaid graph and the ready list."""
     nodes: dict[str, Node] = {}

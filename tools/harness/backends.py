@@ -74,6 +74,11 @@ class Choice:
 
 def registry() -> dict:
     data = json.loads((HERE / "models.json").read_text())
+    return {k: v for k, v in data.items() if not k.startswith("_") and k != "workers"}
+
+
+def workers() -> dict:
+    data = json.loads((HERE / "models.json").read_text()).get("workers", {})
     return {k: v for k, v in data.items() if not k.startswith("_")}
 
 
@@ -183,10 +188,16 @@ def _opencode(model_id: str, alias: str | None, effort: str | None, efforts: dic
 
 # --------------------------------------------------------------------- Claude Code
 
+# A node session without the user's own skills, plugins and MCP servers, which would otherwise be sent with
+# every request. --personal keeps them.
+LEAN_FLAGS = ("--setting-sources", "project,local", "--strict-mcp-config")
+
+
 def claude_command(settings_path: Path, choice: Choice, prompt: str, session_name: str,
-                   resume: str | None, color: str) -> list[str]:
+                   resume: str | None, color: str, extra: tuple[str, ...] = ()) -> list[str]:
     cmd = [os.environ.get("SPACE_AGENT_CLAUDE", "claude"), "--settings", str(settings_path), "--model", choice.model]
     cmd += ["--effort", choice.effort] if choice.effort else []
+    cmd += extra
     cmd += ["--append-system-prompt", prompt]
     cmd += ["--resume", resume] if resume else ["--name", session_name]
     # No flag or setting sets the colour; a slash command as the initial prompt runs without a model turn.
@@ -393,17 +404,21 @@ class OpenCodeLaunch:
     profile_path: Path
     config: dict
     prompt_path: Path
+    worker: str | None = None  # model of the scout subagent; None means no subagents at all
 
 
 def plan_opencode(settings: dict, choice: Choice, repo: Path, cwd: Path, branch: str, key: str,
-                  state_dir: Path, resume: str | None) -> OpenCodeLaunch:
+                  state_dir: Path, resume: str | None, worker: str | None = None) -> OpenCodeLaunch:
     root = session_root(repo, key)
     prompt_path = state_dir / f"{key}.opencode.md"
     profile_path = state_dir / f"{key}.sb"
     config = opencode_config(settings, choice, cwd.resolve(), prompt_path)
+    if worker:
+        import delegation
+        delegation.opencode_apply(config, worker)
     return OpenCodeLaunch(choice, opencode_command(profile_path, choice, resume),
                           opencode_env(config, choice, cwd.resolve(), root), root,
-                          seatbelt_profile(settings, repo, cwd, branch, root), profile_path, config, prompt_path)
+                          seatbelt_profile(settings, repo, cwd, branch, root), profile_path, config, prompt_path, worker)
 
 
 def prepare_dirs(launch: OpenCodeLaunch) -> None:
@@ -439,7 +454,7 @@ def _sandboxed(launch: OpenCodeLaunch, *args: str) -> str:
 def _offered(launch: OpenCodeLaunch) -> list[str]:
     """The model IDs OpenCode offers by itself. A model named in the config is listed whether or not it
     exists, so limits for a discovered provider are left out of the question."""
-    if "provider" in launch.config and not launch.choice.provider:
+    if "provider" in launch.config and not launch.choice.provider and not launch.worker:
         bare = {k: v for k, v in launch.config.items() if k != "provider"}
         launch = replace(launch, env={**launch.env, "OPENCODE_CONFIG_CONTENT": json.dumps(bare)})
     return _sandboxed(launch, "models", "--standalone").split()
@@ -468,15 +483,32 @@ def preflight(launch: OpenCodeLaunch) -> None:
     problem = stamp_problem(version)
     if problem:
         raise HarnessError(problem)
-    model = launch.choice.model.split("#")[0]
     if launch.choice.provider:
         check_endpoint(launch.choice)
-    if model not in _offered_with_login(launch):
-        raise HarnessError(f"OpenCode does not offer the model '{model}'. Nothing was started and no other model "
-                           "was substituted. See: space-agent models")
+    _offered_with_login(launch, _check_models)
 
 
-def _offered_with_login(launch: OpenCodeLaunch) -> list[str]:
+def _check_models(launch: OpenCodeLaunch) -> list[str]:
+    """Check that the session's models are offered and, with a worker, that nothing else can be selected."""
+    offered = _offered(launch)
+    model = launch.choice.model.split("#")[0]
+    for wanted in filter(None, (model, launch.worker)):
+        if wanted not in offered:
+            raise HarnessError(f"OpenCode does not offer the model '{wanted}'. Nothing was started and no other model "
+                               "was substituted. See: space-agent models")
+    if launch.worker:
+        import delegation
+        keep = {model, launch.worker}
+        delegation.opencode_allow_only(launch.config, offered, keep)
+        launch.env["OPENCODE_CONFIG_CONTENT"] = json.dumps(launch.config, separators=(",", ":"))
+        extra = sorted(set(_offered(launch)) - keep)
+        if extra:
+            raise HarnessError(f"OpenCode still offers models other than the lead and the worker ({', '.join(extra[:5])}), "
+                               "so a subagent could be run on them. Nothing was started. Drop --worker to run without delegation.")
+    return offered
+
+
+def _offered_with_login(launch: OpenCodeLaunch, ask=_offered) -> list[str]:
     """What the session will be offered. A hosted provider's models appear only with its login present,
     which is lent for the length of the question; the session gets it again when it actually starts."""
     import opencode_auth
@@ -485,11 +517,11 @@ def _offered_with_login(launch: OpenCodeLaunch) -> list[str]:
         if opencode_auth.owner_path(launch).exists():
             opencode_auth.take_back(launch)
         if not opencode_auth.required(launch.choice):
-            return _offered(launch)
+            return ask(launch)
         opencode_auth.lend(launch)
         try:
             opencode_auth.owner_path(launch).write_text(str(os.getpid()))
-            return _offered(launch)
+            return ask(launch)
         finally:
             opencode_auth.take_back(launch)
 
@@ -528,7 +560,8 @@ def stamp_path() -> Path:
 
 def stamp_value(version: str) -> dict:
     return {"opencode": version, "macos": platform.mac_ver()[0],
-            "backend": hashlib.sha256(Path(__file__).read_bytes() + (HERE / "opencode_auth.py").read_bytes()).hexdigest()}
+            "backend": hashlib.sha256(b"".join((HERE / f).read_bytes() for f in
+                                               ("backends.py", "opencode_auth.py", "delegation.py"))).hexdigest()}
 
 
 def stamp_problem(version: str | None = None) -> str | None:

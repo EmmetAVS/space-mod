@@ -67,7 +67,8 @@ Verifier and implementer may work in parallel. Implementer commits candidates; v
 | `sa NODE implementer --model deepseek` | Run on another model; see below |
 | `sa models` | List model aliases, backends and availability |
 | `sa roadmap` | Roadmap maintenance, gates, dependency changes |
-| `sa usage` | Inspect session/tier launch history (not token billing) |
+| `sa usage` | Inspect session/tier launch history |
+| `sa usage NODE` | Also tokens by model (lead vs scout), candidates and verifier verdicts |
 | `tools/harness/check-invariants NODE` | Diagnose acceptance checks without integrating |
 | `tools/harness/check-invariants roadmap` | Validate roadmap structure and ready list |
 
@@ -91,6 +92,20 @@ Replace `NODE` with the actual ID. Default model tiers are selected from the roa
 - **Switching:** commit, end the session, rerun with another `--model`. Same worktree; the new session reads the spec, ExecPlan and commits, not the old chat.
 - **Resuming:** only on the same backend. OpenCode: `--model deepseek --resume last`.
 - **Limits:** OpenCode runs planner and implementer only, and its sandbox does not filter network access.
+
+### Context and delegation
+
+| I want | Command |
+|---|---|
+| A normal node session | `sa NODE implementer` |
+| My own Claude skills, plugins, MCP servers and settings in the session | `sa NODE implementer --personal` |
+| Let the agent hand investigation to a cheaper model (experimental) | `sa NODE implementer --worker auto` |
+| Same, choosing the model | `sa NODE implementer --worker sonnet` |
+
+- **Claude node sessions are lean by default:** my personal skills, plugins, MCP servers and user settings are not loaded (deny and ask rules from my settings still apply). `--personal` loads them. The roadmap session is unaffected.
+- **Scout** is a read-only subagent for exploration and research: Haiku under Claude, Luna under `gpt`. Off unless I pass `--worker`. Planner and implementer only. The agent decides whether to use it and still writes all the code.
+- **First time:** `--worker` on Claude is locked until its live test passes: `SPACE_AGENT_LIVE_DELEGATION=1 python3 -m unittest discover -s tools/harness/tests -p 'test_delegation.py' -k LiveClaude -v` in a normal terminal. On OpenCode it is covered by the existing live enforcement test.
+- **Did it help?** `sa usage NODE`. To count a cheaper model as cheaper, put e.g. `{"haiku": 0.33, "luna": 0.2}` (my own ratios) in `~/.config/space-mod/usage-weights.json`.
 
 ## 5. Where work lives
 
