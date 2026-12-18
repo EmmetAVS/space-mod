@@ -26,9 +26,9 @@ The cause is not yet verified. This plan asks the implementer to confirm it befo
 - [x] (2026-12-18) Requester ran the client with the logger; the cause is confirmed (Surprises and Discoveries). The logger is removed.
 - [x] (2026-12-18) Implementer: fix is `noCulling` on riders, applied each client tick.
 - [x] (2026-12-18) Implementer: GameTest `seatedRidersAreNotFrustumCulled` fails with the rule stubbed to false and passes with it (run without Gradle).
-- [ ] Run `./gradlew build` and `./gradlew :mod:runGameTestServer` outside the sandbox (the equivalent javac, GameTest server and JUnit runs passed).
-- [ ] Implementer: run the manual check (R4) in the front and back third-person views, and report what was seen.
-- [ ] Implementer: commit the candidate as `VEH-04: candidate C1`, with the contract revision, the test commands and results, the cause evidence, the decisions and the limitations in the message.
+- [x] (2026-12-18) Requester ran `./gradlew build` and `./gradlew :mod:runGameTestServer`: 48 of 48 GameTests passed; unit test reports show no failures and `mod.jar` was built.
+- [x] (2026-12-18) R4: the requester moved the craft with `craft move 02ca870a 0 0 300` and reported that both third-person views worked. The client session after the move lasted about one minute, short of the two minutes per view this plan asks for.
+- [x] (2026-12-18) Candidate C1 committed.
 
 ## Surprises & Discoveries
 
@@ -83,7 +83,7 @@ The cause is not yet verified. This plan asks the implementer to confirm it befo
 
 ## Outcomes & Retrospective
 
-Not started. The implementer fills this in at the candidate.
+Candidate C1: the cause was confirmed as frustum culling of the rider's current-tick bounds, seated riders are now exempt, and the requester saw both third-person views work at 300 m/s. Not covered: the client tick hook has no automated test, and riders whose current chunk section is uncompiled could still be skipped (not observed).
 
 ## Context and Orientation
 
