@@ -32,6 +32,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.EventHooks;
@@ -577,6 +578,26 @@ public final class CraftGameTests {
                 }))
                 .thenExecute(s::close)
                 .thenSucceed();
+    }
+
+    // VEH-03 R2: frames are drawn anywhere between the two places of a tick.
+    @GameTest(template = "empty", timeoutTicks = 20000)
+    public static void cullingBoxCoversBothEndsOfATick(GameTestHelper helper) {
+        CraftEntity craft = CraftEntities.CRAFT.get().create(helper.getLevel());
+        craft.setPos(100, 100, 100);
+        craft.setOldPosAndRot();
+        AABB before = craft.getBoundingBoxForCulling();
+        craft.setPos(115, 100, 100);
+        AABB box = craft.getBoundingBoxForCulling();
+        // Deflated by the rounding of moving the corners.
+        check(helper, contains(box, before.deflate(1e-6)), "the box " + box + " misses the old hull " + before);
+        AABB after = before.move(15, 0, 0);
+        check(helper, contains(box, after.deflate(1e-6)), "the box " + box + " misses the new hull " + after);
+        helper.succeed();
+    }
+
+    private static boolean contains(AABB outer, AABB inner) {
+        return outer.minmax(inner).equals(outer);
     }
 
     private static Vec3 toVec3(Vec v) {

@@ -40,12 +40,12 @@ Acceptance in the roadmap: the culling box covers both the previous and current 
 
 ## Progress
 
-- [ ] Write `cullingBoxCoversBothEndsOfATick` and confirm it fails on the unfixed code.
-- [ ] Refactor the corner loop into `hullBox(CraftPose)` and add `previousPose()`.
-- [ ] Return the union of the current and previous hull boxes from `getBoundingBoxForCulling`.
-- [ ] Run `./gradlew :mod:runGameTestServer` and confirm all craft tests pass.
-- [ ] Run `./gradlew build`.
-- [ ] Perform and report the high-speed first-person check (R3).
+- [x] Write `cullingBoxCoversBothEndsOfATick` and confirm it fails on the unfixed code.
+- [x] Add `hullBox(CraftPose)` and build the previous pose in `getBoundingBoxForCulling`.
+- [x] Return the union of the current and previous hull boxes.
+- [x] `./gradlew :mod:runGameTestServer`: all 47 required tests passed.
+- [x] `./gradlew build`: successful (sandbox settings below).
+- [ ] Perform and report the high-speed first-person check (R3). Needs a person at a client; see Surprises for how to reach 300 m/s.
 - [ ] Commit the candidate as `VEH-03: candidate C1` with the test commands and results, decisions and limitations in the message.
 
 ## Decision Log
@@ -56,7 +56,10 @@ Acceptance in the roadmap: the culling box covers both the previous and current 
 
 ## Surprises and discoveries
 
-None yet. Record here: the output of the failing test before the fix, any case where `xo` is not the previous tick's position, and any flicker the high-speed check shows that the fix does not remove.
+- Before the fix: `cullingboxcoversbothendsofatick failed ... the box AABB[111.5, 97.5, 93.5] -> [118.5, 102.5, 106.5] misses the old hull AABB[96.5, 97.5, 93.5] -> [103.5, 102.5, 106.5]`.
+- `xo`, `yo`, `zo` hold the start-of-tick position on both sides: Minecraft's client and server levels call `setOldPosAndRot()` before ticking an entity, and `getPosition(partialTick)` interpolates from them.
+- The manual check as written under Concrete steps cannot be run unchanged: `/spacemod craft move` refuses speeds over 40 m/s (VEH-02 R5), which is 2 blocks a tick and within the 2-block margin. For the check only, raise `MAX_SPEED` in `CraftCommands` to 300 locally and revert it afterwards; do not commit it.
+- In the implementer sandbox, Gradle needs `GRADLE_USER_HOME` inside the worktree (`.gradle-home`, seeded from `~/.gradle`), `--offline` for `build`, and `-Djava.io.tmpdir=$TMPDIR` in `JAVA_TOOL_OPTIONS` (`StarCatalogTest` otherwise fails writing an ImageIO cache file).
 
 ## Outcomes and retrospective
 

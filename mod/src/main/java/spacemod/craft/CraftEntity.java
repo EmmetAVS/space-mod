@@ -635,7 +635,12 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
 
     @Override
     public AABB getBoundingBoxForCulling() {
-        CraftPose pose = pose();
+        // Frames are drawn between the previous and current poses, so culling must cover both.
+        CraftPose previous = new CraftPose(new Vec(xo, yo, zo), previousRotation);
+        return hullBox(pose()).minmax(hullBox(previous));
+    }
+
+    private static AABB hullBox(CraftPose pose) {
         AABB box = null;
         for (int corner = 0; corner < 8; corner++) {
             Vec p = pose.toWorld(new Vec(
