@@ -4,30 +4,25 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.BufferUploader;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.Camera;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.GameRenderer;
 import org.joml.Matrix4f;
 import spacemod.craft.effects.CraftEffects;
 import spacemod.craft.math.Vec;
 
 /** Small, client-only emissive geometry for spacecraft propulsion effects. */
 final class CraftEffectRenderer {
-    static void draw(Camera camera, CraftEffects.EffectState state,
-                     CraftEffects.EffectEmitter mainLocal, CraftEffects.EffectEmitter mainWorld,
+    static void draw(Matrix4f modelView, Matrix4f projection, Camera camera,
+                     CraftEffects.EffectState state,
+                     CraftEffects.EffectEmitter mainWorld,
                      java.util.List<CraftEffects.EffectEmitter> directionalWorld) {
         if (!state.mainExhaust() && directionalWorld.isEmpty()) {
             return;
         }
-
-        RenderSystem.enableBlend();
-        RenderSystem.disableCull();
-        RenderSystem.depthMask(false);
-        RenderSystem.enableDepthTest();
-        RenderSystem.blendFunc(
-                com.mojang.blaze3d.platform.GlStateManager.SourceFactor.SRC_ALPHA,
-                com.mojang.blaze3d.platform.GlStateManager.DestFactor.ONE);
 
         BufferBuilder builder = Tesselator.getInstance().begin(
                 VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
@@ -42,13 +37,39 @@ final class CraftEffectRenderer {
             addJet(builder, camera, emitter);
         }
 
+        MeshData data = builder.build();
+        if (data == null) {
+            return;
+        }
+
         RenderType.translucent().setupRenderState();
-        BufferUploader.drawWithShader(builder.build());
-        RenderType.translucent().clearRenderState();
+        RenderSystem.enableBlend();
+        RenderSystem.disableCull();
+        RenderSystem.depthMask(false);
+        RenderSystem.enableDepthTest();
+        RenderSystem.blendFunc(
+                com.mojang.blaze3d.platform.GlStateManager.SourceFactor.SRC_ALPHA,
+                com.mojang.blaze3d.platform.GlStateManager.DestFactor.ONE);
+
+        net.minecraft.client.renderer.ShaderInstance shader = GameRenderer.getPositionColorShader();
+        com.mojang.blaze3d.vertex.VertexBuffer buffer = new com.mojang.blaze3d.vertex.VertexBuffer(
+                com.mojang.blaze3d.vertex.VertexBuffer.Usage.DYNAMIC);
+        buffer.bind();
+        buffer.upload(data);
+        if (shader != null) {
+            buffer.drawWithShader(modelView, projection, shader);
+        }
+
+        com.mojang.blaze3d.vertex.VertexBuffer.unbind();
+        buffer.close();
 
         RenderSystem.depthMask(true);
         RenderSystem.enableCull();
         RenderSystem.disableBlend();
+        RenderSystem.blendFunc(
+                com.mojang.blaze3d.platform.GlStateManager.SourceFactor.SRC_ALPHA,
+                com.mojang.blaze3d.platform.GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA);
+        RenderType.translucent().clearRenderState();
         BufferUploader.invalidate();
     }
 

@@ -60,12 +60,13 @@ public final class CraftDrawing {
                     .translate((float) -centre.x(), (float) -centre.y(), (float) -centre.z());
             mesh.draw(modelView, event.getProjectionMatrix(), translucent);
             if (!translucent) {
-                emitEffects(level, craft, pose);
+                emitEffects(level, craft, pose, event.getModelViewMatrix(), event.getProjectionMatrix());
             }
         }
     }
 
-    private static void emitEffects(ClientLevel level, CraftEntity craft, CraftPose pose) {
+    private static void emitEffects(ClientLevel level, CraftEntity craft, CraftPose pose,
+                                    Matrix4f modelView, Matrix4f projection) {
         craft.flightTelemetry().ifPresent(telemetry -> {
             CraftEffects.EffectState state = CraftEffects.from(telemetry.thrusting(), telemetry.appliedSteering());
             if (!state.mainExhaust() && state.directional().isEmpty()) {
@@ -76,8 +77,8 @@ public final class CraftDrawing {
             java.util.List<CraftEffects.EffectEmitter> directionalWorld = state.directional().stream()
                     .map(local -> CraftEffects.transform(local, pose))
                     .toList();
-            CraftEffectRenderer.draw(Minecraft.getInstance().gameRenderer.getMainCamera(),
-                    state, mainLocal, mainWorld, directionalWorld);
+            CraftEffectRenderer.draw(modelView, projection,
+                    Minecraft.getInstance().gameRenderer.getMainCamera(), state, mainWorld, directionalWorld);
         });
     }
 
