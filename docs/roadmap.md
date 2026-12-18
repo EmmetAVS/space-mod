@@ -28,7 +28,7 @@ Each phase ends in a `DEMO` gate: something a player can see working in Minecraf
 | 6 Planetary missions (coarse) | DEMO-6 | Launch, transfer, land on the Moon, deploy and return. |
 | 7 Expansion (coarse) | GATE-5 to GATE-8 | Docking, satellites, stations, survival systems, industry, integrations, more planets, interstellar. Long-term ambition, not a release commitment. |
 
-Spacecraft visual polish (REND-07 to REND-09) is scheduled alongside the features it decorates but deliberately sits outside the demonstrations: no `DEMO` gate, and no dependency of one, waits for it. The same holds for realistic celestial lighting and atmospheric rendering (REND-10).
+Spacecraft visual polish (REND-07 to REND-09, and audio in REND-11) is scheduled alongside the features it decorates but deliberately sits outside the demonstrations: no `DEMO` gate, and no dependency of one, waits for it. The same holds for realistic celestial lighting and atmospheric rendering (REND-10).
 
 Prototype nodes (`research`) answer one technical question each, with placeholder geometry, predetermined trajectories, creative mode and debug commands where those suffice. Their findings feed the `impl` nodes that follow.
 
@@ -197,6 +197,7 @@ flowchart TD
         UI_02["UI-02 Minimal navigation instruments"]
         REND_07["REND-07 Exhaust & thruster effects"]
         REND_10["REND-10 Celestial lighting & atmosphere rendering"]
+        REND_11["REND-11 Spacecraft audio"]
         DEMO_2(["DEMO-2 Orbital gameplay"])
     end
 
@@ -331,6 +332,7 @@ flowchart TD
     CORE_06 --> CTRL_01
     FLY_01 --> UI_02
     CTRL_01 --> REND_07
+    CTRL_01 --> REND_11
     CTRL_01 --> DEMO_2
     UI_02 --> DEMO_2
     VEH_01 --> REGION_01
@@ -578,6 +580,7 @@ Columns: **Type** and **Coarse** as above; **Depends on** lists every direct dep
 | UI-02 | Minimal navigation instruments: altitude, speed, apoapsis, periapsis, period, fuel and astronomical position, kept separate from Minecraft coordinates | impl | no | FLY-01 | done | V0 | small / standard / — | The HUD values agree with the core's orbit for the piloted craft (game test plus review). | [task](tasks/UI-02-navigation-instruments.md), [ExecPlan](exec-plans/completed/UI-02-navigation-instruments.md) |
 | REND-07 | Engine exhaust and directional thruster effects for the placeholder craft, client-side and driven by the synchronized propulsion and attitude state; reads that state and changes nothing in physics, persistence or collision. Not required by DEMO-2 or DEMO-3 | impl | no | CTRL-01 | done | V0 | small / standard / — | Main-engine exhaust appears only while the engine is actually producing thrust (none when off or out of fuel) and follows the craft's attitude; thruster effects match the direction of commanded rotation; a passenger and an outside observer see the same; a dedicated server loads no client rendering classes. Development tests for the state-to-effect mapping plus requester review in game. | [task](tasks/REND-07-initial-engine-exhaust.md), [ExecPlan](exec-plans/completed/REND-07-initial-engine-exhaust.md) |
 | REND-10 | Physically realistic celestial lighting and atmospheric rendering, client-side, on top of REND-04's sky and BODY-02's orientations: Earth lit from the actual Sun direction (terminator, surface response such as ocean glint); atmospheric scattering (limb glow, reddening near the terminator); a cloud layer on Earth, lit and turning with it, from appropriately licensed or original assets with provenance; exposure that handles sunlit bodies, stars and darkness in one view; solar glare. Bodies keep their physical angular sizes (glare and bloom do not enlarge the drawn discs) and night sides stay naturally dark, with no artificial ambient fill. Rendering only: orbits, body orientation, persistence and Minecraft terrain are unchanged; drag stays in CORE-09 and entry effects in REND-09. Not required by DEMO-2 | impl | no | BODY-02 | done | V0 | advanced / advanced / — | Development tests for lighting geometry (terminator and phase follow the Sun direction), unchanged angular sizes at stated distances and an unlit night side receiving no fill light; a dedicated server loads no client rendering classes; frame cost measured. Requester visual review in game from low orbit and from far away, covering day side, terminator, night side, clouds, Sun in and out of view and the Sun occulted by Earth. | [task](tasks/REND-10-realistic-celestial-lighting.md), [ExecPlan](exec-plans/completed/REND-10-realistic-celestial-lighting.md) |
+| REND-11 | Spacecraft audio for the placeholder craft, client-side and driven by the synchronized propulsion and attitude state: main engine, thrusters and cabin ambience. Physically realistic: vacuum carries no sound, so only people on the craft hear it, through the structure. Reads that state and changes nothing in physics, persistence or collision. Entry and landing sounds are out of scope. Original or appropriately licensed assets with provenance. Not required by any demonstration | impl | no | CTRL-01 | not-started | V0 | small / standard / — | Engine sound plays only while the engine is actually producing thrust (none when off or out of fuel); thruster sounds follow commanded rotation; pilot and passengers hear it, an outside observer in vacuum does not; no sound continues after leaving the craft or disconnecting; a dedicated server loads no client classes. Development tests for the state-to-sound mapping plus requester review in game. |  |
 | DEMO-2 | Demonstration: orbital gameplay | gate | no | CTRL-01, UI-02 | done | — | — | A pilot with a passenger raises and lowers a placeholder craft's orbit with burns; the instruments, the view of Earth and the core agree; running out of fuel strands the craft on its current orbit. | Passed on the requester's attestation (2026-12-17) that the demonstration was checked as part of CTRL-01 (accepted [4b42a35](exec-plans/completed/CTRL-01-basic-flight-controls.md)), with UI-02's instruments already done; no separate run was required. No recordings or per-check results are stored in the repository. |
 
 ### Phase 3: Independent spacecraft encounters
@@ -739,7 +742,7 @@ These nodes were removed in the 2026-12-14 revision. They have no status and the
 Generated from the tables by the launcher; `check-invariants roadmap` (R8) checks it.
 
 <!-- ready:start -->
-- Ready to plan: REGION-02, REND-05, PERSIST-01, CORE-04, ASSY-01.
+- Ready to plan: REND-11, REGION-02, REND-05, PERSIST-01, CORE-04, ASSY-01.
 - Planning: none.
 - Planned (approved, awaiting execution): none.
 - In progress: none.
@@ -769,3 +772,4 @@ Generated from the tables by the launcher; `check-invariants roadmap` (R8) check
 - 2026-12-17: Recorded long-term orbital-physics and navigation compatibility in architecture §15 and the roadmap ownership guidance. CORE-04/07 specify trajectory-oriented prediction and event boundaries; CORE-05 requires state continuity at patched-conic transitions; REGION/DEPLOY note future reference-trajectory and station-criteria compatibility; SOL-06 investigates restricted three-body dynamics before broader N-body; DATA-01/STAR-01 leave room for moving and multiple stellar systems. No nodes, dependencies or critical-path features were added; deferred implementations remain deferred.
 - 2026-12-18: New: VEH-03 (craft culling fix, phase 3, after VEH-02 and REGION-01) on the requester's request, for defect 1 of REGION-01's report. V0: a rendering bounds fix, covered by a GameTest and requester review. No gate depends on it. No existing node, dependency, level or tier changed.
 - 2026-12-18: New: VEH-04 (craft rider culling fix, phase 3, after VEH-03) on the requester's request, for the rider flicker seen during VEH-03's high-speed check. V0: a client rendering fix, covered by a development test and a check by hand. No gate depends on it. No existing node, dependency, level or tier changed.
+- 2026-12-18: New: REND-11 (spacecraft audio, phase 2, after CTRL-01) on the requester's request; nothing on the roadmap covered sound. Realistic vacuum acoustics (sound heard only aboard the craft). No gate depends on it. No existing node, dependency, level or tier changed.
