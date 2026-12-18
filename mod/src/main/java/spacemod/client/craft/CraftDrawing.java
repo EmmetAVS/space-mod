@@ -77,7 +77,7 @@ public final class CraftDrawing {
             java.util.List<CraftEffects.EffectEmitter> directionalWorld = state.directional().stream()
                     .map(local -> CraftEffects.transform(local, pose))
                     .toList();
-            CraftEffectParticle.emit(level, state, telemetry.throttle(), mainWorld, directionalWorld);
+            CraftEffectParticle.emit(level, state, telemetry.throttle(), pose, mainWorld, directionalWorld);
         });
     }
 

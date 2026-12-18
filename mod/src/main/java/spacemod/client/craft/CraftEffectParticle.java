@@ -1,8 +1,9 @@
 package spacemod.client.craft;
 
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.core.particles.ParticleTypes;
+import spacemod.craft.CraftDesign;
 import spacemod.craft.effects.CraftEffects;
+import spacemod.craft.math.CraftPose;
 import spacemod.craft.math.Vec;
 
 /**
@@ -13,44 +14,48 @@ final class CraftEffectParticle {
     private static long seed;
 
     static void emit(ClientLevel level, CraftEffects.EffectState state,
-                     double throttle, CraftEffects.EffectEmitter main,
+                     double throttle, CraftPose pose, CraftEffects.EffectEmitter main,
                      java.util.List<CraftEffects.EffectEmitter> directional) {
         if (state.mainExhaust()) {
-            emitMain(level, throttle, main);
+            emitMain(level, throttle, pose, main);
         }
         for (CraftEffects.EffectEmitter emitter : directional) {
-            emitRcs(level, emitter);
+            emitRcs(level, pose, emitter);
         }
     }
 
-    private static void emitMain(ClientLevel level, double throttle,
+    private static void emitMain(ClientLevel level, double throttle, CraftPose pose,
                                  CraftEffects.EffectEmitter main) {
         double throttleLevel = Math.max(0.0, Math.min(1.0, throttle));
-        double length = 3.0 + 5.0 * throttleLevel;
+        double length = 3.0 + 3.0 * throttleLevel;
         double radius = 1.15 + 0.85 * throttleLevel;
 
-        for (int i = 0; i < 18; i++) {
+        for (int i = 0; i < 12; i++) {
             double z = random01() * length;
             double radial = radius * (0.12 + 0.88 * Math.sqrt(random01()))
                     * bellWidth(z / length);
             double angle = random01() * Math.PI * 2.0;
-            addAround(level, main, z, radial, angle,
-                    i % 3 == 0 ? ParticleTypes.END_ROD : ParticleTypes.DUST_PLUME,
+            net.minecraft.core.particles.ParticleOptions particleType = z / length < 0.20
+                    ? net.minecraft.core.particles.ParticleTypes.FLAME
+                    : net.minecraft.core.particles.ParticleTypes.SMOKE;
+            addAround(level, pose, main, z, radial, angle,
+                    particleType,
                     i % 4 == 0 ? 0.12 : 0.06);
         }
     }
 
-    private static void emitRcs(ClientLevel level, CraftEffects.EffectEmitter emitter) {
+    private static void emitRcs(ClientLevel level, CraftPose pose, CraftEffects.EffectEmitter emitter) {
         for (int i = 0; i < 5; i++) {
             double z = random01() * 1.45;
             double spread = 0.55 * z / 1.45;
             double angle = random01() * Math.PI * 2.0;
             double radial = spread * Math.sqrt(random01());
-            addAround(level, emitter, z, radial, angle, ParticleTypes.END_ROD, 0.08);
+            addAround(level, pose, emitter, z, radial, angle,
+                    net.minecraft.core.particles.ParticleTypes.END_ROD, 0.08);
         }
     }
 
-    private static void addAround(ClientLevel level, CraftEffects.EffectEmitter emitter,
+    private static void addAround(ClientLevel level, CraftPose pose, CraftEffects.EffectEmitter emitter,
                                   double forward, double radial, double angle,
                                   net.minecraft.core.particles.ParticleOptions type,
                                   double speed) {
@@ -58,9 +63,15 @@ final class CraftEffectParticle {
         Vec up = perpendicular(direction, true);
         Vec right = perpendicular(direction, false);
         Vec position = emitter.origin()
-                .add(direction.scale(forward))
+                .add(direction.scale(forward + 0.15))
                 .add(up.scale(Math.cos(angle) * radial))
                 .add(right.scale(Math.sin(angle) * radial));
+        Vec local = pose.toLocal(position);
+        if (local.x() >= 0 && local.x() <= CraftDesign.WIDTH
+                && local.y() >= 0 && local.y() <= CraftDesign.HEIGHT
+                && local.z() >= 0 && local.z() <= CraftDesign.LENGTH) {
+            return;
+        }
 
         double jitter = 0.018;
         level.addParticle(type,
