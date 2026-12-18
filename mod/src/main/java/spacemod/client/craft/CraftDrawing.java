@@ -2,7 +2,6 @@ package spacemod.client.craft;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
@@ -69,27 +68,17 @@ public final class CraftDrawing {
     private static void emitEffects(ClientLevel level, CraftEntity craft, CraftPose pose) {
         craft.flightTelemetry().ifPresent(telemetry -> {
             CraftEffects.EffectState state = CraftEffects.from(telemetry.thrusting(), telemetry.appliedSteering());
-            if (state.mainExhaust()) {
-                CraftEffects.EffectEmitter main = CraftEffects.transform(CraftEffects.MAIN_EXHAUST, pose);
-                addParticle(level, ParticleTypes.SMOKE, main, 0.0, 0.12);
-                addParticle(level, ParticleTypes.FLAME, main, 0.02, 0.05);
+            if (!state.mainExhaust() && state.directional().isEmpty()) {
+                return;
             }
-            for (CraftEffects.EffectEmitter local : state.directional()) {
-                CraftEffects.EffectEmitter emitter = CraftEffects.transform(local, pose);
-                addParticle(level, ParticleTypes.END_ROD, emitter, 0.01, 0.08);
-            }
+            CraftEffects.EffectEmitter mainLocal = CraftEffects.MAIN_EXHAUST;
+            CraftEffects.EffectEmitter mainWorld = CraftEffects.transform(mainLocal, pose);
+            java.util.List<CraftEffects.EffectEmitter> directionalWorld = state.directional().stream()
+                    .map(local -> CraftEffects.transform(local, pose))
+                    .toList();
+            CraftEffectRenderer.draw(Minecraft.getInstance().gameRenderer.getMainCamera(),
+                    state, mainLocal, mainWorld, directionalWorld);
         });
-    }
-
-    private static void addParticle(ClientLevel level, net.minecraft.core.particles.ParticleOptions type,
-                                    CraftEffects.EffectEmitter emitter, double spread, double speed) {
-        Vec o = emitter.origin();
-        Vec d = emitter.direction();
-        level.addParticle(type,
-                o.x(), o.y(), o.z(),
-                d.x() * speed + (Math.random() - 0.5) * spread,
-                d.y() * speed + (Math.random() - 0.5) * spread,
-                d.z() * speed + (Math.random() - 0.5) * spread);
     }
 
     private static void forget() {
