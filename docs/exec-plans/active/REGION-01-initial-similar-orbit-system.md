@@ -4,7 +4,7 @@ This ExecPlan is a living document. The sections `Progress`, `Surprises & Discov
 
 It implements roadmap node REGION-01 (`docs/roadmap.md`), a `research` node at verification level `review`. The binding requirements are in `docs/tasks/REGION-01-initial-similar-orbit-system.md`, cited here as R1 to R8. That file, with its contract document `docs/decisions/CORE-02-coordinate-time-identity.md`, wins over this one. The implementer never edits either; a requirement that proves wrong, ambiguous or infeasible is recorded here as `CR-<n> (proposed)` with evidence, and the work that depends on it stops until the requester decides.
 
-Contract revision: not yet published. At the first implementer start, record it here from `git log -1 --format=%H main -- docs/tasks/REGION-01-initial-similar-orbit-system.md docs/decisions/CORE-02-coordinate-time-identity.md`, and name it in every candidate message.
+Contract revision: `6508f0afeb4884cbedd976ec56546005e70c1a64` (recorded at the first implementer start, 2026-12-18; the last commit on `main` to change the task spec or CORE-02). Name it in every candidate message.
 
 
 ## Purpose / Big Picture
