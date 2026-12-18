@@ -203,6 +203,7 @@ flowchart TD
     subgraph P3_G["Phase 3 Encounters"]
         REGION_01[/"REGION-01 Shared moving frame prototype"/]
         VEH_03["VEH-03 Craft culling fix"]
+        VEH_04["VEH-04 Craft rider culling fix"]
         REGION_02[/"REGION-02 Region convergence prototype"/]
         REND_05[/"REND-05 Out-of-region rendering prototype"/]
         REGION_03{{"REGION-03 Local-region decision"}}
@@ -338,6 +339,7 @@ flowchart TD
     REGION_01 --> REGION_02
     VEH_02 --> VEH_03
     REGION_01 --> VEH_03
+    VEH_03 --> VEH_04
     VEH_01 --> REND_05
     CORE_02 --> REND_05
     REGION_02 --> REGION_03
@@ -584,6 +586,7 @@ Columns: **Type** and **Coarse** as above; **Depends on** lists every direct dep
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | REGION-01 | Prototype: two placeholder craft on predetermined, nearly identical orbits share one region of the space dimension whose origin follows their common motion | research | no | VEH-01, SPACE-01, CORE-02 | done | review | frontier / advanced / — | Report: local positions equal relative astronomical positions within a stated tolerance; recentring is invisible to players; players see each other move correctly; limits found (region size, speed, precision). | [task](tasks/REGION-01-initial-similar-orbit-system.md), [ExecPlan](exec-plans/completed/REGION-01-initial-similar-orbit-system.md) |
 | VEH-03 | Fix craft culling: `CraftEntity.getBoundingBoxForCulling` uses only the current tick's pose while frames are drawn between the previous and current ones, so a craft moving many blocks in a tick is culled around its own rider and flickers in first person | impl | no | VEH-02, REGION-01 | done | V0 | small / standard / — | The culling box covers both the previous and current tick's positions; a GameTest checks it for a craft moved several blocks in one tick; a seated player sees no first-person flicker at high speed. Evidence: [REGION-01 report](decisions/REGION-01-shared-moving-region.md) §7, defect 1; the fix and the GameTest `cullingBoxCoversBothEndsOfATick` to carry over are in `prototypes/REGION-01/`. | [task](tasks/VEH-03-fix-craft-culling.md), [ExecPlan](exec-plans/completed/VEH-03-fix-craft-culling.md) |
+| VEH-04 | Fix craft rider culling: at high speed a seated player's model flickers in the third-person front view (not from the sides; the hull and first person are fine). Likely cause, from reading the code and not verified: the game culls the rider by their current-tick position but draws them between the previous and current positions (VEH-03's defect on the rider) | impl | no | VEH-03 | not-started | V0 | small / standard / — | The cause is confirmed before the fix; a seated player's model does not flicker in the third-person front or back view at high speed (checked by hand); a development test covers whatever culling logic changes. Evidence: [VEH-03 ExecPlan](exec-plans/completed/VEH-03-fix-craft-culling.md), "Surprises and discoveries" (seen at 300 m/s with `craft move <id> 0 0 300` and `MAX_SPEED` raised locally). |  |
 | REGION-02 | Prototype: separately allocated regions converge and merge, and split again, with hysteresis; several craft approach at once; a transfer interrupted by a restart recovers | research | no | REGION-01 | not-started | review | frontier / advanced / — | Report with the transfer procedure that preserved identity, position, velocity and occupants, and the cases that failed. |  |
 | REND-05 | Prototype: render a craft that is outside the viewer's interaction region from its authoritative state, including a fast flyby, and hand over to the interactive representation | research | no | VEH-01, CORE-02 | not-started | review | advanced / advanced / — | Report: a passing craft is visible at its correct relative position; the hand-over never shows two copies or none. |  |
 | REGION-03 | Local-region architecture decision from the prototypes: allocation, interaction criteria (separation, size, projected motion, acceleration, capacity), merge and split, identity rules, and which collision path owns which event | design | no | REGION-02, REND-05 | not-started | review | frontier / advanced / — | Decision record with evidence and rejected alternatives; architecture.md §5 hypotheses confirmed or replaced. The reference origin can be any supported trajectory evaluated at a common instant; translating-region mapping uses its position and velocity. Rotating frames and non-inertial effects are not required unless the prototypes show they are needed. |  |
@@ -736,7 +739,7 @@ These nodes were removed in the 2026-12-14 revision. They have no status and the
 Generated from the tables by the launcher; `check-invariants roadmap` (R8) checks it.
 
 <!-- ready:start -->
-- Ready to plan: REGION-02, REND-05, PERSIST-01, CORE-04, ASSY-01.
+- Ready to plan: VEH-04, REGION-02, REND-05, PERSIST-01, CORE-04, ASSY-01.
 - Planning: none.
 - Planned (approved, awaiting execution): none.
 - In progress: none.
@@ -765,3 +768,4 @@ Generated from the tables by the launcher; `check-invariants roadmap` (R8) check
 - 2026-12-17: DEMO-2 done, on the requester's attestation that it was checked as part of CTRL-01; evidence recorded in its Artifacts cell. No scope or dependency changes.
 - 2026-12-17: Recorded long-term orbital-physics and navigation compatibility in architecture §15 and the roadmap ownership guidance. CORE-04/07 specify trajectory-oriented prediction and event boundaries; CORE-05 requires state continuity at patched-conic transitions; REGION/DEPLOY note future reference-trajectory and station-criteria compatibility; SOL-06 investigates restricted three-body dynamics before broader N-body; DATA-01/STAR-01 leave room for moving and multiple stellar systems. No nodes, dependencies or critical-path features were added; deferred implementations remain deferred.
 - 2026-12-18: New: VEH-03 (craft culling fix, phase 3, after VEH-02 and REGION-01) on the requester's request, for defect 1 of REGION-01's report. V0: a rendering bounds fix, covered by a GameTest and requester review. No gate depends on it. No existing node, dependency, level or tier changed.
+- 2026-12-18: New: VEH-04 (craft rider culling fix, phase 3, after VEH-03) on the requester's request, for the rider flicker seen during VEH-03's high-speed check. V0: a client rendering fix, covered by a development test and a check by hand. No gate depends on it. No existing node, dependency, level or tier changed.
