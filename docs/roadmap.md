@@ -533,8 +533,7 @@ flowchart TD
     STAR_03 --> GATE_8
 
     class WORLD_01,CORE_09,CRAFT_05,WORLD_02,WORLD_04,WORLD_05,CORE_05,REND_09,ORB_01,ORB_03,ORB_04,SAT_01,SYS_01,SYS_02,SYS_03,SYS_04,CRAFT_07,IND_01,IND_02,IND_03,IND_04,PLAT_04,INT_01,INT_02,INT_03,INT_04,INT_05,INT_06,API_01,PLAT_05,DATA_01,SOL_01,SOL_02,SOL_03,SOL_04,SOL_05,SOL_06,STAR_01,STAR_02,STAR_03 coarse
-    class CORE_01,PLAT_01,PLAT_02,CORE_02,SPACE_01,VEH_01,VEH_02,REND_04,DEMO_1,PLAT_03,CORE_03,BODY_01,BODY_02,CORE_06,FLY_01,CTRL_01,UI_02,REND_07,REND_10,DEMO_2 done
-    class REGION_01 inprogress
+    class CORE_01,PLAT_01,PLAT_02,CORE_02,SPACE_01,VEH_01,VEH_02,REND_04,DEMO_1,PLAT_03,CORE_03,BODY_01,BODY_02,CORE_06,FLY_01,CTRL_01,UI_02,REND_07,REND_10,DEMO_2,REGION_01 done
 ```
 
 ## Nodes
@@ -580,7 +579,7 @@ Columns: **Type** and **Coarse** as above; **Depends on** lists every direct dep
 
 | ID | Node | Type | Coarse | Depends on | Status | Level | Tiers (plan / exec / verify) | Done when | Artifacts |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| REGION-01 | Prototype: two placeholder craft on predetermined, nearly identical orbits share one region of the space dimension whose origin follows their common motion | research | no | VEH-01, SPACE-01, CORE-02 | in-progress | review | frontier / advanced / — | Report: local positions equal relative astronomical positions within a stated tolerance; recentring is invisible to players; players see each other move correctly; limits found (region size, speed, precision). | [task](tasks/REGION-01-initial-similar-orbit-system.md), [ExecPlan](exec-plans/active/REGION-01-initial-similar-orbit-system.md) |
+| REGION-01 | Prototype: two placeholder craft on predetermined, nearly identical orbits share one region of the space dimension whose origin follows their common motion | research | no | VEH-01, SPACE-01, CORE-02 | done | review | frontier / advanced / — | Report: local positions equal relative astronomical positions within a stated tolerance; recentring is invisible to players; players see each other move correctly; limits found (region size, speed, precision). | [task](tasks/REGION-01-initial-similar-orbit-system.md), [ExecPlan](exec-plans/completed/REGION-01-initial-similar-orbit-system.md) |
 | REGION-02 | Prototype: separately allocated regions converge and merge, and split again, with hysteresis; several craft approach at once; a transfer interrupted by a restart recovers | research | no | REGION-01 | not-started | review | frontier / advanced / — | Report with the transfer procedure that preserved identity, position, velocity and occupants, and the cases that failed. |  |
 | REND-05 | Prototype: render a craft that is outside the viewer's interaction region from its authoritative state, including a fast flyby, and hand over to the interactive representation | research | no | VEH-01, CORE-02 | not-started | review | advanced / advanced / — | Report: a passing craft is visible at its correct relative position; the hand-over never shows two copies or none. |  |
 | REGION-03 | Local-region architecture decision from the prototypes: allocation, interaction criteria (separation, size, projected motion, acceleration, capacity), merge and split, identity rules, and which collision path owns which event | design | no | REGION-02, REND-05 | not-started | review | frontier / advanced / — | Decision record with evidence and rejected alternatives; architecture.md §5 hypotheses confirmed or replaced. The reference origin can be any supported trajectory evaluated at a common instant; translating-region mapping uses its position and velocity. Rotating frames and non-inertial effects are not required unless the prototypes show they are needed. |  |
@@ -733,10 +732,10 @@ These nodes were removed in the 2026-12-14 revision. They have no status and the
 Generated from the tables by the launcher; `check-invariants roadmap` (R8) checks it.
 
 <!-- ready:start -->
-- Ready to plan: REND-05, PERSIST-01, CORE-04, ASSY-01.
+- Ready to plan: REGION-02, REND-05, PERSIST-01, CORE-04, ASSY-01.
 - Planning: none.
 - Planned (approved, awaiting execution): none.
-- In progress: REGION-01.
+- In progress: none.
 - Blocked: none.
 - Gates ready to check: none.
 <!-- ready:end -->
