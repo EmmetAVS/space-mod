@@ -73,11 +73,10 @@ public final class CraftDrawing {
                 return;
             }
             CraftEffects.EffectEmitter mainLocal = CraftEffects.MAIN_EXHAUST;
-            CraftEffects.EffectEmitter mainWorld = CraftEffects.transform(mainLocal, pose);
-            java.util.List<CraftEffects.EffectEmitter> directionalWorld = state.directional().stream()
-                    .map(local -> CraftEffects.transform(local, pose))
-                    .toList();
-            CraftEffectParticle.emit(level, state, telemetry.throttle(), pose, mainWorld, directionalWorld);
+            java.util.List<CraftEffects.EffectEmitter> directionalLocal = state.directional();
+            CraftEffectMesh.draw(modelView, projection,
+                    Minecraft.getInstance().gameRenderer.getMainCamera(), pose,
+                    telemetry.throttle(), state, mainLocal, directionalLocal);
         });
     }
 
