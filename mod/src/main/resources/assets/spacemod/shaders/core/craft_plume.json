@@ -1,0 +1,19 @@
+{
+    "vertex": "spacemod:craft_plume",
+    "fragment": "spacemod:craft_plume",
+    "samplers": [],
+    "attributes": ["Position"],
+    "uniforms": [
+        {"name": "ModelViewMat", "type": "matrix4x4", "count": 16, "values": [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]},
+        {"name": "ProjMat", "type": "matrix4x4", "count": 16, "values": [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]},
+        {"name": "BoxMin", "type": "float", "count": 3, "values": [0, 0, 0]},
+        {"name": "BoxMax", "type": "float", "count": 3, "values": [1, 1, 1]},
+        {"name": "ScreenRect", "type": "float", "count": 4, "values": [-1, -1, 1, 1]},
+        {"name": "HullHalf", "type": "float", "count": 3, "values": [3.5, 2.5, 6.5]},
+        {"name": "Nozzle", "type": "float", "count": 3, "values": [0, 0, 0]},
+        {"name": "Axis", "type": "float", "count": 3, "values": [0, 0, -1]},
+        {"name": "Shape", "type": "float", "count": 4, "values": [8, 0.8, 0.27, 1]},
+        {"name": "Engine", "type": "float", "count": 1, "values": [1]},
+        {"name": "Time", "type": "float", "count": 1, "values": [0]}
+    ]
+}
