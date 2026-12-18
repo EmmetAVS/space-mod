@@ -68,6 +68,14 @@ class AnalysisTest(unittest.TestCase):
         self.assertTrue(clock.steady(START + 1_000_000))
         self.assertFalse(clock.steady(START + 3_000_000))
 
+    def test_measures_only_the_frames_at_the_kicked_speed(self):
+        # B moves at 5 m/s at first and faster later, past the tolerance.
+        moving = analyze.at_kick_speed(frames(150_000), series(), (A, B), 5.0)
+        self.assertTrue(10 < len(moving) < len(frames(150_000)))
+        rms, largest, delay, count = analyze.best_delay(moving, series(), (A, B))
+        self.assertEqual(150, delay)
+        self.assertLess(largest, 0.01)
+
     def test_reports_a_one_frame_jump_in_its_window_only(self):
         values = analyze.jumps(frames(150_000, jump_at=300))
         wall = frames(150_000)[300]["wall"]

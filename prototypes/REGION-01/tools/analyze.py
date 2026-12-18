@@ -20,7 +20,7 @@ csv.field_size_limit(10 ** 7)
 
 # Negative: drawn ahead of the client's own display clock.
 DELAYS_MS = range(-200, 501, 5)
-SLOW = 10.0          # m/s: the speed up to which the display target applies
+SLOW = 10.5          # m/s: the display target applies up to 10; a 10 m/s kick adds to the orbital drift
 BEFORE_US = 200_000  # a recentring window starts this long before the server's recentring
 WINDOW_US = 2_000_000
 
@@ -180,6 +180,40 @@ def fit_delay(frames, series, pair, steady=lambda wall: True, delays=DELAYS_MS):
         "determined": max(c[0] for c in curve) - best[0] > 0.01,
         "speed_max": max(u[1] for u in chosen), "slow_only": chosen is slow, "unsteady": unsteady,
     }
+
+
+def relative_speed(series, pair, time):
+    """m/s from the server's record over the 100 ms before {@code time}, or None."""
+    a, b = pair
+    found = [series[a].at(time), series[a].at(time - 100_000), series[b].at(time), series[b].at(time - 100_000)]
+    if None in found:
+        return None
+    return norm(sub(sub(found[2], found[0]), sub(found[3], found[1]))) / 0.1
+
+
+def at_kick_speed(frames, series, pair, kick, steady=lambda wall: True):
+    """The frames drawn while the two members moved apart at about the kicked speed.
+
+    A frame is judged by the speed 100 ms before it, which is about what it shows.
+    """
+    out = []
+    for frame in frames:
+        if frame["time"] < 0 or not all(name in frame["crafts"] for name in pair) or not steady(frame["wall"]):
+            continue
+        speed = relative_speed(series, pair, frame["time"] - 100_000)
+        if speed is not None and abs(speed - kick) < max(0.5, 0.02 * kick):
+            out.append(frame)
+    return out
+
+
+def best_delay(frames, series, pair):
+    """(rms, max, delay ms, frames) of the delay that fits these frames best, or None."""
+    curve = []
+    for delay in DELAYS_MS:
+        left = [v for v in (residual(f, series, pair, delay) for f in frames) if v is not None]
+        if left:
+            curve.append((math.sqrt(sum(v * v for v in left) / len(left)), max(left), delay, len(left)))
+    return min(curve) if curve else None
 
 
 def camera_error(frames):
@@ -360,7 +394,8 @@ def analyse(directory):
             inside = [f for f in frames if start <= f["wall"] < end]
             if (label, player) in fitted:
                 pair, delay = fitted[(label, player)]
-                left = [v for v in (residual(f, series, pair, delay) for f in inside) if v is not None]
+                left = [v for v in (residual(f, series, pair, delay) for f in inside if clock.steady(f["wall"]))
+                        if v is not None]
                 residuals.append(player[-1] + " " + number(max(left, default=None)))
             cameras.append(player[-1] + " " + number(camera_error(inside), "{:.4f}"))
             caused += [player[-1] + " " + what for what in disturbances(client_rows, start, end)]
@@ -381,9 +416,25 @@ def analyse(directory):
             wall = int(row["wall_us"])
             second = wall // 1_000_000
             speed = norm(tuple(float(v) for v in details(row["details"])["velocity"].split()))
-            body.append(["%.1f" % speed, "%s / %s" % (rate(proxy, second - 3, second - 1),
-                                                      rate(proxy, second, second + 5))])
-    table(out, ["m/s", "bytes/s before / after"], body)
+            label = next(("step%02d-%s-%s" % (int(s["step"]), s["slug"], s["attempt"]) for s in steps
+                          if int(s["start_wall_us"]) <= wall <= int(s["end_wall_us"])), "–")
+            bytes_cell = "%s / %s" % (rate(proxy, second - 3, second - 1), rate(proxy, second, second + 5))
+            shown = False
+            for player, (frames, _) in sorted(clients.get(label, {}).items()):
+                pair = pair_of(frames, series)
+                moving = at_kick_speed(frames, series, pair, speed, clock.steady) if pair else []
+                best = best_delay(moving, series, pair) if len(moving) >= 10 else None
+                if best is None:
+                    continue
+                shown = True
+                seconds = (moving[-1]["wall"] - moving[0]["wall"]) / 1e6
+                farthest = max(norm(sub(f["crafts"][pair[1]], f["crafts"][pair[0]])) for f in moving)
+                body.append([label, "%.1f" % speed, bytes_cell, player, best[2], number(best[0]), number(best[1]),
+                             "%.1f" % seconds, "%.0f" % farthest])
+            if not shown:
+                body.append([label, "%.1f" % speed, bytes_cell, "–", "–", "–", "–", "–", "–"])
+    table(out, ["step", "m/s", "bytes/s before / after", "client", "delay ms", "rms m", "max m",
+                "seconds at that speed", "farthest m"], body)
 
     out += ["## Marks", ""]
     table(out, ["player", "step", "seconds into the step"],

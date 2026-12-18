@@ -26,8 +26,8 @@ After this work a developer can start a dedicated server and two game windows, s
 - [x] (2026-12-18) Milestone 6: telemetry, client frame recorder, analysis tools with tests, session automation (launch script, session runner, on-screen prompts and keys, proxy control), `TEST-SESSION.md`; the full step list run headless; dedicated-server smoke run. Commit and stop for the requester's session.
 - [x] (2026-12-18) Requester: multiplayer session (R5), all 28 steps, from commit ca051cb. Recordings in `prototypes/REGION-01/run/session-20261218-135852/` (not committed); its `analysis.md` is kept as `prototypes/REGION-01/results/session-20261218-analysis.md`.
 - [x] (2026-12-18) After the session: fixed the culling box in the prototype's craft file, added a held-C zoom (asked for by the requester), 64 GameTests pass.
-- [ ] Requester: short second check of step 9 (first person, from B) and steps 19 and 23, to confirm or refute the culling explanation.
-- [ ] Milestone 7: analysis, report, candidate C1.
+- [x] (2026-12-18) Requester: second check of step 9 and steps 19 to 23 (`run/session-20261218-144559/`): the flicker is gone; steps 19 and 20 still jerk; in step 22 the Earth moves from beside player B to beneath them.
+- [x] (2026-12-18) Milestone 7: analysis, report `docs/decisions/REGION-01-shared-moving-region.md`, candidate C1.
 
 
 ## Surprises & Discoveries
@@ -36,11 +36,14 @@ From the R5 session (2026-12-18). The requester's words are summarised by step; 
 
 - Requester: a slight ripple on a slowly moving craft (step 5 and generally). Measured: no vertical wobble; along the motion, 8 mm rms / 22 mm at most at 1 m/s on one client, under 1 mm on the other; 4–9 cm rms at 10 m/s, up to 0.4 m. Inference: the slow ripple is mostly edge aliasing (8 mm is well under a pixel at 50 m); the along-track unevenness comes from the client blending towards received positions instead of computing them.
 - Requester: at step 8 (and similar) the other craft vanishes suddenly. Measured: last drawn about 150 m away; the server view distance is 10 chunks (160 blocks). Expected behaviour of entity tracking.
-- Requester: step 9, strong flicker in first person only, on the kicked client. Measured: camera motion smooth, camera on the seat's eye point, own craft known to the client throughout. Inference, not yet confirmed on screen: `getBoundingBoxForCulling` used only the current tick's pose while the frame is drawn up to 15 m behind it, so `CraftDrawing` culled the hull around its rider. The same code is in the product (`mod/`), which this node does not change.
+- Requester: step 9, strong flicker in first person only, on the kicked client. Measured: camera motion smooth, camera on the seat's eye point, own craft known to the client throughout. Inference, confirmed on the second check, where the flicker was gone: `getBoundingBoxForCulling` used only the current tick's pose while the frame is drawn up to 15 m behind it, so `CraftDrawing` culled the hull around its rider. The same code is in the product (`mod/`), which this node does not change.
 - Requester: steps 15–18, flicker, jerks, players without craft, the Earth looking different. Measured: every 256 and 1,024 block jump, plain or coordinated, made each client remove the craft and re-add them (repeatedly on the way back), with no craft drawn for about 1 s; seated players showed as unseated. Without a craft the sky falls back to the default scene, hence the Earth. 16 and 64 block coordinated jumps: no removals, relative positions within 2 mm, no marks.
 - Requester: steps 19 and 20, entities jerk side to side and settle. Measured: plain jumps leave craft, riders and camera up to 3.5 m out of step for a few frames (13 m after one 64 block jump). Marks in steps 15, 23 and 28 follow plain jumps of 64 or 65 blocks.
 - Requester: step 22, the floating player loses sight of every craft and the Earth. Measured: the floating player moved about 1 m and stopped while the craft drifted away at 8 m/s; at about 160 m they left view. Cause: the velocity change given to a floating player is damped away by creative flight's own drag. Drift recentring therefore does not work for floating players as built. Mock players run no client physics, so no GameTest could show it.
 - Requester: steps 23 and 28, one flicker of the screen and craft. Both marks follow a plain jump (the automatic one; the 64 block ones under 100 ms delay).
+- Second check: in step 22 the Earth moves beneath the floating player about 48 s in, as the drifting craft pass 128 blocks and the product's sky falls back to its default scene.
+- Analysis: the "up to 10 m/s" filter left the 10 m/s kick itself out, because the kick adds to the orbital drift. Its residual is 0.2 m, not the 0.1 m first shown.
+- Coordinated jumps of 128 blocks ran in the drift steps without removals or marks.
 
 Found during planning by reading the repository and the decompiled Minecraft 1.21.1 / NeoForge 21.1.268 sources (from the Gradle cache, `~/.gradle/caches/neoformruntime/intermediate_results/sourcesAndCompiledWithNeoForge_*_output.jar`). None has been run yet; each is a prediction for the prototype to confirm or refute.
 
@@ -100,6 +103,10 @@ Found during planning by reading the repository and the decompiled Minecraft 1.2
   Evidence: the whole-session GameTest's events. The automatic steps therefore kick twice.
 
 ## Decision Log
+
+- Decision: the analysis counts up to 10.5 m/s as "up to 10 m/s", reports each kick from the frames at its speed, and leaves sped-up frames out of the recentring residuals too.
+  Rationale: see Surprises; a delay in universe time means nothing while time is sped up.
+  Date/Author: 2026-12-18, implementation agent.
 
 - Decision: after the session, cull a craft over both its previous and current tick's places (prototype's craft file), with a GameTest, and ask the requester to re-check steps 9, 19 and 23. The zoom (hold C) is test-session convenience only, in the prototype.
   Rationale: the culling explanation is cheap to fix and cannot be checked without a window; Milestone 7 allows a short second session.
@@ -184,6 +191,8 @@ Found during planning by reading the repository and the decompiled Minecraft 1.2
 Nothing yet. At acceptance, record what was learned, the tiers used (`space-agent usage REGION-01`), the number of candidates and the number of requester interventions.
 
 2026-12-18, after Milestone 6 (implementation agent): everything that can be established without players is built and passes. The prototype build's 63 GameTests (the product's 46 among them), 15 JUnit tests and 7 tool tests pass; the root build passes; `core/` and `mod/` do not differ from `main`. The whole step list runs headless with 92 recentrings, none changing a state or a seat, and no mapping error beyond rounding. Not yet known, and only the session can show it: whether anything is visible to a player, the client delay and residual, traffic, and whether the client code runs at all. No candidate is committed until then.
+
+2026-12-18, Milestone 7 (implementation agent): the node's question is answered yes, with the limits in the report. The one recentring method that players did not notice was the one built in case the plain jump failed. Two things were only found by the players: the culling fault (a product fault) and the floating player left behind by drift, neither of which a headless test could show. One session and one short recheck; no change request.
 
 ## Context and Orientation
 
