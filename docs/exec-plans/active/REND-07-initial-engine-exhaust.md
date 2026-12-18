@@ -73,7 +73,7 @@ Validated:
 - `./gradlew :mod:runServer -PsmokeStop`: pass, with `spacemod:space` loaded and clean shutdown
 
 Requester visual review in client(s) remains pending. No game window was opened in this validation session.
-C10 (2026-12-18): preview sheets show a soft expanding plume with a bright core that holds up from all sheet viewpoints and from 12 to 200 blocks. The game shader path (registration, depth, blending, capture run) has compiled but not run; only the requester can run it. Frame cost of the ray march on a real GPU is unmeasured (64 samples per covered pixel for the engine, 24 per jet). The later `REND-07-effect-design-polish.md` describes an earlier particle-replacement design and is superseded by these decisions.
+C10 (2026-12-18): preview sheets show a soft expanding plume with a bright core that holds up from all sheet viewpoints and from 12 to 200 blocks. The requester then ran the in-game capture: it completed, and the screenshots inspected (burn and turn, behind, 12 blocks) show the shader, blending and hull occlusion working; the passenger view out of a side window shows no effect in frame, so effects seen through glass remain unchecked. The requester judged the effects good and the placeholder nozzle models weak but out of scope (engine models belong to REND-08). Frame cost of the ray march on a real GPU is unmeasured (64 samples per covered pixel for the engine, 24 per jet). The later `REND-07-effect-design-polish.md` describes an earlier particle-replacement design and is superseded by these decisions.
 
 ## Context and Orientation
 
