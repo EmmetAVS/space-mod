@@ -77,9 +77,7 @@ public final class CraftDrawing {
             java.util.List<CraftEffects.EffectEmitter> directionalWorld = state.directional().stream()
                     .map(local -> CraftEffects.transform(local, pose))
                     .toList();
-            CraftEffectRenderer.draw(modelView, projection,
-                    Minecraft.getInstance().gameRenderer.getMainCamera(), state, telemetry.throttle(),
-                    mainWorld, directionalWorld);
+            CraftEffectParticle.emit(level, state, telemetry.throttle(), mainWorld, directionalWorld);
         });
     }
 
