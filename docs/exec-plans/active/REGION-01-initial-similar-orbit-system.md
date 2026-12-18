@@ -17,11 +17,11 @@ After this work a developer can start a dedicated server and two game windows, s
 ## Progress
 
 - [x] (2026-12-18) Planning: task spec and this ExecPlan drafted; CORE-02, FLY-01, VEH-01's report and prototype, the product's craft, orbit and frame code, and the relevant Minecraft 1.21.1 sources read.
-- [ ] Contract revision recorded (implementer, first start).
-- [ ] Milestone 1: prototype build that compiles the product with one replaced file; the product's GameTests pass in it; the root build is unchanged.
-- [ ] Milestone 2: independent relative-motion reference and the headless precision study.
-- [ ] Milestone 3: one shared region in the game (mapping, both origin rules, scenarios, kick, second region), with GameTests.
-- [ ] Milestone 4: recentring (jump, drift, coordinated jump; automatic trigger; players), with GameTests.
+- [x] (2026-12-18) Contract revision recorded (implementer, first start).
+- [x] (2026-12-18) Milestone 1: prototype build that compiles the product with one replaced file; the product's 46 GameTests pass in it; the root build is unchanged.
+- [x] (2026-12-18) Milestone 2: independent relative-motion reference and the headless precision study.
+- [x] (2026-12-18) Milestone 3: one shared region in the game (mapping, both origin rules, scenarios, kick, second region), with GameTests.
+- [x] (2026-12-18) Milestone 4: recentring (jump, drift, coordinated jump; automatic trigger; players), with GameTests.
 - [ ] Milestone 5: headless limits (dimension height, below and above the build height, tall-dimension chunk cost, vertical excursion table, tracking and entity-ticking rules).
 - [ ] Milestone 6: telemetry, client frame recorder, analysis tools with tests, session automation (launch script, session runner, on-screen prompts and keys, proxy control), `TEST-SESSION.md`; the full step list run headless; dedicated-server smoke run. Commit and stop for the requester's session.
 - [ ] Requester: multiplayer session (R5).
