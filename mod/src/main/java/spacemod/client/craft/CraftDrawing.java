@@ -24,6 +24,12 @@ import spacemod.craft.math.Vec;
 @EventBusSubscriber(modid = SpaceMod.MOD_ID, value = Dist.CLIENT)
 public final class CraftDrawing {
     private static CraftMesh mesh;
+    private static final java.util.Map<CraftEntity, ThermalState> THERMAL = new java.util.WeakHashMap<>();
+
+    private static final class ThermalState {
+        float heat;
+        long lastNanos;
+    }
 
     @SubscribeEvent
     static void render(RenderLevelStageEvent event) {
@@ -69,14 +75,25 @@ public final class CraftDrawing {
                                     Matrix4f modelView, Matrix4f projection) {
         craft.flightTelemetry().ifPresent(telemetry -> {
             CraftEffects.EffectState state = CraftEffects.from(telemetry.thrusting(), telemetry.appliedSteering());
-            if (!state.mainExhaust() && state.directional().isEmpty()) {
-                return;
-            }
             CraftEffects.EffectEmitter mainLocal = CraftEffects.MAIN_EXHAUST;
             java.util.List<CraftEffects.EffectEmitter> directionalLocal = state.directional();
+            ThermalState thermal = THERMAL.computeIfAbsent(craft, unused -> new ThermalState());
+            long now = System.nanoTime();
+            float dt = thermal.lastNanos == 0 ? 0.0f
+                    : Math.min(0.25f, (now - thermal.lastNanos) / 1_000_000_000.0f);
+            thermal.lastNanos = now;
+            float target = state.mainExhaust()
+                    ? (float) Math.max(0.0, Math.min(1.0, telemetry.throttle())) : 0.0f;
+            if (state.mainExhaust()) {
+                thermal.heat += (target - thermal.heat) * Math.min(1.0f, dt * 8.0f);
+            } else {
+                thermal.heat += (0.55f - thermal.heat) * Math.min(1.0f, dt * 1.25f);
+                thermal.heat *= (float) Math.max(0.0, 1.0 - dt * 0.18);
+                if (thermal.heat < 0.03f) thermal.heat = 0.0f;
+            }
             CraftEffectMesh.draw(modelView, projection,
                     Minecraft.getInstance().gameRenderer.getMainCamera(), pose,
-                    telemetry.throttle(), state, mainLocal, directionalLocal);
+                    telemetry.throttle(), state, mainLocal, directionalLocal, thermal.heat);
         });
     }
 
