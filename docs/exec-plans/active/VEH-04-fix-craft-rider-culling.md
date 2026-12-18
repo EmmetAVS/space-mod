@@ -22,6 +22,8 @@ The cause is not yet verified. This plan asks the implementer to confirm it befo
 
 - [x] (2026-12-18) Planner read the roadmap row, VEH-03's ExecPlan and task spec, and the culling code paths listed above.
 - [x] (2026-12-18) Planner drafted the task spec and this ExecPlan on branch `node/VEH-04-fix-craft-rider-culling`.
+- [x] (2026-12-18) Implementer: verified `noCulling` in the mapped sources; wrote the temporary logger `mod/src/main/java/spacemod/client/craft/RiderCullingProbe.java` (compile-checked with javac, never run).
+- [ ] Requester: run the client once with the logger (Concrete Steps, "Running the logger"). The sandbox cannot open a window.
 - [ ] Implementer: confirm the cause with logged evidence at high speed (R1 in the task spec), and record it in Surprises and Discoveries before any code change.
 - [ ] Implementer: decide the fix, following the Plan of Work and the Decision Log, and record that decision here.
 - [ ] Implementer: write the development test (R3) and confirm it fails on the unfixed code.
@@ -40,6 +42,15 @@ The cause is not yet verified. This plan asks the implementer to confirm it befo
 
 - Observation: this planner could not check which Minecraft and NeoForge names exist. The jar in the local Gradle cache, `minecraft_1.21.1_client.jar`, is obfuscated (its classes have names such as `guu.class`), so the names of `Entity` and `LevelRenderer` cannot be read from it. The mapped names come from the build's mapping step.
   Evidence: the class listing of `/Users/aarush/.gradle/caches/neoformruntime/artifacts/minecraft_1.21.1_client.jar` shows names like `fgi$a.class` and `guu.class`.
+
+- Observation: `noCulling` exists and is honoured. In NeoForge 21.1.268 mapped sources, `Entity` declares `public boolean noCulling` and `EntityRenderer.shouldRender` returns true for it after the render-distance check and before the frustum test.
+  Evidence: `net/minecraft/client/renderer/entity/EntityRenderer.java`, lines 52 to 57 of the `sourcesAndCompiledWithNeoForge` jar in the Gradle cache.
+
+- Observation: there is a second way a rider can be skipped. After `shouldRender`, `LevelRenderer` draws an entity only if `isSectionCompiled(entity.blockPosition())` is true or the position is outside the build height. `noCulling` does not bypass this. A craft entering new chunks could trip it. It seems a less likely cause, since it would not depend on the view direction, but the logger records it.
+  Evidence: `LevelRenderer.java`, around line 1003 of the same jar.
+
+- Observation: in the implementer sandbox, Gradle cannot build. Daemon and worker processes connect over localhost, and the connection is refused with `java.net.SocketException: Operation not permitted`. Running in-process gets past the daemon but not the compile worker.
+  Evidence: `./gradlew --offline --no-daemon ... :mod:compileJava` fails at `:core:compileJava` with "Failed to run Gradle Worker Daemon" (2026-12-18).
 
 ## Decision Log
 
@@ -99,6 +110,19 @@ To run the development test and the full checks, run `./gradlew :mod:runGameTest
 
 To revert the temporary changes, run `git diff` and remove the confirmation log and the `MAX_SPEED` change by hand. Check the result with `git status`. Only the intended files should be changed.
 
+### Running the logger
+
+This replaces the logging described in Plan of Work, first step. The logger writes one line starting `VEH04` to `mod/run/logs/latest.log` for each rider on each third-person frame while a craft moves faster than 50 m/s. `drawn` says whether the model was actually rendered, `gameTest` is the game's own `shouldRender` answer, and the other fields separate the frustum cause from the section cause. From the worktree root, in an ordinary terminal:
+
+    sed -i '' 's/MAX_SPEED = 40;/MAX_SPEED = 300;/' mod/src/main/java/spacemod/craft/CraftCommands.java
+    ./gradlew :mod:runClient
+
+In a creative world with cheats run `/spacemod space enter @s`, `/spacemod craft spawn`, `/spacemod craft seat @s <id> 0`, press F5 twice (front view), run `/spacemod craft move <id> 0 0 300`, watch for about 30 seconds, then quit the game. Afterwards restore the limit:
+
+    git checkout mod/src/main/java/spacemod/craft/CraftCommands.java
+
+The cause is confirmed if flicker frames have `drawn=false gameTest=false currentInFrustum=false drawnInFrustum=true sectionCompiled=true`.
+
 ## Validation and Acceptance
 
 The acceptance is behavioural and is stated in the task spec. A seated player sees their own model in the front and back third-person views while the craft moves at about 300 m/s, and it does not flicker. A development test fails on the unfixed code and passes after the fix. `./gradlew build` and `./gradlew :mod:runGameTestServer` pass.
@@ -120,3 +144,7 @@ The VEH-03 record that this node depends on is in [docs/exec-plans/completed/VEH
 No new external dependency. The fix uses only the Minecraft and NeoForge APIs the mod already uses, and any new Minecraft member must be one the mapped sources confirm. The new rule lives in `mod/src/main/java/spacemod/client/craft/` and names no version-specific type outside the client package. The simulation core is unchanged.
 
 At the end of the candidate the following must exist. A method, named by the implementer (for example `RiderCulling.exemptFromFrustumCulling(Entity)`), returns true for a living entity whose vehicle is a `CraftEntity`, and returns false otherwise. The client step that applies the exemption is in the client package and is documented in the Decision Log. The development test names the rule it covers.
+
+---
+
+Revision 2026-12-18 (implementer): recorded the mapped-source findings, the sandbox limits and the logger run, because R1 needs a game window that the implementer does not have.
