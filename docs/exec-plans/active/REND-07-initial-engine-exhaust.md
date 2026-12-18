@@ -16,6 +16,8 @@ The user-visible proof is a running craft: idle and cutoff have no exhaust, enab
 - [x] (2026-12-18) Integrate the mapping into the existing client craft drawing/particle path.
 - [x] (2026-12-18) Add unit coverage for synchronized state and pose transformation.
 - [x] (2026-12-18) Run build and server smoke validation, add candidate evidence and stop for requester review.
+- [x] (2026-12-18) C10: replaced the shell-mesh plume with a ray-marched one, corrected the jet mapping, added off-screen preview sheets and an in-game capture run.
+- [ ] Requester runs the capture and the CTRL-01 style visual check in game.
 
 ## Surprises & Discoveries
 
@@ -27,6 +29,10 @@ The user-visible proof is a running craft: idle and cutoff have no exhaust, enab
   Evidence: `mod/src/main/java/spacemod/craft/CraftDesign.java`.
 - Observation: No existing particle helper is present for the craft.
   Evidence: A repository search found no `ParticleTypes`, `addParticle`, or craft particle implementation under `mod/src/main/java`.
+- Observation: Up to C9, yaw and roll used the same two jets, pitch jets sat amidships rather than at nose and tail (contrary to R4), the pitch jet pushed the wrong way, the bell of a craft that had never fired glowed red, and the "solid" hardware was drawn additively.
+  Evidence: `CraftEffects.from` and `CraftDrawing.emitEffects` at commit c666155.
+- Observation: The sandbox blocks the macOS window server (`glfwInit` hangs), so the game cannot be run by the implementing agent. An off-screen CGL context on Apple's software renderer works.
+- Observation: That software renderer dropped proxy-box triangles with vertices behind the camera, so plumes vanished at close range in the preview.
 
 ## Decision Log
 
@@ -45,6 +51,16 @@ The user-visible proof is a running craft: idle and cutoff have no exhaust, enab
 - Decision: Implement a shared `EmitterPose` mapping that consumes the craft's native low-corner pose and transforms local origins/directions with the same `Quat.apply` convention as the hull.
   Rationale: Main exhaust and directional effects must follow the same yaw/pitch/roll as the mesh instead of using separate fixed world vectors.
   Date/Author: 2026-12-17 / planner.
+- Decision: Integrate the gas along the view ray in a fragment shader (`shaders/core/craft_plume.fsh`) instead of drawing shaded shells. It is drawn as a screen rectangle that writes the depth of the volume's entry point, and it clips rays at the hull box.
+  Rationale: Shells showed facets and edges and changed look with the view angle. A screen rectangle needs no clipping and no inside/outside case. Screen blending stops it clipping to white over a sunlit planet.
+  Date/Author: 2026-12-18 / implementer.
+- Decision: Each rotation command fires a couple: pitch at nose and tail on top and bottom, yaw at nose and tail on the sides, roll amidships near the side edges of top and bottom. All twelve nozzles are always visible as solid hardware.
+  Rationale: R4, and the jets shown are the ones that would make the commanded turn. This supersedes the earlier single-emitter mapping.
+  Date/Author: 2026-12-18 / implementer.
+- Decision: Shapes (`Plume`), nozzle geometry and shader are shared by the mod and `:mod:effectPreview`; the preview's hull and backdrop are stand-ins. `EffectCapture` photographs the real renderer in game, substituting flight readings on the client, and is inert without `-Dspacemod.capture`.
+  Rationale: The requester asked for a repeatable visual workflow; the preview runs where no window can open, the capture checks integration with the game.
+  Date/Author: 2026-12-18 / implementer.
+- Visual testing workflow: run `./gradlew :mod:effectPreview` (sheets in `mod/build/effect-preview/`: throttle, angles, distance, jets, combined; `-Psheet=<name>` for one; a few minutes for all), inspect, change, repeat. Then `./gradlew :mod:runEffectCapture` from a desktop session (screenshots in `mod/run/capture/screenshots/`).
 
 ## Outcomes & Retrospective
 
@@ -57,6 +73,7 @@ Validated:
 - `./gradlew :mod:runServer -PsmokeStop`: pass, with `spacemod:space` loaded and clean shutdown
 
 Requester visual review in client(s) remains pending. No game window was opened in this validation session.
+C10 (2026-12-18): preview sheets show a soft expanding plume with a bright core that holds up from all sheet viewpoints and from 12 to 200 blocks. The game shader path (registration, depth, blending, capture run) has compiled but not run; only the requester can run it. Frame cost of the ray march on a real GPU is unmeasured (64 samples per covered pixel for the engine, 24 per jet). The later `REND-07-effect-design-polish.md` describes an earlier particle-replacement design and is superseded by these decisions.
 
 ## Context and Orientation
 

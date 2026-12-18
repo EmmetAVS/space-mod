@@ -18,6 +18,7 @@ dependencies {
     // Unit tests of the Minecraft-free packages (spacemod.sky); they load no Minecraft classes.
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
+    testImplementation("org.joml:joml:1.10.5") // the version the game ships; effect screen bounds
     testRuntimeOnly(libs.junit.platform.launcher)
 }
 
@@ -38,6 +39,13 @@ neoForge {
             // Its own directory: two clients cannot share logs and options.
             gameDirectory = layout.projectDirectory.dir("run/client2")
             programArguments.addAll("--username", "PlayerB")
+        }
+        // REND-07: takes screenshots of the craft's effects in game and quits (EffectCapture).
+        create("effectCapture") {
+            client()
+            gameDirectory = layout.projectDirectory.dir("run/capture")
+            programArguments.addAll("--username", "Capture", "--width", "1280", "--height", "720")
+            systemProperty("spacemod.capture", "true")
         }
         create("server") {
             server()
@@ -87,6 +95,20 @@ tasks.named { it == "runGameTestServer" }.configureEach {
     }
 }
 
+// Each capture starts from a new world and no old screenshots, and skips first-run screens.
+val captureDirectory = neoForge.runs.getByName("effectCapture").gameDirectory
+tasks.named { it == "runEffectCapture" }.configureEach {
+    val directory = captureDirectory
+    doFirst {
+        delete(directory.dir("saves"), directory.dir("screenshots"))
+        val options = directory.file("options.txt").get().asFile
+        if (!options.isFile) {
+            options.parentFile.mkdirs()
+            options.writeText("onboardAccessibility:false\ntutorialStep:none\npauseOnLostFocus:false\n")
+        }
+    }
+}
+
 tasks.withType<JavaCompile>().configureEach {
     options.encoding = "UTF-8"
 }
@@ -96,4 +118,32 @@ tasks.processResources {
         .associateWith { providers.gradleProperty(it).get() }
     inputs.properties(values)
     filesMatching("META-INF/neoforge.mods.toml") { expand(values) }
+}
+
+// REND-07: renders the craft's exhaust off screen with the mod's own shader and geometry, so its
+// appearance can be checked without a game window. macOS only (a CGL context); never shipped.
+val preview: SourceSet = sourceSets.create("preview") {
+    compileClasspath += sourceSets.main.get().output
+    runtimeClasspath += sourceSets.main.get().output
+}
+
+dependencies {
+    for (module in listOf("lwjgl", "lwjgl-opengl")) {
+        "previewImplementation"("org.lwjgl:$module:3.3.3")
+        "previewRuntimeOnly"("org.lwjgl:$module:3.3.3:natives-macos-arm64")
+    }
+    "previewImplementation"("org.joml:joml:1.10.5")
+    "previewImplementation"(project(":core"))
+}
+
+tasks.register<JavaExec>("effectPreview") {
+    description = "Renders contact sheets of the craft's effects to mod/build/effect-preview."
+    group = "verification"
+    classpath = preview.runtimeClasspath
+    mainClass = "spacemod.preview.EffectPreview"
+    systemProperty("java.awt.headless", "true")
+    systemProperty("org.lwjgl.system.SharedLibraryExtractPath", layout.buildDirectory.dir("lwjgl").get().asFile.absolutePath)
+    val output = layout.buildDirectory.dir("effect-preview")
+    args(output.get().asFile.absolutePath)
+    providers.gradleProperty("sheet").orNull?.let { args(it) }
 }
