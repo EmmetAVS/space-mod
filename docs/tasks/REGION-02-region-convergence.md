@@ -112,9 +112,9 @@ With a dedicated server and two real clients on one machine, the requester carri
 - `approach` with both players seated, by each transfer procedure, with each player in turn in the region that is transferred;
 - a merge and a split with one player floating near a craft;
 - `oscillate`, `swarm`, `chain` and `flyby`, with both players seated in two of the craft;
-- `depart`, in which a player pilots their craft away from the other and back; if piloting proves impractical, a scripted burn with the player seated;
+- `depart`, in which a player pilots their craft away from the other and back with the product's flight keys; the session runner seats them and fuels the craft, and the on-screen panel says which way to fly and when the split and the merge have happened; if piloting proves impractical, a scripted burn with the player seated;
 - a transfer with 100 ms added delay each way and 30 ms of variation (VEH-01's delay proxy);
-- a transfer interrupted by an orderly stop, and one interrupted by an abrupt stop, with both players seated, the server restarted by the script and the clients rejoining by themselves or with one click.
+- a transfer interrupted by an orderly stop, and one interrupted by an abrupt stop, with both players seated; the session runner stops the server, the launch script starts it again on the same world and resumes at the next step, and both clients rejoin by themselves.
 
 Both clients record every frame. The session should take no more than about an hour. If part of this proves impractical, the report says which part and why, and the instructions cover it by hand.
 
@@ -173,3 +173,4 @@ The level is `review`: the requester reviews the report and the candidate's summ
 | Date | Change | Reason |
 | --- | --- | --- |
 | 2026-12-18 | First version. | Planning. |
+| 2026-12-18 | R7: the piloted step and both restarts need no commands; the clients rejoin without a click. | Requester's request on the first draft, before approval. |
