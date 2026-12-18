@@ -14,7 +14,7 @@ public final class RegionLog {
     private static final Logger LOG = LogUtils.getLogger();
     static final String HEADER = "wall_us,t_us,tick,region,rule,body,origin_x,origin_y,origin_z,origin_vx,origin_vy,"
             + "origin_vz,anchor_x,anchor_y,anchor_z,member,x,y,z,vx,vy,vz,native_x,native_y,native_z,error_m,"
-            + "ticking,seats";
+            + "ticking,seats,running";
     private BufferedWriter rows;
     private BufferedWriter events;
     private long rowCount;

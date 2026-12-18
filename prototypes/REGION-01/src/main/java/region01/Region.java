@@ -20,6 +20,8 @@ public final class Region {
     Origin origin;
     /** Craft ID to the entity last seen with it, which may since have been unloaded. */
     final Map<String, CraftEntity> members = new LinkedHashMap<>();
+    /** Each member's tick count at the end of the last server tick, to tell which did not tick. */
+    final Map<String, Integer> tickCounts = new java.util.HashMap<>();
     /** Floating players within this horizontal distance of the anchor are in the region. */
     double radius = 512;
     Method auto = Method.OFF;

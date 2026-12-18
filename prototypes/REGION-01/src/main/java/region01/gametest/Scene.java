@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Consumer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestSequence;
@@ -21,6 +22,8 @@ import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import region01.Region;
 import region01.RegionManager;
 import spacemod.craft.CraftEntity;
@@ -43,10 +46,12 @@ final class Scene {
     final List<CraftEntity> craft = new ArrayList<>();
     final List<String> regions = new ArrayList<>();
     private final int radius;
+    // A level with no players and no forced chunks stops ticking entities after 300 ticks.
+    private final Consumer<ServerTickEvent.Pre> keepActive;
 
     /** Anchors are far apart, and far from the product's tests. */
     Scene(GameTestHelper helper, int number) {
-        this(helper, new Vec3(200_000.5 + 10_000 * number, 128, 300_000.5), 6);
+        this(helper, new Vec3(200_000.5 + 10_000 * number, 128, 300_000.5), 8);
     }
 
     Scene(GameTestHelper helper, Vec3 anchor, int radius) {
@@ -55,6 +60,7 @@ final class Scene {
         this.level = server.getLevel(SpaceDimension.KEY);
         this.anchor = anchor;
         this.radius = radius;
+        this.keepActive = event -> level.resetEmptyTime();
     }
 
     RegionManager regions() {
@@ -64,7 +70,10 @@ final class Scene {
     /** Waits until the chunks around the anchor tick entities. */
     GameTestSequence start() {
         ChunkPos centre = new ChunkPos(BlockPos.containing(anchor));
+        NeoForge.EVENT_BUS.addListener(ServerTickEvent.Pre.class, keepActive);
         level.getChunkSource().addRegionTicket(TICKET, centre, radius, centre);
+        // Loaded now: a GameTest server with little to do ticks faster than it loads chunks.
+        ChunkPos.rangeClosed(centre, radius).forEach(chunk -> level.getChunk(chunk.x, chunk.z));
         return helper.startSequence().thenWaitUntil(() -> {
             for (int dx : new int[] {-48, 0, 48}) {
                 for (int dz : new int[] {-48, 0, 48}) {
@@ -73,6 +82,13 @@ final class Scene {
                 }
             }
         });
+    }
+
+    /** A new craft is not ticked until its chunk has finished loading, which takes some ticks. */
+    void craftTicking() {
+        check(craft.stream().allMatch(c -> c.tickCount >= 2), "new craft are not being ticked yet: " + craft.stream()
+                .map(c -> c.tickCount + " removed=" + c.getRemovalReason() + " ticking="
+                        + level.isPositionEntityTicking(c.blockPosition()) + " at " + c.position()).toList());
     }
 
     CraftEntity spawn(double dx, double dy, double dz) {
@@ -99,6 +115,8 @@ final class Scene {
         joined.add(player);
         player.setGameMode(GameType.CREATIVE);
         player.teleportTo(level, anchor.x + dx, anchor.y + dy, anchor.z + dz, 0, 0);
+        // A real client acknowledges the change of dimension; until then a player cannot be hurt.
+        player.hasChangedDimension();
         return player;
     }
 
@@ -117,6 +135,7 @@ final class Scene {
     }
 
     void close() {
+        NeoForge.EVENT_BUS.unregister(keepActive);
         regions.forEach(name -> regions().remove(name));
         List.copyOf(joined).forEach(server.getPlayerList()::remove);
         craft.forEach(CraftEntity::discard);

@@ -544,7 +544,14 @@ public final class RegionManager implements CraftEntity.NativePositioner {
                     continue;
                 }
                 boolean loaded = !craft.isRemoved();
-                boolean ticking = loaded && space().isPositionEntityTicking(craft.blockPosition());
+                // A craft whose chunk does not tick entities never reaches the hook in its own tick,
+                // and R2 has every member positioned in every tick the clock advances.
+                Integer before = region.tickCounts.put(id, craft.tickCount);
+                boolean ticking = loaded && (before == null || before != craft.tickCount);
+                if (loaded && !ticking && server.tickRateManager().runsNormally()) {
+                    craft.setPos(wanted.get());
+                    craft.getPassengers().forEach(craft::positionRider);
+                }
                 Vec3 actual = craft.position();
                 double error = actual.distanceTo(wanted.get());
                 if (loaded) {
@@ -556,7 +563,8 @@ public final class RegionManager implements CraftEntity.NativePositioner {
                             + region.origin.rule() + "," + origin.get().body() + "," + csv(o.position()) + ","
                             + csv(o.velocity()) + "," + csv(region.anchor) + "," + id + "," + csv(s.position()) + ","
                             + csv(s.velocity()) + "," + csv(vector(actual)) + "," + error + ","
-                            + (ticking ? 1 : loaded ? 0 : -1) + "," + seats(craft));
+                            + (ticking ? 1 : loaded ? 0 : -1) + "," + seats(craft) + ","
+                            + (server.tickRateManager().runsNormally() ? 1 : 0));
                 }
             }
         }

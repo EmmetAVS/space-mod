@@ -22,7 +22,7 @@ After this work a developer can start a dedicated server and two game windows, s
 - [x] (2026-12-18) Milestone 2: independent relative-motion reference and the headless precision study.
 - [x] (2026-12-18) Milestone 3: one shared region in the game (mapping, both origin rules, scenarios, kick, second region), with GameTests.
 - [x] (2026-12-18) Milestone 4: recentring (jump, drift, coordinated jump; automatic trigger; players), with GameTests.
-- [ ] Milestone 5: headless limits (dimension height, below and above the build height, tall-dimension chunk cost, vertical excursion table, tracking and entity-ticking rules).
+- [x] (2026-12-18) Milestone 5: headless limits (dimension height, below and above the build height, tall-dimension chunk cost, vertical excursion table, tracking and entity-ticking rules).
 - [ ] Milestone 6: telemetry, client frame recorder, analysis tools with tests, session automation (launch script, session runner, on-screen prompts and keys, proxy control), `TEST-SESSION.md`; the full step list run headless; dedicated-server smoke run. Commit and stop for the requester's session.
 - [ ] Requester: multiplayer session (R5).
 - [ ] Milestone 7: analysis, report, candidate C1.
@@ -59,12 +59,42 @@ Found during planning by reading the repository and the decompiled Minecraft 1.2
 - Observation: players in the space dimension are weightless (`SpaceEnvironment` removes gravity), but the game still slows any free-floating entity every tick (air drag), so a floating player does not keep a velocity given to them. In a region they drift back to rest in Minecraft coordinates, which means at rest relative to the region's origin.
   Evidence: `mod/src/main/java/spacemod/space/SpaceEnvironment.java`; in `LivingEntity.travel` a player off the ground keeps 0.91 of its horizontal and 0.98 of its vertical velocity each tick, whatever the gravity, so a given velocity halves in under 8 ticks horizontally.
 
+- Observation (implementation): a member whose chunk does not tick entities is no longer ticked, so the hook in its own tick never runs; left alone it stays where it stopped. R2 requires every member to be positioned in every tick the clock advances.
+  Evidence: `LimitGameTests.memberLeavingTickingChunksIsStillPositioned`; before the region manager positioned such members itself, a craft kicked at 100 m/s froze 115 blocks from the anchor.
+
+- Observation: a craft moved into a chunk that was never loaded is not listed by the level (`Level.getEntity`, so no command can name it), though the object remains and can be moved back, after which it ticks again.
+  Evidence: the same test: `visible_to_the_level=false`, then `ticked_since=40` after an origin change.
+
+- Observation: a newly spawned craft is not ticked until its chunk has finished loading, and a level with no players and no forced chunks stops ticking entities altogether after 300 ticks.
+  Evidence: `ServerLevel.tick` (`emptyTime`); GameTests that ran alone in a batch saw no entity ticks until the test reset the level's empty time each tick.
+
+- Observation: while the game is frozen, a ridden craft still ticks but the product returns from `tick()` before the positioner, one tick's motion behind the clock. The replaced file now positions it there too; an empty craft does not tick while frozen and stays one tick behind until the game runs.
+  Evidence: a mapping error of 3 mm in the `frozenTimeMovesNothing` test before the change.
+
+- Observation: a 4,064-block-tall space dimension costs, per empty chunk, a 5,465-byte chunk packet (106 bytes compressed) against 1,085 (81), about 1.1 KB saved against 0.46 KB, and about 1.0 s against 0.6 to 0.7 s to make 1,000 chunks.
+  Evidence: `LimitGameTests.chunkCost` with and without `-Ptall`.
+
+- Observation: above y 319 and below y −64 a craft and its seated rider behave as inside the build height; below y −128 a seated creative player takes void damage and dies while the craft stays.
+  Evidence: `LimitGameTests` height tests (the test player's own tick is run by hand, and its change of dimension acknowledged, or it cannot be hurt).
+
 
 ## Decision Log
 
 - Decision: write a task spec although the roadmap makes it optional for research nodes.
   Rationale: the scenarios, working targets, the hands-on session and what the report must answer should be the requester's to approve, as for VEH-01.
   Date/Author: 2026-12-18, planning agent.
+
+- Decision: the region manager positions, at the end of a tick, every loaded member whose own tick did not run (the hook still positions those that tick, so that riders follow in the same tick). This replaces the planning decision that such a member is left alone and only reported.
+  Rationale: the spec, which wins over this plan, has the server set each member's native position in every tick in which the clock advances (R2). A member in an unloaded state (removed from the level) still cannot be positioned; that is reported.
+  Date/Author: 2026-12-18, implementation agent.
+
+- Decision: a floating player's change of velocity at a recentring is applied by the client, from the same message that carries the coordinated shift; the server's teleport moves them relatively.
+  Rationale: a player's motion is computed on their own client, so setting it on the server would replace the client's velocity rather than add to it. A relative teleport makes the client shift its position and previous position and keep its motion.
+  Date/Author: 2026-12-18, implementation agent.
+
+- Decision: a change of origin rule (coasting reference to following a member, and back) goes through the same code as a recentring, and floating players are moved with everything else.
+  Rationale: it is a replacement of the origin (CORE-02 H3).
+  Date/Author: 2026-12-18, implementation agent.
 
 - Decision: the requester runs the two-window session by hand from written instructions; the implementation agent prepares everything else and analyses the recordings.
   Rationale: agent sessions cannot open game windows, and "invisible to players" needs players. VEH-01 worked this way. The requester may change this at approval.

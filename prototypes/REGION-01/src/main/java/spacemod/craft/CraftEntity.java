@@ -388,6 +388,7 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
             long now = WorldClock.of(serverLevel.getServer()).micros();
             boolean flightCraft = isFlightCraft();
             if (flightCraft && (!serverLevel.getServer().tickRateManager().runsNormally() || now == lastFlightTick)) {
+                applyPositioner(); // REGION-01: the clock has moved on since the last position it was given
                 return;
             }
             if (!flightCraft || !tickFlight(now)) {

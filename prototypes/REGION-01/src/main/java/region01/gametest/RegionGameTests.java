@@ -65,7 +65,7 @@ public final class RegionGameTests {
             c[0] = s.spawn(0, 0, -25);
             c[1] = s.spawn(0, 0, 25);
             p[0] = s.player(0, 4, 0);
-        }).thenIdle(5).thenExecute(() -> {
+        }).thenWaitUntil(s::craftTicking).thenExecute(() -> {
             r[0] = s.region("pair");
             s.command("region01 scenario pair pair " + c[0].craftId() + " " + c[1].craftId());
             s.check(c[0].board(p[0], 0) == null, "could not sit");
@@ -94,7 +94,7 @@ public final class RegionGameTests {
         s.start().thenExecute(() -> {
             c[0] = s.spawn(0, 0, -25);
             c[1] = s.spawn(0, 0, 25);
-        }).thenIdle(5).thenExecute(() -> {
+        }).thenWaitUntil(s::craftTicking).thenExecute(() -> {
             r[0] = s.region("follow");
             s.command("region01 scenario pair follow " + c[0].craftId() + " " + c[1].craftId());
             s.command("region01 origin follow follow " + c[0].craftId());
@@ -116,7 +116,7 @@ public final class RegionGameTests {
         s.start().thenExecute(() -> {
             c[0] = s.spawn(0, 0, -25);
             c[1] = s.spawn(0, 0, 25);
-        }).thenIdle(5).thenExecute(() -> {
+        }).thenWaitUntil(s::craftTicking).thenExecute(() -> {
             r[0] = s.region("kick");
             s.command("region01 scenario kick kick " + c[0].craftId() + " " + c[1].craftId());
         }).thenIdle(2).thenExecute(() -> s.command("region01 kick " + c[1].craftId() + " 10 0 0"))
@@ -145,7 +145,11 @@ public final class RegionGameTests {
             second.start();
         }).thenWaitUntil(() -> first.check(second.level.isPositionEntityTicking(
                 net.minecraft.core.BlockPos.containing(second.anchor)), "second area not ticking"))
-                .thenExecute(() -> c[2] = second.spawn(3, 0, 0)).thenIdle(5).thenExecute(() -> {
+                .thenExecute(() -> c[2] = second.spawn(3, 0, 0))
+                .thenWaitUntil(() -> {
+                    first.craftTicking();
+                    second.craftTicking();
+                }).thenExecute(() -> {
                     r[0] = first.region("first");
                     first.command("region01 scenario pair first " + c[0].craftId() + " " + c[1].craftId());
                     r[1] = second.region("second");
@@ -178,7 +182,7 @@ public final class RegionGameTests {
             c[1] = s.spawn(0, 0, 25);
             p[0] = s.player(0, 4, 0);
             p[1] = s.player(8, 4, 8);
-        }).thenIdle(5).thenExecute(() -> {
+        }).thenWaitUntil(s::craftTicking).thenExecute(() -> {
             r[0] = s.region(name);
             s.command("region01 scenario pair " + name + " " + c[0].craftId() + " " + c[1].craftId());
             s.check(c[0].board(p[0], 0) == null, "could not sit");
@@ -254,7 +258,7 @@ public final class RegionGameTests {
         s.start().thenExecute(() -> {
             c[0] = s.spawn(0, 0, -25);
             c[1] = s.spawn(0, 0, 25);
-        }).thenIdle(5).thenExecute(() -> {
+        }).thenWaitUntil(s::craftTicking).thenExecute(() -> {
             r[0] = s.region("auto");
             s.command("region01 scenario pair auto " + c[0].craftId() + " " + c[1].craftId());
             s.command("region01 auto auto jump 30 30");
@@ -304,7 +308,7 @@ public final class RegionGameTests {
             c[0] = s.spawn(0, 0, -25);
             c[1] = s.spawn(0, 0, 25);
             p[0] = s.player(0, 4, 0);
-        }).thenIdle(5).thenExecute(() -> {
+        }).thenWaitUntil(s::craftTicking).thenExecute(() -> {
             s.region("frozen");
             s.command("region01 scenario cross frozen " + c[0].craftId() + " " + c[1].craftId());
             s.check(c[0].board(p[0], 0) == null, "could not sit");
