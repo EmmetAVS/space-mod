@@ -1,0 +1,291 @@
+# Prototype regions that merge and split as craft meet and part, with transfers that survive a restart
+
+This ExecPlan is a living document. The sections `Progress`, `Surprises & Discoveries`, `Decision Log`, and `Outcomes & Retrospective` must be kept up to date as work proceeds. It is maintained in accordance with `PLANS.md` at the repository root.
+
+It implements roadmap node REGION-02 (`docs/roadmap.md`), a `research` node at verification level `review`. The binding requirements are in `docs/tasks/REGION-02-region-convergence.md`, cited here as R1 to R9. That file, with its contract document `docs/decisions/CORE-02-coordinate-time-identity.md`, wins over this one. The implementer never edits either; a requirement that proves wrong, ambiguous or infeasible is recorded here as `CR-<n> (proposed)` with evidence, and the work that depends on it stops until the requester decides.
+
+Contract revision: not yet recorded. At the first implementer start, record here the last commit on `main` that changed the task spec or CORE-02 (`git log -1 --format=%H main -- docs/tasks/REGION-02-region-convergence.md docs/decisions/CORE-02-coordinate-time-identity.md`) and name it in every candidate message.
+
+
+## Purpose / Big Picture
+
+Spacecraft in this mod are simulated in astronomical space, but players can only see and touch each other inside Minecraft. The previous node, REGION-01, showed that two craft flying in formation can share one patch of the mod's space dimension, a *region*, whose origin travels with them through space, so that only their relative motion appears in Minecraft. It set up both craft in the same region by command. In real play craft are launched separately, each gets a region of its own somewhere in the dimension, and the regions are far apart in Minecraft even when the craft are about to meet in space. Nothing yet brings them together, or separates them again when they part.
+
+After this work a developer can start a dedicated server and two game windows and watch two craft, each in its own region 100,000 blocks apart in Minecraft, approach each other in orbit; when they come close the prototype merges the two regions into one, so the players see each other at their true relative positions; when the craft drift apart again it splits them, but not back and forth while they hover near the threshold. Four craft can converge at once. If the server is stopped in the middle of moving a craft between regions, even by killing its process, it comes back with every craft present exactly once, in exactly one region, at the right place, with its players in their seats. A report, `docs/decisions/REGION-02-region-convergence.md`, states the transfer procedure that preserved identity, position, velocity and occupants, and every case that failed. The code is a prototype in `prototypes/REGION-02/`; it is evidence, not product.
+
+
+## Progress
+
+- [x] (2026-12-18) Planning: task spec and this ExecPlan drafted; REGION-01's spec, ExecPlan, report and prototype, CORE-02, the product's craft, orbit and frame code, and the relevant Minecraft 1.21.1 / NeoForge sources read.
+- [ ] Contract revision recorded (implementer, first start).
+- [ ] Milestone 1: prototype build on the current product, with REGION-01's region code ported; the product's GameTests pass in it; the root build is unchanged.
+- [ ] Milestone 2: region registry with identity, slots, reclamation, occupant records and its own persistence; restart baseline.
+- [ ] Milestone 3: merge and split decisions, scenario orbits and the headless decision simulator.
+- [ ] Milestone 4: distant transfer in the game, with its journal and a first visibility mitigation, with GameTests.
+- [ ] Milestone 5: near transfer, all scenarios in the game, robustness cases, with GameTests.
+- [ ] Milestone 6: recovery from interrupted transfers; real-restart harness and simulated-restart GameTests; results table.
+- [ ] Milestone 7: session tooling (recorder, prompts, runner with server restarts, client rejoin, analysis), `TEST-SESSION.md`, headless run of the step list, dedicated-server smoke run. Commit and stop for the requester's session.
+- [ ] Requester: multiplayer session (R7).
+- [ ] Milestone 8: analysis, report, candidate C1.
+
+
+## Surprises & Discoveries
+
+Found during planning by reading the repository and the decompiled Minecraft 1.21.1 / NeoForge 21.1.268 sources (in the Gradle cache: `~/.gradle/caches/neoformruntime/intermediate_results/sourcesAndCompiledWithNeoForge_*_output.jar`; unzip single files into `$TMPDIR` to read them). None has been run yet in this node; each is a prediction for the prototype to confirm or refute.
+
+- Observation: a player who logs out while seated is saved where they sit and then unseated; the seat is not saved anywhere.
+  Evidence: `PlayerList.remove` calls `save(player)`, then (because the product's `CraftEntity.hasExactlyOnePlayerPassenger()` always returns false) `player.unRide()`. `CraftEntity.addAdditionalSaveData` saves the craft ID, rotation, fuel and orbit, not seats. The NeoForge logged-out event fires first, before `unRide`, so a handler there still sees the seat.
+
+- Observation: on an orderly stop the server saves and removes players before it saves chunks and saved data.
+  Evidence: `MinecraftServer.stopServer` runs `playerList.saveAll()`, then `playerList.removeAll()` (which unseats everyone as above), then `saveAllChunks(...)`. Anything that records seats from live riders at chunk-save time would record none; seat records must be kept up to date when seats change and on logout.
+
+- Observation: Minecraft's own saved data (`SavedData`) is written asynchronously, and only on autosave or stop.
+  Evidence: `SavedData.save(File, ...)` hands the write to NeoForge's `IOUtilities.withIOWorker`; `MinecraftServer.computeNextAutosaveInterval` gives 300 seconds of ticks (6,000 at 20 ticks a second). So a record kept in `SavedData` may be minutes old, or half written, at an abrupt stop. Chunk and entity data are also written by background IO workers; `server.saveEverything(suppressLog, flush=true, force=true)` waits for them.
+
+- Observation: when two saved entities with the same entity UUID are loaded, the second is refused while the first is present, with a warning.
+  Evidence: `PersistentEntitySectionManager.addEntityUuid` logs "UUID of added entity already exists" and does not add the entity. A craft moved across chunks can be on disk twice after an abrupt stop (old chunk saved before the move, new chunk after); whichever chunk loads first wins, and the other copy can appear later if the first is unloaded. The craft ID (`CraftEntity.craftId()`) and the entity UUID are different numbers.
+
+- Observation: a client ignores chunk data outside its current view range.
+  Evidence: `ClientChunkCache.replaceWithPacketData` logs "Ignoring chunk since it's not in the view range" when `storage.inRange` fails. Sending a distant destination's chunks before a player has moved there therefore does nothing unless the client's chunk centre is moved first.
+
+- Observation (from REGION-01's report, measured): the server tracks an entity for a player only if the chunk under the entity has been sent to that player, and any jump of 256 or 1,024 blocks, plain or coordinated, made each client remove the craft and add it again, with no craft drawn for about one second and riders shown unseated. A coordinated jump of up to 128 blocks, in which each client shifts everything in the region in one frame, was never noticed. Another craft is visible out to about 160 blocks (the server's view distance of 10 chunks). A distant transfer (R4) is a jump of 100,000 blocks or more, so it is expected to be visible without a mitigation.
+
+- Observation: the product's craft carries everything a transfer needs to preserve, and moves only where it is told.
+  Evidence: `mod/src/main/java/spacemod/craft/CraftEntity.java`: `craftId()` (a random UUID, saved as `CraftId`), `orbit()` / `astroState(t)` (a `CoastingOrbit`, saved as `CraftOrbit`; a burn in `tickFlight` replaces it), seats in a synced tag (`occupant(seat)`, `seatOf(entity)`, `board(player, seat)`), and its native position from its debug motion each tick. REGION-01's prototype added a positioner hook so a region sets the position inside the craft's own tick.
+
+- Observation: the product has changed since REGION-01 copied `CraftEntity.java`.
+  Evidence: REGION-01's copy says it is from commit `2287940`; since then VEH-03 (`27f6608`) changed its culling box, and VEH-04 changed rider culling elsewhere. This node's copy must start from the file on `main` at its first implementer start, not from REGION-01's copy.
+
+- Observation: the core already converts a native state from one region to another.
+  Evidence: `core/src/main/java/spacemod/frames/RegionFrame.java` has `toRegion(RegionFrame target, NativeState state)`, which subtracts the large astronomical quantities first.
+
+
+## Decision Log
+
+- Decision: write a task spec although the roadmap makes it optional for research nodes.
+  Rationale: the scenarios, the restart cases, the working targets, the hands-on session and what the report must answer should be the requester's to approve, as for REGION-01.
+  Date/Author: 2026-12-18, planning agent.
+
+- Decision: the prototype is a new standalone build, `prototypes/REGION-02/`, that compiles the product's current `core` and `mod` sources and copies (does not import or modify) what it reuses from `prototypes/REGION-01/`.
+  Rationale: REGION-01's prototype is the evidence behind an accepted report and must stay as it was. Its `CraftEntity.java` copy predates VEH-03 and VEH-04. Copying a few classes is cheaper than coupling two prototypes. Alternatives considered: extending REGION-01's build in place (changes accepted evidence); a Mixin on the product craft (REGION-01 rejected this as fragile and unfamiliar).
+  Date/Author: 2026-12-18, planning agent.
+
+- Decision: the prototype keeps its own records in one file, `<world>/region02/registry.dat` (compressed NBT), written synchronously at every step of a transfer by writing a temporary file, forcing it to disk and renaming it over the old one in one atomic move. It does not use `SavedData`.
+  Rationale: R6 needs to know exactly what had reached the disk at each interruption. `SavedData` is written on a background worker and only every 300 seconds or at stop (Surprises). A file of a few kilobytes written a few times per transfer costs nothing measurable. PERSIST-01 will design the product's storage; this file only has to make the experiment controllable.
+  Date/Author: 2026-12-18, planning agent.
+
+- Decision: the registry is the authority for which region each craft is in, for region identities, anchors and origins, and for seats; the craft entity remains the authority for the craft's astronomical state, as in the product today. The registry also stores each member's orbit anchor (the `OrbitTag` the product writes) at each transfer and at each save, to tell a stale saved copy of a craft from the current one.
+  Rationale: a transfer changes only membership; a native position is a function of membership and state (`n = A + M (r − r_O)`), so recovery can recompute every position instead of trusting where an entity was saved. Keeping the state on the entity changes the product's behaviour least. If the two copies of a duplicated craft disagree, the one whose orbit anchor has the later epoch is kept; equal anchors mean identical states.
+  Date/Author: 2026-12-18, planning agent.
+
+- Decision: starting values for the thresholds are: merge when horizontal separation ≤ 192 m and vertical ≤ 128 m; split when horizontal ≥ 320 m or vertical ≥ 224 m; projected-motion criterion off by default, with a minimum of 20 s inside the merge thresholds when on. All are configurable by command.
+  Rationale: craft are drawn only within about 160 blocks horizontally (REGION-01), so merging at 192 m brings players together before either could see the other, and height plays no part in that limit. The split thresholds leave 128 m and 96 m of hysteresis. A merged region with members up to 224 m apart vertically, its mean kept near y 128 by automatic recentring (32 blocks), stays between about y 16 and 240, inside the space dimension's −64 to 319 and well above the void at −128. Two regions that have just split are at least 320 blocks apart horizontally or 224 vertically, beyond tracking. A 50 m/s flyby at 50 m spends about 7.4 s within 192 m (a 371 m chord), so a 20 s minimum excludes it while a 2 m/s approach (about 190 s) still merges. The report recommends final values.
+  Date/Author: 2026-12-18, planning agent.
+
+- Decision: survivor rule: in a merge, the region with the most seated players survives, then the one with more members, then the older one, then the smaller ID as text. In a split, the group with the most seated players keeps the region, then the larger group, then the group holding the smallest craft ID as text. Floating players belong to the region of the nearest member within 128 blocks, otherwise to the region whose anchor is nearest within 512 blocks, otherwise to none.
+  Rationale: whoever survives sees nothing move; moving fewer players makes a visible transfer less likely to be seen. 128 blocks is the product's sky association range (`mod/src/main/java/spacemod/sky/CraftAssociation.java`), so a floating player's region and sky agree. Ordering by ID text makes every decision deterministic.
+  Date/Author: 2026-12-18, planning agent.
+
+- Decision: the near transfer starts as "split in place, merge by the mismatch". A split gives the departing group a new region whose origin is a coasting reference through the group's mean state and whose anchor is `A_old + M (r_O,new − r_O,old)` at the split instant, so no native position changes. A later merge of two such regions shifts the absorbed one by their mismatch (defined in Context), in one coordinated jump if it is at most 128 blocks, otherwise in coordinated jumps of at most 128 blocks spaced at least 2 s apart, otherwise (if a footprint would overlap another region's, or the mismatch exceeds 1,024 blocks) by a distant transfer. The implementer may replace this with a better near procedure and records why.
+  Rationale: R4 asks for one procedure that keeps players within REGION-01's invisible limit. Splitting in place moves nobody. Re-merging regions born from one split is the common case in `oscillate`, `chain` and `depart`. REGION-01 never tried repeated coordinated jumps, so staging is itself a finding. A variant worth trying if staging is visible: keep split regions co-registered horizontally (each region's recentring keeps its contents at their true horizontal positions relative to the other), so that only a vertical mismatch remains at the merge.
+  Date/Author: 2026-12-18, planning agent.
+
+- Decision: a distant transfer uses REGION-01's coordinated-shift message for the moved players' own clients, and a first mitigation is built before the session; the candidates are listed in Milestone 4 and the implementer picks one by a quick trial.
+  Rationale: REGION-01's evidence predicts a one-second loss of the craft at this distance. The session is the only place to judge visibility, so the mitigation must exist before it, as REGION-01 built its coordinated jump before its session.
+  Date/Author: 2026-12-18, planning agent.
+
+- Decision: every transfer is a sequence of named steps with a journal entry, and the prototype can stop the server at any step boundary, in either of two ways and with a chosen disk state, from a system property. Real restarts are driven by a script without players; seated players across a restart are covered by GameTests with test players and a simulated restart, and by two session steps with real players.
+  Rationale: R6. A dedicated server started by a script has no players, and GameTest players do not survive a real restart, so neither alone covers occupants across a real restart.
+  Date/Author: 2026-12-18, planning agent.
+
+- Decision: merge and split decisions live in a Minecraft-free class used both by the game and by a headless decision simulator that steps scenarios through time with the product's coasting orbits.
+  Rationale: hysteresis, groups, survivor and ordering can then be tested over hours of simulated orbit in seconds, and the scenarios can be shown to produce the intended merges and splits before anyone watches them.
+  Date/Author: 2026-12-18, planning agent.
+
+- Decision: the requester runs the two-window session by hand from written instructions; the implementation agent prepares everything else and analyses the recordings. The session includes one piloted step (`depart`) and two real restarts.
+  Rationale: agent sessions cannot open game windows. Flying away and back is the first real test of a split by acceleration, and REGION-01 left flying untried (its H1 verdict). Restarts with real seated players are the case R6 cares most about. The requester may change this at approval.
+  Date/Author: 2026-12-18, planning agent.
+
+
+## Outcomes & Retrospective
+
+Nothing yet. At acceptance, record what was learned, the tiers used (`space-agent usage REGION-02`), the number of candidates and the number of requester interventions.
+
+
+## Context and Orientation
+
+This section explains everything the work relies on. Read it before touching code.
+
+**Repository layout.** `core/` is the simulation library: pure Java 21, no Minecraft classes (the build enforces this). `mod/` is the NeoForge mod for Minecraft 1.21.1 that embeds `core`. `prototypes/REGION-01/` and `prototypes/VEH-01/` are earlier prototypes: standalone Gradle builds that nothing else includes. `docs/` holds the roadmap, task specs, decisions and plans. The Gradle wrapper is `./gradlew` at the root; the version catalog is `gradle/libs.versions.toml` (NeoForge 21.1.268, ModDevGradle, JUnit). Root `gradle.properties` sets `mod_id=spacemod`.
+
+**Frames and the mapping.** CORE-02 (`docs/decisions/CORE-02-coordinate-time-identity.md`) fixes the conventions. Astronomical positions and velocities are SI (metres, m/s) in a frame centred on a body with ecliptic axes, +Z ecliptic north. Universe time `t` is a 64-bit count of microseconds; one normal game tick is exactly 50,000 µs, and time does not advance while the server is stopped. Minecraft ("native") coordinates are blocks, 1 block = 1 m, +y up. A fixed rotation `M` turns astronomical axes into native ones: native x = X, y = Z, z = −Y, so ecliptic north is "up". A region is an anchor `A` (a native point) and an origin state `O(t)` (body, position `r_O`, velocity `v_O`); an object at `(r, v)` about the same body at the same `t` belongs at native position `n = A + M (r − r_O)` with native velocity `u = M (v − v_O)` blocks per second. Moving an object to another region, or changing a region's origin, changes native coordinates and never an astronomical state (CORE-02 §6). CORE-02 §8 says craft have random version 4 UUIDs that survive region transfers and restarts and are never reused. CORE-02 §9 lists the hypotheses this node tests: H6, moving a craft and its occupants between regions, including across a restart, preserves identity and astronomical state exactly (refuted by any duplicate, loss or jump); H7, a region has a UUID of its own that is never reused, although its anchor slot may be.
+
+**The mismatch between two regions.** For regions P and Q at the same `t`, every object's native position in Q minus its native position in P is the same vector for all objects: `m = (A_Q − M r_O,Q) − (A_P − M r_O,P)`. Moving a group from P to Q therefore shifts everything in it by `m`, and changes native velocities by `M (v_O,P − v_O,Q)`. If `m` is small, the transfer is a small coordinated jump; two regions with `m = 0` and equal origin velocities are, natively, one region. Two members in different regions appear natively `m` away from where they truly are relative to each other. In a distant transfer `m` is about 100,000 blocks.
+
+**What REGION-01 found** (`docs/decisions/REGION-01-shared-moving-region.md`). The server holds members within 0.1 mm of their mapped positions. Clients draw them about 100 ms late and within 4.4 cm at relative speeds up to 1 m/s, 0.2 m at 10 m/s. Another craft is drawn out to about 160 blocks; a floating player more than 128 blocks from every craft gets the product's default sky. Recentring is invisible only as a coordinated jump of at most 128 blocks; recommended automatic past 64 blocks horizontally or 32 vertically. Jumps of 256 blocks or more make clients drop and re-add craft for about a second. Loading destination chunks on the server before moving anything prevents losing a craft (one moved into an unloaded chunk can be saved away with it). A member whose chunk does not tick entities must be positioned by the region manager itself. A floating player's velocity change must be applied on their client, and creative flight damps it away.
+
+**Product code this work uses** (all unchanged except the replaced files):
+
+- `core/src/main/java/spacemod/frames/RegionFrame.java`: `RegionFrame(Vector3 anchor, AstroState origin)` with `toNative(AstroState)`, `toAstro(NativeState)` and `toRegion(RegionFrame, NativeState)`. `NativeAxes.toNative` / `toAstro` apply `M` and `Mᵀ`. `AstroState(String body, long t, StateVector state)`; `StateVector(Vector3 position, Vector3 velocity)`.
+- `mod/src/main/java/spacemod/coast/CoastingOrbit.java`: unpowered motion about one catalog body; `stateAt(long t)` returns `At(AstroState)` or `Failed`; `advanceTo(now)`. No Minecraft imports, usable in unit tests. `Bodies.CATALOG`; `Placement.circular(body, altitude, inclination)`.
+- `mod/src/main/java/spacemod/craft/CraftEntity.java`: the craft. `craftId()`, `orbit()`, `placeInOrbit(AstroState)`, `astroState(t)`; seats (`occupant`, `seatOf`, `board`, `request`; riders are placed at their seat's eye point by `positionRider`); flight controls (`acceptPilotInput`, package-private, used by CTRL-01's GameTests; a burn replaces the orbit inside `tickFlight`); client blending over three ticks (`lerpTo`, `clientTick`); culling over both ends of a tick; saving (`addAdditionalSaveData`, `readAdditionalSaveData`). `hasExactlyOnePlayerPassenger()` returns false, so a craft is always saved in its chunk, never in a player's data.
+- `mod/src/main/java/spacemod/craft/OrbitTag.java`: encodes and decodes an orbit's anchor state; usable to store and compare a member's orbit in the registry.
+- `mod/src/main/java/spacemod/clock/WorldClock.java`: `WorldClock.of(server).micros()` is universe time.
+- `mod/src/main/java/spacemod/sky/CraftAssociation.java`: which craft a player's sky comes from (their seat's craft, otherwise the nearest orbiting craft within 128 blocks).
+- `mod/src/main/java/spacemod/gametest/`: 56 product GameTests, `TestSupport` and `SpaceTestLevel` helpers; `FlightControlsGameTests.java` shows how tests drive a burn.
+
+**REGION-01 prototype code to copy and adapt** (from `prototypes/REGION-01/`, never edited there): `build.gradle.kts`, `settings.gradle.kts`, `gradle.properties` (a build that compiles the product's sources with replaced files excluded, and runs `client`, `client2`, `server`, `gameTestServer`); `src/main/java/spacemod/craft/CraftEntity.java` for its marked `REGION-01` changes only (the `NativePositioner` hook and `shiftClientState`), to be re-applied to the current product file; `region01/math/RegionMath.java` (origin change arithmetic, mean state, recentring tests) and `Origin.java`; `region01/net/Payloads.java` and `region01/client/ClientShift.java` (the coordinated shift); `region01/RegionManager.java` for its positioning of members that do not tick, its loading of destinations before a move, and its recentring (rewrite the rest: it is in memory and command driven); `region01/gametest/Scene.java` (GameTest scene setup; `Scene.player` joins a real `ServerPlayer` through the player list over an in-memory connection, so it can log out and in, firing the NeoForge events); `region01/session/` (`SessionRunner`, `SessionSteps`, `ProxyControl`), `region01/client/` (`SessionHud`, `RegionRecorder`, `ClientZoom`), `region01/RegionLog.java`, and `tools/` (`session.sh`, `delayproxy.py`, `analyze.py`, `test_tools.py`); `TEST-SESSION.md` and `README.md` as models.
+
+**Minecraft facts this plan relies on** are listed in Surprises & Discoveries with the source location of each. Re-check any that a result seems to contradict.
+
+**Terms used below.** A *member* is a craft in a region. A *floating player* is an unseated player the prototype counts as in a region. A *transfer* moves a member with its riders, or a floating player, between regions; a *merge* and a *split* are made of transfers (R3). The *survivor* keeps its identity. A *distant transfer* moves between anchor slots at least 100,000 blocks apart; a *near transfer* keeps each move within 128 blocks. A *coordinated jump* is a move that each client also applies to everything it shows of the region in one frame. The *journal* is the registry's record of a transfer in progress. An *orderly stop* is the server's own `/stop`; an *abrupt stop* ends the process at once with `Runtime.getRuntime().halt(…)`. The *recovery invariant* is R6's list. *Footprint* is the set of chunks within 160 blocks of any member of a region.
+
+
+## Plan of Work
+
+The work proceeds in eight milestones, with the requester's session between the seventh and the eighth. Each ends with something that runs and a commit (`REGION-02: <what> (M<n>)`). The prototype's Java package is `region02`.
+
+### Milestone 1: the prototype build
+
+Create `prototypes/REGION-02/` by copying REGION-01's `build.gradle.kts`, `settings.gradle.kts` and `gradle.properties`, renaming everything `region01` to `region02` (system properties, run directories, the class package). Copy the current `mod/src/main/java/spacemod/craft/CraftEntity.java` to `prototypes/REGION-02/src/main/java/spacemod/craft/CraftEntity.java`, with a header naming the source commit, and re-apply REGION-01's two marked changes (the static `NativePositioner positioner` hook called inside `tick()` and `shiftClientState(Vec3)`), plus one more: a static `SeatListener` called from `setSeat` on the server, so the registry hears of every seat change. Mark every change `REGION-02`. List the replaced file in a README. Copy and rename `RegionMath`, `Origin`, `Payloads` and `ClientShift`, and the GameTest `Scene` helper.
+
+Result: `./gradlew -p prototypes/REGION-02 build runGameTestServer` passes with the product's 56 GameTests; `./gradlew build` at the root is unchanged; `git diff main -- core mod` is empty.
+
+### Milestone 2: regions with identity and their own persistence
+
+Write `region02/Region.java` (ID, anchor, origin, members, creation tick, kind of slot: distant or near), `region02/AnchorSlots.java` (distant slots on a grid at x = 100,000·i, z = 100,000·j, y = 128, skipping slot (0, 0); a slot is free when no region holds it; near anchors are recorded with their footprint), and `region02/Registry.java` (all regions, the retired IDs with the survivor each was merged into, member orbit anchors, seat records, floating-player records and the journal; `load(Path)` and `write()` as decided in the Decision Log). Write `region02/RegionManager.java` as the Minecraft glue: it registers the positioner, positions every member each tick from its state in its region (including members whose chunk does not tick, as REGION-01 did), runs automatic coordinated recentring (64 horizontal, 32 vertical), reclaims empty regions, keeps chunk tickets around each member, and writes the registry on every change. `region02/Occupants.java` keeps seat records from the seat listener and the NeoForge logged-out event (which fires before Minecraft unseats the player), records a floating player's region and astronomical state on logout, and on login reseats players (loading the craft's chunk first) or places floating players by mapping their recorded state, propagated as a coasting orbit to now, into the region recorded, or into its survivor if it was retired. Commands under `/region02`: `orbit <craft> earth circular <km>` (a craft placed in orbit gets its own region), `regions` (list with IDs, slots, members, seats), `kick`, `thresholds ...`, `procedure distant|near`, `log start|stop`.
+
+GameTests: a craft placed in orbit gets a region with a fresh ID at a free slot; reclaiming frees the slot and a new region at the same slot has a new ID; every member is in exactly one region; mapping error ≤ 1 mm per tick; a simulated restart (write the registry, serialize every craft entity with `saveWithoutId`, discard them and the manager, load both back) restores IDs, anchors, origins, members and positions; seated test players (joined as `Scene.player` does) logged out through the player list and joined again are reseated in the same seats. Also a first real restart, by hand: place two craft, `/stop`, start again, `/region02 regions` shows the same.
+
+### Milestone 3: merge and split decisions, scenario orbits, and the decision simulator
+
+Write `region02/math/Decisions.java`, free of Minecraft: given every region's members and their astronomical states at one `t`, the thresholds and the projected-motion setting, return the splits and merges due, in a deterministic order, with survivors chosen by the rule in the Decision Log. Separation is `M (r_B − r_A)` split into horizontal and vertical parts. Splits first: within each region, link members whose separation is within the split thresholds, directly or through others; each linked group other than the survivor's becomes a new region. Then merges: link regions whose separation is within the merge thresholds (and, if the projected-motion criterion is on, are predicted from their members' coasting orbits to stay within them for the minimum time, sampled every second); each linked set merges into its survivor. A region that has just split cannot meet the merge thresholds with its own part, so the two steps cannot undo each other in one tick.
+
+Write `region02/math/Scenarios.java`: each R5 scenario's initial orbits about the Earth at about 400 km, designed with the linearized relative motion about a circular orbit (Clohessy–Wiltshire: for a target at orbital rate `n`, a chaser offset `x` radially, `y` along track and `z` across track moves as `x(t) = 4x₀ − 3x₀ cos nt + (ẋ₀/n) sin nt + (2ẏ₀/n)(1 − cos nt)`, `y(t) = y₀ + 6x₀(sin nt − nt) − ẏ₀(3t − 4 sin nt / n) + (2ẋ₀/n)(cos nt − 1)`, `z(t) = z₀ cos nt + (ż₀/n) sin nt`; for the few minutes of an approach this is nearly straight-line motion), converted to absolute states and then checked by propagating both orbits with `CoastingOrbit` and finding the actual closest approach, its time and distance. `oscillate` may use scripted kicks; `depart` uses a burn (the product's `PoweredStep` through `acceptPilotInput`, called from a helper class in package `spacemod.craft` inside the prototype's own sources).
+
+Write `region02/math/DecisionSimulator.java`: steps a scenario through time in 50 ms ticks without Minecraft, keeping an abstract registry (IDs, origins, members), applying `Decisions` and the origin changes a transfer makes, and returning the list of merges and splits with their times and the largest region extent. JUnit tests: `approach` gives one merge then one split; `oscillate` gives one merge and no split, and its variant a merge and a split each time; `swarm` ends with one region, with two merges in one tick; `chain` merges all three and splits when B leaves; `flyby` merges with the criterion off and not with it on; the survivor and order are the same on every run; IDs are never reused.
+
+### Milestone 4: the distant transfer
+
+Write `region02/Transfer.java`, a transfer as a sequence of steps, each followed by an optional halt point (Milestone 6): `JOURNAL` (write the journal entry: transfer ID, kind, source and destination region IDs, or the full record of a region a split creates; the craft IDs with their orbit anchors; the seats; the floating players; then write the registry), `LOAD` (add tickets for the destination chunks and load them), `NOTIFY` (send the transfer message to every affected player), `MOVE` (set each craft's position from its state in the destination, place its riders, teleport floating players relatively, add their velocity change on their clients, update their chunk tracking), `COMMIT` (move membership, retire or create region IDs, clear the journal entry and write the registry, all in one write), `RELEASE` (drop the source's tickets; reclaim it if empty). Write `region02/DistantTransfer.java`. Record each transfer in the log with states before and after, seats before and after, the floating players' astronomical states before and after, the server time it took, and whether the transfer left every member in exactly one region.
+
+Then try one mitigation of the predicted one-second loss of the craft, and keep the one that works best in a quick trial with two clients run by the implementer (the analysis tools will tell). Candidates, cheapest first: (a) move the moved players' client chunk centre to the destination and send the destination chunks a tick before the move, so that tracking does not lapse; (b) on the moved players' clients, draw a client-only stand-in of each moved craft (and seat the local player's camera on it) from the moment the real one is removed until it is added again; (c) cover the transfer with a short fade on the moved players' screens. Record the choice and its evidence in the Decision Log. If none works within about a day, keep the plain distant transfer for the session and say so.
+
+GameTests: a distant merge and a distant split of two craft with seated test players and a floating test player keep every state bit-identical, keep seats and riders, leave every member in exactly one region at every tick boundary, keep the mapping error ≤ 1 mm in the transfer tick, and change each floating player's astronomical position by ≤ 1 cm and velocity by ≤ 1 cm/s.
+
+### Milestone 5: the near transfer and the scenarios in the game
+
+Write `region02/NearTransfer.java` as decided in the Decision Log: a split in place, and a merge by the mismatch in one or several coordinated jumps, falling back to a distant transfer when a footprint would overlap another region's or the mismatch exceeds 1,024 blocks. It uses the same steps and journal as the distant transfer; the staged merge journals each stage. Make the procedure selectable (`/region02 procedure distant|near`) and the default near. Add `/region02 scenario <name> [procedure]`, which spawns the scenario's craft at fresh places, puts each in orbit in a region of its own, and starts any scripted kicks or burns.
+
+Run every scenario in GameTests through the manager, once with each procedure that applies to it (R5) (with `/tick sprint`-like fast ticking where a scenario needs minutes), and check the merges and splits against the decision simulator's list for the same scenario, plus states, seats, membership and mapping error throughout. Add the robustness cases of R5: vanilla `/tp` of a member craft (the positioner puts it back in the next tick; check), `/tp` of a seated player (unseats them in vanilla; record what happens), `/tp` of a floating player into another region's area and far from any region, and a floating player moved step by step from one near region's area into its neighbour's. Record outcomes; fix what breaks the R6 invariant, and report the rest.
+
+### Milestone 6: interrupted transfers and recovery
+
+Write `region02/Recovery.java`, run once when the space level has loaded: read the registry; for each journal entry decide, by its last completed step, whether to complete the transfer (roll forward) or undo it (roll back) — the starting rule is to roll forward whenever the destination region exists in the registry or the journal, which is always the case after `JOURNAL`, because positions are recomputed from states and so completing is safe to repeat; load the chunks where each craft in the entry could be (its source and destination neighbourhoods); count the craft entities carrying each craft ID; if there are several, keep the one whose orbit anchor has the latest epoch and discard the others; position every member in its region; write the registry. Keep a listener on entities joining the level, so that a stale copy loaded later is also discarded.
+
+Write `region02/HaltPoint.java`: system properties `region02.halt=<procedure>:<kind>:<step>:<mode>` choose where to stop, where `mode` is `orderly` (call `server.halt(false)`; the server saves everything as it stops), `abrupt` (halt the process with nothing saved since the scenario's set-up, which forces one full save with `saveEverything(true, true, true)`), `abrupt-flushed` (force a full save including flushing the IO workers, then halt), or `abrupt-registry-behind` (the same, but the registry write of the current step is skipped, so the game's data is ahead of the prototype's). Write `prototypes/REGION-02/tools/restarts.py`: for every combination of procedure (distant, near), kind (merge, split), step (each step boundary, plus none) and mode, it starts the dedicated server with `-Pregion02Case=...`, which sets up the case and runs the transfer until the halt point after writing a before-snapshot (craft IDs and states, membership, entity census by craft ID); then it starts the server again with `-Pregion02Verify=true`, which runs recovery, waits 40 ticks, writes an after-snapshot and a verdict line for each part of the recovery invariant, and stops; the script writes `results/restarts.md` with one row per case. GameTests cover the same steps with a simulated restart and seated and floating test players, who log out before the simulated stop and join again after it.
+
+Accept the milestone when every case has a row. A failing row is a finding to fix if it is the prototype's fault and cheap, otherwise to report.
+
+### Milestone 7: measurement tools, session instructions, and the stop
+
+Copy and adapt REGION-01's telemetry, client recorder, on-screen prompts and keys, session runner, `session.sh`, delay proxy and `analyze.py`. Additions: the server log records every transfer and its steps; the client recorder records, per frame, every craft it holds (ID, drawn position, its vehicle state) and the local player's seat, and every entity removal and addition; `analyze.py` reports, for each transfer and each client, the residuals and rider camera in the 2 s around it, removals and additions with their durations, seat changes, and traffic; and lists merges and splits per step against those the step intends. The session runner can stop the server at a chosen transfer step (orderly or abrupt) and `session.sh` restarts it on the same world, resuming at the next step; the client, in session mode, rejoins by itself a few seconds after a disconnect, retrying until the server is back. The step list covers every bullet of R7 in about an hour; each step sets up its own craft in a fresh place so that any step can be repeated, skipped or started from.
+
+Write `prototypes/REGION-02/TEST-SESSION.md` for the requester, in REGION-01's style: what to install, the one command to start, the keys, what each step shows, what to do in the piloted step (which keys fly the craft, where to go: away from the other craft until the panel says "split", then back until it says "merged"), and what happens at the restarts. Run the whole step list headless in a GameTest (players simulated) and a dedicated-server smoke run with the restart steps. Commit and stop. The candidate is not committed until the session has been run and analysed.
+
+### Milestone 8: analysis, report, candidate
+
+After the requester's session, run `analyze.py` on its directory, keep its `analysis.md` as `prototypes/REGION-02/results/session-<date>-analysis.md`, fix prototype defects that the session exposed if cheap and a short recheck is worth it, and write the report to R9. Commit `REGION-02: candidate C1` with the contract revision, the commands and results, significant decisions and limitations.
+
+
+## Concrete Steps
+
+All commands run from the worktree root, `/Users/aarush/dev/space-mod/.claude/worktrees/REGION-02-seperate-regions-converge`, with a Java 21 JDK and Python 3.
+
+Build and test the prototype, and check the product is untouched:
+
+    ./gradlew build
+    ./gradlew -p prototypes/REGION-02 build runGameTestServer
+    python3 -m unittest discover -s prototypes/REGION-02/tools
+    git diff main -- core mod prototypes/REGION-01        # expect no output
+
+A successful GameTest run ends with a line like "All N required tests passed" (N is 56 product tests plus the prototype's).
+
+The restart cases (Milestone 6), about half an hour:
+
+    python3 prototypes/REGION-02/tools/restarts.py        # writes prototypes/REGION-02/results/restarts.md
+
+The decision simulator and scenario tables (Milestone 3) run as JUnit tests in `build`; the scenario values are printed by:
+
+    ./gradlew -p prototypes/REGION-02 scenarioTable       # writes prototypes/REGION-02/results/scenarios.md
+
+By hand, on a dedicated server with the prototype (`./gradlew -p prototypes/REGION-02 runServer`) and one client (`runClient`), as an operator in the space dimension:
+
+    /region02 scenario approach
+    /region02 regions
+
+Expect two regions with different IDs at slots 100,000 blocks apart; after about three and a half minutes one region holding both craft, and the log line `merge survivor=<id> absorbed=<id> procedure=near|distant states_identical=true seats_same=true`.
+
+The session (Milestone 7, the requester): `prototypes/REGION-02/tools/session.sh`, then `python3 prototypes/REGION-02/tools/analyze.py <session directory>`.
+
+
+## Validation and Acceptance
+
+The node is accepted on the report and the candidate's summary (level `review`). Before the candidate, all of the following hold. The root build passes and `core/`, `mod/` and `prototypes/REGION-01/` do not differ from `main`. The prototype's JUnit tests pass, including the decision simulator's expected merges and splits for every R5 scenario. Its GameTests pass, including the product's 56: identity and slot reuse, simulated restarts with seated players, both transfer procedures with states bit-identical and seats kept, every scenario in the game, and the robustness cases (as findings where they do not hold). `results/restarts.md` has a row for every case of R6, each saying which parts of the recovery invariant held. The session has been run, its analysis is in `results/`, and the report answers R9, stating every failure found.
+
+
+## Idempotence and Recovery
+
+Every build, test and script can be run again. GameTests and `restarts.py` create fresh worlds under `prototypes/REGION-02/run/`, which is not committed (add it to the prototype's `.gitignore`); delete it to start clean. The session writes to a new timestamped directory each time. Nothing here touches the product, the root build or another node's files. If a milestone is interrupted, the Progress list says what is done; rerun its tests before continuing.
+
+
+## Artifacts and Notes
+
+Expected shape of a transfer log line (Milestone 4), one per transfer:
+
+    transfer id=… kind=merge procedure=distant source=… destination=… craft=2 riders=1 floating=1
+      steps=JOURNAL,LOAD,NOTIFY,MOVE,COMMIT,RELEASE server_ms=… states_identical=true seats_same=true
+      floating_dr_m=… floating_dv_ms=… exclusive=true
+
+Expected shape of a row of `results/restarts.md` (Milestone 6):
+
+    | near | split | after MOVE | abrupt-flushed | rolled forward | once: yes | states: yes | mapping ≤1 mm: yes | ids: yes | seats: n/a | floating: n/a |
+
+
+## Interfaces and Dependencies
+
+No new dependencies. Everything is Java 21 on the product's NeoForge setup, plus Python 3 standard library for the tools. At the end of Milestone 6 these exist in `prototypes/REGION-02/src/main/java/region02/` (names may change; record changes in the Decision Log):
+
+    public final class Region {
+        public UUID id(); public Vector3 anchor(); public Origin origin();
+        public Set<UUID> members();             // craft IDs
+        public long createdTick(); public boolean distantSlot();
+    }
+
+    public final class Registry {
+        public static Registry load(Path file);  // empty registry if absent
+        public void write();                     // temp file, force, atomic rename
+        public Optional<Region> regionOf(UUID craft);
+        public Optional<UUID> survivorOf(UUID retiredRegion);
+        public List<JournalEntry> journal();
+    }
+
+    public record Decision(List<Split> splits, List<Merge> merges) {}  // in region02.math
+    public final class Decisions {                                    // in region02.math, no Minecraft
+        public static Decision decide(Map<UUID, List<Member>> regions, Thresholds thresholds, long t);
+    }
+    public record Member(UUID craft, AstroState state, CoastingOrbit orbit, int seatedPlayers) {}
+
+    public interface TransferProcedure {          // DistantTransfer, NearTransfer
+        Transfer plan(Registry registry, Merge merge);
+        Transfer plan(Registry registry, Split split);
+    }
+
+    public final class Transfer {
+        public enum Step { JOURNAL, LOAD, NOTIFY, MOVE, COMMIT, RELEASE }
+        public void run(RegionManager manager, HaltPoint halt);
+    }
+
+    public final class Recovery { public static Report run(RegionManager manager, Registry registry); }
+
+In the replaced `spacemod/craft/CraftEntity.java`: `public static volatile NativePositioner positioner;` (as REGION-01), `public void shiftClientState(Vec3 delta)` (as REGION-01), and `public static volatile SeatListener seatListener;` with `interface SeatListener { void seatChanged(CraftEntity craft, int seat, UUID rider); }`, called from `setSeat` on the server.
