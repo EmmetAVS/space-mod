@@ -17,7 +17,7 @@ import spacemod.craft.math.Vec;
 /** Small, client-only emissive geometry for spacecraft propulsion effects. */
 final class CraftEffectRenderer {
     static void draw(Matrix4f modelView, Matrix4f projection, Camera camera,
-                     CraftEffects.EffectState state,
+                     CraftEffects.EffectState state, double throttle,
                      CraftEffects.EffectEmitter mainWorld,
                      java.util.List<CraftEffects.EffectEmitter> directionalWorld) {
         if (!state.mainExhaust() && directionalWorld.isEmpty()) {
@@ -28,10 +28,18 @@ final class CraftEffectRenderer {
                 VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
 
         if (state.mainExhaust()) {
-            addPlume(builder, camera, mainWorld, 0.42f, 0.32f,
-                    230, 248, 255, 180);
-            addPlume(builder, camera, mainWorld, 3.2f, 0.64f,
-                    70, 178, 255, 105);
+            double level = Math.max(0.0, Math.min(1.0, throttle));
+            float length = (float) (3.0 + 5.0 * level);
+            float bellRadius = (float) (0.55 + 0.45 * level);
+            float outerRadius = (float) (1.15 + 0.85 * level);
+
+            addBell(builder, camera, mainWorld, (float) (0.20 + 0.15 * level),
+                    (float) (0.24 + 0.10 * level), 255, 243, 214, 220);
+            addBell(builder, camera, mainWorld, length * 0.38f, bellRadius,
+                    179, 157, 219, 150);
+            addBell(builder, camera, mainWorld, length, outerRadius,
+                    92, 124, 250, 82);
+            addNozzleGlow(builder, camera, mainWorld);
         }
         for (CraftEffects.EffectEmitter emitter : directionalWorld) {
             addJet(builder, camera, emitter);
@@ -73,27 +81,59 @@ final class CraftEffectRenderer {
         BufferUploader.invalidate();
     }
 
-    private static void addPlume(BufferBuilder builder, Camera camera,
-                                 CraftEffects.EffectEmitter emitter, float length, float radius,
-                                 int red, int green, int blue, int alpha) {
+    private static void addBell(BufferBuilder builder, Camera camera,
+                                CraftEffects.EffectEmitter emitter, float length, float maxRadius,
+                                int red, int green, int blue, int alpha) {
         Vec origin = emitter.origin();
         Vec direction = emitter.direction();
         Vec up = perpendicular(direction, true);
         Vec right = perpendicular(direction, false);
-        Vec tip = origin.add(direction.scale(length));
+
+        float[] distances = {0.0f, length * 0.18f, length * 0.48f, length * 0.78f, length};
+        float[] radii = {0.12f, maxRadius * 0.72f, maxRadius,
+                maxRadius * 0.82f, maxRadius * 0.10f};
+
+        for (int ring = 0; ring < distances.length - 1; ring++) {
+            Vec near = origin.add(direction.scale(distances[ring]));
+            Vec far = origin.add(direction.scale(distances[ring + 1]));
+            float nearRadius = radii[ring];
+            float farRadius = radii[ring + 1];
+            quad(builder, camera,
+                    near.add(up.scale(nearRadius)), near.add(right.scale(nearRadius)),
+                    far.add(up.scale(farRadius)), far.add(right.scale(farRadius)),
+                    red, green, blue, ring == 0 ? alpha : alpha * 7 / 10);
+            quad(builder, camera,
+                    near.add(right.scale(nearRadius)), near.add(up.scale(-nearRadius)),
+                    far.add(right.scale(farRadius)), far.add(up.scale(-farRadius)),
+                    red, green, blue, ring == 0 ? alpha : alpha * 7 / 10);
+            quad(builder, camera,
+                    near.add(up.scale(-nearRadius)), near.add(right.scale(-nearRadius)),
+                    far.add(up.scale(-farRadius)), far.add(right.scale(-farRadius)),
+                    red, green, blue, ring == 0 ? alpha : alpha * 7 / 10);
+            quad(builder, camera,
+                    near.add(right.scale(-nearRadius)), near.add(up.scale(nearRadius)),
+                    far.add(right.scale(-farRadius)), far.add(up.scale(farRadius)),
+                    red, green, blue, ring == 0 ? alpha : alpha * 7 / 10);
+        }
+    }
+
+    private static void addNozzleGlow(BufferBuilder builder, Camera camera,
+                                      CraftEffects.EffectEmitter emitter) {
+        Vec origin = emitter.origin();
+        Vec direction = emitter.direction();
+        Vec up = perpendicular(direction, true);
+        Vec right = perpendicular(direction, false);
+        float radius = 0.34f;
+        Vec tip = origin.add(direction.scale(0.36f));
 
         quad(builder, camera, origin.add(up.scale(radius)), origin.add(right.scale(radius)),
-                tip.add(up.scale(0.04f)), tip.add(right.scale(0.04f)),
-                red, green, blue, alpha);
+                tip, tip, 255, 171, 64, 210);
         quad(builder, camera, origin.add(right.scale(radius)), origin.add(up.scale(-radius)),
-                tip.add(right.scale(0.04f)), tip.add(up.scale(-0.04f)),
-                red, green, blue, alpha);
+                tip, tip, 255, 171, 64, 210);
         quad(builder, camera, origin.add(up.scale(-radius)), origin.add(right.scale(-radius)),
-                tip.add(up.scale(-0.04f)), tip.add(right.scale(-0.04f)),
-                red, green, blue, alpha);
+                tip, tip, 255, 171, 64, 210);
         quad(builder, camera, origin.add(right.scale(-radius)), origin.add(up.scale(radius)),
-                tip.add(right.scale(-0.04f)), tip.add(up.scale(0.04f)),
-                red, green, blue, alpha);
+                tip, tip, 255, 171, 64, 210);
     }
 
     private static void addJet(BufferBuilder builder, Camera camera,
@@ -102,17 +142,22 @@ final class CraftEffectRenderer {
         Vec direction = emitter.direction();
         Vec up = perpendicular(direction, true);
         Vec right = perpendicular(direction, false);
-        float radius = 0.16f;
-        Vec tip = origin.add(direction.scale(THRUSTER_LENGTH));
+        float length = 1.45f;
+        float radius = 0.55f;
+        Vec tip = origin.add(direction.scale(length));
 
-        quad(builder, camera, origin.add(up.scale(radius)), origin.add(right.scale(radius)),
-                tip, tip, 150, 210, 255, 175);
-        quad(builder, camera, origin.add(right.scale(radius)), origin.add(up.scale(-radius)),
-                tip, tip, 150, 210, 255, 175);
-        quad(builder, camera, origin.add(up.scale(-radius)), origin.add(right.scale(-radius)),
-                tip, tip, 150, 210, 255, 175);
-        quad(builder, camera, origin.add(right.scale(-radius)), origin.add(up.scale(radius)),
-                tip, tip, 150, 210, 255, 175);
+        quad(builder, camera, origin.add(up.scale(0.10f)), origin.add(right.scale(0.10f)),
+                tip.add(up.scale(radius)), tip.add(right.scale(radius)),
+                184, 230, 255, 112);
+        quad(builder, camera, origin.add(right.scale(0.10f)), origin.add(up.scale(-0.10f)),
+                tip.add(right.scale(radius)), tip.add(up.scale(-radius)),
+                184, 230, 255, 112);
+        quad(builder, camera, origin.add(up.scale(-0.10f)), origin.add(right.scale(-0.10f)),
+                tip.add(up.scale(-radius)), tip.add(right.scale(-radius)),
+                184, 230, 255, 112);
+        quad(builder, camera, origin.add(right.scale(-0.10f)), origin.add(up.scale(0.10f)),
+                tip.add(right.scale(-radius)), tip.add(up.scale(radius)),
+                184, 230, 255, 112);
     }
 
     private static Vec perpendicular(Vec direction, boolean first) {
@@ -148,8 +193,6 @@ final class CraftEffectRenderer {
         builder.addVertex((float) x, (float) y, (float) z)
                 .setColor(red, green, blue, alpha);
     }
-
-    private static final float THRUSTER_LENGTH = 0.85f;
 
     private CraftEffectRenderer() {}
 }

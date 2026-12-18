@@ -78,7 +78,8 @@ public final class CraftDrawing {
                     .map(local -> CraftEffects.transform(local, pose))
                     .toList();
             CraftEffectRenderer.draw(modelView, projection,
-                    Minecraft.getInstance().gameRenderer.getMainCamera(), state, mainWorld, directionalWorld);
+                    Minecraft.getInstance().gameRenderer.getMainCamera(), state, telemetry.throttle(),
+                    mainWorld, directionalWorld);
         });
     }
 
