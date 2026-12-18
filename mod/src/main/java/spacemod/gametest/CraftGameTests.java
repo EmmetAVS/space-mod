@@ -39,6 +39,7 @@ import net.neoforged.neoforge.event.EventHooks;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import spacemod.SpaceMod;
+import spacemod.client.craft.RiderCulling;
 import spacemod.craft.CraftDesign;
 import spacemod.craft.CraftEntities;
 import spacemod.craft.CraftEntity;
@@ -229,6 +230,35 @@ public final class CraftGameTests {
                 .thenExecute(s.step(() -> {
                     check(helper, !s.player.isPassenger(), "sneaking did not get the player up");
                     checkInCabin(helper, s.craftAt(0), s.player, 3);
+                }))
+                .thenExecute(s::close)
+                .thenSucceed();
+    }
+
+    /** VEH-04: the rule the client applies each tick to keep riders from being culled. */
+    @GameTest(template = "empty", timeoutTicks = 20000)
+    public static void seatedRidersAreNotFrustumCulled(GameTestHelper helper) {
+        Scene s = new Scene(helper, 31);
+        s.start()
+                .thenExecute(s.step(() -> s.ok(s.operator(), "spawn " + s.coords(0, 0, 0))))
+                .thenIdle(2)
+                .thenExecute(s.step(() -> {
+                    CraftEntity craft = s.craftAt(0);
+                    List<Entity> entities = List.of(s.player, craft);
+                    RiderCulling.update(entities);
+                    check(helper, !s.player.noCulling, "a player on foot was exempted");
+                    check(helper, craft.board(s.player, 0) == null, "could not sit");
+                    RiderCulling.update(entities);
+                    check(helper, s.player.noCulling, "a seated player can still be culled");
+                    check(helper, !craft.noCulling, "the craft itself was exempted");
+                    s.player.stopRiding();
+                    RiderCulling.update(entities);
+                    check(helper, !s.player.noCulling, "the exemption outlasted the ride");
+
+                    s.player.noCulling = true;
+                    RiderCulling.update(entities);
+                    check(helper, s.player.noCulling, "cleared a flag that was set elsewhere");
+                    s.player.noCulling = false;
                 }))
                 .thenExecute(s::close)
                 .thenSucceed();

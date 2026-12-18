@@ -23,12 +23,10 @@ The cause is not yet verified. This plan asks the implementer to confirm it befo
 - [x] (2026-12-18) Planner read the roadmap row, VEH-03's ExecPlan and task spec, and the culling code paths listed above.
 - [x] (2026-12-18) Planner drafted the task spec and this ExecPlan on branch `node/VEH-04-fix-craft-rider-culling`.
 - [x] (2026-12-18) Implementer: verified `noCulling` in the mapped sources; wrote the temporary logger `mod/src/main/java/spacemod/client/craft/RiderCullingProbe.java` (compile-checked with javac, never run).
-- [ ] Requester: run the client once with the logger (Concrete Steps, "Running the logger"). The sandbox cannot open a window.
-- [ ] Implementer: confirm the cause with logged evidence at high speed (R1 in the task spec), and record it in Surprises and Discoveries before any code change.
-- [ ] Implementer: decide the fix, following the Plan of Work and the Decision Log, and record that decision here.
-- [ ] Implementer: write the development test (R3) and confirm it fails on the unfixed code.
-- [ ] Implementer: implement the fix in the client package and confirm the development test passes.
-- [ ] Implementer: run `./gradlew build` and `./gradlew :mod:runGameTestServer`, and record the results.
+- [x] (2026-12-18) Requester ran the client with the logger; the cause is confirmed (Surprises and Discoveries). The logger is removed.
+- [x] (2026-12-18) Implementer: fix is `noCulling` on riders, applied each client tick.
+- [x] (2026-12-18) Implementer: GameTest `seatedRidersAreNotFrustumCulled` fails with the rule stubbed to false and passes with it (run without Gradle).
+- [ ] Run `./gradlew build` and `./gradlew :mod:runGameTestServer` outside the sandbox (the equivalent javac, GameTest server and JUnit runs passed).
 - [ ] Implementer: run the manual check (R4) in the front and back third-person views, and report what was seen.
 - [ ] Implementer: commit the candidate as `VEH-04: candidate C1`, with the contract revision, the test commands and results, the cause evidence, the decisions and the limitations in the message.
 
@@ -52,7 +50,20 @@ The cause is not yet verified. This plan asks the implementer to confirm it befo
 - Observation: in the implementer sandbox, Gradle cannot build. Daemon and worker processes connect over localhost, and the connection is refused with `java.net.SocketException: Operation not permitted`. Running in-process gets past the daemon but not the compile worker.
   Evidence: `./gradlew --offline --no-daemon ... :mod:compileJava` fails at `:core:compileJava` with "Failed to run Gradle Worker Daemon" (2026-12-18).
 
+- Observation (R1): the cause is frustum culling of the rider's current-tick bounds. On 2026-12-18 the requester moved a craft at 300 m/s and saw the flicker; `mod/run/logs/latest.log` held 2929 logger lines. 2637 had `drawn=true gameTest=true currentInFrustum=true drawnInFrustum=true sectionCompiled=true`. The other 292 all had `drawn=false gameTest=false currentInFrustum=false drawnInFrustum=true sectionCompiled=true`. In all 292 the drawn rider was in front of the camera along the direction of motion and the current position had reached or passed it. The uncompiled-section path played no part.
+  Evidence, one line: `partial=0.020 drawn=false ... current=(3.41, 63.28, 1938.23) drawnAt=(3.41, 63.28, 1923.52) eye=(15.74, 64.36, 1932.94)`.
+
+- Observation: every line reads `view=THIRD_PERSON_BACK`, although the requester calls the flickering view the front view. The camera was on the side the craft was moving towards, so the flicker depends on where the camera is relative to the motion, not on which F5 mode is selected. R4 should check both modes, looking both ways.
+
 ## Decision Log
+
+- Decision: apply `noCulling` in `ClientTickEvent.Post` (`RiderCullingClient`), with the rule and the bookkeeping in `RiderCulling`, which names no client-only class.
+  Rationale: the flag persists across frames, and the split lets a GameTest on a dedicated server run the logic. A rider who mounts between ticks is exempt from the next tick.
+  Date/Author: 2026-12-18, implementer.
+
+- Decision: in the sandbox, verify with `javac` against `neoforge-21.1.268-merged.jar`, a directly launched GameTest server and the JUnit launcher.
+  Rationale: Gradle's workers need localhost sockets, which the sandbox refuses. This is not the same as the Gradle commands the spec names, so they stay open.
+  Date/Author: 2026-12-18, implementer.
 
 - Decision: confirm the cause before changing code, and stop if the evidence points elsewhere, instead of applying the fix on the strength of this reading.
   Rationale: the cause here is an inference from code the planner read, and the requester's observation was at a single speed in a single view. A wrong cause would hide the real defect and leave the flicker in place.
