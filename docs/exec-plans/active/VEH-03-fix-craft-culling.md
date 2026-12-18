@@ -61,6 +61,8 @@ Acceptance in the roadmap: the culling box covers both the previous and current 
 - The manual check as written under Concrete steps cannot be run unchanged: `/spacemod craft move` refuses speeds over 40 m/s (VEH-02 R5), which is 2 blocks a tick and within the 2-block margin. For the check only, raise `MAX_SPEED` in `CraftCommands` to 300 locally and revert it afterwards; do not commit it.
 - In the implementer sandbox, Gradle needs `GRADLE_USER_HOME` inside the worktree (`.gradle-home`, seeded from `~/.gradle`), `--offline` for `build`, and `-Djava.io.tmpdir=$TMPDIR` in `JAVA_TOOL_OPTIONS` (`StarCatalogTest` otherwise fails writing an ImageIO cache file).
 
+- Requester's check at 300 m/s (`craft move <id> 0 0 300`, temporary `MAX_SPEED` raise): the hull was fine; the seated player's model flickered in the front view only, not from the sides. First person not yet explicitly reported. Likely cause, from reading the code but not verified: the game culls the rider with the player's current-tick box, while the model is drawn between the previous and current positions (the same defect as the craft's, on the rider). It is outside this spec (R1 and R3 concern the craft) and is not fixed here.
+
 ## Outcomes and retrospective
 
 Not started.
