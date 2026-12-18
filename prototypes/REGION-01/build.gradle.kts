@@ -66,6 +66,7 @@ neoForge {
             if (sessionDir != null) {
                 systemProperty("region01.output", sessionDir)
                 systemProperty("region01.session", "true")
+                systemProperty("region01.step", providers.gradleProperty("sessionStep").getOrElse("1"))
             }
             if (providers.gradleProperty("smokeStop").isPresent) {
                 systemProperty("spacemod.smoke.autostop", "true")

@@ -23,7 +23,8 @@ After this work a developer can start a dedicated server and two game windows, s
 - [x] (2026-12-18) Milestone 3: one shared region in the game (mapping, both origin rules, scenarios, kick, second region), with GameTests.
 - [x] (2026-12-18) Milestone 4: recentring (jump, drift, coordinated jump; automatic trigger; players), with GameTests.
 - [x] (2026-12-18) Milestone 5: headless limits (dimension height, below and above the build height, tall-dimension chunk cost, vertical excursion table, tracking and entity-ticking rules).
-- [ ] Milestone 6: telemetry, client frame recorder, analysis tools with tests, session automation (launch script, session runner, on-screen prompts and keys, proxy control), `TEST-SESSION.md`; the full step list run headless; dedicated-server smoke run. Commit and stop for the requester's session.
+- [x] (2026-12-18) Milestone 6: telemetry, client frame recorder, analysis tools with tests, session automation (launch script, session runner, on-screen prompts and keys, proxy control), `TEST-SESSION.md`; the full step list run headless; dedicated-server smoke run. Commit and stop for the requester's session.
+- [ ] Requester: start `prototypes/REGION-01/tools/session.sh`. The client code has been compiled but not run: no window can be opened where it was written.
 - [ ] Requester: multiplayer session (R5).
 - [ ] Milestone 7: analysis, report, candidate C1.
 
@@ -78,6 +79,15 @@ Found during planning by reading the repository and the decompiled Minecraft 1.2
   Evidence: `LimitGameTests` height tests (the test player's own tick is run by hand, and its change of dimension acknowledged, or it cannot be hurt).
 
 
+- Observation: a craft moved by a long jump into an unloaded chunk can be saved away with it (`UNLOADED_TO_CHUNK`); the region then holds a dead object and positions nothing. A rider's chunk loading only follows the move once their client has answered.
+  Evidence: a GameTest jumping 1,024 blocks and back found the first craft removed after 3 ticks. The region manager now loads each destination before moving (see the Decision Log).
+
+- Observation: choosing floating players by their distance from the anchor left a player behind on the way back from a jump longer than the region's radius.
+  Evidence: the whole-session GameTest logged `floating=0` for the last −1,024 jump of the floating step; `floatingPlayerComesBackFromALongJump` now covers it.
+
+- Observation: a recentring to the members' mean state also takes their mean velocity, so one kick leads to one automatic recentring, after which the region moves with the craft.
+  Evidence: the whole-session GameTest's events. The automatic steps therefore kick twice.
+
 ## Decision Log
 
 - Decision: write a task spec although the roadmap makes it optional for research nodes.
@@ -94,6 +104,22 @@ Found during planning by reading the repository and the decompiled Minecraft 1.2
 
 - Decision: a change of origin rule (coasting reference to following a member, and back) goes through the same code as a recentring, and floating players are moved with everything else.
   Rationale: it is a replacement of the origin (CORE-02 H3).
+  Date/Author: 2026-12-18, implementation agent.
+
+- Decision: before a recentring moves anything, each member's destination chunk is loaded and held by a ticket that expires after 200 ticks, and the chunk loading of riders and floating players is moved with them at once. Floating players are those near the anchor or near any member.
+  Rationale: without it a long jump can lose a craft. It does not stop a client from dropping an entity whose chunk it has not yet received; whether a player sees that is for the session to show (R6).
+  Date/Author: 2026-12-18, implementation agent.
+
+- Decision: the step list is data with typed actions, carried out through the region manager's own methods rather than command strings. Every step sets up its own craft in a fresh patch of space, so that any step can be repeated, skipped or started from (`session.sh --step N`).
+  Rationale: the list can be checked without Minecraft, and no step depends on how the one before it ended.
+  Date/Author: 2026-12-18, implementation agent.
+
+- Decision: the analysis matches drawn positions to the server's by universe time, as R6 says, using each client's display clock, and fits the delay from −200 to 500 ms. Frames drawn while universe time ran faster or slower than its ordinary pace are left out of the fit and counted. Events (recentrings, removals, seat changes, traffic) are matched by wall clock, which is common to one machine. Traffic is reported per proxy connection, one per client.
+  Rationale: during a sprint a delay in universe time means nothing. The display clock can lead or lag what is drawn, so a negative fitted delay has to be expressible.
+  Date/Author: 2026-12-18, implementation agent.
+
+- Decision: in the headless run of the step list only, the session runner loads and holds the chunks around each step's anchor.
+  Rationale: a GameTest server ticks far faster than it loads chunks.
   Date/Author: 2026-12-18, implementation agent.
 
 - Decision: the requester runs the two-window session by hand from written instructions; the implementation agent prepares everything else and analyses the recordings.
@@ -141,6 +167,7 @@ Found during planning by reading the repository and the decompiled Minecraft 1.2
 
 Nothing yet. At acceptance, record what was learned, the tiers used (`space-agent usage REGION-01`), the number of candidates and the number of requester interventions.
 
+2026-12-18, after Milestone 6 (implementation agent): everything that can be established without players is built and passes. The prototype build's 63 GameTests (the product's 46 among them), 15 JUnit tests and 7 tool tests pass; the root build passes; `core/` and `mod/` do not differ from `main`. The whole step list runs headless with 92 recentrings, none changing a state or a seat, and no mapping error beyond rounding. Not yet known, and only the session can show it: whether anything is visible to a player, the client delay and residual, traffic, and whether the client code runs at all. No candidate is committed until then.
 
 ## Context and Orientation
 
@@ -388,3 +415,5 @@ In `prototypes/REGION-01/src/main/java/region01/`: `Region`, `RegionManager impl
 Revision note (2026-12-18, planning agent): first version.
 
 Revision note (2026-12-18, planning agent): at the requester's request, the session is scripted end to end. Added the session-automation decision, the four pieces in Milestone 6 (launch script, server session runner, client prompts and keys, proxy control) with their tests, the one-command start in Concrete Steps, and the matching Progress and Validation items. Spec R5 changed accordingly.
+
+Revision note (2026-12-18, implementation agent): Milestones 1 to 6 done. Progress, Surprises and the Decision Log record what differs from the plan; the command to restart from a step is `tools/session.sh --step N`, not one typed into the server.

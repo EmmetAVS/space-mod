@@ -3,17 +3,21 @@ package region01;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Queue;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.TicketType;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.RelativeMovement;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -44,6 +48,10 @@ import spacemod.space.SpaceDimension;
  */
 @EventBusSubscriber(modid = SpaceMod.MOD_ID)
 public final class RegionManager implements CraftEntity.NativePositioner {
+    /** Holds a recentring's destinations until the players' own chunk loading has caught up. */
+    private static final TicketType<ChunkPos> ARRIVAL =
+            TicketType.create("region01_arrival", Comparator.comparingLong(ChunkPos::toLong), 200);
+
     /** A replacement of a region's origin, applied at the start of the next tick. */
     public sealed interface Request {}
 
@@ -438,6 +446,12 @@ public final class RegionManager implements CraftEntity.NativePositioner {
         // Sent before anything moves, so that it reaches the client ahead of the new positions.
         affected.forEach(player -> Payloads.send(player, message));
         if (shift.norm() > 0) {
+            // Loaded before it moves: a craft moved into an unloaded chunk is hidden from clients and can
+            // be saved away with it, and then nothing positions it. The players' own chunk loading would
+            // only follow once their clients had answered.
+            for (CraftEntity craft : loaded) {
+                load(craft.position().add(shift.x(), shift.y(), shift.z()));
+            }
             for (CraftEntity craft : loaded) {
                 craft.setPos(craft.getX() + shift.x(), craft.getY() + shift.y(), craft.getZ() + shift.z());
                 craft.getPassengers().forEach(craft::positionRider);
@@ -447,6 +461,7 @@ public final class RegionManager implements CraftEntity.NativePositioner {
                 player.connection.teleport(player.getX() + shift.x(), player.getY() + shift.y(),
                         player.getZ() + shift.z(), player.getYRot(), player.getXRot(), RelativeMovement.ALL);
             }
+            affected.forEach(player -> space().getChunkSource().move(player));
         }
         // The server's view of a floating player's velocity; the client was told in the message.
         floating.forEach(player -> player.setDeltaMovement(
@@ -476,11 +491,23 @@ public final class RegionManager implements CraftEntity.NativePositioner {
         return loaded;
     }
 
+    /** Loads the chunks around a place a member is about to be, for long enough for players to follow. */
+    private void load(Vec3 at) {
+        ChunkPos chunk = new ChunkPos(BlockPos.containing(at));
+        space().getChunkSource().addRegionTicket(ARRIVAL, chunk, 2, chunk);
+        space().getChunk(chunk.x, chunk.z);
+    }
+
     /** Players in the space dimension near the region who are not seated. */
     public List<ServerPlayer> floating(Region region) {
+        // Near the anchor or near a member: after a long jump the region is, for a while, far from its
+        // anchor, and whoever floats with it has to come back with it.
+        List<CraftEntity> members = loaded(region);
         return space().players().stream()
                 .filter(p -> !(p.getVehicle() instanceof CraftEntity)
-                        && Math.hypot(p.getX() - region.anchor.x(), p.getZ() - region.anchor.z()) <= region.radius)
+                        && (Math.hypot(p.getX() - region.anchor.x(), p.getZ() - region.anchor.z()) <= region.radius
+                                || members.stream().anyMatch(craft ->
+                                        Math.hypot(p.getX() - craft.getX(), p.getZ() - craft.getZ()) <= region.radius)))
                 .toList();
     }
 

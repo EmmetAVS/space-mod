@@ -250,6 +250,37 @@ public final class RegionGameTests {
         recentring(helper, 7, "drift 20", "drift");
     }
 
+    /** A jump longer than the region's radius and back: a floating player goes both ways. */
+    @GameTest(template = "empty", batch = "region01long", timeoutTicks = 20000)
+    public static void floatingPlayerComesBackFromALongJump(GameTestHelper helper) {
+        Scene s = new Scene(helper, 10);
+        CraftEntity[] c = new CraftEntity[2];
+        Region[] r = new Region[1];
+        ServerPlayer[] p = new ServerPlayer[1];
+        Vec3[] beside = new Vec3[1];
+        s.start().thenExecute(() -> {
+            c[0] = s.spawn(0, 0, -25);
+            c[1] = s.spawn(0, 0, 25);
+            p[0] = s.player(6, 1, -22);
+        }).thenWaitUntil(s::craftTicking).thenExecute(() -> {
+            r[0] = s.region("long");
+            s.command("region01 scenario pair long " + c[0].craftId() + " " + c[1].craftId());
+        }).thenIdle(2).thenExecute(() -> {
+            beside[0] = p[0].position().subtract(c[0].position());
+            s.command("region01 recentre long shift 1024 0 0");
+        }).thenIdle(3).thenExecute(() -> s.command("region01 recentre long shift -1024 0 0"))
+                .thenIdle(3).thenExecute(() -> {
+                    for (CraftEntity craft : c) {
+                        s.check(!craft.isRemoved() && s.level.getEntity(craft.getUUID()) == craft,
+                                "craft gone: " + craft.getRemovalReason());
+                    }
+                    checkMapped(s, r[0], c);
+                    Vec3 now = p[0].position().subtract(c[0].position());
+                    s.check(now.distanceTo(beside[0]) < 0.5, "was beside the craft at " + beside[0] + ", now " + now);
+                    s.close();
+                }).thenSucceed();
+    }
+
     @GameTest(template = "empty", batch = BATCH, timeoutTicks = 20000)
     public static void automaticRecentringWhenTheMeanStrays(GameTestHelper helper) {
         Scene s = new Scene(helper, 8);
