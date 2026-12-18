@@ -33,6 +33,7 @@ far away the other craft is. Keys work in whichever window has the focus, and ei
 | J | repeat this step |
 | N | skip to the next step |
 | 1–5 | rate the step, when the panel asks (1 broken … 5 perfect); optional, 8 s |
+| C (hold) | zoom in four times |
 
 Looking around with the mouse is welcome; nothing else is needed. Keep both windows visible (they keep
 running without the focus). The session speeds time up in some steps; that is intended.

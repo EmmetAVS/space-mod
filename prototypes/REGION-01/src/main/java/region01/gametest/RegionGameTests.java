@@ -4,6 +4,7 @@ import java.util.function.Consumer;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
@@ -14,6 +15,7 @@ import region01.RegionManager;
 import spacemod.SpaceMod;
 import spacemod.clock.WorldClock;
 import spacemod.craft.CraftDesign;
+import spacemod.craft.CraftEntities;
 import spacemod.craft.CraftEntity;
 import spacemod.craft.math.Vec;
 import spacemod.frames.AstroState;
@@ -53,6 +55,20 @@ public final class RegionGameTests {
         Vec eye = craft.pose().toWorld(CraftDesign.eye(seat));
         double off = player.getEyePosition().distanceTo(new Vec3(eye.x(), eye.y(), eye.z()));
         s.check(off <= 0.01, "eyes " + off + " m from the seat's eye point");
+    }
+
+    // The first-person flicker of the R5 session: a frame is drawn anywhere between the two places.
+    @GameTest(template = "empty", batch = BATCH)
+    public static void cullingBoxCoversBothEndsOfATick(GameTestHelper helper) {
+        CraftEntity craft = CraftEntities.CRAFT.get().create(helper.getLevel());
+        craft.setPos(100, 100, 100);
+        craft.setOldPosAndRot();
+        AABB before = craft.getBoundingBoxForCulling();
+        craft.setPos(115, 100, 100);
+        AABB box = craft.getBoundingBoxForCulling();
+        helper.assertTrue(box.minX <= before.minX + 1e-6 && box.maxX >= before.maxX + 15 - 1e-6,
+                "the box " + box + " misses part of the move from " + before);
+        helper.succeed();
     }
 
     @GameTest(template = "empty", batch = BATCH, timeoutTicks = 20000)

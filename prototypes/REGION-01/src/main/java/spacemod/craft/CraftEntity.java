@@ -681,7 +681,10 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
             AABB point = new AABB(p.x(), p.y(), p.z(), p.x(), p.y(), p.z());
             box = box == null ? point : box.minmax(point);
         }
-        return box;
+        // REGION-01: a frame is drawn between the previous tick's place and this one's, so cull over
+        // both. Otherwise a craft moving many blocks a tick (300 m/s, or a blended jump) is culled
+        // around its own rider for part of every tick.
+        return box.minmax(box.move(xo - getX(), yo - getY(), zo - getZ()));
     }
 
     @Override
