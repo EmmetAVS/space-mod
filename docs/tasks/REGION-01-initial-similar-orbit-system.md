@@ -87,6 +87,17 @@ With a dedicated server and two real clients on one machine, the requester carri
 
 Both clients record every frame. The requester gives an impression of each step. The session should take no more than about an hour.
 
+The session is driven by the prototype, so that the requester watches rather than types:
+
+- one script starts the dedicated server, the delay proxy and both clients, and the clients join the server without manual connection steps where the game allows it;
+- a session runner on the server carries out every step itself: spawning the craft, entering the space dimension, seating, getting up and sitting down again, setting up scenarios, kicks, recentring, `/tick sprint`, changing the proxy's delay, and starting and stopping both clients' recordings and the server's log;
+- each client shows the current step's number, what to watch for and how long it lasts, on screen; steps advance on their own timer, and a single key on either client pauses, repeats or skips a step;
+- a key on either client marks "I noticed something" in the recordings at that moment, and the analysis lists every mark next to the step it fell in;
+- impressions are collected with as little typing as possible, for example a short rating per step on screen or one questionnaire at the end;
+- no command has to be copied into a server console or a client chat during the session. A step that cannot be automated is named in the instructions with the reason, and asks for no more than one key or one click.
+
+If part of this proves impractical, the report says which part and why, and the instructions cover it by hand.
+
 ### R6. Measurements and working targets
 
 The report states each figure below as measured, and whether it met its working target. A target that is not met is a finding, not a failure of the node; the report then states the tolerance that does hold, and under which conditions.
@@ -150,3 +161,4 @@ The level is `review`: the requester reviews the report and the candidate's summ
 | Date | Change | Reason |
 | --- | --- | --- |
 | 2026-12-18 | First version. | Planning. |
+| 2026-12-18 | R5: the session is scripted end to end; the requester launches it, watches, and uses keys to advance, mark and rate, without typing commands. | Requester's request on the first draft, before approval. |

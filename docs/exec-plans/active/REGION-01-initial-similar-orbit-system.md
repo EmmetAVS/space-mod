@@ -23,7 +23,7 @@ After this work a developer can start a dedicated server and two game windows, s
 - [ ] Milestone 3: one shared region in the game (mapping, both origin rules, scenarios, kick, second region), with GameTests.
 - [ ] Milestone 4: recentring (jump, drift, coordinated jump; automatic trigger; players), with GameTests.
 - [ ] Milestone 5: headless limits (dimension height, below and above the build height, tall-dimension chunk cost, vertical excursion table, tracking and entity-ticking rules).
-- [ ] Milestone 6: telemetry, client frame recorder, analysis tools with tests, `TEST-SESSION.md`; dedicated-server smoke run. Commit and stop for the requester's session.
+- [ ] Milestone 6: telemetry, client frame recorder, analysis tools with tests, session automation (launch script, session runner, on-screen prompts and keys, proxy control), `TEST-SESSION.md`; the full step list run headless; dedicated-server smoke run. Commit and stop for the requester's session.
 - [ ] Requester: multiplayer session (R5).
 - [ ] Milestone 7: analysis, report, candidate C1.
 
@@ -77,6 +77,10 @@ Found during planning by reading the repository and the decompiled Minecraft 1.2
 - Decision: a member craft's Minecraft position is set inside its own tick, through the hook, from its astronomical state at the clock's current time.
   Rationale: the game positions riders right after their vehicle ticks, so riders move in the same tick as their craft, which VEH-01 found necessary to avoid a one-tick camera jump when a pose is set abruptly. The cost is that a craft whose chunk does not tick entities is not repositioned; that is one of R7's limits to report, not to fix.
   Date/Author: 2026-12-18, planning agent.
+
+- Decision: the session is scripted end to end (R5): a launch script, a server-side session runner that performs every step, on-screen step prompts on both clients, keys to pause, repeat, skip, mark "I noticed something" and rate a step, and recordings started and stopped by the server.
+  Rationale: the requester asked to watch rather than copy commands between two client chats and a server console. Scripting also makes the steps exactly repeatable and puts precise step boundaries into the recordings, which the analysis needs anyway.
+  Date/Author: 2026-12-18, requester; design by the planning agent.
 
 - Decision: build three recentring methods before the session: plain jump (CORE-02 H3 as written), drift (origin velocity only), and coordinated jump (each client shifts everything in the region in one frame when told to).
   Rationale: source reading predicts that the plain jump will be visible to a floating player (blending) and will lose a seated player's craft for a moment when the jump is longer than the distance to the edge of the chunks already sent (see Surprises). Building the most likely remedies before the only session avoids a second session. R3 requires at least jump and drift, and a remedy if a jump is visible. If the coordinated jump costs more than about one working day, drop it, record why, and rely on spaced small jumps as the remedy.
@@ -228,7 +232,19 @@ Client recorder: copy VEH-01's `FrameRecorder` as `region01/client/RegionRecorde
 
 Analysis: copy VEH-01's `delayproxy.py` and adapt `analyze.py` into `prototypes/REGION-01/tools/`. The analysis joins each client recording with the server CSV by universe time and computes, per run: the displayed relative position against the server's relative native position at the same universe time minus a delay fitted by searching 0 to 500 ms in 5 ms steps (report the delay and the residual's rms and maximum); the rider camera's distance from its seat's eye point; for every recentring, the same figures within 2 s of it and every add, remove, seat-change or disconnect event in that window; and traffic per second per client from the proxy's log, before, during and after each recentring and during each kick. Write Python unit tests with synthetic recordings: a known delay is recovered, a synthetic one-frame jump inside a recentring window is reported, a removal event is reported.
 
-Session instructions: `prototypes/REGION-01/TEST-SESSION.md`, written for the requester, following VEH-01's. It states the setup (dedicated server with view distance 10 and simulation distance 10, recorded in the report; two clients through the proxy, with no delay unless a step says otherwise; creative mode; both players record every frame), then numbered steps covering everything R5 lists, each with the exact commands, what to watch, and a line for the requester's impression. Include: a `kick` step in which B's player first gets up, so that B flies away unoccupied, to see what an unoccupied member does beyond the simulation distance; a `cross` step with the anchor high enough that B goes above y 319; the `far` step at an anchor of x 29,000,000; jumps of each size with both players seated and with one floating; and `/tick sprint` steps long enough for `drift` and `cross` to show their motion and for automatic recentring. Keep it to about an hour.
+Session automation (R5: the requester watches, and types no commands). Build these four pieces.
+
+First, a launch script, `prototypes/REGION-01/tools/session.sh`, that prepares a fresh server directory from a template (as VEH-01's `server-template/` did: `server.properties` with `online-mode=false`, view distance 10, simulation distance 10, both player names as operators, a flat world), then starts the dedicated server, the delay proxy (at no delay) and both clients, each in the background with its output in `run/session-<timestamp>/`, and stops them all when the server stops. The clients should join by themselves: Minecraft 1.21.1 accepts `--quickPlayMultiplayer 127.0.0.1:25566` on its command line, so pass it through the run configuration's program arguments (check that ModDevGradle forwards it; if not, add the argument to the `client` and `client2` runs behind a Gradle property such as `-PautoJoin`). If auto-join proves impossible, the script prints one instruction and the requester clicks once per client.
+
+Second, a session runner on the server, `region01/session/SessionRunner.java`, started with `/region01 session start` (the launch script can type it into the server's standard input once both players have joined, or the runner can start on its own when PlayerA and PlayerB are both online). It holds the session as an ordered list of steps in code, `region01/session/SessionSteps.java`, each with a number, a short title, the text to show the players, a duration, and the actions to perform at its start and along the way, expressed as calls to the same Java methods the `/region01` and `/spacemod` commands use (or as command strings run with the server as source, which is simpler and exercises the commands). The actions cover everything a player or operator would otherwise type: moving both players into the space dimension, spawning and placing craft, seating and unseating players, scenarios, kicks, recentring, `/tick sprint`, changing the proxy's delay, and starting and stopping the server log and both clients' recordings. Steps advance on their own when their time is up. The runner writes a row to the server log at every step start and end.
+
+Third, client support, `region01/client/SessionHud.java` and key mappings: a small on-screen panel (drawn with the GUI layer event) showing the step number and title, what to watch for, and the time left; keys, registered as normal key mappings so the requester can rebind them, to pause or resume, repeat the step, skip it, mark "I noticed something" (written to the client's recording and sent to the server log), and rate the step from 1 ("broken") to 5 ("perfect") with the number keys while a rating prompt is shown at the end of each step. Server-to-client and client-to-server messages are small custom payloads (`region01:session_step`, `region01:record`, `region01:session_key`); register them the way the product registers its own. Recordings start and stop when the server tells each client to, with the step number in the file name or in every row.
+
+Fourth, proxy control: extend the copied `delayproxy.py` with a control port on 127.0.0.1 (one line per command, for example `delay 100 30` and `delay 0 0`), so the runner can change the delay without anyone reconnecting. If changing the delay on an open connection turns out to be unreliable, the step that needs delay reconnects both clients itself (disconnect and `--quickPlayMultiplayer` again is not available inside a running game, so in that case the runner asks both players by on-screen prompt to rejoin, the only manual action left, and says so in `TEST-SESSION.md`).
+
+At the end the runner shows a short summary on screen and writes `session-summary.csv` (step, start and end universe time, ratings, marks), which the analysis reads. Unit-test `SessionSteps` without Minecraft (every step has a duration, a text, and only known actions; the steps cover every R5 item), and add a GameTest that runs the whole step list at high speed with two mock players and checks that every action succeeds, so that the session cannot fail halfway for a scripting error.
+
+Session instructions: `prototypes/REGION-01/TEST-SESSION.md`, written for the requester. It explains how to start (one command), what the panel and keys do, what to do if something goes wrong (pause key; how to restart from a given step with `/region01 session start <step>` typed once into the server window), and lists the steps with what each shows, so the requester can read ahead. It states the setup (dedicated server with view distance 10 and simulation distance 10, recorded in the report; two clients through the proxy, with no delay unless a step says otherwise; creative mode; both players record every frame). The steps cover everything R5 lists. Include: a `kick` step in which B's player first gets up, so that B flies away unoccupied, to see what an unoccupied member does beyond the simulation distance; a `cross` step with the anchor high enough that B goes above y 319; the `far` step at an anchor of x 29,000,000; jumps of each size with both players seated and with one floating; and `/tick sprint` steps long enough for `drift` and `cross` to show their motion and for automatic recentring. Keep it to about an hour.
 
 Smoke run: `./gradlew -p prototypes/REGION-01 runServer -PsmokeStop` exits 0. Commit, mark this milestone done in Progress with the remaining step "Requester: multiplayer session", and stop. Tell the requester the exact commands to start the session.
 
@@ -259,14 +275,18 @@ During the work:
 
 A passing GameTest run ends with a log line like `54 GAME TESTS COMPLETE` (plus the prototype's tests) and no `failed` line; the task fails on its own if no test ran. Expect the root build output to be unchanged from before the work.
 
-For the requester's session (written out fully in `TEST-SESSION.md`), roughly:
+For the requester's session (written out fully in `TEST-SESSION.md`), the whole start is one command:
+
+    prototypes/REGION-01/tools/session.sh
+
+It starts the server, the proxy and both clients, which join `127.0.0.1:25566` on their own (use `127.0.0.1`, not `localhost`: VEH-01 found the game resolves `localhost` to IPv6), and the session runner begins once both players are online. Underneath, it runs roughly what VEH-01's session did by hand:
 
     ./gradlew -p prototypes/REGION-01 runServer
-    python3 prototypes/REGION-01/tools/delayproxy.py --listen 25566 --target 25565 --log prototypes/REGION-01/run/proxy.csv
-    ./gradlew -p prototypes/REGION-01 runClient      # PlayerA, connect to 127.0.0.1:25566
-    ./gradlew -p prototypes/REGION-01 runClient2     # PlayerB, same
+    python3 prototypes/REGION-01/tools/delayproxy.py --listen 25566 --target 25565 --control 25567 --log <run dir>/proxy.csv
+    ./gradlew -p prototypes/REGION-01 runClient  -PautoJoin
+    ./gradlew -p prototypes/REGION-01 runClient2 -PautoJoin
 
-Check the proxy's real options when copying it; connect to `127.0.0.1`, not `localhost` (VEH-01 found the game resolves `localhost` to IPv6).
+Check the proxy's real options when copying it. Before handing the session over, run the whole step list once in the session GameTest, and once by launching `session.sh` with the clients left out (a `--no-clients` option) to see that the server side runs every step without error.
 
 Commit at each milestone, staging only this node's files:
 
@@ -284,6 +304,7 @@ The node is accepted on review of the report and the candidate's message (R8 and
 - `./gradlew -p prototypes/REGION-01 build` passes, including the unit tests of the reference (both closed forms within 10⁻⁶ m over one orbit) and of the scenarios.
 - `./gradlew -p prototypes/REGION-01 runGameTestServer` passes with every product GameTest and the prototype's tests of mapping, origin rules, kick, second region and each recentring method. Each new test should fail if its subject is broken; check at least the mapping test against a deliberately wrong sign of `M` and the jump test against a jump that forgets the riders.
 - The Python tests pass.
+- The session's step list passes its unit tests and runs to the end in the session GameTest and in `session.sh --no-clients`, with no command typed by hand.
 - `results/precision.md` exists and its figures are in the report.
 - The session has been run, and every R5 step is either in the report with its measurements and the requester's impression or listed as not tested.
 - The report answers each R8 item, and each R6 figure is stated with whether it met its working target.
@@ -335,3 +356,5 @@ In `prototypes/REGION-01/src/main/java/region01/`: `Region`, `RegionManager impl
 
 
 Revision note (2026-12-18, planning agent): first version.
+
+Revision note (2026-12-18, planning agent): at the requester's request, the session is scripted end to end. Added the session-automation decision, the four pieces in Milestone 6 (launch script, server session runner, client prompts and keys, proxy control) with their tests, the one-command start in Concrete Steps, and the matching Progress and Validation items. Spec R5 changed accordingly.
