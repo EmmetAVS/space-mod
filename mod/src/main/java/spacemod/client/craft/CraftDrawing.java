@@ -2,6 +2,7 @@ package spacemod.client.craft;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
@@ -15,6 +16,7 @@ import org.joml.Quaternionf;
 import spacemod.SpaceMod;
 import spacemod.craft.CraftDesign;
 import spacemod.craft.CraftEntity;
+import spacemod.craft.effects.CraftEffects;
 import spacemod.craft.math.CraftPose;
 import spacemod.craft.math.Quat;
 import spacemod.craft.math.Vec;
@@ -58,7 +60,36 @@ public final class CraftDrawing {
                     .rotate(new Quaternionf((float) q.x(), (float) q.y(), (float) q.z(), (float) q.w()))
                     .translate((float) -centre.x(), (float) -centre.y(), (float) -centre.z());
             mesh.draw(modelView, event.getProjectionMatrix(), translucent);
+            if (!translucent) {
+                emitEffects(level, craft, pose);
+            }
         }
+    }
+
+    private static void emitEffects(ClientLevel level, CraftEntity craft, CraftPose pose) {
+        craft.flightTelemetry().ifPresent(telemetry -> {
+            CraftEffects.EffectState state = CraftEffects.from(telemetry.thrusting(), telemetry.appliedSteering());
+            if (state.mainExhaust()) {
+                CraftEffects.EffectEmitter main = CraftEffects.transform(CraftEffects.MAIN_EXHAUST, pose);
+                addParticle(level, ParticleTypes.SMOKE, main, 0.0, 0.12);
+                addParticle(level, ParticleTypes.FLAME, main, 0.02, 0.05);
+            }
+            for (CraftEffects.EffectEmitter local : state.directional()) {
+                CraftEffects.EffectEmitter emitter = CraftEffects.transform(local, pose);
+                addParticle(level, ParticleTypes.END_ROD, emitter, 0.01, 0.08);
+            }
+        });
+    }
+
+    private static void addParticle(ClientLevel level, net.minecraft.core.particles.ParticleOptions type,
+                                    CraftEffects.EffectEmitter emitter, double spread, double speed) {
+        Vec o = emitter.origin();
+        Vec d = emitter.direction();
+        level.addParticle(type,
+                o.x(), o.y(), o.z(),
+                d.x() * speed + (Math.random() - 0.5) * spread,
+                d.y() * speed + (Math.random() - 0.5) * spread,
+                d.z() * speed + (Math.random() - 0.5) * spread);
     }
 
     private static void forget() {

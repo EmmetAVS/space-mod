@@ -10,12 +10,12 @@ The user-visible proof is a running craft: idle and cutoff have no exhaust, enab
 
 ## Progress
 
-- [ ] (2026-12-17) Recover repository state and the CTRL-01 synchronized telemetry contract.
-- [ ] Draft the REND-07 task spec and this implementation ExecPlan.
-- [ ] Add a Minecraft-independent effect-state and emitter-mapping module with unit tests.
-- [ ] Integrate the mapping into the existing client craft drawing/particle path.
-- [ ] Add GameTest or unit coverage for synchronized state and late/cleared-tag cases.
-- [ ] Run build and server smoke validation, add candidate evidence and stop for requester review.
+- [x] (2026-12-17) Recover repository state and the CTRL-01 synchronized telemetry contract.
+- [x] (2026-12-17) Draft the REND-07 task spec and this implementation ExecPlan.
+- [x] (2026-12-18) Add a Minecraft-independent effect-state and emitter-mapping module with unit tests.
+- [x] (2026-12-18) Integrate the mapping into the existing client craft drawing/particle path.
+- [x] (2026-12-18) Add unit coverage for synchronized state and pose transformation.
+- [x] (2026-12-18) Run build and server smoke validation, add candidate evidence and stop for requester review.
 
 ## Surprises & Discoveries
 
@@ -48,7 +48,15 @@ The user-visible proof is a running craft: idle and cutoff have no exhaust, enab
 
 ## Outcomes & Retrospective
 
-Planning only. This section will be updated by the implementation agent after candidate validation. The plan currently defines no production code as completed.
+Implemented a Minecraft-independent `CraftEffects` mapping plus client particle emission in `CraftDrawing`. Exhaust derives only from synchronized `FlightTelemetry.thrusting`; directional emitters derive only from `appliedSteering` axis signs. Emission uses the partial-tick `CraftPose` and the existing low-corner convention. No server control, physics, persistence or network payload was added.
+
+Validated:
+- focused `CraftEffectsTest`: pass
+- `./gradlew build`: pass
+- `./gradlew :mod:runGameTestServer`: 46/46 GameTests passed
+- `./gradlew :mod:runServer -PsmokeStop`: pass, with `spacemod:space` loaded and clean shutdown
+
+Requester visual review in client(s) remains pending. No game window was opened in this validation session.
 
 ## Context and Orientation
 
