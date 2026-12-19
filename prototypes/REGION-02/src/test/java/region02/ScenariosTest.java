@@ -38,9 +38,9 @@ class ScenariosTest {
 
     @Test
     void rejoinMergesSplitsAndMergesAgain() {
-        // The two start within the merge thresholds, so the first merge is at once.
-        assertEquals("MSM", run("rejoin", false).pattern());
-        assertEquals("MSM", run("rejoin-through", false).pattern());
+        // The two start within the merge thresholds, so they begin in one region.
+        assertEquals("SM", run("rejoin", false).pattern());
+        assertEquals("SM", run("rejoin-through", false).pattern());
     }
 
     @Test
@@ -71,6 +71,6 @@ class ScenariosTest {
 
     @Test
     void theScriptedDepartureSplitsAndReturns() {
-        assertEquals("MSM", run("depart-scripted", false).pattern());
+        assertEquals("SM", run("depart-scripted", false).pattern());
     }
 }

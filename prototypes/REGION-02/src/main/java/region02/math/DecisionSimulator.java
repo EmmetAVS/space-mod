@@ -80,16 +80,25 @@ public final class DecisionSimulator {
             sim.yaw = scenario.craft().get(i).yaw();
             craft.add(sim);
             ids.add(new UUID(0x1000L + i, i));
-            Group group = new Group(id(random), t0 + i);
+            // As the game places them (spec R2): into a region it is within merging distance of, else its own.
+            Decisions.RegionView alone = new Decisions.RegionView(new UUID(0, 0), t0,
+                    List.of(new Decisions.Member(ids.get(i), start.get(i), sim.orbit, 0)));
+            Group group = views(regions, craft, ids, t0).stream()
+                    .filter(view -> Decisions.withinMerge(view, alone, limits, t0))
+                    .min(Decisions.survivorOrder())
+                    .map(view -> regions.get(view.id()))
+                    .orElse(null);
+            if (group == null) {
+                group = new Group(id(random), t0 + i);
+                regions.put(group.id, group);
+            }
             group.craft.add(i);
-            regions.put(group.id, group);
         }
         List<Event> events = new ArrayList<>();
         double extent = 0;
         double closest = Double.POSITIVE_INFINITY;
         double closestAt = 0;
         long ticks = Math.round(scenario.seconds() * 20);
-        boolean initial = true;
         for (long tick = 0; tick <= ticks; tick++) {
             long t = t0 + tick * TICK;
             act(scenario, craft, tick, t);
@@ -111,7 +120,6 @@ public final class DecisionSimulator {
                 into.craft.addAll(from.craft);
                 events.add(new Event(tick / 20.0, tick, "merge", List.copyOf(from.craft)));
             }
-            initial = false;
             for (Group group : regions.values()) {
                 for (int a : group.craft) {
                     for (int b : group.craft) {
