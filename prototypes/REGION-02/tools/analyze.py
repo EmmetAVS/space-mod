@@ -3,7 +3,8 @@
 
 Writes analysis.md there. Inputs: server-*.csv (one row per member per tick), events-*.csv,
 session-summary.csv, client-<player>-<step label>.csv (one row per rendered frame) with its
--events.csv, and proxy.csv. One machine, so everything is matched by wall clock.
+-events.csv, and proxy.csv. Drawn positions are matched to the server's by universe time (the client's
+display clock); everything else by wall clock, which is one machine's.
 """
 
 import argparse
@@ -17,6 +18,8 @@ import sys
 
 csv.field_size_limit(10 ** 7)
 
+DELAYS_MS = range(-200, 501, 5)
+SAME_PLACE = 16.0      # blocks: a member that moved further between two ticks was transferred, not flying
 BEFORE_US = 200_000    # a transfer's window starts this long before the server made it
 WINDOW_US = 2_000_000  # and ends this long after
 
@@ -54,6 +57,7 @@ def client_frames(path):
             continue
         frames.append({
             "wall": int(row["wall_us"]),
+            "time": int(row["display_us"]),
             "camera": (float(row["cam_x"]), float(row["cam_y"]), float(row["cam_z"])),
             "first_person": row["first_person"] == "1",
             "own": row["own"],
@@ -65,6 +69,100 @@ def client_frames(path):
 
 def client_events(path):
     return [(int(row["wall_us"]), row["type"], row["details"]) for row in rows(path)]
+
+
+class Series:
+    """A member's native position and region against universe time, microseconds."""
+
+    def __init__(self):
+        self.time = []
+        self.place = []
+
+    def add(self, time, position, region):
+        if self.time and time <= self.time[-1]:
+            return
+        self.time.append(time)
+        self.place.append((position, region))
+
+    def at(self, time):
+        """(position, region), interpolated, or None outside the record, across a gap of over half a
+        second, or across a transfer."""
+        i = bisect.bisect_right(self.time, time)
+        if i == 0 or i == len(self.time):
+            return None
+        t0, t1 = self.time[i - 1], self.time[i]
+        (p, before), (q, after) = self.place[i - 1], self.place[i]
+        if t1 - t0 > 500_000 or before != after or norm(sub(q, p)) > SAME_PLACE:
+            return None
+        f = (time - t0) / (t1 - t0)
+        return tuple(p[k] + f * (q[k] - p[k]) for k in range(3)), before
+
+
+class Clock:
+    """The server's universe time against wall time, to tell when time ran at its ordinary pace."""
+
+    def __init__(self, samples):
+        self.wall = [w for w, _ in samples]
+        self.time = [t for _, t in samples]
+
+    def steady(self, wall):
+        """Neither sprinting, frozen nor stalled in the half second around ``wall``."""
+        i = bisect.bisect_left(self.wall, wall - 250_000)
+        j = bisect.bisect_right(self.wall, wall + 250_000) - 1
+        if j <= i:
+            return False
+        return 0.8 <= (self.time[j] - self.time[i]) / (self.wall[j] - self.wall[i]) <= 1.2
+
+
+def residual(frame, series, delay_ms):
+    """The largest error of a drawn relative position between two craft that the server had in one region
+    ``delay_ms`` before the frame; None with no such pair. A shift of the whole region is not in it."""
+    if frame["time"] < 0:
+        return None
+    time = frame["time"] - delay_ms * 1000
+    known = []
+    for name, drawn in frame["crafts"].items():
+        found = series[name].at(time) if name in series else None
+        if found:
+            known.append((drawn, found[0], found[1]))
+    worst = None
+    for i, (drawn_a, a, region_a) in enumerate(known):
+        for drawn_b, b, region_b in known[i + 1:]:
+            if region_a == region_b:
+                value = norm(sub(sub(drawn_b, drawn_a), sub(b, a)))
+                worst = value if worst is None else max(worst, value)
+    return worst
+
+
+def fit_delay(frames, series, steady=lambda wall: True, delays=DELAYS_MS):
+    """The single delay that best explains the drawn relative positions: (delay ms, rms m, max m, frames),
+    or None with fewer than ten frames to judge by."""
+    chosen = [f for f in frames if steady(f["wall"])]
+    curve = []
+    for delay in delays:
+        left = [v for v in (residual(f, series, delay) for f in chosen) if v is not None]
+        if len(left) >= 10:
+            curve.append((math.sqrt(sum(v * v for v in left) / len(left)), max(left), delay, len(left)))
+    if not curve:
+        return None
+    rms, worst, delay, count = min(curve)
+    return delay, rms, worst, count
+
+
+def presence(events, start, end, own):
+    """What a client had removed or added in [start, end), and for how long it was gone."""
+    out = []
+    for i, (wall, kind, what) in enumerate(events):
+        if not start <= wall < end or kind not in ("added", "removed"):
+            continue
+        subject = what.split("=", 1)[0]
+        name = "own craft" if subject == "craft" and what.split("=", 1)[1] in own else "another " + subject
+        if kind == "removed":
+            back = next((w for w, k, x in events[i + 1:] if k == "added" and x == what), None)
+            out.append(f"{name} removed, " + (f"back after {(back - wall) / 1e6:.2f} s" if back else "not back"))
+        elif not any(k == "removed" and x == what and start <= w <= wall for w, k, x in events[:i]):
+            out.append(f"{name} added")
+    return out
 
 
 def jumps(frames):
@@ -93,10 +191,14 @@ def camera_error(frames):
     return max(errors) if errors else None
 
 
+def own_craft(frames, start, end):
+    return {f["own"] for f in frames if start - WINDOW_US <= f["wall"] < end and f["own"]}
+
+
 def disturbances(events, frames, start, end):
-    """What a transfer must not cause, in [start, end): the player's own or a fellow-moving craft added or
-    removed, a seat change or a disconnect. Craft that merely come into or leave view are not faults."""
-    own = {f["own"] for f in frames if start - WINDOW_US <= f["wall"] < end and f["own"]}
+    """What a transfer must not cause, in [start, end): the player's own craft added or removed, a seat
+    change or a disconnect. Other craft coming into or leaving view are listed apart."""
+    own = own_craft(frames, start, end)
     out = []
     for wall, kind, what in events:
         if not start <= wall < end:
@@ -135,21 +237,29 @@ def table(out, header, body):
     out.append("")
 
 
+def whole(row):
+    """False for a line cut short by a killed server, or run together with the next one."""
+    return None not in row and all(value is not None for value in row.values()) and row.get("running") in ("0", "1")
+
+
 def read_server(directory):
     errors, homes = [], collections.defaultdict(set)
+    series, samples = collections.defaultdict(Series), {}
     for path in sorted(glob.glob(os.path.join(directory, "server-*.csv"))):
         for row in rows(path):
-            # A row cut short by a killed server is left out.
-            if row.get("running") in (None, ""):
+            if not whole(row):
                 continue
             errors.append((int(row["wall_us"]), float(row["error_m"]), row["running"] == "1", row["member"]))
+            samples[int(row["wall_us"])] = int(row["t_us"])
+            series[row["member"]].add(int(row["t_us"]), (float(row["native_x"]), float(row["native_y"]),
+                                                         float(row["native_z"])), row["region"])
             homes[(row["wall_us"], row["member"])].add(row["region"])
     errors.sort()
-    return errors, sum(len(regions) > 1 for regions in homes.values())
+    return errors, sum(len(regions) > 1 for regions in homes.values()), series, Clock(sorted(samples.items()))
 
 
 def analyse(directory):
-    errors, shared = read_server(directory)
+    errors, shared, series, clock = read_server(directory)
     walls = [e[0] for e in errors]
     events = [row for path in sorted(glob.glob(os.path.join(directory, "events-*.csv"))) for row in rows(path)
               if row.get("details") is not None]
@@ -166,6 +276,9 @@ def analyse(directory):
         event_path = path[:-4] + "-events.csv"
         clients[label][player] = (frames, client_events(event_path) if os.path.exists(event_path) else [],
                                   jumps(frames))
+
+    fitted = {(label, player): fit_delay(frames[::5], series, clock.steady)
+              for label, players in clients.items() for player, (frames, _, _) in players.items()}
 
     def step_of(wall):
         for s in steps:
@@ -198,11 +311,19 @@ def analyse(directory):
     table(out, ["step", "outcome", "expected", "got", "rating A", "rating B", "marks", "max mapping error m",
                 "camera from seat eye m"], body)
 
+    out += ["## What each client drew", "",
+            "The drawn relative position of craft in one region against the server's, shifted by the best single",
+            "delay in universe time over the step; frames while time was sped up or stopped are left out.", ""]
+    table(out, ["step", "client", "delay ms", "rms m", "max m", "frames judged"],
+          [[label, player, fit[0], number(fit[1]), number(fit[2]), fit[3]]
+           for (label, player), fit in sorted(fitted.items()) if fit])
+
     out += ["## Transfers", "",
-            "Jump: the largest departure, in the 2 s after, of a drawn craft as seen from the camera from carrying",
-            "on as before (in brackets: the 2 s before). Camera: from the eye the seated player should have.",
-            "Faults: the player's own craft added or removed, a seat change or a disconnect. Bytes: a second to both",
-            "clients together, over the 2 s before, during and after.", ""]
+            "Each client (A, B), from 0.2 s before to 2 s after. Residual: as above, the largest. Jump: the largest",
+            "departure of a drawn craft, as seen from the camera, from carrying on as before (in brackets: the 2 s",
+            "before). Camera: from the eye the seated player should have. Faults: the player's own craft added or",
+            "removed, a seat change or a disconnect. Removed or added: every craft and player, with the time gone.",
+            "Bytes: a second to both clients together, over the 2 s before, during and after.", ""]
     body = []
     for row in events:
         if row["type"] != "transfer":
@@ -211,13 +332,20 @@ def analyse(directory):
         wall = int(row["wall_us"])
         start, end = wall - BEFORE_US, wall + WINDOW_US
         label = step_of(wall)
-        jump, camera, faults = [], [], []
+        jump, camera, faults, left, seen = [], [], [], [], []
         for player, (frames, client_rows, found) in sorted(clients.get(label, {}).items()):
             after = max((m for w, _, m in found if start <= w < end), default=None)
             before = max((m for w, _, m in found if start - WINDOW_US <= w < start), default=None)
             jump.append(f"{player[-1]} {number(after)} ({number(before)})")
             inside = [f for f in frames if start <= f["wall"] < end]
             camera.append(f"{player[-1]} {number(camera_error(inside), '{:.4f}')}")
+            fit = fitted.get((label, player))
+            if fit:
+                values = [v for v in (residual(f, series, fit[0]) for f in inside if clock.steady(f["wall"]))
+                          if v is not None]
+                left.append(f"{player[-1]} {number(max(values, default=None))}")
+            seen += [f"{player[-1]} {what}" for what in
+                     presence(client_rows, start, end, own_craft(frames, start, end))]
             faults += [f"{player[-1]} {what}" for what in disturbances(client_rows, frames, start, end)]
         second = wall // 1_000_000
         body.append([label, d.get("kind", ""), d.get("procedure", ""), d.get("cause", ""),
@@ -225,12 +353,12 @@ def analyse(directory):
                      "%.0f" % float(d.get("blocks", "nan")), d.get("states_identical", ""), d.get("seats_same", ""),
                      "%.2g / %.2g" % (float(d.get("floating_dr_m", "nan")), float(d.get("floating_dv_ms", "nan"))),
                      "%.2g" % float(d.get("mapping_error_m", "nan")), "%.1f" % float(d.get("server_ms", "nan")),
-                     "; ".join(jump) or "–", "; ".join(camera) or "–", "; ".join(faults) or "none",
-                     "%s / %s / %s" % (rate(proxy, second - 2, second - 1), rate(proxy, second, second + 1),
-                                       rate(proxy, second + 2, second + 3))])
+                     "; ".join(left) or "–", "; ".join(jump) or "–", "; ".join(camera) or "–",
+                     "; ".join(faults) or "none", "; ".join(seen) or "none",
+                     " / ".join(number(rate(proxy, second + first, second + first + 1), "{}") for first in (-2, 0, 2))])
     table(out, ["step", "kind", "procedure", "cause", "craft", "riders", "floating", "blocks", "states identical",
-                "seats same", "floating dr m / dv m/s", "mapping error m", "server ms", "jump m (before)",
-                "camera m", "faults", "bytes/s"], body)
+                "seats same", "floating dr m / dv m/s", "mapping error m", "server ms", "residual m",
+                "jump m (before)", "camera m", "faults", "removed or added", "bytes/s"], body)
 
     out += ["## Restarts", ""]
     table(out, ["step", "failed checks"],

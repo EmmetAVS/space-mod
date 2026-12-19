@@ -189,7 +189,10 @@ public final class Transfer {
             manager.moved(player);
         }
         if (jumps) {
-            boolean ahead = registry.mitigation && shift.norm() > RegionMath.INVISIBLE_JUMP;
+            // A short jump is meant to be invisible, so it always sends ahead: the tracker would otherwise
+            // look before the chunks had gone out and remove the craft from its own rider. A long one does
+            // so only as the mitigation that the session compares against.
+            boolean ahead = shift.norm() <= RegionMath.INVISIBLE_JUMP || registry.mitigation;
             for (ServerPlayer player : affected) {
                 if (ahead) {
                     sendAhead(space, player, moving.stream().map(m -> m.to).toList());

@@ -47,9 +47,21 @@ public final class RegionLog {
 
     private static BufferedWriter open(Path path, String header) throws IOException {
         boolean fresh = !Files.exists(path);
+        // A killed server can leave half a line: the next one starts on its own.
+        boolean cut = false;
+        if (!fresh) {
+            try (var file = new java.io.RandomAccessFile(path.toFile(), "r")) {
+                if (file.length() > 0) {
+                    file.seek(file.length() - 1);
+                    cut = file.read() != '\n';
+                }
+            }
+        }
         BufferedWriter writer = Files.newBufferedWriter(path, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
         if (fresh) {
             writer.write(header + "\n");
+        } else if (cut) {
+            writer.write("\n");
         }
         return writer;
     }

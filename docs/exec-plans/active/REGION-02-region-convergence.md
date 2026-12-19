@@ -19,14 +19,56 @@ After this work a developer can start a dedicated server and two game windows an
 - [x] (2026-12-18) Planning: task spec and this ExecPlan drafted; REGION-01's spec, ExecPlan, report and prototype, CORE-02, the product's craft, orbit and frame code, and the relevant Minecraft 1.21.1 / NeoForge sources read.
 - [x] (2026-12-18) Contract revision recorded (implementer, first start).
 - [x] (2026-12-18) Milestone 1: prototype build on the current product, with REGION-01's region code ported; the product's GameTests pass in it; the root build is unchanged.
-- [ ] Milestone 2: region registry with identity, slots, reclamation, occupant records and its own persistence; restart baseline.
+- [x] (2026-12-18) Milestone 2: region registry with identity, slots, reclamation, occupant records and its own persistence; restart baseline.
 - [x] (2026-12-18) Milestone 3: merge and split decisions, scenario orbits and the headless decision simulator.
-- [ ] Milestone 4: distant transfer in the game, with its journal and a first visibility mitigation, with GameTests.
-- [ ] Milestone 5: near transfer, all scenarios in the game, robustness cases, with GameTests.
-- [ ] Milestone 6: recovery from interrupted transfers; real-restart harness and simulated-restart GameTests; results table.
-- [ ] Milestone 7: session tooling (recorder, prompts, runner with server restarts, client rejoin, analysis), `TEST-SESSION.md`, headless run of the step list, dedicated-server smoke run. Commit and stop for the requester's session.
+- [x] (2026-12-18) Milestone 4: distant transfer in the game, with its journal and a first visibility mitigation, with GameTests.
+- [x] (2026-12-18) Milestone 5: near transfer, all scenarios in the game, robustness cases, with GameTests.
+- [x] (2026-12-18) Milestone 6: recovery from interrupted transfers; real-restart cases with simulated players (Decision Log); 140 of 140 pass in `results/restarts.md`.
+- [ ] Milestone 7 (partly done, see "Handoff" below): session tooling (recorder, prompts, runner with server restarts, client rejoin, analysis), `TEST-SESSION.md`, headless run of the step list, dedicated-server smoke run. Commit and stop for the requester's session.
 - [ ] Requester: multiplayer session (R7).
 - [ ] Milestone 8: analysis, report, candidate C1.
+
+
+### Handoff (2026-12-18, paused at the requester's request)
+
+Read this first. Work stopped in the middle of Milestone 7 to move to another session; nothing is left running.
+
+Done and committed: Milestones 1 to 6, and the session tooling of Milestone 7 (`session.sh`, runner, client classes, `analyze.py`, `TEST-SESSION.md`). No candidate has been committed. The requester has not yet been asked to run the session.
+
+State of the checks on the last commit:
+
+- 77 GameTests: passed in 5 of 6 runs. The one that fails intermittently is `recentringRemovesNothing` (see below).
+- Prototype unit tests and root `./gradlew build`: passed earlier today, before the last changes (rerun).
+- `tools/test_tools.py`: 11 pass. `git diff main -- core mod prototypes/REGION-01`: empty.
+- `results/restarts.md`: 140 of 140 pass, but run before the last changes to `Chunks`, `RegionManager` and `Transfer`. Rerun.
+- Headless session: all 23 steps behaved as expected and both restart checks passed on an earlier version of the code. A second run was invalid (it ran at the same time as the restart cases, see Surprises) and was stopped. Rerun on the final code.
+
+Open problem: craft removed from a rider's client around a recentring. Fixed causes are in Surprises. `recentringRemovesNothing` still failed in 1 of 6 runs, with removals at several moments of that run; that failure has not been traced. It also passed in 2 of 3 runs with the short-jump send-ahead taken out (`Transfer.java`, `boolean ahead = ...`), so the chunk-readiness changes did most of the work and the send-ahead's share is unproven. Before this test existed, removals happened at every recentring. To trace: add a `ChannelOutboundHandler` in `gametest/Run.join` that prints the stack, and whether the chunk is ticking, sendable and pending, when a `ClientboundRemoveEntitiesPacket` names the player's vehicle; remove it before committing. If it cannot be resolved, it is a finding for R8 (say so in the report) and the session will show whether a person sees it; consider a higher model tier if it resists further attempts.
+
+Next steps, in order:
+
+1. Trace or accept the intermittent failure above. Then run `test runGameTestServer` several times.
+2. Rerun, one at a time, never together: `writeServerLaunch` then `tools/restarts.py` (about 15 minutes at `--jobs 5`, loud; `--jobs 2` is quieter and slower), then `tools/session.sh --headless` (about 10 minutes), then `./gradlew build` at the root.
+3. In the headless session's `analysis.md` check: every step's `expected` equals `got` (step 19 is scripted and has no expectation), restarts show no failed checks.
+4. Commit, then ask the requester to run `prototypes/REGION-02/tools/session.sh` (guide: `prototypes/REGION-02/TEST-SESSION.md`), and stop. No client code has run in a real window; it is REGION-01's proven code with small changes.
+5. Milestone 8 after the session.
+
+Running Gradle from an agent session here: `java` on the path is a stub and `~/.gradle` is read-only, so use the worktree's git-ignored `.gradle-home/`, offline, and report this workaround in the candidate message:
+
+    export JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home
+    export GRADLE_USER_HOME="$PWD/.gradle-home" GRADLE_RO_DEP_CACHE="$HOME/.gradle/caches"
+    export JAVA_TOOL_OPTIONS="$JAVA_TOOL_OPTIONS -Djava.io.tmpdir=$TMPDIR -Djna.tmpdir=$TMPDIR"
+    ./gradlew --offline --no-daemon -p prototypes/REGION-02 runGameTestServer
+
+`session.sh` takes `GRADLE=<script>` for the same purpose; the script runs `"$PWD/gradlew" --offline --no-daemon "$@"` with the worktree root written into it, under the same environment.
+
+Findings not yet written elsewhere, for the report (R9):
+
+- `/tp` of a member craft: it is back by the end of the tick, its rider still seated. `/tp` of a seated player far away: vanilla unseats them; they belong to no region and the seat record is dropped.
+- A floating player teleported belongs to the region where they are put. A floating player moved between two near regions 330 m apart changes membership once.
+- A distant transfer without the mitigation makes the server remove the rider's own craft once; with chunks sent ahead, not at all (packet-level test; nothing has been seen by a person).
+- Where the near procedure cannot apply (a first merge of regions born far apart), it falls back to a distant transfer, as the Decision Log states.
+- In the `destination-only` restart cases the disk holds two copies of a craft; the game refuses the second as it loads (12 of 15 cases), so recovery never had a copy to remove. Recovery's own removal of duplicates is therefore not shown by any case.
 
 
 ## Surprises & Discoveries
@@ -64,6 +106,24 @@ Found during planning by reading the repository and the decompiled Minecraft 1.2
 
 - Observation (implementation): the product has 48 `@GameTest`s at this revision, not the 56 this plan expected.
   Evidence: `runGameTestServer` in the prototype build before any prototype test was added: "All 48 required tests passed".
+
+- Observation (implementation): the product's craft moved its entity twice a tick, first to its debug-motion pose and then, with REGION-01's hook, to its region place. While the chunk at the first position was not loaded, clients were told to remove and add the craft again every tick. The replaced file now moves it once.
+  Evidence: hundreds of removal packets for one craft in GameTests; none after the change. A product region positioner must not move the entity to any other place first.
+
+- Observation (implementation): a chunk fetched within a tick cannot yet hold a visible entity. A craft moved there drops out of tracking until the chunk has been promoted, which needs the chunk source's queued work and work from other threads.
+  Evidence: one removal of a mitigated distant transfer, gone once `Chunks.ready` waits until `isPositionEntityTicking`.
+
+- Observation (implementation): the GameTest server's view distance is 2 chunks, and a test player asks for 2. Removal findings made that way do not describe a real client; the tests set both to 10.
+
+- Observation (implementation): a killed server can leave half a line at the end of a telemetry file, and the restarted server appended to it. The log now starts a new line, and the analysis leaves such rows out.
+  Evidence: `analyze.py` failed on the first headless session's recording.
+
+- Observation (implementation): a jump of up to 128 blocks can also make the server remove a rider's own craft. Three causes were seen, each in a GameTest trace: (1) the craft's destination chunk was not yet sent, or was marked for sending again after being sent ahead, because the game holds a chunk back until its lighting, on another thread, is done; (2) the manager's end-of-tick placement moved a craft into a chunk that was not loaded; (3) a craft flying at 40 m/s, placed by its own tick, entered a chunk that was not loaded.
+  Evidence: `ChunkMap.removeEntity` and `TrackedEntity.updatePlayers` stacks with `pending=true` or `ticking=false`. Fixes: `Chunks.ready` waits until the chunk is sendable (`getChunkToSend`) and drains the queued tasks; `RegionManager` readies every member's position before the level ticks; the member ticket follows the craft's chunk; short jumps send chunks ahead. Not fully resolved (Handoff).
+
+- Observation (implementation): two things make a GameTest unlike a real client here. The GameTest server runs ticks as fast as it can, far faster than chunks load; and a test player sends no movement packets, which for a rider are what move its chunk loading (`handleMovePlayer` calls `ChunkSource.move`). The removal test paces its ticks at 50 ms and `Run.clients()` now does what the packet would.
+
+- Observation (implementation): ModDevGradle's run argument files (`build/moddev/*RunVmArgs.txt`) are rewritten by every Gradle run. Restart servers running beside a headless session picked up its properties, ran the session themselves and wrote into its directory; 137 of 140 cases failed. `writeServerLaunch` now keeps copies. Do not run the two together anyway.
 
 - Observation: the core already converts a native state from one region to another.
   Evidence: `core/src/main/java/spacemod/frames/RegionFrame.java` has `toRegion(RegionFrame target, NativeState state)`, which subtracts the large astronomical quantities first.
@@ -149,6 +209,26 @@ Found during planning by reading the repository and the decompiled Minecraft 1.2
   Date/Author: 2026-12-18, implementer.
 
 
+- Decision: every placement of a craft (transfer, orbit command, recovery, scenario set-up) first waits, within the tick, until the destination ticks entities, for at most 2 s (`region02/Chunks.java`); a transfer that runs out of time logs `load-timeout` and goes on.
+  Rationale: Surprises. A late craft is better than a half-finished transfer.
+  Date/Author: 2026-12-18, implementer.
+
+- Decision: each tick the manager puts back any member that is not where its state maps (for example after `/tp`), and treats a cached member entity removed with a destroying reason as destroyed.
+  Rationale: R5's `/tp` case; an untracked discarded entity raises no leave event.
+  Date/Author: 2026-12-18, implementer.
+
+- Decision: what a client draws is compared with the server by universe time, with one fitted delay per step and client, between craft of one region only, leaving out frames while time was sped up or stopped.
+  Rationale: R8's residual, as REGION-01 R6 defines it. A shift of a whole region cancels, so a transfer counts only for what it changes on screen.
+  Date/Author: 2026-12-18, implementer.
+
+- Decision: the headless run of the step list is `session.sh --headless`, on a real dedicated server with simulated players and both real restarts, instead of a GameTest.
+  Rationale: it runs the runner, the restarts and the launch script that the requester will run.
+  Date/Author: 2026-12-18, implementer.
+
+- Decision: a jump of at most 128 blocks always sends the arriving chunks ahead to the players who move with it; a longer one only when the mitigation is on.
+  Rationale: a short jump is meant to be invisible. The session's unmitigated step still shows a bare distant transfer. It costs resent chunks at each recentring, which the session's traffic figures include.
+  Date/Author: 2026-12-18, implementer.
+
 ## Outcomes & Retrospective
 
 Nothing yet. At acceptance, record what was learned, the tiers used (`space-agent usage REGION-02`), the number of candidates and the number of requester interventions.
@@ -191,7 +271,7 @@ The work proceeds in eight milestones, with the requester's session between the 
 
 Create `prototypes/REGION-02/` by copying REGION-01's `build.gradle.kts`, `settings.gradle.kts` and `gradle.properties`, renaming everything `region01` to `region02` (system properties, run directories, the class package). Copy the current `mod/src/main/java/spacemod/craft/CraftEntity.java` to `prototypes/REGION-02/src/main/java/spacemod/craft/CraftEntity.java`, with a header naming the source commit, and re-apply REGION-01's two marked changes (the static `NativePositioner positioner` hook called inside `tick()` and `shiftClientState(Vec3)`), plus one more: a static `SeatListener` called from `setSeat` on the server, so the registry hears of every seat change. Mark every change `REGION-02`. List the replaced file in a README. Copy and rename `RegionMath`, `Origin`, `Payloads` and `ClientShift`, and the GameTest `Scene` helper.
 
-Result: `./gradlew -p prototypes/REGION-02 build runGameTestServer` passes with the product's 56 GameTests; `./gradlew build` at the root is unchanged; `git diff main -- core mod` is empty.
+Result: `./gradlew -p prototypes/REGION-02 build runGameTestServer` passes with the product's GameTests; `./gradlew build` at the root is unchanged; `git diff main -- core mod` is empty.
 
 ### Milestone 2: regions with identity and their own persistence
 
@@ -251,10 +331,11 @@ Build and test the prototype, and check the product is untouched:
     python3 -m unittest discover -s prototypes/REGION-02/tools
     git diff main -- core mod prototypes/REGION-01        # expect no output
 
-A successful GameTest run ends with a line like "All N required tests passed" (N is 56 product tests plus the prototype's).
+A successful GameTest run ends with a line like "All N required tests passed" (76 at this candidate: 48 product tests and 28 of the prototype's).
 
-The restart cases (Milestone 6), about half an hour:
+The restart cases (Milestone 6), about half an hour (the script needs the launch description first):
 
+    ./gradlew -p prototypes/REGION-02 writeServerLaunch
     python3 prototypes/REGION-02/tools/restarts.py        # writes prototypes/REGION-02/results/restarts.md
 
 The decision simulator and scenario tables (Milestone 3) run as JUnit tests in `build`; the scenario values are printed by:
@@ -268,12 +349,14 @@ By hand, on a dedicated server with the prototype (`./gradlew -p prototypes/REGI
 
 Expect two regions with different IDs at slots 100,000 blocks apart; after about three and a half minutes one region holding both craft, and the log line `merge survivor=<id> absorbed=<id> procedure=near|distant states_identical=true seats_same=true`.
 
+The step list without game windows, about ten minutes: `prototypes/REGION-02/tools/session.sh --headless`.
+
 The session (Milestone 7, the requester): `prototypes/REGION-02/tools/session.sh`, then `python3 prototypes/REGION-02/tools/analyze.py <session directory>`.
 
 
 ## Validation and Acceptance
 
-The node is accepted on the report and the candidate's summary (level `review`). Before the candidate, all of the following hold. The root build passes and `core/`, `mod/` and `prototypes/REGION-01/` do not differ from `main`. The prototype's JUnit tests pass, including the decision simulator's expected merges and splits for every R5 scenario. Its GameTests pass, including the product's 56: identity and slot reuse, simulated restarts with seated players, both transfer procedures with states bit-identical and seats kept, every scenario in the game, and the robustness cases (as findings where they do not hold). `results/restarts.md` has a row for every case of R6, each saying which parts of the recovery invariant held. The session has been run, its analysis is in `results/`, and the report answers R9, stating every failure found.
+The node is accepted on the report and the candidate's summary (level `review`). Before the candidate, all of the following hold. The root build passes and `core/`, `mod/` and `prototypes/REGION-01/` do not differ from `main`. The prototype's JUnit tests pass, including the decision simulator's expected merges and splits for every R5 scenario. Its GameTests pass, including the product's 48: identity and slot reuse, simulated restarts with seated players, both transfer procedures with states bit-identical and seats kept, every scenario in the game, and the robustness cases (as findings where they do not hold). `results/restarts.md` has a row for every case of R6, each saying which parts of the recovery invariant held. The session has been run, its analysis is in `results/`, and the report answers R9, stating every failure found.
 
 
 ## Idempotence and Recovery
@@ -296,38 +379,12 @@ Expected shape of a row of `results/restarts.md` (Milestone 6):
 
 ## Interfaces and Dependencies
 
-No new dependencies. Everything is Java 21 on the product's NeoForge setup, plus Python 3 standard library for the tools. At the end of Milestone 6 these exist in `prototypes/REGION-02/src/main/java/region02/` (names may change; record changes in the Decision Log):
+No new dependencies. Everything is Java 21 on the product's NeoForge setup, plus Python 3 standard library for the tools. The main types in `prototypes/REGION-02/src/main/java/region02/`:
 
-    public final class Region {
-        public UUID id(); public Vector3 anchor(); public Origin origin();
-        public Set<UUID> members();             // craft IDs
-        public long createdTick(); public boolean distantSlot();
-    }
+- `math/Decisions`, `math/Scenarios`, `math/DecisionSimulator`: merge and split rules and scenario orbits, free of Minecraft.
+- `RegionManager`: the Minecraft side; positions members, decides each tick, hands `Transfer` the frames of either procedure, recentres.
+- `Transfer` (`Step`: `JOURNAL`, `LOAD`, `NOTIFY`, `MOVE`, `COMMIT`, `RELEASE`), `Chunks`, `Region`, `Registry`, `Occupants`, `Recovery`.
+- `restart/`: `Harness` (halt points and verification, from system properties), `RestartCase`, `Invariant`, `FakePlayers`.
+- `session/`, `client/`: the R7 session.
 
-    public final class Registry {
-        public static Registry load(Path file);  // empty registry if absent
-        public void write();                     // temp file, force, atomic rename
-        public Optional<Region> regionOf(UUID craft);
-        public Optional<UUID> survivorOf(UUID retiredRegion);
-        public List<JournalEntry> journal();
-    }
-
-    public record Decision(List<Split> splits, List<Merge> merges) {}  // in region02.math
-    public final class Decisions {                                    // in region02.math, no Minecraft
-        public static Decision decide(Map<UUID, List<Member>> regions, Thresholds thresholds, long t);
-    }
-    public record Member(UUID craft, AstroState state, CoastingOrbit orbit, int seatedPlayers) {}
-
-    public interface TransferProcedure {          // DistantTransfer, NearTransfer
-        Transfer plan(Registry registry, Merge merge);
-        Transfer plan(Registry registry, Split split);
-    }
-
-    public final class Transfer {
-        public enum Step { JOURNAL, LOAD, NOTIFY, MOVE, COMMIT, RELEASE }
-        public void run(RegionManager manager, HaltPoint halt);
-    }
-
-    public final class Recovery { public static Report run(RegionManager manager, Registry registry); }
-
-In the replaced `spacemod/craft/CraftEntity.java`: `public static volatile NativePositioner positioner;` (as REGION-01), `public void shiftClientState(Vec3 delta)` (as REGION-01), and `public static volatile SeatListener seatListener;` with `interface SeatListener { void seatChanged(CraftEntity craft, int seat, UUID rider); }`, called from `setSeat` on the server.
+In the replaced `spacemod/craft/CraftEntity.java`: `public static volatile NativePositioner positioner;` (as REGION-01), `public void shiftClientState(Vec3 delta)` (as REGION-01), and `public static volatile SeatListener seatListener;`, called from `setSeat` on the server.

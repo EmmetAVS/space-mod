@@ -77,6 +77,7 @@ public final class RegionManager implements CraftEntity.NativePositioner {
     final Occupants occupants;
     private final Recovery recovery;
     private final Map<UUID, CraftEntity> entities = new HashMap<>();
+    private final Map<UUID, Long> ticketed = new HashMap<>();
     private final Map<UUID, Integer> tickCounts = new HashMap<>();
     private final Map<UUID, Vec3> lastPositions = new HashMap<>();
     private final Map<UUID, Vector3> velocities = new HashMap<>();
@@ -896,6 +897,19 @@ public final class RegionManager implements CraftEntity.NativePositioner {
         if (frozen == null && auto && server.getTickCount() % 20 == 0) {
             recentre(now);
         }
+        readyForThisTick(now);
+    }
+
+    /** A craft that flies into a chunk which is not ready drops out of tracking, as a moved one would. */
+    private void readyForThisTick(long t) {
+        List<Vec3> unready = registry.regions.values().stream()
+                .flatMap(region -> region.members.stream().map(id -> mapped(region, id, t)))
+                .flatMap(Optional::stream)
+                .filter(at -> !space().isPositionEntityTicking(BlockPos.containing(at)))
+                .toList();
+        if (!unready.isEmpty()) {
+            Chunks.ready(space(), unready);
+        }
     }
 
     private void afterTick() {
@@ -923,6 +937,7 @@ public final class RegionManager implements CraftEntity.NativePositioner {
                 double error = craft.position().distanceTo(wanted.get());
                 // Not placed by its own tick, or moved since by something else (a teleport).
                 if (running && (!ticking || error > 1e-6)) {
+                    Chunks.ready(space(), List.of(wanted.get()));
                     craft.setPos(wanted.get());
                     craft.getPassengers().forEach(craft::positionRider);
                     // Logged as the tick left it, except where the tick never reaches the craft.
@@ -938,8 +953,11 @@ public final class RegionManager implements CraftEntity.NativePositioner {
                 } else {
                     place(record, craft.position());
                 }
-                if (server.getTickCount() % 20 == 0) {
-                    ChunkPos chunk = craft.chunkPosition();
+                // Renewed before it runs out, and moved on as soon as the craft is in another chunk, so
+                // that the chunks ahead of it are ready when it gets there.
+                ChunkPos chunk = craft.chunkPosition();
+                if (!Long.valueOf(chunk.toLong()).equals(ticketed.put(id, chunk.toLong()))
+                        || server.getTickCount() % 20 == 0) {
                     space().getChunkSource().addRegionTicket(MEMBER, chunk, 3, chunk);
                 }
                 if (log.running()) {

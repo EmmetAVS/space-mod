@@ -116,7 +116,14 @@ final class Run {
 
     /** Acts as the clients would: acknowledges chunks, so that the server goes on sending them. */
     void clients() {
-        JOINED.values().forEach(p -> p.connection.chunkSender.onChunkBatchReceivedByClient(64));
+        JOINED.values().forEach(p -> {
+            p.connection.chunkSender.onChunkBatchReceivedByClient(64);
+            // A rider's client sends movement packets, and each moves the player's chunk loading to where
+            // they are.
+            if (p.isPassenger()) {
+                p.serverLevel().getChunkSource().move(p);
+            }
+        });
     }
 
     /** Everything sent to a player since this was last called. */

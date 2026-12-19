@@ -1,5 +1,7 @@
 """Tests of the session tools on made-up recordings: python3 -m unittest discover -s tools"""
 
+import os
+import tempfile
 import unittest
 
 import analyze
@@ -35,6 +37,63 @@ class AnalysisTest(unittest.TestCase):
                   (START + 30, "seat", "player=x")]
         self.assertEqual(["removed own craft", "seat player=x"],
                          analyze.disturbances(events, frames(), START, START + 1_000_000))
+
+
+def flight(delay_us, shift_tick=None):
+    """The server's record of two craft, b passing a at 5 m/s with a turn, and frames drawn late. From
+    ``shift_tick`` the whole region is 100,000 blocks away: a transfer."""
+    def place(name, t):
+        s = t / 1e6
+        x = 100_000.0 if shift_tick is not None and t >= shift_tick * 50_000 else 0.0
+        return (x + 100.0, 64.0, 100.0) if name == "a" else (x + 90.0 + 5.0 * s, 64.0 + 0.2 * s * s, 100.0)
+
+    series = {"a": analyze.Series(), "b": analyze.Series()}
+    for tick in range(200):
+        region = "q" if shift_tick is not None and tick >= shift_tick else "p"
+        for name in "ab":
+            series[name].add(tick * 50_000, place(name, tick * 50_000), region)
+    frames = []
+    for i in range(400):
+        t = 1_000_000 + i * 16_667
+        frames.append({"wall": START + t, "time": t,
+                       "crafts": {name: place(name, t - delay_us) for name in "ab"}})
+    return series, frames
+
+
+class ResidualTest(unittest.TestCase):
+    def test_recovers_a_known_delay(self):
+        series, frames = flight(150_000)
+        delay, rms, worst, count = analyze.fit_delay(frames, series)
+        self.assertEqual(150, delay)
+        self.assertLess(worst, 1e-3)
+
+    def test_a_transfer_of_the_whole_region_is_no_error(self):
+        series, frames = flight(100_000, shift_tick=80)
+        self.assertLess(max(v for v in (analyze.residual(f, series, 100) for f in frames) if v is not None), 1e-3)
+
+    def test_a_craft_drawn_out_of_place_is(self):
+        series, frames = flight(100_000)
+        x, y, z = frames[50]["crafts"]["b"]
+        frames[50]["crafts"]["b"] = (x + 0.5, y, z)
+        self.assertAlmostEqual(0.5, analyze.residual(frames[50], series, 100), places=3)
+
+    def test_a_removal_is_reported_with_its_length(self):
+        events = [(START, "removed", "craft=a"), (START + 1_000_000, "added", "craft=a"),
+                  (START + 10, "added", "player=x")]
+        self.assertEqual(["own craft removed, back after 1.00 s", "another player added"],
+                         analyze.presence(events, START, START + 2_000_000, {"a"}))
+
+
+class LogTest(unittest.TestCase):
+    def test_a_line_cut_by_a_killed_server_is_left_out(self):
+        header = "wall_us,t_us,tick,region,member,native_x,native_y,native_z,error_m,ticking,seats,running\n"
+        good = "1,2,3,r,m,0,0,0,0.0,1,,1\n"
+        with tempfile.TemporaryDirectory() as directory:
+            with open(os.path.join(directory, "server-session.csv"), "w") as out:
+                out.write(header + good + "1,2,3,r,ff" + good + "1,2,3,r\n" + good.replace("1,2,3", "4,5,6"))
+            errors, shared = analyze.read_server(directory)[:2]
+        self.assertEqual(2, len(errors))
+        self.assertEqual(0, shared)
 
 
 class ProxyTest(unittest.TestCase):

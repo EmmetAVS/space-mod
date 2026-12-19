@@ -1,5 +1,6 @@
 package region02.gametest;
 
+import java.util.concurrent.locks.LockSupport;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -228,6 +229,60 @@ public final class RegionGameTests {
     @GameTest(template = "empty", batch = "r2r08", timeoutTicks = 4000)
     public static void unmitigatedTransferRemovesTheCraft(GameTestHelper helper) {
         removals(helper, false);
+    }
+
+    /**
+     * A recentring is a jump of up to 128 blocks, into chunks a client may not have yet: no rider is told
+     * to forget their craft, or the other one while it is near enough to be seen. Paced at a real
+     * server's tick rate: this one runs ticks as fast as it can, far faster than chunks load.
+     */
+    @GameTest(template = "empty", batch = "r2r11", timeoutTicks = 4000)
+    public static void recentringRemovesNothing(GameTestHelper helper) {
+        Run r = new Run(helper);
+        RestartCase set = RestartCase.build(r.manager(), "distant", "merge");
+        List<ServerPlayer> players = List.of(r.join(), r.join());
+        List<String> removed = new ArrayList<>();
+        int[] ticks = {0};
+        Runnable tick = () -> {
+            LockSupport.parkNanos(50_000_000);
+            r.clients();
+        };
+        helper.startSequence()
+                .thenExecuteAfter(5, () -> set.seat(r.manager(), players))
+                // Long enough for both players' surroundings to load and reach them.
+                .thenExecuteFor(100, () -> {
+                    tick.run();
+                    players.forEach(r::sent);
+                })
+                // The merge leaves the craft far to one side of the anchor, so a recentring follows at once.
+                .thenExecute(() -> set.release(r.manager()))
+                .thenExecuteFor(260, () -> {
+                    // Then more of them: a recentring takes up the craft's velocity, so each needs a kick.
+                    if (ticks[0] >= 60 && ticks[0] % 50 == 10) {
+                        double speed = ticks[0] % 100 == 60 % 100 ? 40 : -40;
+                        players.forEach(player -> r.manager().kick((CraftEntity) player.getVehicle(),
+                                new Vector3(speed, 0, 0)));
+                    }
+                    ticks[0]++;
+                    tick.run();
+                    for (ServerPlayer player : players) {
+                        List<Object> sent = r.sent(player);
+                        for (ServerPlayer rider : players) {
+                            boolean near = rider.position().distanceTo(player.position()) < 150;
+                            if (near && forgets(sent, rider.getVehicle().getId())) {
+                                removed.add((rider == player ? "own" : "other") + " at " + r.server.getTickCount() + "/" + ticks[0]);
+                            }
+                        }
+                    }
+                })
+                .thenExecute(() -> {
+                    long recentres = r.manager().results().stream().filter(t -> t.kind().equals("recentre")).count();
+                    System.out.println("REGION-02 recentrings " + recentres + ", removals " + removed);
+                    r.check(recentres >= 3, "only " + recentres + " recentrings");
+                    r.check(removed.isEmpty(), "craft removed at a recentring: " + removed);
+                    r.close();
+                })
+                .thenSucceed();
     }
 
     private static void command(Run r, String text) {

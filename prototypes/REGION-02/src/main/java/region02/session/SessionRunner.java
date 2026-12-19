@@ -478,8 +478,11 @@ public final class SessionRunner {
         }
         String expectation = "";
         if (step().kind() == SessionSteps.Kind.SCENARIO && !step().slug().equals("depart-piloted")) {
+            // Only as far as the step runs.
             expectation = DecisionSimulator.run(Scenarios.of(step().scenario()),
-                    Thresholds.DEFAULT.withProjected(step().projected()), 0).pattern();
+                    Thresholds.DEFAULT.withProjected(step().projected()), 0).events().stream()
+                    .filter(e -> e.seconds() <= step().seconds())
+                    .map(e -> e.kind().substring(0, 1).toUpperCase(Locale.ROOT)).collect(Collectors.joining());
         }
         String got = step().kind() == SessionSteps.Kind.SCENARIO ? pattern() : "";
         if (summary != null) {

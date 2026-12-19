@@ -11,7 +11,9 @@ import net.minecraft.world.phys.Vec3;
 /**
  * Making a place ready to receive an entity. A chunk fetched within a tick cannot hold a visible
  * entity until the game has finished promoting it: an entity moved there before then drops out of
- * tracking, each client removes it and adds it again, and it can be unloaded with the chunk.
+ * tracking, each client removes it and adds it again, and it can be unloaded with the chunk. The same
+ * happens to a player sent the chunk ahead of time if the game only then marks it as due to be sent,
+ * which it does once its light is done, on another thread.
  */
 public final class Chunks {
     private static final TicketType<ChunkPos> ARRIVAL =
@@ -20,7 +22,8 @@ public final class Chunks {
 
     /**
      * Holds the chunks at each place for a while and runs the chunk source's work until the game would
-     * tick entities there.
+     * tick entities there
+     * and could send the chunks.
      *
      * @return false if that took longer than two seconds
      */
@@ -31,13 +34,20 @@ public final class Chunks {
             space.getChunk(chunk.x, chunk.z);
         }
         long deadline = System.nanoTime() + LIMIT_NANOS;
-        while (!places.stream().allMatch(at -> space.isPositionEntityTicking(BlockPos.containing(at)))) {
+        while (!places.stream().allMatch(at -> space.isPositionEntityTicking(BlockPos.containing(at))
+                && space.getChunkSource().chunkMap.getChunkToSend(
+                        new ChunkPos(BlockPos.containing(at)).toLong()) != null)) {
             if (System.nanoTime() > deadline) {
                 return false;
             }
             if (!space.getChunkSource().pollTask()) {
                 LockSupport.parkNanos(100_000);
             }
+        }
+        // What is still queued includes marking a newly prepared chunk as due to be sent to the players
+        // who see it. Left until later, that would undo a chunk sent ahead.
+        while (System.nanoTime() < deadline && space.getChunkSource().pollTask()) {
+            // Each call runs one task.
         }
         return true;
     }

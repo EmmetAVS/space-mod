@@ -143,16 +143,26 @@ tasks.register("writeServerLaunch") {
     dependsOn("classes", "prepareServerRun")
     val run = tasks.named<JavaExec>("runServer")
     val out = layout.buildDirectory.file("server-launch.json")
+    val copies = layout.buildDirectory.dir("server-launch-args")
     doLast {
         val task = run.get()
+        // The run's argument files are rewritten by every other Gradle run, a session's among them.
+        val directory = copies.get().asFile.apply { deleteRecursively(); mkdirs() }
+        fun own(argument: String): String {
+            if (!argument.startsWith("@")) {
+                return argument
+            }
+            val source = file(argument.substring(1))
+            return "@" + source.copyTo(directory.resolve(source.name)).absolutePath
+        }
         val launch = mapOf(
             "java" to task.javaLauncher.get().executablePath.asFile.absolutePath,
-            "jvm" to task.allJvmArgs,
+            "jvm" to task.allJvmArgs.map(::own),
             // The run task keeps its classpath apart until it runs.
             "classpath" to (task.classpath
                     + task.withGroovyBuilder { "getClasspathProvider"() } as FileCollection).asPath,
             "main" to task.mainClass.orNull,
-            "args" to task.args.orEmpty() + task.argumentProviders.flatMap { it.asArguments() })
+            "args" to (task.args.orEmpty() + task.argumentProviders.flatMap { it.asArguments() }).map(::own))
         out.get().asFile.writeText(groovy.json.JsonOutput.toJson(launch))
     }
 }
