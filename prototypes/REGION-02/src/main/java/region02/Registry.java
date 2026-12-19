@@ -44,6 +44,10 @@ public final class Registry {
         public CompoundTag orbit() {
             return orbit;
         }
+
+        public Set<Long> places() {
+            return places;
+        }
     }
 
     public record Seat(UUID craft, int seat) {}
@@ -126,6 +130,10 @@ public final class Registry {
         return retired;
     }
 
+    public Map<UUID, CraftRecord> craft() {
+        return craft;
+    }
+
     public Map<UUID, Seat> seats() {
         return seats;
     }
@@ -167,6 +175,12 @@ public final class Registry {
     /** How many regions a member craft is in; every tick boundary this must be one. */
     public int membershipCount(UUID craftId) {
         return (int) regions.values().stream().filter(r -> r.members.contains(craftId)).count();
+    }
+
+    /** What the records say is to be found after a restart: every journalled transfer carried through. */
+    public Registry expected() {
+        List.copyOf(journal).forEach(this::commit);
+        return this;
     }
 
     /**

@@ -406,18 +406,24 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
         }
         motionTicks++;
         CraftPose pose = motion.poseAt(motionTicks);
-        setPos(pose.position().x(), pose.position().y(), pose.position().z());
-        applyPositioner(); // REGION-02
+        // REGION-02: one move a tick. Passing through the pose's own place on the way, a craft whose place
+        // is elsewhere leaves tracking and comes back each tick if that chunk is not loaded.
+        if (!applyPositioner()) {
+            setPos(pose.position().x(), pose.position().y(), pose.position().z());
+        }
         rotation = pose.rotation();
         entityData.set(ROTATION, toJoml(rotation));
     }
 
     // REGION-02: within the craft's own tick, so that riders are placed right after it.
-    private void applyPositioner() {
+    private boolean applyPositioner() {
         NativePositioner current = positioner;
         if (current != null && level() instanceof ServerLevel serverLevel) {
-            current.nativePosition(this, WorldClock.of(serverLevel.getServer()).micros()).ifPresent(this::setPos);
+            Optional<Vec3> placed = current.nativePosition(this, WorldClock.of(serverLevel.getServer()).micros());
+            placed.ifPresent(this::setPos);
+            return placed.isPresent();
         }
+        return false;
     }
 
     // REGION-02: for the coordinated jump. Everything a frame is drawn from moves together, so

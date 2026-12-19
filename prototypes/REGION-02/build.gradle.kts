@@ -52,6 +52,7 @@ neoForge {
                 programArguments.addAll("--username", "Player$letter")
                 if (autoJoin) {
                     programArguments.addAll("--quickPlayMultiplayer", "127.0.0.1:25566")
+                    systemProperty("region02.rejoin", "127.0.0.1:25566")
                 }
                 if (sessionDir != null) {
                     systemProperty("region02.output", sessionDir)
@@ -67,6 +68,9 @@ neoForge {
                 systemProperty("region02.output", sessionDir)
                 systemProperty("region02.session", "true")
                 systemProperty("region02.step", providers.gradleProperty("sessionStep").getOrElse("1"))
+                if (providers.gradleProperty("fakePlayers").isPresent) {
+                    systemProperty("region02.fake", "true")
+                }
             }
             if (providers.gradleProperty("smokeStop").isPresent) {
                 systemProperty("spacemod.smoke.autostop", "true")
@@ -132,4 +136,23 @@ tasks.register<JavaExec>("scenarioTable") {
     classpath = sourceSets.main.get().runtimeClasspath
     mainClass = "region02.math.ScenarioTable"
     args(layout.projectDirectory.dir("results").asFile.absolutePath)
+}
+
+// What tools/restarts.py needs to start a server itself, many times, without Gradle.
+tasks.register("writeServerLaunch") {
+    dependsOn("classes", "prepareServerRun")
+    val run = tasks.named<JavaExec>("runServer")
+    val out = layout.buildDirectory.file("server-launch.json")
+    doLast {
+        val task = run.get()
+        val launch = mapOf(
+            "java" to task.javaLauncher.get().executablePath.asFile.absolutePath,
+            "jvm" to task.allJvmArgs,
+            // The run task keeps its classpath apart until it runs.
+            "classpath" to (task.classpath
+                    + task.withGroovyBuilder { "getClasspathProvider"() } as FileCollection).asPath,
+            "main" to task.mainClass.orNull,
+            "args" to task.args.orEmpty() + task.argumentProviders.flatMap { it.asArguments() })
+        out.get().asFile.writeText(groovy.json.JsonOutput.toJson(launch))
+    }
 }

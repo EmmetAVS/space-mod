@@ -32,7 +32,11 @@ public final class Occupants implements CraftEntity.SeatListener {
     private static final int SEAT_AFTER = 40;
     private static final int GIVE_UP = 600;
 
+    /** Where a returning floating player was put: the region, the time, and native position and velocity. */
+    public record Placed(UUID region, long t, NativeState at) {}
+
     private final RegionManager manager;
+    private final Map<UUID, Placed> placed = new LinkedHashMap<>();
     /** Players being logged out: their seats are not given up. */
     private final Set<UUID> leaving = new HashSet<>();
     /** Returning players not yet put back, and how many ticks each has waited. */
@@ -40,6 +44,10 @@ public final class Occupants implements CraftEntity.SeatListener {
 
     Occupants(RegionManager manager) {
         this.manager = manager;
+    }
+
+    public Optional<Placed> placed(UUID player) {
+        return Optional.ofNullable(placed.get(player));
     }
 
     public boolean settled() {
@@ -200,6 +208,7 @@ public final class Occupants implements CraftEntity.SeatListener {
         player.connection.send(new ClientboundSetEntityMotionPacket(player));
         manager.moved(player);
         registry.floating.remove(player.getUUID());
+        placed.put(player.getUUID(), new Placed(region.get().id(), now, there));
         manager.event(region.get(), "arrival", "player=" + player.getUUID() + ";outcome=floating;native="
                 + there.position().x() + " " + there.position().y() + " " + there.position().z());
         return true;

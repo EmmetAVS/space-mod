@@ -1,0 +1,72 @@
+# REGION-02 test session (spec R7)
+
+About an hour, two game windows on one machine. The session runs by itself: it sets up each situation,
+brings you to your craft, seats you, records, and goes on after each step's time. Nothing is typed.
+
+## Before
+
+A Java 21 JDK and Python 3, and ports 25565, 25566 and 25567 free. The script accepts the
+Minecraft EULA (https://aka.ms/MinecraftEULA) for its own throw-away server, as this project's other
+development servers do.
+
+## Start
+
+From the repository worktree's root:
+
+    prototypes/REGION-02/tools/session.sh
+
+It builds, starts a fresh server, the delay proxy and two clients (PlayerA and PlayerB), which join by
+themselves. The first step starts a few seconds after both are in.
+
+One thing by hand, once: put the two windows side by side so that you can see both (press Cmd+Tab to
+free the mouse, then drag).
+
+## During
+
+A panel at the top right of each window says which step this is, what to watch and the time left.
+Keys work in whichever window has the focus, and either window's counts:
+
+| Key | What it does |
+| --- | --- |
+| M | "I noticed something": marks the moment. Use it freely. |
+| K | pause, and resume (time stops for the whole world) |
+| J | repeat this step |
+| N | skip to the next step |
+| 1–5 | rate the step, when the panel asks (1 broken … 5 perfect); optional, 8 s |
+| C (hold) | zoom in four times |
+
+Time is sped up through the long coasts; that is intended.
+
+What to look for, everywhere: a craft or player jumping, stuttering, blinking out or ending up somewhere
+else; being thrown out of a seat; your view shaking or flashing.
+
+### The step you fly
+
+In "Fly away and back yourself", player B is the pilot (click into B's window). The panel says which way
+to go and when the craft split and merged. Press **I** to start the engine, **=** and **-** for the
+throttle, and the **left and right arrows** to turn (the session sets these; they are normally on a
+number pad). If nothing has split after three minutes, the script flies the step instead.
+
+### The two restart steps
+
+The server stops (or is killed) in the middle of a merge, on purpose. Both games show a disconnect
+screen, then rejoin by themselves within about a minute. Do not click anything. Then check that you are
+in the same seat, beside the same craft, moving as before, and rate it.
+
+## After
+
+The panel says the session is complete, both games close, the server stops, and the recordings are
+analysed. Say that it is done: everything is in `prototypes/REGION-02/run/session-<date-time>/`
+(`analysis.md` is the summary). If you noticed something you want to describe, say it in your own
+words; the step number and roughly when are enough to find it.
+
+## If something goes wrong
+
+Ctrl+C in the terminal stops everything. To go on from step N:
+
+    prototypes/REGION-02/tools/session.sh --step N
+
+The client parts of this prototype have been compiled but never run in a game window (the machine that
+built them cannot open one). If a game fails to start, or the panel never appears, or a game does not
+rejoin after a restart, stop there: the logs in the session directory (`runClient.log`,
+`runClient2.log`, `server-console.log`) say why.

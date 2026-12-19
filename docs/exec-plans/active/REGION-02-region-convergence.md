@@ -4,7 +4,7 @@ This ExecPlan is a living document. The sections `Progress`, `Surprises & Discov
 
 It implements roadmap node REGION-02 (`docs/roadmap.md`), a `research` node at verification level `review`. The binding requirements are in `docs/tasks/REGION-02-region-convergence.md`, cited here as R1 to R9. That file, with its contract document `docs/decisions/CORE-02-coordinate-time-identity.md`, wins over this one. The implementer never edits either; a requirement that proves wrong, ambiguous or infeasible is recorded here as `CR-<n> (proposed)` with evidence, and the work that depends on it stops until the requester decides.
 
-Contract revision: not yet recorded. At the first implementer start, record here the last commit on `main` that changed the task spec or CORE-02 (`git log -1 --format=%H main -- docs/tasks/REGION-02-region-convergence.md docs/decisions/CORE-02-coordinate-time-identity.md`) and name it in every candidate message.
+Contract revision: `0d7dcddbce191cc2908fd291909fa9e39eb6c5bf`, the last commit on `main` that changed the task spec or CORE-02 at the first implementer start. Name it in every candidate message.
 
 
 ## Purpose / Big Picture
@@ -17,10 +17,10 @@ After this work a developer can start a dedicated server and two game windows an
 ## Progress
 
 - [x] (2026-12-18) Planning: task spec and this ExecPlan drafted; REGION-01's spec, ExecPlan, report and prototype, CORE-02, the product's craft, orbit and frame code, and the relevant Minecraft 1.21.1 / NeoForge sources read.
-- [ ] Contract revision recorded (implementer, first start).
-- [ ] Milestone 1: prototype build on the current product, with REGION-01's region code ported; the product's GameTests pass in it; the root build is unchanged.
+- [x] (2026-12-18) Contract revision recorded (implementer, first start).
+- [x] (2026-12-18) Milestone 1: prototype build on the current product, with REGION-01's region code ported; the product's GameTests pass in it; the root build is unchanged.
 - [ ] Milestone 2: region registry with identity, slots, reclamation, occupant records and its own persistence; restart baseline.
-- [ ] Milestone 3: merge and split decisions, scenario orbits and the headless decision simulator.
+- [x] (2026-12-18) Milestone 3: merge and split decisions, scenario orbits and the headless decision simulator.
 - [ ] Milestone 4: distant transfer in the game, with its journal and a first visibility mitigation, with GameTests.
 - [ ] Milestone 5: near transfer, all scenarios in the game, robustness cases, with GameTests.
 - [ ] Milestone 6: recovery from interrupted transfers; real-restart harness and simulated-restart GameTests; results table.
@@ -55,6 +55,15 @@ Found during planning by reading the repository and the decompiled Minecraft 1.2
 
 - Observation: the product has changed since REGION-01 copied `CraftEntity.java`.
   Evidence: REGION-01's copy says it is from commit `2287940`; since then VEH-03 (`27f6608`) changed its culling box, and VEH-04 changed rider culling elsewhere. This node's copy must start from the file on `main` at its first implementer start, not from REGION-01's copy.
+
+- Observation (implementation): a craft just added to the level is not found by searching the level until its chunk's entities are ticking; the manager keeps the entity it was given.
+  Evidence: the first in-game run failed every scenario with "the craft has no place in that region".
+
+- Observation (implementation): a pilot's steering holds until another input replaces it, so a scripted turn has to send "no steering" when it ends.
+  Evidence: `depart-scripted` split and never merged; the logged rotation and thrust showed the second turn overshooting.
+
+- Observation (implementation): the product has 48 `@GameTest`s at this revision, not the 56 this plan expected.
+  Evidence: `runGameTestServer` in the prototype build before any prototype test was added: "All 48 required tests passed".
 
 - Observation: the core already converts a native state from one region to another.
   Evidence: `core/src/main/java/spacemod/frames/RegionFrame.java` has `toRegion(RegionFrame target, NativeState state)`, which subtracts the large astronomical quantities first.
@@ -106,6 +115,38 @@ Found during planning by reading the repository and the decompiled Minecraft 1.2
 - Decision: the requester runs the two-window session by hand from written instructions; the implementation agent prepares everything else and analyses the recordings. The session includes one piloted step (`depart`) and two real restarts.
   Rationale: agent sessions cannot open game windows. Flying away and back is the first real test of a split by acceleration, and REGION-01 left flying untried (its H1 verdict). Restarts with real seated players are the case R6 cares most about. The requester agreed to both and asked that neither needs a command: the runner seats and fuels them for the piloted step and guides them on screen; the runner stops the server, `session.sh` restarts it and resumes, and the clients rejoin without a click.
   Date/Author: 2026-12-18, planning agent; requester's request on the first draft.
+
+- Decision: one `Transfer` class runs both procedures; the procedures differ only in the frames `RegionManager` hands it (a slot far away, the split's in-place frame, or a hop of at most 128 blocks). A split under either procedure may also relabel the region that keeps its identity, giving it a new reference in place.
+  Rationale: the steps, the journal, the halt points and the measurements are then the same code for every case, so each restart case tests the code every transfer runs.
+  Date/Author: 2026-12-18, implementer.
+
+- Decision: near-procedure fallbacks, each logged with its cause. A split is made in place only if the two groups are at least 192 m apart horizontally (beyond what either could draw of the other); otherwise, as when they separate only vertically, it is a distant transfer. A merge is direct up to 128 blocks, staged up to 1,024, and distant beyond that or if a hop would land in a third region. A staged merge that stops being due is abandoned by moving the region to a distant slot.
+  Rationale: R4 allows stated fallbacks. Two regions born far apart are about 100,000 blocks apart natively, so their first merge cannot be near: on `approach` the near procedure makes a distant merge and an in-place split.
+  Date/Author: 2026-12-18, implementer.
+
+- Decision: a craft placed in orbit within merging distance of a region joins it at once instead of getting a region of its own; two scenarios, `rejoin` and `rejoin-through`, are added to R5's so that the near merge (direct and staged) is exercised from regions born of one split.
+  Rationale: R2 ("a craft orbited by command and not within merging distance gets own region"). The decision simulator follows the same rule.
+  Date/Author: 2026-12-18, implementer.
+
+- Decision: the mitigation for a distant transfer is "chunks sent ahead": within the transfer's tick, after the craft move, each affected player is given the new view centre and the chunks around every arriving craft before the entity tracker looks again. Candidates (b) and (c) of Milestone 4 were not built.
+  Rationale: the implementer cannot run a game window, so the planned quick visual trial is not possible. A packet-level GameTest shows no removal is sent; whether anything is seen is left to the session, which runs one `approach` with the mitigation off to compare.
+  Date/Author: 2026-12-18, implementer.
+
+- Decision: after a restart, recovery applies the registry's orbit to a craft entity that is older than it, and makes a member whose chunk never reached the disk again from the registry's snapshot, with the same entity UUID. The journal is always rolled forward.
+  Rationale: the game's chunk files and the registry cannot be written atomically together; whichever is newer for a craft is used.
+  Date/Author: 2026-12-18, implementer.
+
+- Decision: the restart cases run on real dedicated servers with simulated players (two seated, one floating) joined by the server itself, rather than without players. This replaces "Real restarts are driven by a script without players" above. The session's two restart steps use the same case set-up and the same invariant check.
+  Rationale: seats and floating positions are the parts of R6 most likely to fail, and this covers them across every case with a real process restart.
+  Date/Author: 2026-12-18, implementer.
+
+- Decision: a floating player's recovery is checked at the moment they are placed (position and velocity against what they left), not ticks later.
+  Rationale: from then on their own client moves them, which a simulated player does not; checking later measured 0.44 m of ordinary relative drift that no client was applying.
+  Date/Author: 2026-12-18, implementer.
+
+- Decision: in the session, pause freezes the whole world (`/tick freeze`), long coasts are sprinted, and the arrow keys are bound to turn the craft.
+  Rationale: pausing only a timer would let the scene move on; the default turning keys are on a number pad.
+  Date/Author: 2026-12-18, implementer.
 
 
 ## Outcomes & Retrospective

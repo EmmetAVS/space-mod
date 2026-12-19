@@ -15,7 +15,6 @@ import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
 import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.server.level.TicketType;
 import net.minecraft.world.entity.RelativeMovement;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.Vec3;
@@ -40,8 +39,6 @@ public final class Transfer {
     public enum Step { NONE, JOURNAL, LOAD, NOTIFY, MOVE, COMMIT, RELEASE }
 
     /** Loads a jump's destination for long enough for the players' own chunk loading to follow. */
-    private static final TicketType<ChunkPos> ARRIVAL =
-            TicketType.create("region02_arrival", Comparator.comparingLong(ChunkPos::toLong), 200);
     /** Chunks around each arriving thing that are sent ahead of it, in each direction. */
     private static final int SENT_AHEAD = 3;
     private static final Method UPDATE_CHUNK_TRACKING = updateChunkTracking();
@@ -139,10 +136,11 @@ public final class Transfer {
         }
 
         // LOAD: a craft moved into an unloaded chunk is hidden from clients and can be saved away with it.
-        for (Moving m : moving) {
-            load(space, m.to);
+        List<Vec3> destinations = new ArrayList<>(moving.stream().map(m -> m.to).toList());
+        floaters.stream().filter(f -> f.moved).forEach(f -> destinations.add(f.to));
+        if (!Chunks.ready(space, destinations)) {
+            manager.event(source, "load-timeout", "id=" + entry.id());
         }
-        floaters.stream().filter(f -> f.moved).forEach(f -> load(space, f.to));
         if (manager.halted(this, Step.LOAD)) {
             return null;
         }
@@ -265,16 +263,6 @@ public final class Transfer {
                 + ";mapping_error_m=" + error + ";server_ms=" + result.serverMillis()
                 + ";mitigation=" + registry.mitigation + ";steps=JOURNAL,LOAD,NOTIFY,MOVE,COMMIT,RELEASE");
         return result;
-    }
-
-    private static void load(ServerLevel space, Vec3 at) {
-        ChunkPos chunk = new ChunkPos(BlockPos.containing(at));
-        space.getChunkSource().addRegionTicket(ARRIVAL, chunk, 3, chunk);
-        for (int dx = -1; dx <= 1; dx++) {
-            for (int dz = -1; dz <= 1; dz++) {
-                space.getChunk(chunk.x + dx, chunk.z + dz);
-            }
-        }
     }
 
     /**

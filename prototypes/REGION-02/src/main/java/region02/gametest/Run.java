@@ -47,6 +47,8 @@ final class Run {
         this.server = helper.getLevel().getServer();
         this.space = server.getLevel(SpaceDimension.KEY);
         WATCHING.set(null);
+        // The test server has none set, which makes every player's view 2 chunks.
+        server.getPlayerList().setViewDistance(10);
         RegionManager manager = manager();
         manager.endScenarios();
         List.copyOf(JOINED.keySet()).forEach(this::leave);
@@ -69,7 +71,12 @@ final class Run {
 
     /** A player logged in as a connecting client would, in creative mode. */
     ServerPlayer join(GameProfile profile) {
-        ServerPlayer player = new ServerPlayer(server, helper.getLevel(), profile, ClientInformation.createDefault());
+        // As far as a real client asks for: the default is 2 chunks, inside which any jump leaves view.
+        ClientInformation basic = ClientInformation.createDefault();
+        ServerPlayer player = new ServerPlayer(server, helper.getLevel(), profile,
+                new ClientInformation(basic.language(), 10, basic.chatVisibility(), basic.chatColors(),
+                        basic.modelCustomisation(), basic.mainHand(), basic.textFilteringEnabled(),
+                        basic.allowsListing()));
         Connection connection = new Connection(PacketFlow.SERVERBOUND);
         CHANNELS.put(profile.getId(), new EmbeddedChannel(connection));
         server.getPlayerList().placeNewPlayer(connection, player, CommonListenerCookie.createInitial(profile, false));

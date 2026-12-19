@@ -6,6 +6,7 @@ import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.phys.Vec3;
 import region02.math.Scenarios;
 import spacemod.craft.CraftEntity;
 import spacemod.craft.PilotInput;
@@ -30,6 +31,8 @@ public final class ScenarioRun {
 
     private final Scenarios.Scenario scenario;
     private final long start;
+    /** Ticks the script waits, while players are brought to the craft. */
+    private int wait;
     private final List<UUID> craft = new ArrayList<>();
     private final List<Pilot> pilots = new ArrayList<>();
     private int next;
@@ -44,6 +47,11 @@ public final class ScenarioRun {
      * merging distance of one, and starts the script.
      */
     public static ScenarioRun start(RegionManager manager, String name) {
+        return start(manager, name, 0);
+    }
+
+    /** The same, with the script's times counted from {@code waitSeconds} after the craft are placed. */
+    public static ScenarioRun start(RegionManager manager, String name, double waitSeconds) {
         Scenarios.Scenario scenario;
         try {
             scenario = Scenarios.of(name);
@@ -52,12 +60,13 @@ public final class ScenarioRun {
         }
         long now = manager.now();
         ScenarioRun run = new ScenarioRun(scenario, now);
+        run.wait = (int) Math.round(waitSeconds * 20);
         List<AstroState> states = Scenarios.states(scenario, Scenarios.reference(now));
         ServerLevel space = manager.space();
         List<CraftEntity> made = new ArrayList<>();
         for (int i = 0; i < states.size(); i++) {
             BlockPos at = new BlockPos(8 * i, 128, 0);
-            space.getChunk(at);
+            Chunks.ready(space, List.of(Vec3.atCenterOf(at)));
             CraftEntity entity = CraftEntity.create(space, new CraftPose(new Vec(at.getX() + 0.5, at.getY(), 0.5),
                     Quat.ofYaw(scenario.craft().get(i).yaw())));
             if (!space.addFreshEntity(entity)) {
@@ -88,14 +97,14 @@ public final class ScenarioRun {
         return craft;
     }
 
-    /** Seconds of universe time since the start. */
+    /** Seconds of universe time since the script's start; negative while it waits. */
     public double elapsed(RegionManager manager) {
-        return (manager.now() - start) / 1e6;
+        return (manager.now() - start) / 1e6 - wait / 20.0;
     }
 
     /** @return false once nothing is left to do */
     boolean tick(RegionManager manager) {
-        long ticks = Math.round((manager.now() - start) / 50_000.0);
+        long ticks = Math.round((manager.now() - start) / 50_000.0) - wait;
         while (next < scenario.actions().size() && Math.round(scenario.actions().get(next).at() * 20) <= ticks) {
             Scenarios.Action action = scenario.actions().get(next++);
             if (action instanceof Scenarios.Kick kick) {

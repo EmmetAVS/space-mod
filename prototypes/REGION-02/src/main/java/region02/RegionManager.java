@@ -89,6 +89,8 @@ public final class RegionManager implements CraftEntity.NativePositioner {
     private Transfer.Step skipWrite;
     private boolean auto = true;
     private boolean stopping;
+    /** No decisions, recentring or scripts: a check after a restart looks at what recovery left. */
+    private boolean held;
 
     private RegionManager(MinecraftServer server, Registry registry) {
         this.server = server;
@@ -137,11 +139,7 @@ public final class RegionManager implements CraftEntity.NativePositioner {
     @SubscribeEvent
     static void onStopping(ServerStoppingEvent event) {
         if (current != null && current.server == event.getServer()) {
-            current.stopping = true;
-            if (current.frozen == null && current.recovery.done()) {
-                current.snapshots();
-                current.registry.write();
-            }
+            current.prepareStop();
         }
     }
 
@@ -169,6 +167,10 @@ public final class RegionManager implements CraftEntity.NativePositioner {
 
     public Recovery recovery() {
         return recovery;
+    }
+
+    public Occupants occupants() {
+        return occupants;
     }
 
     boolean stopping() {
@@ -221,6 +223,19 @@ public final class RegionManager implements CraftEntity.NativePositioner {
 
     public void auto(boolean on) {
         auto = on;
+    }
+
+    public void hold(boolean on) {
+        held = on;
+    }
+
+    /** What the server's stop does before it saves: also what a test's simulated stop does. */
+    public void prepareStop() {
+        stopping = true;
+        if (frozen == null && recovery.done()) {
+            snapshots();
+            registry.write();
+        }
     }
 
     public void haltAt(HaltPoint point) {
@@ -334,16 +349,17 @@ public final class RegionManager implements CraftEntity.NativePositioner {
         if (frozen != null) {
             return Optional.ofNullable(frozen.get(craft.craftId()));
         }
-        if (!recovery.done()) {
-            return Optional.empty();
-        }
         Optional<Region> region = registry.regionOf(craft.craftId());
         if (region.isEmpty()) {
             return Optional.empty();
         }
+        if (!recovery.done()) {
+            return Optional.of(craft.position());
+        }
         entities.put(craft.craftId(), craft);
         refresh(craft);
-        return mapped(region.get(), craft.craftId(), now);
+        // A member stays where it is while the records cannot say where it belongs.
+        return mapped(region.get(), craft.craftId(), now).or(() -> Optional.of(craft.position()));
     }
 
     /**
@@ -351,16 +367,7 @@ public final class RegionManager implements CraftEntity.NativePositioner {
      * distance of, or a new one at a free anchor slot (spec R2).
      */
     public Region orbit(CraftEntity craft, AstroState state) {
-        if (craft.level().dimension() != SpaceDimension.KEY) {
-            throw new Refused("craft " + craft.shortId() + " is not in the space dimension");
-        }
-        UUID id = craft.craftId();
-        registry.regionOf(id).ifPresent(old -> leave(old, id));
-        registry.destroyed.remove(id);
-        registry.craft.remove(id);
-        craft.placeInOrbit(state);
-        // Kept here: a craft just added is not found by searching the level until its chunk's entities are.
-        entities.put(id, craft);
+        UUID id = prepare(craft, state);
         long t = now();
         AstroState at = craft.astroState(t).orElseThrow(() -> new Refused("the orbit has no state now"));
         Decisions.RegionView alone = new Decisions.RegionView(new UUID(0, 0), t,
@@ -371,19 +378,57 @@ public final class RegionManager implements CraftEntity.NativePositioner {
                 .map(view -> registry.regions.get(view.id()))
                 .orElse(null);
         if (region == null) {
-            region = new Region(newId(), t, freeSlot(), at, true);
-            registry.regions.put(region.id(), region);
-            event(region, "create", "anchor=" + format(region.anchor()) + ";distant=true");
+            region = create(t, freeSlot(), at, true);
         }
+        join(region, craft, t);
+        return region;
+    }
+
+    /**
+     * For set-ups of particular cases: a craft in a new region of its own at {@code anchor}, or at a
+     * free slot if that is null, however near any other craft is.
+     */
+    public Region allocate(CraftEntity craft, AstroState state, Vector3 anchor) {
+        prepare(craft, state);
+        long t = now();
+        Region region = create(t, anchor == null ? freeSlot() : anchor, craft.astroState(t).orElseThrow(),
+                anchor == null);
+        join(region, craft, t);
+        return region;
+    }
+
+    private UUID prepare(CraftEntity craft, AstroState state) {
+        if (craft.level().dimension() != SpaceDimension.KEY) {
+            throw new Refused("craft " + craft.shortId() + " is not in the space dimension");
+        }
+        UUID id = craft.craftId();
+        registry.regionOf(id).ifPresent(old -> leave(old, id));
+        registry.destroyed.remove(id);
+        registry.craft.remove(id);
+        craft.placeInOrbit(state);
+        // Kept here: a craft just added is not found by searching the level until its chunk's entities are.
+        entities.put(id, craft);
+        return id;
+    }
+
+    private Region create(long t, Vector3 anchor, AstroState origin, boolean distant) {
+        Region region = new Region(newId(), t, anchor, origin, distant);
+        registry.regions.put(region.id(), region);
+        event(region, "create", "anchor=" + format(anchor) + ";distant=" + distant);
+        return region;
+    }
+
+    private void join(Region region, CraftEntity craft, long t) {
+        UUID id = craft.craftId();
         region.members.add(id);
         Vec3 to = mapped(region, id, t).orElseThrow(() -> new Refused("the craft has no place in that region"));
         load(to);
+        Chunks.ready(space(), List.of(to));
         craft.setPos(to);
         craft.getPassengers().forEach(craft::positionRider);
         note(craft);
         registry.write();
         event(region, "add", "member=" + id);
-        return region;
     }
 
     UUID newId() {
@@ -843,7 +888,7 @@ public final class RegionManager implements CraftEntity.NativePositioner {
         for (Region region : registry.regions.values()) {
             region.origin().advanceTo(now);
         }
-        if (!server.tickRateManager().runsNormally()) {
+        if (!server.tickRateManager().runsNormally() || held) {
             return;
         }
         scenarios.removeIf(run -> !run.tick(this));
@@ -858,6 +903,10 @@ public final class RegionManager implements CraftEntity.NativePositioner {
             return;
         }
         occupants.tick();
+        // A craft destroyed while its chunk was not tracked raises no leave event.
+        List.copyOf(entities.values()).stream()
+                .filter(c -> c.getRemovalReason() != null && c.getRemovalReason().shouldDestroy())
+                .forEach(this::destroyed);
         long now = now();
         long wall = RegionLog.wallMicros();
         boolean running = server.tickRateManager().runsNormally();
@@ -871,9 +920,15 @@ public final class RegionManager implements CraftEntity.NativePositioner {
                 // A craft whose chunk does not tick entities never reaches the hook in its own tick.
                 Integer before = tickCounts.put(id, craft.tickCount);
                 boolean ticking = before == null || before != craft.tickCount;
-                if (!ticking && running) {
+                double error = craft.position().distanceTo(wanted.get());
+                // Not placed by its own tick, or moved since by something else (a teleport).
+                if (running && (!ticking || error > 1e-6)) {
                     craft.setPos(wanted.get());
                     craft.getPassengers().forEach(craft::positionRider);
+                    // Logged as the tick left it, except where the tick never reaches the craft.
+                    if (!ticking) {
+                        error = craft.position().distanceTo(wanted.get());
+                    }
                 }
                 Registry.CraftRecord record = registry.craft.get(id);
                 if (record == null || craft.orbit().map(o -> !record.orbit.contains("Time")
@@ -890,7 +945,7 @@ public final class RegionManager implements CraftEntity.NativePositioner {
                 if (log.running()) {
                     Vec3 p = craft.position();
                     log.row(wall + "," + now + "," + server.getTickCount() + "," + region.id() + "," + id + "," + p.x
-                            + "," + p.y + "," + p.z + "," + p.distanceTo(wanted.get()) + "," + (ticking ? 1 : 0) + ","
+                            + "," + p.y + "," + p.z + "," + error + "," + (ticking ? 1 : 0) + ","
                             + Transfer.seats(craft) + "," + (running ? 1 : 0));
                 }
             }
@@ -902,7 +957,9 @@ public final class RegionManager implements CraftEntity.NativePositioner {
             Vec3 last = lastPositions.put(player.getUUID(), player.position());
             if (last != null && running) {
                 Vec3 v = player.position().subtract(last).scale(20);
-                velocities.put(player.getUUID(), new Vector3(v.x, v.y, v.z));
+                // Beyond any flight in a region this is a teleport, not a velocity.
+                velocities.put(player.getUUID(),
+                        v.length() > 100 ? Vector3.ZERO : new Vector3(v.x, v.y, v.z));
             }
         }
         if (server.getTickCount() % 100 == 0) {
@@ -926,16 +983,19 @@ public final class RegionManager implements CraftEntity.NativePositioner {
                 || craft.getRemovalReason() == null || !craft.getRemovalReason().shouldDestroy()) {
             return;
         }
-        RegionManager manager = current;
-        manager.registry.regionOf(craft.craftId()).ifPresent(region -> {
-            manager.leave(region, craft.craftId());
-            manager.registry.craft.remove(craft.craftId());
-            manager.registry.destroyed.add(craft.craftId());
-            manager.registry.seats.values().removeIf(seat -> seat.craft().equals(craft.craftId()));
-            manager.registry.write();
-            manager.event(region, "destroyed", "craft=" + craft.craftId());
+        current.destroyed(craft);
+    }
+
+    private void destroyed(CraftEntity craft) {
+        registry.regionOf(craft.craftId()).ifPresent(region -> {
+            leave(region, craft.craftId());
+            registry.craft.remove(craft.craftId());
+            registry.destroyed.add(craft.craftId());
+            registry.seats.values().removeIf(seat -> seat.craft().equals(craft.craftId()));
+            registry.write();
+            event(region, "destroyed", "craft=" + craft.craftId());
         });
-        manager.entities.remove(craft.craftId());
+        entities.remove(craft.craftId());
     }
 
     // The game is writing its own data: bring the records' copies of the craft up to the same time.

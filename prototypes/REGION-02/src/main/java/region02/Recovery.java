@@ -134,7 +134,7 @@ public final class Recovery {
                 manager.refresh(craft);
                 Vec3 at = manager.mapped(id, now).orElse(null);
                 if (at != null) {
-                    space.getChunk(BlockPos.containing(at));
+                    Chunks.ready(space, List.of(at));
                     craft.setPos(at);
                     manager.note(craft);
                 }
