@@ -3,7 +3,9 @@ package region02;
 import java.util.List;
 import java.util.concurrent.locks.LockSupport;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.Vec3;
@@ -50,6 +52,16 @@ public final class Chunks {
             // Each call runs one task.
         }
         return true;
+    }
+
+    /** Sends a player a chunk now, ahead of the game's own queue, and takes it off that queue. */
+    static void send(ServerLevel space, ServerPlayer player, ChunkPos chunk) {
+        var full = space.getChunk(chunk.x, chunk.z);
+        // Forgetting a chunk that was not queued would make the client drop it, so only a queued one is.
+        if (player.connection.chunkSender.isPending(chunk.toLong())) {
+            player.connection.chunkSender.dropChunk(player, chunk);
+        }
+        player.connection.send(new ClientboundLevelChunkWithLightPacket(full, space.getLightEngine(), null, null));
     }
 
     private Chunks() {}

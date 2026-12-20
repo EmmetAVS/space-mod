@@ -256,10 +256,11 @@ public final class RegionGameTests {
                 })
                 // The merge leaves the craft far to one side of the anchor, so a recentring follows at once.
                 .thenExecute(() -> set.release(r.manager()))
-                .thenExecuteFor(260, () -> {
+                .thenExecuteFor(300, () -> {
                     // Then more of them: a recentring takes up the craft's velocity, so each needs a kick.
-                    if (ticks[0] >= 60 && ticks[0] % 50 == 10) {
-                        double speed = ticks[0] % 100 == 60 % 100 ? 40 : -40;
+                    // 60 ticks apart: 32 to pass the recentring limit, up to 20 more until it is looked at.
+                    if (ticks[0] >= 60 && ticks[0] % 60 == 0) {
+                        double speed = ticks[0] % 120 == 60 ? 40 : -40;
                         players.forEach(player -> r.manager().kick((CraftEntity) player.getVehicle(),
                                 new Vector3(speed, 0, 0)));
                     }

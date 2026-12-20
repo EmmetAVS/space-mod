@@ -11,7 +11,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import net.minecraft.core.BlockPos;
-import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
 import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -292,12 +291,7 @@ public final class Transfer {
                     ChunkPos chunk = new ChunkPos(centre.x + dx, centre.z + dz);
                     if (player.getChunkTrackingView().contains(chunk) && sent.add(chunk.toLong())
                             && player.chunkPosition().getChessboardDistance(chunk) <= view) {
-                        var full = space.getChunk(chunk.x, chunk.z);
-                        if (player.connection.chunkSender.isPending(chunk.toLong())) {
-                            player.connection.chunkSender.dropChunk(player, chunk);
-                        }
-                        player.connection.send(new ClientboundLevelChunkWithLightPacket(full,
-                                space.getLightEngine(), null, null));
+                        Chunks.send(space, player, chunk);
                     }
                 }
             }

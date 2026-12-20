@@ -24,6 +24,7 @@ import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
+import net.neoforged.neoforge.event.level.ChunkWatchEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
 import net.neoforged.neoforge.event.server.ServerStartingEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
@@ -68,6 +69,7 @@ public final class RegionManager implements CraftEntity.NativePositioner {
     private static final double AUTO_HORIZONTAL = 64;
     private static final double AUTO_VERTICAL = 32;
     private static final int PLACES = 64;
+    private static final int NEAR_CHUNKS = 2;
 
     private static RegionManager current;
 
@@ -513,6 +515,26 @@ public final class RegionManager implements CraftEntity.NativePositioner {
 
     public void endScenarios() {
         scenarios.clear();
+    }
+
+    // Chunks under members.
+
+    /**
+     * The game queues a chunk to be sent again each time it promotes it, which can be at any time, and
+     * until it has gone the entity tracker treats the player as not having it and removes what is on it,
+     * the player's own craft too. So a chunk a member is on, or may fly onto before the queue is
+     * emptied, is sent at once. Part of the mitigation: with it off, the game is left as it is.
+     */
+    @SubscribeEvent
+    static void onWatch(ChunkWatchEvent.Watch event) {
+        if (current == null || event.getLevel() != current.space() || !current.registry.mitigation) {
+            return;
+        }
+        ChunkPos chunk = event.getPos();
+        if (current.entities.values().stream().anyMatch(
+                c -> !c.isRemoved() && c.chunkPosition().getChessboardDistance(chunk) <= NEAR_CHUNKS)) {
+            Chunks.send(current.space(), event.getPlayer(), chunk);
+        }
     }
 
     // Floating players.

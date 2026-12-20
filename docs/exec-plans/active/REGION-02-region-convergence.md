@@ -29,25 +29,17 @@ After this work a developer can start a dedicated server and two game windows an
 - [ ] Milestone 8: analysis, report, candidate C1.
 
 
-### Handoff (2026-12-18, paused at the requester's request)
+### Handoff (2026-12-20)
 
-Read this first. Work stopped in the middle of Milestone 7 to move to another session; nothing is left running.
+Read this first. Work is in the middle of Milestone 7. No candidate has been committed. The requester has not yet been asked to run the session.
 
-Done and committed: Milestones 1 to 6, and the session tooling of Milestone 7 (`session.sh`, runner, client classes, `analyze.py`, `TEST-SESSION.md`). No candidate has been committed. The requester has not yet been asked to run the session.
+The intermittent `recentringRemovesNothing` failure is traced and fixed (two Surprises entries). 30 of 30 GameTest runs passed with the fix, then one more on the source without the trace code.
 
-State of the checks on the last commit:
-
-- 77 GameTests: passed in 5 of 6 runs. The one that fails intermittently is `recentringRemovesNothing` (see below).
-- Prototype unit tests and root `./gradlew build`: passed earlier today, before the last changes (rerun).
-- `tools/test_tools.py`: 11 pass. `git diff main -- core mod prototypes/REGION-01`: empty.
-- `results/restarts.md`: 140 of 140 pass, but run before the last changes to `Chunks`, `RegionManager` and `Transfer`. Rerun.
-- Headless session: all 23 steps behaved as expected and both restart checks passed on an earlier version of the code. A second run was invalid (it ran at the same time as the restart cases, see Surprises) and was stopped. Rerun on the final code.
-
-Open problem: craft removed from a rider's client around a recentring. Fixed causes are in Surprises. `recentringRemovesNothing` still failed in 1 of 6 runs, with removals at several moments of that run; that failure has not been traced. It also passed in 2 of 3 runs with the short-jump send-ahead taken out (`Transfer.java`, `boolean ahead = ...`), so the chunk-readiness changes did most of the work and the send-ahead's share is unproven. Before this test existed, removals happened at every recentring. To trace: add a `ChannelOutboundHandler` in `gametest/Run.join` that prints the stack, and whether the chunk is ticking, sendable and pending, when a `ClientboundRemoveEntitiesPacket` names the player's vehicle; remove it before committing. If it cannot be resolved, it is a finding for R8 (say so in the report) and the session will show whether a person sees it; consider a higher model tier if it resists further attempts.
+Checks still to rerun on this code: `results/restarts.md`, the headless session, the root `./gradlew build`, `tools/test_tools.py`.
 
 Next steps, in order:
 
-1. Trace or accept the intermittent failure above. Then run `test runGameTestServer` several times.
+1. Done: the intermittent failure.
 2. Rerun, one at a time, never together: `writeServerLaunch` then `tools/restarts.py` (about 15 minutes at `--jobs 5`, loud; `--jobs 2` is quieter and slower), then `tools/session.sh --headless` (about 10 minutes), then `./gradlew build` at the root.
 3. In the headless session's `analysis.md` check: every step's `expected` equals `got` (step 19 is scripted and has no expectation), restarts show no failed checks.
 4. Commit, then ask the requester to run `prototypes/REGION-02/tools/session.sh` (guide: `prototypes/REGION-02/TEST-SESSION.md`), and stop. No client code has run in a real window; it is REGION-01's proven code with small changes.
@@ -119,7 +111,13 @@ Found during planning by reading the repository and the decompiled Minecraft 1.2
   Evidence: `analyze.py` failed on the first headless session's recording.
 
 - Observation (implementation): a jump of up to 128 blocks can also make the server remove a rider's own craft. Three causes were seen, each in a GameTest trace: (1) the craft's destination chunk was not yet sent, or was marked for sending again after being sent ahead, because the game holds a chunk back until its lighting, on another thread, is done; (2) the manager's end-of-tick placement moved a craft into a chunk that was not loaded; (3) a craft flying at 40 m/s, placed by its own tick, entered a chunk that was not loaded.
-  Evidence: `ChunkMap.removeEntity` and `TrackedEntity.updatePlayers` stacks with `pending=true` or `ticking=false`. Fixes: `Chunks.ready` waits until the chunk is sendable (`getChunkToSend`) and drains the queued tasks; `RegionManager` readies every member's position before the level ticks; the member ticket follows the craft's chunk; short jumps send chunks ahead. Not fully resolved (Handoff).
+  Evidence: `ChunkMap.removeEntity` and `TrackedEntity.updatePlayers` stacks with `pending=true` or `ticking=false`. Fixes: `Chunks.ready` waits until the chunk is sendable (`getChunkToSend`) and drains the queued tasks; `RegionManager` readies every member's position before the level ticks; the member ticket follows the craft's chunk; short jumps send chunks ahead. A fourth cause, found later, is the next entry.
+
+- Observation (implementation): the game queues a chunk to be sent again each time the chunk is promoted to ticking, and until it has gone the entity tracker treats everything on it as out of the player's view. This removed riders' own craft at moments unrelated to any transfer, including from a chunk under the craft 52 ticks after a recentring.
+  Evidence: a channel handler in the GameTest printed, at each removal, the chunk under the craft as `ticking=true sendable=true pending=true` (ticks 20473 and 20612 of two runs). `ChunkMap.onChunkReadyToSend` marks the chunk pending for every viewer. Sending such a chunk at the moment it is queued (`RegionManager.onWatch`) ended it: 30 of 30 GameTest runs had no removal; before, removals appeared in 3 of 22 runs.
+
+- Observation (implementation): the other intermittent failure of `recentringRemovesNothing`, "only 2 recentrings", was the test's own timing. A 40 m/s kick takes 32 ticks to pass the 64-block limit and recentring looks every 20 ticks, so kicks 50 ticks apart could reverse the craft before anything looked. Kicks are now 60 ticks apart over 300 ticks.
+  Evidence: 4 recentrings in each of 30 runs.
 
 - Observation (implementation): two things make a GameTest unlike a real client here. The GameTest server runs ticks as fast as it can, far faster than chunks load; and a test player sends no movement packets, which for a rider are what move its chunk loading (`handleMovePlayer` calls `ChunkSource.move`). The removal test paces its ticks at 50 ms and `Run.clients()` now does what the packet would.
 
@@ -228,6 +226,10 @@ Found during planning by reading the repository and the decompiled Minecraft 1.2
 - Decision: a jump of at most 128 blocks always sends the arriving chunks ahead to the players who move with it; a longer one only when the mitigation is on.
   Rationale: a short jump is meant to be invisible. The session's unmitigated step still shows a bare distant transfer. It costs resent chunks at each recentring, which the session's traffic figures include.
   Date/Author: 2026-12-18, implementer.
+
+- Decision: while the mitigation is on, a chunk that is queued for a player and lies on or within 2 chunks of a member craft is sent at once (`RegionManager.onWatch`, on NeoForge's `ChunkWatchEvent.Watch`), and taken off the game's queue.
+  Rationale: Surprises. The cause is the queueing itself, so it is handled where it happens rather than by looking for removals afterwards. The session's unmitigated step still shows bare vanilla behaviour. It costs some chunks sent outside the game's rate limit, which the session's traffic figures include. A product would need the same or another way to keep a rider's craft tracked; REGION-02's report says so.
+  Date/Author: 2026-12-20, implementer.
 
 ## Outcomes & Retrospective
 
