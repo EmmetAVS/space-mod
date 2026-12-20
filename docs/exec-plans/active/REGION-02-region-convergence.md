@@ -45,6 +45,13 @@ Next steps:
 1. The requester runs `prototypes/REGION-02/tools/session.sh` (guide: `prototypes/REGION-02/TEST-SESSION.md`). No client code has run in a real window; it is REGION-01's proven code with small changes. If something fails to start, fix it and ask again.
 2. Milestone 8: analyse the session's recordings, write `docs/decisions/REGION-02-region-convergence.md` (R9), commit candidate C1.
 
+When the requester comes back with feedback:
+
+- The command they were given, from this worktree's root: `JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home prototypes/REGION-02/tools/session.sh`, `--step N` to go on from step N.
+- Recordings are in `prototypes/REGION-02/run/session-<date-time>/`, which git ignores: they exist only in this worktree. A session with no `runClient.log` is a headless rehearsal (`session-20261220-023159` is the one reported above), not theirs.
+- Read `analysis.md`, then `runClient.log`, `runClient2.log` and `server-console.log`. Match what they describe to steps by number and to their M marks (the Marks table).
+- Whether they have run it yet is not recorded here: ask, or look for a new session directory.
+
 Running Gradle from an agent session here: `java` on the path is a stub and `~/.gradle` is read-only, so use the worktree's git-ignored `.gradle-home/`, offline, and report this workaround in the candidate message:
 
     export JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home
