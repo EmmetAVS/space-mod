@@ -24,26 +24,26 @@ After this work a developer can start a dedicated server and two game windows an
 - [x] (2026-12-18) Milestone 4: distant transfer in the game, with its journal and a first visibility mitigation, with GameTests.
 - [x] (2026-12-18) Milestone 5: near transfer, all scenarios in the game, robustness cases, with GameTests.
 - [x] (2026-12-18) Milestone 6: recovery from interrupted transfers; real-restart cases with simulated players (Decision Log); 140 of 140 pass in `results/restarts.md`.
-- [ ] Milestone 7 (partly done, see "Handoff" below): session tooling (recorder, prompts, runner with server restarts, client rejoin, analysis), `TEST-SESSION.md`, headless run of the step list, dedicated-server smoke run. Commit and stop for the requester's session.
+- [x] (2026-12-20) Milestone 7: session tooling (recorder, prompts, runner with server restarts, client rejoin, analysis), `TEST-SESSION.md`, headless run of the step list, dedicated-server run. Stopped for the requester's session.
 - [ ] Requester: multiplayer session (R7).
 - [ ] Milestone 8: analysis, report, candidate C1.
 
 
-### Handoff (2026-12-20)
+### Handoff (2026-12-20, waiting for the requester's session)
 
-Read this first. Work is in the middle of Milestone 7. No candidate has been committed. The requester has not yet been asked to run the session.
+Read this first. Milestones 1 to 7 are done and committed. No candidate has been committed. The requester has been asked to run the session.
 
-The intermittent `recentringRemovesNothing` failure is traced and fixed (two Surprises entries). 30 of 30 GameTest runs passed with the fix, then one more on the source without the trace code.
+Checks, all on the code of commit `c6b5188`:
 
-Checks still to rerun on this code: `results/restarts.md`, the headless session, the root `./gradlew build`, `tools/test_tools.py`.
+- `test runGameTestServer` in the prototype build: all 77 GameTests pass. 30 of 30 earlier runs of `runGameTestServer` with the same fix (plus trace code) also passed.
+- `tools/restarts.py --jobs 3`: 140 of 140 cases pass (`results/restarts.md`, unchanged from the committed file).
+- `tools/session.sh --headless`: every step's `got` equals `expected` (step 19 is scripted, with no expectation), both restarts have no failed checks, mapping error 0, no load timeouts. It has no clients, so its client columns and "faults: none" say nothing about what a client draws.
+- `tools/test_tools.py`: 11 pass. Root `./gradlew build`: successful, all but one task up to date. `git diff main -- core mod prototypes/REGION-01`: empty.
 
-Next steps, in order:
+Next steps:
 
-1. Done: the intermittent failure.
-2. Rerun, one at a time, never together: `writeServerLaunch` then `tools/restarts.py` (about 15 minutes at `--jobs 5`, loud; `--jobs 2` is quieter and slower), then `tools/session.sh --headless` (about 10 minutes), then `./gradlew build` at the root.
-3. In the headless session's `analysis.md` check: every step's `expected` equals `got` (step 19 is scripted and has no expectation), restarts show no failed checks.
-4. Commit, then ask the requester to run `prototypes/REGION-02/tools/session.sh` (guide: `prototypes/REGION-02/TEST-SESSION.md`), and stop. No client code has run in a real window; it is REGION-01's proven code with small changes.
-5. Milestone 8 after the session.
+1. The requester runs `prototypes/REGION-02/tools/session.sh` (guide: `prototypes/REGION-02/TEST-SESSION.md`). No client code has run in a real window; it is REGION-01's proven code with small changes. If something fails to start, fix it and ask again.
+2. Milestone 8: analyse the session's recordings, write `docs/decisions/REGION-02-region-convergence.md` (R9), commit candidate C1.
 
 Running Gradle from an agent session here: `java` on the path is a stub and `~/.gradle` is read-only, so use the worktree's git-ignored `.gradle-home/`, offline, and report this workaround in the candidate message:
 
