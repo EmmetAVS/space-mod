@@ -31,8 +31,9 @@ The node's main deliverable is that record. A small prototype under `prototypes/
 - [x] (2026-12-20) Requester asked a roadmap session to assign the event schedule's owner (recommendation changed from TIME-02 to CORE-07; Decision Log).
 - [x] (2026-12-20) Milestone 1: contract revision recorded; the spike's S1 to S4 lines reproduced exactly; the mod observations confirmed; the roadmap on `main` gives the schedule to CORE-07.
 - [x] (2026-12-20) Milestone 2: prototype extended (S5 to S12) and its results written to `prototypes/CORE-04/README.md`.
-- [ ] Milestone 3: decision record written.
-- [ ] Milestone 4: `docs/architecture.md` linked, consumer walkthrough done, candidate C1 committed.
+- [x] (2026-12-20) Milestone 3: decision record written (`docs/decisions/CORE-04-trajectory-events-prediction.md`, 210 lines).
+- [x] (2026-12-20) Milestone 4: `docs/architecture.md` linked from §8, §14 and §15; consumer walkthrough against the roadmap rows of CORE-05, CORE-07, CORE-08, TIME-02 to TIME-04, IMPACT-01, REGION-03, UI-03 and DEPLOY-02 done; candidate C1 committed.
+- [ ] Requester review and acceptance.
 
 
 ## Surprises & Discoveries
@@ -195,7 +196,7 @@ These are the architecture decisions this plan proposes. The requester may chang
 
 ## Outcomes & Retrospective
 
-Nothing yet beyond planning.
+(2026-12-20, implementation) The record is written and the prototype backs it. The planned design held, with one serious correction: the search as planned, without an exclusion margin, silently missed slow crossings (Surprises; S9). Fixing that also gave a stronger and testable guarantee than the planned one. The other changes are refinements recorded in the Decision Log. Where the Plan of Work below differs from the record, the record is current. Not done here, by design: tolerances, the margin's value, the work cap and the API (CORE-07). Lesson: compare a search with brute force at its finest resolution in a slow case, not only at tick resolution in fast ones.
 
 
 ## Context and Orientation
@@ -562,3 +563,5 @@ The powered-flight timing probe (planning, not committed): a one-hour burn, 1,00
 ## Interfaces and Dependencies
 
 No library, product type or signature is added by this node. The Java sketch in Plan of Work §2 is illustrative; CORE-07's task spec fixes the API in `core`. The prototype uses only the public `spacemod.orbit`, `spacemod.flight` and `spacemod.bodies` types and the JDK. CORE-04 depends on CORE-02. CORE-07 depends on CORE-04, and through it TIME-02 to TIME-04, CORE-08, IMPACT-01, DEPLOY-02 and CORE-05 do too.
+
+Revision note (2026-12-20, implementation agent): recorded the contract revision, the milestones' results, the discoveries and the design changes above, so that the plan matches the record.
