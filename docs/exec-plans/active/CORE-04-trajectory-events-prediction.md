@@ -28,7 +28,8 @@ The node's main deliverable is that record. A small prototype under `prototypes/
 
 - [x] (2026-12-20) Planning: read the roadmap rows for CORE-04 and its consumers, DR-001, architecture §4, §8, §14 and §15, CORE-02's record, CORE-01's engine documentation, CORE-06's spec and documentation, and the mod's coasting, piloting and navigation code. Wrote and ran `prototypes/CORE-04/EventSearchSpike.java` and a timing probe of powered flight (results under Surprises). Drafted the task spec and this plan.
 - [ ] Requester approval (`space-agent CORE-04 approve`).
-- [ ] Milestone 1: contract revision recorded; spike re-run and the Surprises entries re-checked.
+- [x] (2026-12-20) Requester asked a roadmap session to assign the event schedule's owner (recommendation changed from TIME-02 to CORE-07; Decision Log).
+- [ ] Milestone 1: contract revision recorded; spike re-run and the Surprises entries re-checked; the schedule's owner read from the roadmap.
 - [ ] Milestone 2: prototype extended (powered arc, cross-body pair, partition independence, many objects) and its results written to `prototypes/CORE-04/README.md`.
 - [ ] Milestone 3: decision record written.
 - [ ] Milestone 4: `docs/architecture.md` linked, consumer walkthrough done, candidate C1 committed.
@@ -129,9 +130,9 @@ These are the architecture decisions this plan proposes. The requester may chang
 
 - Decision on ownership:
   - CORE-07 builds the contract types, the Kepler coast provider with the same 30-day hop grid as `CoastingOrbit`, adapters for `FlightPath` and `BodyCatalog`, and the stateless searches.
-  - The shared per-world event schedule (horizon cache, revisions, ordered delivery, W1 to W4) has no explicit owner in the roadmap. The record recommends TIME-02, with IMPACT-01 reusing it, and states that whichever of the two is planned first builds it.
+  - The shared per-world event schedule (horizon cache, revisions, ordered delivery, W1 to W4) had no explicit owner in the roadmap at planning time. The requester has asked a roadmap session to assign it; the planner recommended CORE-07. The record names whichever owner the roadmap shows at Milestone 1. If there is still none, it names the gap and the recommendation.
   - The mod's switch from `CoastingOrbit` to the core provider happens in the first mod node that consumes events.
-  Rationale: CORE-07's "Done when" covers searches, not a stateful scheduler, and the planner may not edit the roadmap (task spec R7).
+  Rationale: CORE-07's "Done when" covered searches, not a stateful schedule, and the planner may not edit the roadmap (task spec R7). The recommendation was first TIME-02 and changed to CORE-07 (2026-12-20). Both TIME-02 and IMPACT-01 already depend on CORE-07, so no dependency edge is added. The schedule is pure `core` logic that CORE-07's independent suite can test headlessly. And there is then exactly one owner of "one predictor", instead of a "whichever is planned first" rule.
   Date/Author: 2026-12-20, planning agent.
 
 - Decision: no framework, registry, plugin interface or library. In particular, Orekit is not adopted. A later provider joins by implementing the three trajectory methods with P1 to P4. Its node decides its warp eligibility and tests it.
@@ -341,7 +342,7 @@ One short paragraph per consumer:
 Then a short ownership list:
 
 - CORE-07: contract types, the three providers, searches, event reports.
-- TIME-02 (recommended; or IMPACT-01 if planned first): the shared schedule. Flag it as a roadmap gap for the requester.
+- The shared schedule: the owner the roadmap names (recommended CORE-07). If the roadmap names none, say so as a gap.
 - PERSIST-01: records hold the model name, anchor and plan, never derived predictions.
 - The first event-consuming mod node: switching craft from `CoastingOrbit` to the core provider.
 - TIME-04: the warp eligibility of plans.
