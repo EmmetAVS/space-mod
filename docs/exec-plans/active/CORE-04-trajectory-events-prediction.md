@@ -6,7 +6,7 @@ Roadmap node: CORE-04 in `docs/roadmap.md` (type `design`, level `review`). The 
 
 The implementer records the contract revision here, from `git log -1 --format=%H main -- docs/tasks/CORE-04-trajectory-events-prediction.md`:
 
-Contract revision: (to be recorded in Milestone 1)
+Contract revision: `c74fe1a2e99ae76f68e37a7fc73b6effff1beaf4`
 
 
 ## Purpose / Big Picture
@@ -27,10 +27,10 @@ The node's main deliverable is that record. A small prototype under `prototypes/
 ## Progress
 
 - [x] (2026-12-20) Planning: read the roadmap rows for CORE-04 and its consumers, DR-001, architecture §4, §8, §14 and §15, CORE-02's record, CORE-01's engine documentation, CORE-06's spec and documentation, and the mod's coasting, piloting and navigation code. Wrote and ran `prototypes/CORE-04/EventSearchSpike.java` and a timing probe of powered flight (results under Surprises). Drafted the task spec and this plan.
-- [ ] Requester approval (`space-agent CORE-04 approve`).
+- [x] (2026-12-20) Requester approval (`space-agent CORE-04 approve`; the task spec is on `main`).
 - [x] (2026-12-20) Requester asked a roadmap session to assign the event schedule's owner (recommendation changed from TIME-02 to CORE-07; Decision Log).
-- [ ] Milestone 1: contract revision recorded; spike re-run and the Surprises entries re-checked; the schedule's owner read from the roadmap.
-- [ ] Milestone 2: prototype extended (powered arc, cross-body pair, partition independence, many objects) and its results written to `prototypes/CORE-04/README.md`.
+- [x] (2026-12-20) Milestone 1: contract revision recorded; the spike's S1 to S4 lines reproduced exactly; the mod observations confirmed; the roadmap on `main` gives the schedule to CORE-07.
+- [x] (2026-12-20) Milestone 2: prototype extended (S5 to S12) and its results written to `prototypes/CORE-04/README.md`.
 - [ ] Milestone 3: decision record written.
 - [ ] Milestone 4: `docs/architecture.md` linked, consumer walkthrough done, candidate C1 committed.
 
@@ -66,6 +66,27 @@ The node's main deliverable is that record. A small prototype under `prototypes/
 
 - Observation: manual piloting commits one burn per tick, after the tick's clock value is known. The craft then re-anchors its coast at the end of that burn, and the engine turns itself off if no input arrives for 0.5 s.
   Evidence: `CraftEntity.tickFlight` and `burn`, `INPUT_TIMEOUT_MICROS = 500_000`. A manually piloted craft is therefore only ever determined up to the current tick.
+
+- Observation (implementation): an exclusion test without a margin above the provider's rounding jitter can miss a slow crossing altogether. Two craft 1 cm apart in altitude drift across 2 km at 17 µm/s; the computed distance jitters by about 7 nm and changes sides 63 times in 194 µs. The planned search, with no margin, reported none of them, because each one-microsecond enclosure was narrower than the jitter. With a 1e-7 m margin it reported exactly the 63 that evaluating every microsecond finds, for all ten ways of splitting the span.
+  Evidence: `EventSearchSpike` S9.
+
+- Observation (implementation): the jitter grows with distance from the central body (second difference of `|r|`: 5.6e-9 m at 400 km after ten minutes, 1.9e-8 m after 30 days, 5.4e-7 m at lunar distance). A fixed margin in metres is therefore wrong.
+  Evidence: S9 jitter lines.
+
+- Observation (implementation): subdividing on cells aligned to universe time, so that the cells do not depend on the span asked about, does not help. Without a margin it also reported none of the 63; with one, it adds nothing. It was removed from the prototype.
+  Evidence: an intermediate run of S9, "aligned, margin 0.0 m: 0 events".
+
+- Observation (implementation): the planning claim that a first-order bound exhausted two million calls was not reproduced. A speed-only bound completes the S3 atmosphere case in 247,624 calls against 6,719, 37 times the work.
+  Evidence: S11.
+
+- Observation (implementation): CORE-06 R5.3 lets `accuracyGuaranteed` differ after re-anchoring (`FlightPath` restarts it at true), and it promises bit-identity only at burn boundaries, not at propellant exhaustion. Re-anchoring is therefore not free of consequences for warp.
+  Evidence: `docs/tasks/CORE-06-initial-powered-flight.md` R5.3; `FlightPath` constructor.
+
+- Observation (implementation): `CraftEntity.tickFlight` commits a burn over the tick that has just elapsed. A new input therefore changes states before the current clock value, so an event inside that tick is not final until the tick's inputs are committed.
+  Evidence: `CraftEntity.tickFlight` and `burn`.
+
+- Observation (implementation): `BodyCatalog` reports no accuracy guarantee and CORE-01 gives none beyond 30 days from the epoch, so requiring the guarantee of every trajectory would end all warp past day 30 wherever a body is involved.
+  Evidence: `BodyCatalog` class comment.
 
 The spike's timings are from one run on the planning machine, single-threaded, with core compiled by `javac` (the Gradle wrapper could not take its lock inside the planning sandbox). They show orders of magnitude, not benchmarks.
 
@@ -134,6 +155,38 @@ These are the architecture decisions this plan proposes. The requester may chang
   - The mod's switch from `CoastingOrbit` to the core provider happens in the first mod node that consumes events.
   Rationale: CORE-07's "Done when" covered searches, not a stateful schedule, and the planner may not edit the roadmap (task spec R7). The recommendation was first TIME-02 and changed to CORE-07 (2026-12-20). Both TIME-02 and IMPACT-01 already depend on CORE-07, so no dependency edge is added. The schedule is pure `core` logic that CORE-07's independent suite can test headlessly. And there is then exactly one owner of "one predictor", instead of a "whichever is planned first" rule.
   Date/Author: 2026-12-20, planning agent.
+
+- Decision (supersedes the "no event is skipped" decision above): searches must keep a margin, in every exclusion test, larger than anything by which the provider's computed value can differ from a smooth path obeying the bound (rounding jitter, a numerical provider's step error). The guarantee is then exact: a search reports every integer microsecond at which the computed value is on a different side of the threshold from the microsecond before, so its answer cannot depend on how the span was split. A slow crossing may be reported as a burst of alternating events. CORE-07 chooses the margin, scaled with distance from the central body, and bounds the work for a subject that stays within the margin.
+  Rationale: S9. The planned wording allowed grazing events to be missed, but the failure found is a missed crossing that is not grazing at all. An exact statement about computed values is also testable against brute force.
+  Date/Author: 2026-12-20, implementation agent.
+
+- Decision: a search also says on which side each subject starts, and subscribers are told of conditions that already hold.
+  Rationale: a launch, a load or a debug placement can put a craft already inside a range, where no crossing will ever be reported.
+  Date/Author: 2026-12-20, implementation agent.
+
+- Decision: the schedule delivers events only up to an instant before which no record change can still take effect, and after a change searches only later instants. This replaces "events are invalidated by revision" as the whole answer to "resolved once".
+  Rationale: the mod commits a tick's burn after the clock reaches the tick's end, so an event inside the tick can still be undone; and a recomputed event after a revision bump has a new identity, so identity alone does not prevent a second delivery.
+  Date/Author: 2026-12-20, implementation agent.
+
+- Decision: P3 (continuation) applies only at the instants a provider names as re-anchoring points (burn boundaries for CORE-06, whole 30-day hops for the Kepler coast), and a record keeps "accuracy lost" across a continuation.
+  Rationale: CORE-06 R5.3; a continuation must not make an inaccurate path warp-eligible.
+  Date/Author: 2026-12-20, implementation agent.
+
+- Decision: bodies on rails are exempt from the accuracy condition of predictability.
+  Rationale: the catalog's computed position is by definition where a body is in this simulation; see Surprises.
+  Date/Author: 2026-12-20, implementation agent.
+
+- Decision: atmosphere entry and surface contact are defined against any catalog body, by the distance between the object and that body's centre, not only against the central body.
+  Rationale: before CORE-05 a craft about Earth does not feel the Moon but can still fly through it (S6), and DR-001 decision 8 says nothing passes through a planet.
+  Date/Author: 2026-12-20, implementation agent.
+
+- Decision (refines the apsides decision above): an apsis instant is analytic and correct to a stated tolerance, not a canonical microsecond, and CORE-07 chooses an eccentricity below which none is reported.
+  Rationale: confirming the microsecond by the sign of `r·v` is the same ill-posed test the decision exists to avoid. Apsides are informational, so nothing depends on their last microsecond.
+  Date/Author: 2026-12-20, implementation agent.
+
+- Decision: the schedule belongs to CORE-07, as the roadmap on `main` now says.
+  Rationale: resolves the gap recorded at planning.
+  Date/Author: 2026-12-20, implementation agent.
 
 - Decision: no framework, registry, plugin interface or library. In particular, Orekit is not adopted. A later provider joins by implementing the three trajectory methods with P1 to P4. Its node decides its warp eligibility and tests it.
   Rationale: CLAUDE.md and architecture §1 forbid unjustified abstraction and dependencies. Orekit's own time scales and frames would sit beside CORE-02's integer microseconds and ecliptic frames, for no gain the spike did not already show.
