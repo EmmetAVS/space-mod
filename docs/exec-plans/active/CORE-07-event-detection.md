@@ -20,7 +20,7 @@ Nothing changes in the game, because wiring into the mod belongs to later nodes.
 - [x] (2026-12-21) M4: events: kinds, reports, identity, order; per-pair finders; `PoweredCrossingsTest`.
 - [x] (2026-12-21) M5: the schedule; `ScheduleTest` (17 scenarios) and `ScheduleDemoTest`.
 - [x] (2026-12-21) M6: `ContrastTest`, `ScheduleCostTest` (slow), `docs/event-detection.md`, architecture pointer; `./gradlew :core:check` passes (551 tests, 0 failures); `:core:slowTest` for the cost test passes.
-- [ ] Candidate C1 committed.
+- [x] (2026-12-21) Candidate C1 committed (`CORE-07: candidate C1`).
 - [ ] Independent evaluation on `verify/CORE-07` and requester acceptance.
 
 ## Surprises & Discoveries
