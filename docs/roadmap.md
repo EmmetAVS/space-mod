@@ -540,8 +540,8 @@ flowchart TD
     STAR_03 --> GATE_8
 
     class WORLD_01,CORE_09,CRAFT_05,WORLD_02,WORLD_04,WORLD_05,CORE_05,REND_09,ORB_01,ORB_03,ORB_04,SAT_01,SYS_01,SYS_02,SYS_03,SYS_04,CRAFT_07,IND_01,IND_02,IND_03,IND_04,PLAT_04,INT_01,INT_02,INT_03,INT_04,INT_05,INT_06,API_01,PLAT_05,DATA_01,SOL_01,SOL_02,SOL_03,SOL_04,SOL_05,SOL_06,STAR_01,STAR_02,STAR_03 coarse
-    class CORE_01,PLAT_01,PLAT_02,CORE_02,SPACE_01,VEH_01,VEH_02,REND_04,DEMO_1,PLAT_03,CORE_03,BODY_01,BODY_02,CORE_06,FLY_01,CTRL_01,UI_02,REND_07,REND_10,DEMO_2,REGION_01,VEH_03,VEH_04 done
-    class REGION_02,CORE_04 inprogress
+    class CORE_01,PLAT_01,PLAT_02,CORE_02,SPACE_01,VEH_01,VEH_02,REND_04,DEMO_1,PLAT_03,CORE_03,BODY_01,BODY_02,CORE_06,FLY_01,CTRL_01,UI_02,REND_07,REND_10,DEMO_2,REGION_01,VEH_03,VEH_04,CORE_04 done
+    class REGION_02 inprogress
 ```
 
 ## Nodes
@@ -597,7 +597,7 @@ Columns: **Type** and **Coarse** as above; **Depends on** lists every direct dep
 | PERSIST-01 | Persistent universe state: craft and satellite records (identity, astronomical state and epoch, representation, occupants) saved independently of Minecraft entities; unloaded craft keep propagating; disconnection and reconnection | impl | no | FLY-01 | not-started | V1 | advanced / standard / advanced | Restart, unload and disconnection preserve time, identities, states and player association without duplicates or losses; a disconnected player's craft keeps moving and can be hit. Known issue from VEH-02 acceptance, to resolve here: a player seated in a craft when the server stops drifts a little on reconnecting after the restart (suspected, unverified: they are saved while still seated, so the velocity reset on unseating never runs). |  |
 | REGION-04 | Local-region manager: allocate, recentre, reassign and reclaim flight regions; move craft and occupants between regions | impl | no | REGION-03, FLY-01, PERSIST-01 | not-started | V1 | advanced / advanced / advanced | Transfers preserve identity, position, velocity and occupants; restarts during a transfer recover; regions are reclaimed when empty. |  |
 | REND-06 | Distant and fast craft rendering from authoritative state, handing over to the interactive representation | impl | no | REGION-03, FLY-01 | not-started | V0 | standard / standard / — | As REND-05's report, in the product; no duplicate or missing craft at hand-over (game test). |  |
-| CORE-04 | Trajectory prediction and event architecture: one predictor for navigation, planning, autopilot, warp, collisions, rendezvous and region preparation; event types; detection over intervals; when a craft counts as predictable | design | no | CORE-02 | in-progress | review | frontier / advanced / — | Design defines a trajectory-oriented contract based on state at an instant and validity/predictability, not Keplerian elements; explains the current analytical coast and powered-flight paths as providers, event types and detection over intervals, and the predictability rules time warp relies on. It leaves a path for later non-Keplerian providers without requiring their implementation or a heavyweight framework now. | [task](tasks/CORE-04-trajectory-events-prediction.md), [ExecPlan](exec-plans/active/CORE-04-trajectory-events-prediction.md) |
+| CORE-04 | Trajectory prediction and event architecture: one predictor for navigation, planning, autopilot, warp, collisions, rendezvous and region preparation; event types; detection over intervals; when a craft counts as predictable | design | no | CORE-02 | done | review | frontier / advanced / — | Design defines a trajectory-oriented contract based on state at an instant and validity/predictability, not Keplerian elements; explains the current analytical coast and powered-flight paths as providers, event types and detection over intervals, and the predictability rules time warp relies on. It leaves a path for later non-Keplerian providers without requiring their implementation or a heavyweight framework now. | [task](tasks/CORE-04-trajectory-events-prediction.md), [ExecPlan](exec-plans/completed/CORE-04-trajectory-events-prediction.md) |
 | CORE-07 | Event detection: apoapsis and periapsis, closest approach, atmosphere and surface entry, and swept-bound impact candidates; and a shared per-world event schedule in `core` that keeps predicted events for all objects and pairs over a lookahead horizon | impl | no | CORE-04, CORE-03, CORE-01 | not-started | V1 | advanced / advanced / advanced | Event searches operate on supported state-at-time trajectories and interval bounds, not on a universal assumption of Keplerian elements; model-specific event definitions may be used where needed. Events are located within stated tolerances; no event is skipped however large the step; reference cases from independent calculations. The schedule invalidates an object's predictions when its trajectory changes, delivers events in time order and never lets the clock, normal or warped, advance past an undelivered event. |  |
 | IMPACT-01 | Simplified impacts: craft–craft and craft–body collisions found over time intervals from coarse bounds and predicted trajectories and resolved by destruction; slow contact in a shared region uses simple local rules; each event resolved once | impl | no | CORE-07, REGION-04 | not-started | V1 | advanced / standard / advanced | Craft cannot pass through each other or a planet at any warp rate; no unreasonable false impacts in the stated cases; no event is resolved by both paths. |  |
 | DEMO-3 | Demonstration: independent spacecraft encounters | gate | no | REGION-04, REND-06, IMPACT-01, PERSIST-01, CTRL-01 | not-started | — | — | Two players in separate craft on different orbits approach each other, see each other first as distant objects and then in a shared region at physically meaningful relative positions; a high-speed collision destroys a craft; state survives unload, restart and disconnection. |  |
@@ -743,10 +743,10 @@ These nodes were removed in the 2026-12-14 revision. They have no status and the
 Generated from the tables by the launcher; `check-invariants roadmap` (R8) checks it.
 
 <!-- ready:start -->
-- Ready to plan: REND-11, REND-05, PERSIST-01, ASSY-01.
+- Ready to plan: REND-11, REND-05, PERSIST-01, CORE-07, ASSY-01.
 - Planning: none.
 - Planned (approved, awaiting execution): none.
-- In progress: REGION-02, CORE-04.
+- In progress: REGION-02.
 - Blocked: none.
 - Gates ready to check: none.
 <!-- ready:end -->
