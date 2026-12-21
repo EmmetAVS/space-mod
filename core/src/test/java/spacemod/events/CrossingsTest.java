@@ -434,6 +434,33 @@ class CrossingsTest {
                 r, 3000, S);
     }
 
+    @Test
+    void severalThreadsSearchingSharedTrajectoriesGetTheSameAnswer() throws Exception {
+        Subject a = Subject.object(Orbits.id(1), Orbits.s1First());
+        Subject b = Subject.object(Orbits.id(2), Orbits.s1Second());
+        Subject craft = Subject.object(Orbits.id(3), Orbits.s3());
+        Subject earth = Subject.body(CATALOG, BodyCatalog.EARTH);
+        List<Long> expectedPair = cross(a, b, 2000, 0, Orbits.DAY).instants();
+        List<Long> expectedTop = cross(craft, earth, Orbits.R_EARTH + 100e3, 0, Orbits.DAY)
+                .instants();
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors
+                .newFixedThreadPool(8);
+        try {
+            List<java.util.concurrent.Future<Boolean>> results = new ArrayList<>();
+            for (int k = 0; k < 16; k++) {
+                results.add(pool.submit(() -> cross(a, b, 2000, 0, Orbits.DAY).instants()
+                                .equals(expectedPair)
+                        && cross(craft, earth, Orbits.R_EARTH + 100e3, 0, Orbits.DAY).instants()
+                                .equals(expectedTop)));
+            }
+            for (java.util.concurrent.Future<Boolean> r : results) {
+                assertTrue(r.get());
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
     /** A craft about Earth whose apogee, at {@code arrival}, is at the Moon's position plus an offset. */
     static spacemod.trajectory.KeplerCoast toTheMoon(double offset, long arrival) {
         double mu = Orbits.MU;
