@@ -175,40 +175,73 @@ class ProvidersTest {
 
     @Test
     void keplerCoastBoundsHoldForEveryInstantSampled() {
-        Random random = new Random(5);
         for (StateVector start : new StateVector[] {leo(), elliptic()}) {
-            KeplerCoast coast = coast(start, 0, false);
-            for (int k = 0; k < 40; k++) {
-                long from = (long) (random.nextDouble() * 20 * 86_400L * S);
-                long width = 1 + (long) (random.nextDouble() * 6 * 3600L * S);
-                long to = Math.min(from + width, coast.segment(from).end());
-                Optional<Bound> ob = coast.bound(from, to);
-                assertTrue(ob.isPresent());
-                Bound b = ob.orElseThrow();
-                double mu = MU;
-                double a = mu / (b.minDistance() * b.minDistance()) + b.otherAcceleration();
-                assertEquals(0.0, b.otherAcceleration());
-                List<Long> times = new java.util.ArrayList<>();
-                for (int i = 0; i < 24; i++) {
-                    times.add(from + (long) (random.nextDouble() * (to - from)));
+            checkBounds(coast(start, 0, false), MU, 20 * 86_400L * S, 40);
+        }
+    }
+
+    @Test
+    void boundsAndErrorsHoldAboutTheMoonAndTheSun() {
+        double muMoon = CATALOG.body(BodyCatalog.MOON).mu();
+        double rMoon = CATALOG.body(BodyCatalog.MOON).radius() + 100e3;
+        KeplerCoast lunar = new KeplerCoast(CATALOG, new AstroState(BodyCatalog.MOON, 0,
+                new StateVector(new Vector3(rMoon, 0, 0),
+                        new Vector3(0, Math.sqrt(muMoon / rMoon), 0))), false);
+        checkBounds(lunar, muMoon, 20 * 86_400L * S, 25);
+        double muSun = CATALOG.body(BodyCatalog.SUN).mu();
+        KeplerCoast solar = new KeplerCoast(CATALOG, new AstroState(BodyCatalog.SUN, 0,
+                CATALOG.state(BodyCatalog.EARTH, 0)), false);
+        // Earth's own state about the Earth-Moon barycentre is not used: the Earth's catalog state
+        // is about its parent (the Sun), which is the heliocentric orbit wanted here.
+        checkBounds(solar, muSun, 200 * 86_400L * S, 25);
+    }
+
+    private static void checkBounds(KeplerCoast coast, double mu, long reach, int rounds) {
+        Random random = new Random(5);
+        for (int k = 0; k < rounds; k++) {
+            long from = (long) (random.nextDouble() * reach);
+            long width = 1 + (long) (random.nextDouble() * 3600 * S);
+            long to = Math.min(from + width, coast.segment(from).end());
+            Optional<Bound> ob = coast.bound(from, to);
+            assertTrue(ob.isPresent());
+            Bound b = ob.orElseThrow();
+            double a = mu / (b.minDistance() * b.minDistance()) + b.otherAcceleration();
+            assertEquals(0.0, b.otherAcceleration());
+            List<Long> times = new java.util.ArrayList<>();
+            for (int i = 0; i < 24; i++) {
+                times.add(from + (long) (random.nextDouble() * (to - from)));
+            }
+            times.add(from);
+            times.add(to);
+            for (long t : times) {
+                StateVector pt = position(coast.at(t));
+                double r = pt.position().norm();
+                assertTrue(r >= b.minDistance() && r <= b.maxDistance(),
+                        "B1 at " + t + ": " + b + " r=" + r);
+                assertTrue(b.error() <= 4096 * 0x1p-53 * b.maxDistance() * (1 + 1e-12));
+                for (long s : times) {
+                    StateVector ps = position(coast.at(s));
+                    double h = (t - s) / 1e6;
+                    double deviation = pt.position().minus(ps.position())
+                            .minus(ps.velocity().scale(h)).norm();
+                    assertTrue(deviation <= a * h * h / 2 + b.error(),
+                            "B2 between " + s + " and " + t + ": " + deviation + " > "
+                                    + (a * h * h / 2 + b.error()));
                 }
-                times.add(from);
-                times.add(to);
-                for (long t : times) {
-                    StateVector pt = position(coast.at(t));
-                    double r = pt.position().norm();
-                    assertTrue(r >= b.minDistance() && r <= b.maxDistance(),
-                            "B1 at " + t + ": " + b + " r=" + r);
-                    for (long s : times) {
-                        StateVector ps = position(coast.at(s));
-                        double h = (t - s) / 1e6;
-                        double deviation = pt.position().minus(ps.position())
-                                .minus(ps.velocity().scale(h)).norm();
-                        assertTrue(deviation <= a * h * h / 2 + b.error(),
-                                "B2 between " + s + " and " + t + ": " + deviation + " > "
-                                        + (a * h * h / 2 + b.error()));
-                    }
+            }
+            // The second differences are covered by the error (R3.4), here away from the ceiling.
+            for (int i = 0; i < 200; i++) {
+                long t = from + 1 + (long) (random.nextDouble() * Math.max(1, to - from - 2));
+                if (t + 1 > to + 1) {
+                    continue;
                 }
+                Vector3 p0 = position(coast.at(t - 1)).position();
+                Vector3 p1 = position(coast.at(t)).position();
+                Vector3 p2 = position(coast.at(t + 1)).position();
+                double second = p0.minus(p1.scale(2)).plus(p2).norm();
+                assertTrue(second <= b.error() + 1.1e-12 * a,
+                        "second difference " + second + " vs error " + b.error() + " + "
+                                + 1.1e-12 * a);
             }
         }
     }
