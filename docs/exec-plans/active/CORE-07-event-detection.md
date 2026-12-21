@@ -13,13 +13,14 @@ Nothing changes in the game, because wiring into the mod belongs to later nodes.
 ## Progress
 
 - [x] (2026-12-21) Planning: read the roadmap row, verification policy, CORE-04 decision record and prototype, the `core` sources and the mod's `CoastingOrbit`; re-ran the CORE-04 prototype (output below); drafted the task spec and this plan.
-- [ ] Requester approves the spec and plan; record the contract revision here.
-- [ ] M1: contract types and the three providers, with tests of P1 to P4, B1 to B3, R3.4 and the hop-grid rule.
-- [ ] M2: the crossing search, with brute-force comparison, splitting, shifting, slow-crossing and work-limit tests.
-- [ ] M3: extrema, closest approach and apsides, with high-precision references.
-- [ ] M4: events: kinds, reports, identity, order, and the per-pair finders (atmosphere, surface, range, impact, structural, prediction end).
-- [ ] M5: the schedule: registration, watches, horizon, delivery and clock, invalidation, initial notices, limits, predictability.
-- [ ] M6: scenario and property tests, cost report, `docs/event-detection.md`, architecture pointer, full build; submit `CORE-07: candidate C1`.
+- [x] (2026-12-21) Requester approved the spec and plan. Contract revision: `aec64de868e4d340cb0ebd1dc8ce9ef4ce70ae40` (last commit on `main` touching the spec and the contract documents it lists).
+- [x] (2026-12-21) M1: contract types and the three providers; `ProvidersTest` (P1 to P4, B1, B2, R3.1 hop rule against an independent in-test implementation, R3.3, R3.4 away from the corners recorded in CR-1), `mod`'s `KeplerCoastEquivalenceTest` against the real `CoastingOrbit` (passes with `:mod:test`).
+- [x] (2026-12-21) M2: crossing search; `CrossingsTest` (closed forms with high-precision roots, empty and loose bounds, S1/S3/S6 cases, splitting, shifting, 1 to 3 µs spans, slow crossings, failure at odd instants, work limit, 365-day non-meeting, segment boundaries, Moon).
+- [x] (2026-12-21) M3: extrema and apsides; `ExtremumApsidesTest` (high-precision period reference at e = 0.0011 to 0.9, multi-hop, hyperbola, no apsides below 10^-3).
+- [x] (2026-12-21) M4: events: kinds, reports, identity, order; per-pair finders; `PoweredCrossingsTest`.
+- [x] (2026-12-21) M5: the schedule; `ScheduleTest` (17 scenarios) and `ScheduleDemoTest`.
+- [x] (2026-12-21) M6: `ContrastTest`, `ScheduleCostTest` (slow), `docs/event-detection.md`, architecture pointer; `./gradlew :core:check` passes (551 tests, 0 failures); `:core:slowTest` for the cost test passes.
+- [ ] Candidate C1 committed.
 - [ ] Independent evaluation on `verify/CORE-07` and requester acceptance.
 
 ## Surprises & Discoveries
@@ -40,6 +41,18 @@ Nothing changes in the game, because wiring into the mod belongs to later nodes.
 - Observation (planning arithmetic): the time of an apsis computed from a state is ill-conditioned for small eccentricity. The radial-velocity product `r·v` changes at a rate of about `e μ / a` at an apsis, and its rounding error is about `ε |r| |v|`, so the timing error is about `ε |r||v| a / (e μ)`. For a 400 km orbit this is `8.5 × 10⁻¹⁴ / e` seconds, at lunar distance `3.8 × 10⁻¹¹ / e`, and at 1 au `5 × 10⁻¹⁰ / e`. At `e = 10⁻³` the worst is 0.5 µs, inside the 10 µs of R7 with a factor of twenty to spare; at `e = 10⁻⁶` heliocentric apsides would be 500 µs wrong. That is the basis for the eccentricity floor of `10⁻³` and the 10 µs tolerance, and it is why apsides are not found as roots of `r·v` (the prototype's S4 shows that this search also exhausts its budget for near-circular orbits).
 
 - Observation: `mod` has `spacemod.coast.CoastingOrbit`, which holds the hop-grid rule that `KeplerCoast` must reproduce, and `mod/src/test/java/spacemod/coast/CoastingOrbitTest.java` is an ordinary JUnit test. `core` cannot depend on `mod`, so an equality test between the two classes can live only in `mod`'s tests. In the CORE-03 implementer sandbox `./gradlew :mod:test` ran only with a prepared `GRADLE_USER_HOME` (see Concrete Steps); if it cannot run here, the core test of the rule is the evidence and the gap is stated in the candidate.
+
+- Observation (M1, measured): `at(t)` passes the time since the anchor to the propagator as a double number of seconds, so a computed position jitters by about `|v| × ulp(τ)`. For a low Earth orbit late in a 30-day hop (τ about 2.6 × 10^6 s, ulp 4.7 × 10^-10 s) that is about 3.6 µm, about 4,760 `ε r`, which is above the ceiling `2^12 ε × maxDistance` of R3.4. Method: for each class below, the largest `|p(t+1) − 2 p(t) + p(t−1)|` over thousands of random instants of random intervals, divided by the `error` the provider reports. Results with the final `Jitter.error = min(2^12 ε max, 2·vmax·ulp(τ) + 1.1e-12·Amax + 64 ε max)`: Kepler coast in Earth orbit (6.8e6 to 5e7 m) worst 1.14 (the ceiling wins); 1e8 to 4.5e8 m 0.55; heliocentric 0.12; rails Earth 0.48; rails Moon 2.79 (clamped at about 100 years); powered flight 1.18 (ceiling). Everywhere else the floor holds. See CR-1.
+
+- Observation (M2, smoke before the tests): CORE-04 S1 (2 km over a day) gives 6 instants, 2,750 evaluations, 17 ms against the prototype's 7,058 calls; S3 gives 31 instants, 8,340 evaluations; closest approach in a 20 s window 80 to 166 evaluations. The counts differ from the prototype because the margin here is built from the providers' `error` and the search encloses with integer midpoints; the answers equal brute force.
+
+- Observation (M3): the extremum search first restarted a shorter prefix with a fresh budget each time the first piece did not fit, which let `evaluations` exceed `maxEvaluations` several times over (5,260 for a limit of 1,000) and made no progress over a 30-day hop. Fixed by cutting the pieces so that they double in length from 1 s and by letting the retries share one budget (7/8 of what remains, each). Regression test: `ExtremumApsidesTest.aMissingStateShortensTheSearchAndASmallBudgetReturnsAPrefix`.
+
+- Observation (M2): a state that is missing inside an interval that the search excluded would not be noticed, because an excluded interval is never evaluated. Fixed by evaluating the span's last instant first (P4: once missing, always missing) and finding the first failure by bisection; regression test `CrossingsTest.aStateThatGoesMissingEndsTheSearchOneBeforeTheFirstMissingInstant`.
+
+- Observation (M5): `predictableUntil` must look from the start of the trajectory, not from now, for a record that never had a guarantee (an anchor with lost accuracy): the first instant at which `accuracyGuaranteed` is false is then `start()`.
+
+- Observation (cost, R12): see `docs/event-detection.md`. The prototype's S10 had 408 of 1,225 pairs searched with 490,578 calls; this implementation's initial prediction of 50 craft with all pairs watched at 100 km is 97,144 trajectory calls and 0.1 s, and a day of 50 ms ticks costs 0.022 ms per tick amortised.
 
 ## Decision Log
 
@@ -70,6 +83,18 @@ Nothing changes in the game, because wiring into the mod belongs to later nodes.
 - Decision: the verifier validates its suite with contrast implementations (R12 item of the spec: sampling, no margin, odd-width half, clock allowed past an event) rather than by mutating `core`, because the verifier may not read implementation. Rationale: policy §4 and §5; keeps V1 proportionate. Date/Author: 2026-12-21, planner.
 
 - Decision: tiers stay `advanced / advanced / advanced`. Escalate to `frontier` and record why here if the margin and work-limit design repeatedly fails the brute-force comparison, or two consecutive candidates fail on the same schedule defect. Date/Author: 2026-12-21, planner.
+
+- Decision (implementer): the error of a bound is `min(2^12 ε × maxDistance, 2·vmax·ulp(τ) + 1.1e-12·Amax + 64 ε × maxDistance)` (class `Jitter`), τ the seconds since the anchor of the hop (or since the epoch for rails). Rationale: the time is passed as a double, so a long hop jitters by `|v| ulp(τ)` (see Surprises); an `error` that ignores it breaks the margin of R5, one that is just the ceiling is too loose near the anchors. Where the two conflict, the ceiling wins because it is what keeps searches affordable and it is the stated upper limit. Date/Author: 2026-12-21, implementer.
+
+- Decision (implementer): `Event`s of one feed are queued as found and the feed's `through` is the instant to which it knows all of them; `predictedThrough()` is the least `through` of the feeds that are neither finished nor blocked. The clock is checked on every call (`now()` included): if it differs from the reading after the previous call, `IllegalStateException`. Rationale: R10.5 says every call throws. Date/Author: 2026-12-21, implementer.
+
+- Decision (implementer): `PREDICTION_END` of an object that fails reports the last good state (at F − 1) and an instant clamped to at least now. Rationale: there is no state at F; the event must not be behind the clock. Date/Author: 2026-12-21, implementer.
+
+- Decision (implementer): a replace makes an initial notice again only for conditions whose notice was undelivered and was dropped by the replace (key: group, the two subject ids and, for ranges, the threshold). Rationale: R10.3 and R10.6. Date/Author: 2026-12-21, implementer.
+
+- Decision (implementer): `advance(target)` with `target == now` and nothing pending returns `Delivery(now, [])`; with something pending it delivers it. Rationale: R10.5 says reaching now delivers at least one event only when `reached = now` results from pending events. Date/Author: 2026-12-21, implementer.
+
+- Proposed requirement change: **CR-1 (proposed)**, section R3.4 of the task spec. Problem: R3.4 requires `error` to be at least the largest second difference `|p(t+1) − 2p(t) + p(t−1)|` that `at` produces on the interval and at most `2^12 ε × maxDistance`. R3.1 requires `KeplerCoast.at` to equal `CoastingOrbit.stateAt` bit for bit, which passes the elapsed time as a double number of seconds, so the second difference of computed positions can exceed the ceiling: a low Earth orbit late in a 30-day hop jitters by about 3.6 µm (about 4,760 `ε r`; the ceiling is 4,096 `ε r`). The same is true of the Moon's rails far from the epoch and of powered flight, because their time argument is a double as well. The two bounds cannot both hold there. Evidence: measured ratios of second difference to reported `error` are in Surprises; they exceed 1 only where the ceiling clamps (Kepler coast about Earth late in a hop, up to 1.14; powered flight 1.18; the Moon's rails after about 100 years, 2.79). What the implementation does: the ceiling wins, `error` is never above `2^12 ε × maxDistance`, and the floor holds everywhere else. Proposed wording: R3.4 "…`error` is at least the largest second difference that `at` produces on the interval, **or `2^12 ε × maxDistance` if that is less**, and at most `2^12 ε × maxDistance`", with the consequence stated: where the ceiling applies, a crossing shallower than the jitter may be missed or reported spuriously. The alternative that keeps both is to raise the ceiling to `2^16 ε × maxDistance`, which makes a slow crossing at 1 au about 16 times costlier. Dependent work: none that blocks the other requirements; the requester decides whether to amend R3.4 or accept the limitation (documented in `docs/event-detection.md`).
 
 ## Outcomes & Retrospective
 
