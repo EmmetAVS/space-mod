@@ -192,14 +192,22 @@ public final class EventSearch {
         }
         long end = to;
         boolean failed = false;
+        // Searches of a shorter prefix, made when not even the first piece fits, share the limit.
+        long remaining = limits.maxEvaluations();
         while (true) {
             Optimum best = new Optimum(pair, minimum, tolerance, from, first);
             long done = from;
             Optimum committed = best.copy();
-            pair.budget();
+            long before = pair.evaluations;
+            pair.budget(remaining - remaining / 8);
             try {
                 while (done < end) {
                     long hi = pair.pieceEnd(done, end);
+                    // Pieces double in length, so that a work limit leaves a prefix that is done.
+                    long grow = Math.max(1_000_000L, done - from);
+                    if (grow > 0 && grow < hi - done) {
+                        hi = done + grow;
+                    }
                     best.piece(done, hi);
                     done = hi;
                     committed = best.copy();
@@ -211,10 +219,11 @@ public final class EventSearch {
                     long failure = pair.firstFailure(from, stop.at);
                     end = Math.max(from, failure - 1);
                     failed = true;
-                } else if (done > from) {
+                } else if (done > from || remaining < 16 || end == from) {
                     return result(a, b, minimum, committed, done, End.WORK_LIMIT, pair);
                 } else {
                     // Not even the first piece fits in the budget: search a shorter prefix.
+                    remaining -= pair.evaluations - before;
                     end = from + Math.max(1, (end - from) / 8);
                     failed = false;
                 }
@@ -373,7 +382,12 @@ public final class EventSearch {
 
         /** Starts a fresh work budget. */
         void budget() {
-            limit = evaluations + limits.maxEvaluations();
+            budget(limits.maxEvaluations());
+        }
+
+        /** Starts a work budget of the given number of calls. */
+        void budget(long calls) {
+            limit = evaluations + calls;
         }
 
         void checkLimit() {
