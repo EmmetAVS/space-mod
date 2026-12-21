@@ -211,9 +211,9 @@ public final class EventSchedule {
             }
             t = segment.end();
         }
-        // The first instant in [now, end] at which the state is missing or unguaranteed.
+        // The first instant at which the state is missing or unguaranteed (P4: from then on).
         if (!guaranteed(tr, end)) {
-            long good = now - 1;
+            long good = tr.start() - 1;
             long bad = end;
             while (bad - good > 1) {
                 long mid = good + ((bad - good) >>> 1);
