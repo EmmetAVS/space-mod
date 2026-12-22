@@ -53,7 +53,9 @@ public final class RegionRecorder {
             // What the camera-angle event of this frame was given and what it left: yaw and pitch in and out,
             // whether the camera's entity is the local player, and the rotation the craft code was given.
             + "ev_in_yaw,ev_in_pitch,ev_out_yaw,ev_out_pitch,ev_is_player,ev_craft_is_ridden,"
-            + "ev_rot_x,ev_rot_y,ev_rot_z,ev_rot_w,ev_calls";
+            + "ev_rot_x,ev_rot_y,ev_rot_z,ev_rot_w,ev_calls,"
+            // The player's head yaw and its previous tick's: what the game's camera takes for a rider.
+            + "p_head,p_head_old";
     // The product keeps its display clock to itself; this one is fed and ticked the same way.
     private static final DisplayClock CLOCK = new DisplayClock();
     private static final Map<String, String> SEATS = new HashMap<>();
@@ -207,7 +209,8 @@ public final class RegionRecorder {
         }
         row.append(',').append(inYaw).append(',').append(inPitch).append(',').append(outYaw).append(',')
                 .append(outPitch).append(',').append(isPlayer).append(',').append(ridden).append(',')
-                .append(usedRotation).append(',').append(calls);
+                .append(usedRotation).append(',').append(calls).append(',').append(self.yHeadRot).append(',')
+                .append(self.yHeadRotO);
         calls = 0;
         try {
             frames.append(row).append('\n');

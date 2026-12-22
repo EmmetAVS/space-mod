@@ -184,6 +184,14 @@ public final class SessionRunner {
             return;
         }
         phaseTicks++;
+        if (server.getTickCount() % 10 == 0) {
+            // What the server holds of each player's look, to set beside what their client draws.
+            for (int i = 0; i < 2; i++) {
+                ServerPlayer p = player(i);
+                regions().event(null, "look", "player=" + NAMES.get(i) + ";yaw=" + p.getYRot() + ";head="
+                        + p.getYHeadRot() + ";pitch=" + p.getXRot() + ";riding=" + (p.isPassenger() ? 1 : 0));
+            }
+        }
         try {
             switch (phase) {
                 case RESET -> reset();
