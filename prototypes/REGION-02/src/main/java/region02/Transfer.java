@@ -268,12 +268,21 @@ public final class Transfer {
     }
 
     /**
+     * For a player placed beside or on something far from where its client is looking: readies the chunks
+     * there and sends them, as a transfer does. Without it the client never gets them (see the session).
+     */
+    public static void sendChunksTo(ServerLevel space, ServerPlayer player, Vec3 at) {
+        Chunks.ready(space, List.of(at));
+        sendAhead(space, player, List.of(at));
+    }
+
+    /**
      * The mitigation for a long jump. A client keeps an entity only while the server holds the chunk
      * under it to have been sent, and a jump makes every chunk at the destination unsent; so the
      * player is told the new view centre and given the chunks around each arriving thing at once,
      * before the tracker looks again. Without this the craft is removed and added again.
      */
-    private static void sendAhead(ServerLevel space, ServerPlayer player, List<Vec3> arriving) {
+    static void sendAhead(ServerLevel space, ServerPlayer player, List<Vec3> arriving) {
         ChunkMap chunks = space.getChunkSource().chunkMap;
         try {
             UPDATE_CHUNK_TRACKING.invoke(chunks, player);

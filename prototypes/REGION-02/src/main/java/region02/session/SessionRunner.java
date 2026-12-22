@@ -271,6 +271,11 @@ public final class SessionRunner {
                         craft.getZ() + (floats ? 3 : 0), floats ? 90 : 0, 0);
                 player.getAbilities().flying = true;
                 player.onUpdateAbilities();
+                // A player moved a long way is sent no chunks until its client has sent a position, and a
+                // client with no chunk under it sends none (it does not tick the player, and a rider is
+                // ticked only through its craft): the session's own fault found in the recordings of the
+                // faulty sittings. So the chunks are sent now, as a transfer sends them ahead.
+                Transfer.sendChunksTo(space(), player, craft.position());
             }
         }
         if (phaseTicks < PLACE_TICKS) {
