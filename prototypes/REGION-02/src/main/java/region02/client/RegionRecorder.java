@@ -23,6 +23,7 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.client.event.ViewportEvent;
+import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import org.slf4j.Logger;
@@ -62,7 +63,10 @@ public final class RegionRecorder {
             // Whether the craft the player rides is being ticked here: its tick count, whether the level's
             // list of ticking entities holds it (-1: not readable), whether the level runs normally, and
             // how many passengers the craft has here.
-            + "craft_tick,craft_in_list,level_normal,craft_passengers";
+            + "craft_tick,craft_in_list,level_normal,craft_passengers,"
+            // Whether the level counts the craft's chunk as one it ticks entities in, and the status of the
+            // craft's section of entities.
+            + "craft_chunk_ticking,craft_section";
     // The product keeps its display clock to itself; this one is fed and ticked the same way.
     private static final DisplayClock CLOCK = new DisplayClock();
     private static final Map<String, String> SEATS = new HashMap<>();
@@ -222,15 +226,38 @@ public final class RegionRecorder {
         if (self.getVehicle() instanceof CraftEntity vehicle) {
             row.append(',').append(vehicle.tickCount).append(',').append(inTickList(minecraft.level, vehicle))
                     .append(',').append(minecraft.level.tickRateManager().runsNormally() ? 1 : 0).append(',')
-                    .append(vehicle.getPassengers().size());
+                    .append(vehicle.getPassengers().size()).append(',').append(chunkTicking(minecraft.level, vehicle));
         } else {
-            row.append(",,,,");
+            row.append(",,,,,,");
         }
         calls = 0;
         try {
             frames.append(row).append('\n');
         } catch (IOException e) {
             fail(e);
+        }
+    }
+
+    /** "ticking-chunk,section-status", or "-1,-1" when the level's entity storage cannot be read. */
+    private static String chunkTicking(ClientLevel level, Entity entity) {
+        try {
+            java.lang.reflect.Field storageField = ClientLevel.class.getDeclaredField("entityStorage");
+            storageField.setAccessible(true);
+            Object storage = storageField.get(level);
+            java.lang.reflect.Field chunks = storage.getClass().getDeclaredField("tickingChunks");
+            chunks.setAccessible(true);
+            long chunk = entity.chunkPosition().toLong();
+            boolean ticking = (Boolean) chunks.getType().getMethod("contains", long.class)
+                    .invoke(chunks.get(storage), chunk);
+            java.lang.reflect.Field sections = storage.getClass().getDeclaredField("sectionStorage");
+            sections.setAccessible(true);
+            Object section = sections.get(storage).getClass().getMethod("getSection", long.class).invoke(
+                    sections.get(storage), net.minecraft.core.SectionPos.asLong(entity.blockPosition()));
+            String status = section == null ? "none" : String.valueOf(section.getClass().getMethod("getStatus")
+                    .invoke(section));
+            return (ticking ? 1 : 0) + "," + status;
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return "-1,-1";
         }
     }
 
@@ -287,6 +314,21 @@ public final class RegionRecorder {
             event(type, "craft=" + craft.craftId());
         } else if (entity instanceof AbstractClientPlayer player) {
             event(type, "player=" + player.getScoreboardName());
+        }
+    }
+
+    // The client's chunks coming and going, in its log: the timeline to set beside a sitting.
+    @SubscribeEvent
+    static void chunkLoaded(ChunkEvent.Load event) {
+        if (event.getLevel().isClientSide()) {
+            LOG.info("REGION-02 chunk load {} {}", event.getChunk().getPos().x, event.getChunk().getPos().z);
+        }
+    }
+
+    @SubscribeEvent
+    static void chunkUnloaded(ChunkEvent.Unload event) {
+        if (event.getLevel().isClientSide()) {
+            LOG.info("REGION-02 chunk unload {} {}", event.getChunk().getPos().x, event.getChunk().getPos().z);
         }
     }
 
