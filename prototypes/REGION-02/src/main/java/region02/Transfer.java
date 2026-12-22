@@ -15,6 +15,7 @@ import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.RelativeMovement;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.Vec3;
 import region02.math.RegionMath;
@@ -304,6 +305,42 @@ public final class Transfer {
                     }
                 }
             }
+        }
+    }
+
+    private static final Method ADD_ENTITY = chunkMapMethod("addEntity");
+    private static final Method REMOVE_ENTITY = chunkMapMethod("removeEntity");
+
+    /**
+     * For a craft just set down a long way from where it was: has the game's tracker forget it and track it
+     * anew. A tracker tells a client that starts to track an entity where it last <em>sent</em> it, and sends
+     * the entity's changes only while some player is within range of it; so a client that pairs with a craft
+     * moved far since, before anything has been sent, is told the old place. The rider of a craft is
+     * controlled by its own client, which then ignores the later correction, and a craft at a place its client
+     * has not loaded is not ticked there (found in the recordings: the craft of every faulty sitting was drawn
+     * where it had been made, 100000 blocks from where the server had put it). Not for a craft that has
+     * riders, whose clients a removal would unseat.
+     */
+    public static void retrack(ServerLevel space, Entity craft) {
+        if (!craft.getPassengers().isEmpty()) {
+            return;
+        }
+        ChunkMap chunks = space.getChunkSource().chunkMap;
+        try {
+            REMOVE_ENTITY.invoke(chunks, craft);
+            ADD_ENTITY.invoke(chunks, craft);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static Method chunkMapMethod(String name) {
+        try {
+            Method method = ChunkMap.class.getDeclaredMethod(name, Entity.class);
+            method.setAccessible(true);
+            return method;
+        } catch (NoSuchMethodException e) {
+            throw new IllegalStateException(e);
         }
     }
 

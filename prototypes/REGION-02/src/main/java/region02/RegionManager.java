@@ -437,6 +437,7 @@ public final class RegionManager implements CraftEntity.NativePositioner {
         Chunks.ready(space(), List.of(to));
         craft.setPos(to);
         craft.getPassengers().forEach(craft::positionRider);
+        Transfer.retrack(space(), craft);
         note(craft);
         registry.write();
         event(region, "add", "member=" + id);
