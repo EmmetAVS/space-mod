@@ -214,13 +214,23 @@ class PropagatorTest {
     void invalidRadialAndDiagnosticSettings() {
         Random g = C.rng("r4-invalid");
         double[] specials = {0, -0.0, 1, -1, 7e6, Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY,
-            Double.MAX_VALUE, Double.MIN_VALUE, 1e200, -1e-200};
+            Double.MIN_VALUE, -1e-200};
         for (int i = 0; i < 50_000; i++) {
             double[] x = new double[8];
             for (int j = 0; j < 8; j++) {
                 x[j] = specials[g.nextInt(specials.length)];
             }
             compare(C.a(x[0], x[1], x[2]), C.a(x[3], x[4], x[5]), x[6], x[7], null);
+        }
+        // Huge magnitudes one at a time in an ordinary state. Several at once make the near-radial
+        // rule of the earlier propagator take tens of seconds; CORE-01 bounds no time out of range.
+        double[] extremes = {Double.MAX_VALUE, -Double.MAX_VALUE, 1e200, -1e200, 1e150};
+        for (int position = 0; position < 8; position++) {
+            for (double extreme : extremes) {
+                double[] x = {7e6, 1, -1, -1, 7e3, 0, C.EARTH, 100};
+                x[position] = extreme;
+                compare(C.a(x[0], x[1], x[2]), C.a(x[3], x[4], x[5]), x[6], x[7], null);
+            }
         }
         for (int i = 0; i < 2000; i++) {
             double[] r = C.a(g.nextInt(200) - 100, g.nextInt(200) - 100, g.nextInt(200) + 1);

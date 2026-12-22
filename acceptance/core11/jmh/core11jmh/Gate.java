@@ -9,7 +9,7 @@ import org.openjdk.jmh.runner.Runner;
 import org.openjdk.jmh.runner.options.OptionsBuilder;
 import org.openjdk.jmh.runner.options.TimeValue;
 
-/** Runs {@link Envelope} and applies R6's limits. Arguments: forks, warm-up and measured iterations. */
+/** Runs {@link Envelope} as the stand-in for R6. Arguments: forks, warm-up and measured iterations. */
 public final class Gate {
     private Gate() {}
 
@@ -26,16 +26,25 @@ public final class Gate {
         Collection<RunResult> results = new Runner(options).run();
         StringBuilder out = new StringBuilder();
         double candidate = Double.NaN;
+        double earlier = Double.NaN;
         for (RunResult r : results) {
             var p = r.getPrimaryResult();
             out.append(String.format("%s: %.1f +- %.1f ns/op%n", r.getParams().getBenchmark(), p.getScore(),
                 p.getScoreError()));
             if (r.getParams().getBenchmark().endsWith(".candidate")) {
                 candidate = p.getScore();
+            } else if (r.getParams().getBenchmark().endsWith(".earlier")) {
+                earlier = p.getScore();
             }
         }
-        boolean pass = candidate <= 2500 && candidate <= 518.8;
-        out.append(String.format("R6 (mean <= 518.8 ns and <= 2500 ns): %s%n", pass ? "pass" : "FAIL"));
+        // B was set on the engine's own workload, which the verifier cannot read. On this stand-in
+        // the matching statement is the ratio to the earlier propagator, B being its mean there.
+        double ratio = candidate / earlier;
+        boolean pass = candidate <= 2500 && ratio <= 518.8 / 345.9;
+        out.append(String.format("candidate / earlier = %.3f%n", ratio));
+        out.append(String.format("Stand-in workload (mean <= 2500 ns, ratio <= 1.5): %s%n", pass ? "pass" : "FAIL"));
+        out.append("R6's 518.8 ns limit applies to the engine's envelope workload and is not decided here.%n"
+            .formatted());
         System.out.print(out);
         Path dir = Path.of(System.getProperty("core11.reportDir"));
         Files.createDirectories(dir);

@@ -42,6 +42,18 @@ class SmoothBetweenTest {
         throw new AssertionError("no common ancestor");
     }
 
+    /** Suite validation only: the frame conversion with the rounded reference for each body. */
+    private static double[] idealUp(double[] own, String body, String top, long t) {
+        double[] p = C.pos(own);
+        for (String b = body; !b.equals(top); b = TREE.parentOf(b)) {
+            double[] state = SmoothBodiesTest.body(b).at(t);
+            for (int i = 0; i < 3; i++) {
+                p[i] += state[i];
+            }
+        }
+        return p;
+    }
+
     /** {relative x, y, z, sum of the magnitudes added or subtracted}, or null. */
     private static double[] relative(Thing a, Thing b, long t) {
         String top = ancestor(a.body(), b.body());
@@ -54,11 +66,12 @@ class SmoothBetweenTest {
             }
             out[3] += C.radius(own);
             for (String body = x.body(); !body.equals(top); body = TREE.parentOf(body)) {
-                out[3] += TREE.stateInParent(body, t).position().norm();
+                out[3] += Coasts.IDEAL ? C.radius(SmoothBodiesTest.body(body).at(t))
+                    : TREE.stateInParent(body, t).position().norm();
             }
-            AstroState up = BodyFrames.convert(TREE,
-                new AstroState(x.body(), t, C.state(C.pos(own), C.vel(own))), top);
-            double[] p = C.arr(up.state().position());
+            double[] p = Coasts.IDEAL ? idealUp(own, x.body(), top, t)
+                : C.arr(BodyFrames.convert(TREE,
+                    new AstroState(x.body(), t, C.state(C.pos(own), C.vel(own))), top).state().position());
             for (int i = 0; i < 3; i++) {
                 out[i] += sign * p[i];
             }

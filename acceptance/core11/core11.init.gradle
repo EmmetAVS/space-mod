@@ -123,6 +123,10 @@ gradle.projectsEvaluated {
         classpath = p.files(genClasses, genResources) + jmh.runtimeClasspath
         mainClass = 'core11jmh.Gate'
         systemProperty('core11.reportDir', reportDir.absolutePath)
+        // JMH keeps its lock file in java.io.tmpdir, which may not be writable in a sandbox.
+        def tmp = new File(build, 'core11/tmp')
+        systemProperty('java.io.tmpdir', tmp.absolutePath)
+        doFirst { tmp.mkdirs() }
         args((p.findProperty('core11.jmhArgs') ?: '3 5 10').toString().split(' '))
     }
 }
