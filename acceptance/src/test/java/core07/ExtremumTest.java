@@ -166,7 +166,7 @@ final class ExtremumTest {
         long to = 30 * K.S - 1;
         assertEquals(from, K.search().extremum(a, b, true, from, to, 0).event().orElseThrow().instant());
         assertEquals(to, K.search().extremum(a, b, false, from, to, 0).event().orElseThrow().instant());
-        assertEquals(to, K.search().extremum(a, b, true, K.S, 2 * K.S, 0).event().orElseThrow().instant());
+        assertEquals(2 * K.S, K.search().extremum(a, b, true, K.S, 2 * K.S, 0).event().orElseThrow().instant());
         assertEquals(from, K.search().extremum(a, b, true, from, from, 0).event().orElseThrow().instant());
         assertEquals(10 * K.S, K.search().extremum(a, b, true, 0, 40 * K.S, 0).event().orElseThrow().instant());
         for (int width = 1; width <= 3; width++) {

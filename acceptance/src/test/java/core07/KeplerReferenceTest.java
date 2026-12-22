@@ -43,7 +43,7 @@ final class KeplerReferenceTest {
             new Orbit("eccentric e=0.7", K.EARTH, K.elements(K.MU_EARTH, 2.4e7, 0.7, 2.0, 0.4, 1, 2), 2e7,
                 5 * K.DAY),
             new Orbit("near-parabolic e=0.999", K.EARTH, K.elements(K.MU_EARTH, 7e9, 0.999, -2.0, 0.4, 1, 2),
-                5e8, 3 * K.DAY),
+                5e8, 5 * K.DAY),
             new Orbit("lunar distance, 40 days", K.EARTH, K.elements(K.MU_EARTH, 3.844e8, 0.055, 1, 0.1, 0, 0),
                 3.844e8, 40 * K.DAY),
             new Orbit("low lunar", K.MOON, K.elements(K.MU_MOON, 1.85e6, 0.02, 2, 1.5, 0, 0), 1.85e6, K.DAY),

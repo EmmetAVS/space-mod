@@ -91,7 +91,7 @@ final class SlowCrossingTest {
         double speed = 1e-3;
         Subject a = K.object(1, new Paths.Noisy(0, new double[] {distance - speed * 100, 0, 0},
             new double[] {speed, 0, 0}, 2e-7));
-        Subject b = K.object(2, new Paths.Noisy(0, new double[] {0, 0, 0}, new double[] {0, 0, 0}, 2e-7));
+        Subject b = K.object(2, new Paths.Noisy(0, new double[] {0, 0, 0}, new double[] {0, 0, 0}, 2e-7, 1L << 40));
         long from = 100 * K.S - 1500;
         long to = 100 * K.S + 1500;
         List<Long> truth = Ref.brute(Ref.d(a, b), distance, from, to);

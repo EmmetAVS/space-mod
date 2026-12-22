@@ -41,7 +41,7 @@ final class SplitShiftTest {
 
     static KeplerCoastPair crossingOrbits(long anchor) {
         return new KeplerCoastPair(
-            K.coast(K.EARTH, anchor, K.elements(K.MU_EARTH, 7e6, 0, 0, 0, 0, 0)),
+            K.coast(K.EARTH, anchor, K.elements(K.MU_EARTH, 7e6, 0, 0.4, 0, 0, 0)),
             K.coast(K.EARTH, anchor, K.elements(K.MU_EARTH, 7.0003e6, 0, 0.001, 0.9, 0.4, 0)));
     }
 
@@ -59,7 +59,8 @@ final class SplitShiftTest {
             new Pair("circles", K.object(1, Paths.circle(7e6, 1.1e-3, 0.3)),
                 K.object(2, Paths.circle(7.3e6, -9e-4, 2.0)), 5e6, 0, K.DAY),
             new Pair("slow noisy", noisy, K.centre(K.EARTH), 7e6, 49 * K.S + 998_000, 50 * K.S + 2_001),
-            new Pair("moon range", atmosphere, K.centre(K.MOON), 3.8e8, 0, K.DAY));
+            new Pair("moon range", atmosphere, K.centre(K.MOON),
+                Ref.distance(atmosphere, K.centre(K.MOON), 40_000 * K.S), 0, K.DAY));
     }
 
     private static List<Long> split(Pair p, TreeSet<Long> cuts) {

@@ -120,10 +120,17 @@ final class Paths {
      */
     static final class Noisy extends Linear {
         final double amp;
+        private final long seed;
 
         Noisy(long t0, double[] p0, double[] vel, double amp) {
+            this(t0, p0, vel, amp, 0);
+        }
+
+        /** Two trajectories with different seeds jitter independently. */
+        Noisy(long t0, double[] p0, double[] vel, double amp, long seed) {
             super(t0, K.EARTH, p0, vel);
             this.amp = amp;
+            this.seed = seed;
         }
 
         static double hash(long t) {
@@ -137,7 +144,7 @@ final class Paths {
         @Override
         double[] state(long t) {
             double[] s = super.state(t);
-            s[0] += amp * hash(t);
+            s[0] += amp * hash(t + seed);
             return s;
         }
 
