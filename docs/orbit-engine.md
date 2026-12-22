@@ -179,7 +179,7 @@ Accuracy on the same workloads:
 
 The envelope maxima are its ill-conditioned cases. The 12.7 m is on a hyperbola with κ = 55 m, and the 1.9e5 m/s is on an ellipse that completes 2e11 revolutions in the span. Every case of the envelope fixture is within its limits (`EnvelopeSweepTest`); after Milestone 10 the worst uses 20% of its state limit and 1% of its drift limit.
 
-**Threshold (ExecPlan D14, P9).** The product ceiling is a mean of 2.5 µs per propagation: 5% of a 50 ms tick spent on 1000 craft. The regression threshold is 1.5 × B, with B measured by the requester as described above; it is not yet set. The 390 ns in the table was measured while another job ran and is not B.
+**Threshold (ExecPlan D14, P9).** The product ceiling is a mean of 2.5 µs per propagation: 5% of a 50 ms tick spent on 1000 craft. The regression limit is the 518.8 ns stated above (1.5 × B). The 390 ns in the table was measured while another job ran and is not B.
 
 **Cost of `StrictMath` (D5).** A sin + cos + sinh + cosh mix costs 18.0 ± 0.7 ns with `StrictMath` and 13.2 ± 7.7 ns with `Math`. That is about 1.2 ns per call, roughly a dozen calls per propagation, so about 5% of the `envelope` mean. This is well under the 25% that would reopen D5.
 

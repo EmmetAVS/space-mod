@@ -18,6 +18,7 @@ After this change the scatter is below one stated constant everywhere a craft or
 - [x] (2026-12-21) Milestone 3: `BodyCatalog`, `FlightPath` and `BurnIntegrator` use it.
 - [x] (2026-12-21) Milestone 4: `HopCoast`; the mod's `CoastingOrbit` delegates to it.
 - [x] (2026-12-21) Milestone 5: smoothness sweeps, benchmark, documentation, candidate C1.
+- [x] (2026-12-22) Candidate C2: verification report R001 failed C1 on R7 only (a leftover "not yet set" sentence in `docs/orbit-engine.md`); removed it and added `DocumentationTest`.
 
 ## Surprises & Discoveries
 
