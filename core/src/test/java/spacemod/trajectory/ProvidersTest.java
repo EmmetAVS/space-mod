@@ -277,6 +277,99 @@ class ProvidersTest {
         }
     }
 
+    /** R3.4 at one instant inside the interval of {@code b}, with no allowance for the floor. */
+    private static void assertErrorCovers(Trajectory trajectory, Bound b, long t) {
+        Vector3 p0 = position(trajectory.at(t - 1)).position();
+        Vector3 p1 = position(trajectory.at(t)).position();
+        Vector3 p2 = position(trajectory.at(t + 1)).position();
+        double second = p0.minus(p1.scale(2)).plus(p2).norm();
+        double ceiling = 0x1p-41 * b.maxDistance();
+        assertTrue(b.error() <= ceiling * (1 + 1e-12), "ceiling: " + b.error());
+        assertTrue(b.error() >= Math.min(second, ceiling),
+                "second difference " + second + " at " + t + " vs error " + b.error()
+                        + ", ceiling " + ceiling);
+    }
+
+    /**
+     * Report R001, F1: far out on a hyperbola the computed positions jitter by about 140 ε r, far
+     * more than the rounding of the elapsed time explains.
+     */
+    @Test
+    void errorCoversTheJitterOfAFarOutHyperbola() {
+        KeplerCoast coast = coast(new StateVector(
+                new Vector3(-2.7685555294405017E7, -5.7792165654121436E7, -1.7877211780264E7),
+                new Vector3(3630.8210296009033, 4134.525697723322, 1278.958673248343)), 0, false);
+        long from = 1_929_512_163_012L;
+        long to = 1_949_535_632_258L;
+        Bound b = coast.bound(from, to).orElseThrow();
+        assertErrorCovers(coast, b, 1_942_648_861_298L);
+        for (long t = from + 1; t < to; t += (to - from) / 5000) {
+            assertErrorCovers(coast, b, t);
+        }
+    }
+
+    /**
+     * R3.4 over random orbits of every shape, not only the few an error estimate was tuned on:
+     * eccentricity up to 10, any anomaly, about the Earth, the Moon and the Sun.
+     */
+    @Test
+    void errorCoversTheJitterOfRandomOrbits() {
+        Random random = new Random(11);
+        String[] bodies = {BodyCatalog.EARTH, "spacemod:moon", "spacemod:sun"};
+        for (int n = 0; n < 3000; n++) {
+            String body = bodies[n % bodies.length];
+            double mu = CATALOG.body(body).mu();
+            double rp = CATALOG.body(body).radius() * 1.02 * Math.pow(10, 2.5 * random.nextDouble());
+            double e = random.nextDouble() * new double[] {0.1, 0.9, 1.1, 10}[random.nextInt(4)];
+            double nu = (2 * random.nextDouble() - 1) * (e < 1 ? Math.PI : 0.9 * Math.acos(-1 / e));
+            double p = rp * (1 + e);
+            double r = p / (1 + e * Math.cos(nu));
+            if (!(r > 0 && r < 1.4e13)) {
+                continue;
+            }
+            Vector3 x = unit(new Vector3(random.nextGaussian(), random.nextGaussian(),
+                    random.nextGaussian()));
+            Vector3 y = new Vector3(random.nextGaussian(), random.nextGaussian(),
+                    random.nextGaussian());
+            y = unit(y.minus(x.scale(x.dot(y))));
+            double k = Math.sqrt(mu / p);
+            KeplerCoast coast = new KeplerCoast(CATALOG, new AstroState(body, 0, new StateVector(
+                    x.scale(r * Math.cos(nu)).plus(y.scale(r * Math.sin(nu))),
+                    x.scale(-k * Math.sin(nu)).plus(y.scale(k * (e + Math.cos(nu)))))), false);
+            long from = 1 + (long) (random.nextDouble() * (HOP - 3_600 * S));
+            long to = from + (long) Math.pow(10, 2 + 7 * random.nextDouble());
+            Optional<Bound> bound = coast.bound(from, to);
+            if (bound.isEmpty()) {
+                continue;
+            }
+            for (int i = 0; i < 20; i++) {
+                long t = from + 1 + (long) (random.nextDouble() * (to - from - 2));
+                assertErrorCovers(coast, bound.get(), t);
+            }
+        }
+    }
+
+    private static Vector3 unit(Vector3 v) {
+        return v.scale(1 / v.norm());
+    }
+
+    /**
+     * Report R001, F2: where the jitter exceeds the ceiling, the error must be the ceiling of the
+     * very {@code maxDistance} the bound returns.
+     */
+    @Test
+    void errorReachesTheCeilingOfTheReturnedDistanceInPoweredFlight() {
+        StateVector s = new StateVector(
+                new Vector3(3761414.9179280372, 5395627.479881196, 2281234.7093310473),
+                new Vector3(-6350.102356371128, 3824.998803083286, 1617.1835556251988));
+        PoweredTrajectory path = new PoweredTrajectory(CATALOG, BodyCatalog.EARTH,
+                new Propulsion(1000, 3000, 3000), new FlightState(1000, s, 1000),
+                List.of(new Burn(1000, 100_000_000L, 1, new Vector3(0, 1, 0), Vector3.ZERO)),
+                false);
+        Bound b = path.bound(5_562_322_044_403L, 5_562_322_045_637L).orElseThrow();
+        assertErrorCovers(path, b, 5_562_322_045_468L);
+    }
+
     // ---- PoweredTrajectory ----
 
     private static final Propulsion ENGINE = new Propulsion(5000, 200_000, 3400);

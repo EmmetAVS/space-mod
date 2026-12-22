@@ -37,7 +37,6 @@ public final class KeplerCoast implements Trajectory {
      */
     private static final long MAX_HOPS = 1L << 20;
 
-    static final double EPSILON = Jitter.EPSILON;
     private static final double WIDEN = 1e-9;
 
     private static final KeplerPropagator PROPAGATOR = new KeplerPropagator();
@@ -202,11 +201,12 @@ public final class KeplerCoast implements Trajectory {
         double max = Math.max(ra, rb);
         double v2 = s.velocity().dot(s.velocity());
         double energy = v2 / 2 - mu / ra;
+        double eccentricity = Double.POSITIVE_INFINITY;
         if (energy < 0.0) {
             double h = r0.cross(s.velocity()).norm();
             double a = -mu / (2 * energy);
-            double e = Math.sqrt(Math.max(0.0, 1 - h * h / (mu * a)));
-            max = Math.max(max, a * (1 + e));
+            eccentricity = Math.sqrt(Math.max(0.0, 1 - h * h / (mu * a)));
+            max = Math.max(max, a * (1 + eccentricity));
         }
         min *= 1 - WIDEN;
         max *= 1 + WIDEN;
@@ -216,7 +216,7 @@ public final class KeplerCoast implements Trajectory {
         // Fastest where closest: vis-viva at the (widened) least distance.
         double fastest = Math.sqrt(Math.max(0.0, v2 + 2 * mu * (1 / min - 1 / ra)));
         double elapsed = elapsedSinceHop(to);
-        double error = Jitter.error(fastest, elapsed, mu / (min * min), max);
+        double error = Jitter.error(eccentricity, fastest, elapsed, mu / (min * min), max);
         return Optional.of(new Bound(min, max, 0.0, error));
     }
 }

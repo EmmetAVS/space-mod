@@ -188,10 +188,11 @@ public final class PoweredTrajectory implements Trajectory {
         }
         double max = (r + reach) * (1 + 1e-12);
         double min = Math.max(0.0, (r - reach) * (1 - 1e-12));
-        double fastest = speed + (gravity + other) * h;
-        double error = Jitter.error(fastest, (to - starts[i]) / 1e6, gravity + other, max);
+        // The integrator's jitter is not characterised, so the error is the R3.4 ceiling, of the
+        // distance returned: widen by more than the error first.
+        max += 2 * Jitter.ceiling(max);
+        double error = Jitter.ceiling(max);
         min = Math.max(0.0, min - error);
-        max += error;
         if (mu > 0.0 && !(min > 0.0) || !(max < Double.POSITIVE_INFINITY)) {
             return Optional.empty();
         }

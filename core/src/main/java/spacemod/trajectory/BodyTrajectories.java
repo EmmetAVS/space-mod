@@ -87,7 +87,7 @@ public final class BodyTrajectories {
             double max = a * (1 + e) * (1 + WIDEN);
             double fastest = Math.sqrt(parentMu * (2 / min - 1 / a));
             double seconds = Math.max(to, 0) / 1e6;
-            double error = Jitter.error(fastest, seconds, parentMu / (min * min), max);
+            double error = Jitter.error(e, fastest, seconds, parentMu / (min * min), max);
             return Optional.of(new Bound(min, max, 0.0, error));
         }
     }
