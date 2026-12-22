@@ -2,6 +2,8 @@
 
 Not tied to one roadmap node. It adds CORE-11 and changes what CORE-07 must do; status is in [the roadmap](../roadmap.md). Raised by CORE-07's change requests CR-1 and CR-2.
 
+**Amended 2026-12-21:** `KeplerPropagator` does change; see [Amendment](#amendment-2026-12-21-a-second-loss-inside-the-propagator), which governs where this record differs.
+
 ## Context
 
 Universe time is an integer count of microseconds. Every caller of `KeplerPropagator` turns an elapsed time into one `double` of seconds (`(t1 - t0) / 1e6`). A double cannot hold every microsecond once the elapsed time is long: after 29 days neighbouring doubles are 4.7e-10 s apart, after 100 years 4.8e-7 s. The computed position is therefore the right position for a slightly wrong time, and the size of the slip changes from one microsecond to the next. At orbital speed that is micrometres; for the Moon in the far future it is centimetres and more.
@@ -71,3 +73,23 @@ Throwaway probes compiled against `main` (not committed). `J` is the largest sec
 6. The verifier then revises the suite; the next candidate is evaluated against it. Report R001 stands as the record for C2.
 
 CORE-07 depends on CORE-11 in the roadmap, so the launcher refuses sessions on CORE-07 until CORE-11 is done. The requester then unblocks it back to `in-progress`.
+
+## Amendment (2026-12-21): a second loss, inside the propagator
+
+CORE-11's planning found a loss that the probes above missed, because they sampled random instants on day 29 and not the approach to periapsis from a distant anchor. When a span starts far out and ends close to the body, the sums `r = f·r₀ + g·v₀` in `KeplerPropagator` cancel and the solved time is coarse. Keeping the microsecond does not help there. Second differences in units of ε × distance (R3.4's cap is 4,096):
+
+| Case | Before | Remainder only | Propagator only | Both |
+| --- | --- | --- | --- | --- |
+| Fall to the Moon from far out | 45,586 | 45,475 | 5,386 | 8 |
+| Return from lunar distance | 5,025 | 4,788 | 871 | 6 |
+| Low orbit, day 29 | 4,775 | 26 | 4,775 | 26 |
+
+The first and last rows were rerun by the roadmap session; the second is the planner's.
+
+**Decision (requester, 2026-12-21).** CORE-11 also changes `KeplerPropagator`: it restarts from periapsis earlier (`RESTART_RATIO` from 1/1000 to about 1/4). This replaces "`KeplerPropagator` and CORE-01's contract do not change" in the Decision, and the reason "for no gain in accuracy" against changing the propagator. The remainder itself still belongs in the wrapper.
+
+- **CORE-01's contract does not change**, and the propagator must still meet all of it. CORE-01 joins the done nodes whose code changes.
+- **Bits.** Results that end at 0.3 or more of their starting distance stay bit-identical. Others may change, so a whole-hop state stays bit-identical only while every hop up to it ends at 0.3 or more of its starting distance. Saved anchors are not rewritten.
+- **Range of the claim.** Smoothness is claimed at distances of at least half the body's mean radius from its centre. Closer in, rounding exceeds the cap even for circular orbits.
+- **For CORE-07's planner:** the new change request must say what the providers and the search do on paths that go closer than that.
+- **Evidence so far** is sampled, on the prototype: worst 1,062 in the planner's sweeps, and 1,014 in about 20 million further samples by the roadmap session with other seeds and steeper falls. The spec's constant is 2,048.

@@ -1,5 +1,7 @@
 # CORE-02: Coordinate, time and identity conventions
 
+> **Superseded in part by [CORE-11](../tasks/CORE-11-exact-time-propagation.md), in force once that node is `done`:** §2, the bullet on a duration for CORE-01.
+
 Roadmap node CORE-02 (status in [the roadmap](../roadmap.md)); requirements in [its task spec](../tasks/CORE-02-coordinate-time-identity.md).
 
 ## Context
