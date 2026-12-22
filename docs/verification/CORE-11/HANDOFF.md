@@ -19,8 +19,11 @@ benchmark, at most 518.8 ns). The requester was given them on 2026-12-22.
   `PropagatorBenchmark.envelope -f 5 -wi 5 -i 10 -prof gc -bm avgt -tu ns`, JMH 1.37, JDK 21.0.13.1:
   **445.376 ± 0.947 ns/op** (99.9%, 50 samples; min 443.217, max 453.612), 1482.875 B/op.
   `./gradlew :core:jmhJar` before it: `BUILD SUCCESSFUL`, 1 task executed, 7 up to date.
-- **Development tests: not received.** Also not received: `git log -1` and `git status --short`
-  from that worktree, which show what was run.
+- **Development tests: the requester reported "build succeeded"** on 2026-12-22, in reply to the
+  request to run `./gradlew build :core:slowTest --rerun-tasks`. No output was sent. The node branch
+  head was then `2cb9107`.
+- **Not yet confirmed:** that the node worktree was on `2cb9107` with `git status --short` empty.
+  Asked; R003 is `pass` once the requester confirms it.
 
 Then write `R003.md` as R002 plus those results, marked as run by the requester, with their output
 and the commit they ran on:
