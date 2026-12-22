@@ -83,6 +83,10 @@ Second run (`run/session-20261222-005507`, steps 5 to 9, with the look recorded;
 - The session binds the arrow keys to the craft's pitch and yaw (`tools/session.sh`, options.txt). In seat 0 these steer the craft. Whether an arrow key, a key left held in the chat or a window change is involved is not known; the recorder does not log the steering.
 - Not shaking: seat 1 (never in 14 recordings), and any craft not ridden by a pilot.
 
+What the requester's words mean (they confirmed): "movement" in their notes is looking around with the mouse (no keyboard was used to change anything), mostly in third person, also first person; "movement fine" is their check each time they sit down. "Perspective" in A's step 8 note means being tabbed into the window and controlling the game while seated, as against having chat open or looking at the other window. Only A's step 5 "movement looked fine for the crafts" meant the craft's motion on screen and ordinary traversal. So the arrow keys are not involved.
+
+Focus against the shaking, from the `focused` column of the second run: the shaking starts as the pilot sits down (B step 8 first run and B step 5 third run, both focused at that moment). It lasted the whole of step 8 including while the window was unfocused, and stopped by itself after about 4 s in step 5 while still focused. Other recordings where the player sat down with the window focused (A step 5 first run) did not shake. So focus at the moment of sitting is neither necessary nor sufficient.
+
 Features asked for, not needed for the node: an entity-range setting; a "where to look" pointer in the session only.
 
 Findings not yet written elsewhere, for the report (R9):
