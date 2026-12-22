@@ -5,7 +5,10 @@ This note is under `acceptance/`, not `docs/verification/`, so that the implemen
 ## State
 
 - The suite in `acceptance/core11/` is a committed draft. There is **no tag, no `suite.md`, no
-  manifest and no report**. No candidate existed when work stopped.
+  manifest and no report**.
+- Candidate **C1 (`1761c50`) now exists** on the node branch. It appeared while the suite was being
+  written and was noticed only at handoff; its message and diff have not been read. Freeze the suite
+  before looking at it beyond that.
 - Contract revision: `git log -1 --format=%H main -- <spec and contract documents>`; record it at freeze.
 - **The evaluation worktree is NOT clean.** The command that would have removed the leftovers was
   denied, so they are still in `eval-CORE-11`, all untracked or build output:
