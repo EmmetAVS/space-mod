@@ -11,6 +11,7 @@ import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
@@ -40,7 +41,10 @@ import spacemod.sky.DisplayClock;
 public final class RegionRecorder {
     private static final Logger LOG = LogUtils.getLogger();
     static final String HEADER = "wall_us,display_us,partial,first_person,cam_x,cam_y,cam_z,own,seat,"
-            + "eye_x,eye_y,eye_z,crafts,players";
+            + "eye_x,eye_y,eye_z,crafts,players,"
+            // The player's own look and its previous tick's (what a frame blends), the camera's, whether
+            // the player rides, and whether this window has the focus.
+            + "p_yaw,p_yaw_old,p_pitch,p_pitch_old,cam_yaw,cam_pitch,riding,focused";
     // The product keeps its display clock to itself; this one is fed and ticked the same way.
     private static final DisplayClock CLOCK = new DisplayClock();
     private static final Map<String, String> SEATS = new HashMap<>();
@@ -144,6 +148,11 @@ public final class RegionRecorder {
                 separator = "|";
             }
         }
+        LocalPlayer self = minecraft.player;
+        row.append(',').append(self.getYRot()).append(',').append(self.yRotO).append(',').append(self.getXRot())
+                .append(',').append(self.xRotO).append(',').append(camera.getYRot()).append(',')
+                .append(camera.getXRot()).append(',').append(self.isPassenger() ? 1 : 0).append(',')
+                .append(minecraft.isWindowActive() ? 1 : 0);
         try {
             frames.append(row).append('\n');
         } catch (IOException e) {

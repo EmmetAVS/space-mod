@@ -25,7 +25,8 @@ After this work a developer can start a dedicated server and two game windows an
 - [x] (2026-12-18) Milestone 5: near transfer, all scenarios in the game, robustness cases, with GameTests.
 - [x] (2026-12-18) Milestone 6: recovery from interrupted transfers; real-restart cases with simulated players (Decision Log); 140 of 140 pass in `results/restarts.md`.
 - [x] (2026-12-20) Milestone 7: session tooling (recorder, prompts, runner with server restarts, client rejoin, analysis), `TEST-SESSION.md`, headless run of the step list, dedicated-server run. Stopped for the requester's session.
-- [ ] Requester: multiplayer session (R7).
+- [x] (2026-12-21) Requester: multiplayer session (R7) run once, `run/session-20261221-202307`; steps 12 to 21 skipped, because of the problems below. Their notes are in the chat-notes table of its `analysis.md`.
+- [ ] Investigate the session's findings (next section); rerun the skipped steps.
 - [ ] Milestone 8: analysis, report, candidate C1.
 
 
@@ -60,6 +61,22 @@ Running Gradle from an agent session here: `java` on the path is a stub and `~/.
     ./gradlew --offline --no-daemon -p prototypes/REGION-02 runGameTestServer
 
 `session.sh` takes `GRADLE=<script>` for the same purpose; the script runs `"$PWD/gradlew" --offline --no-daemon "$@"` with the worktree root written into it, under the same environment.
+
+### What the requester's session showed (2026-12-21, `run/session-20261221-202307`)
+
+Notes typed in the game's chat (added for this: `ServerChatEvent`, commit 0ac8a0a) are in `analysis.md`. The earlier session `session-20261221-200145` was abandoned. Steps 1 to 11, 22 and 23 ran; step 8 was repeated; 12 to 21 were skipped (`N`). Step 22 could not be skipped, because keys are ignored while a restart case runs. Server side everything matched: every `got` equals `expected`, mapping error 0, both restarts recovered with no failed check.
+
+What they saw, with what the recordings say:
+
+1. **The view shakes, in third person, nonstop, in one window at a time** (B in steps 5 and 8 second run, A in step 8 first run and step 23 before the restart). In exactly those recordings the camera, placed from the player's own look vector, sweeps 30 to 125 degrees in azimuth during every tick (it follows the partial tick) and snaps back at the next: 100 % of frames change its direction by more than 2 degrees, against 1 to 5 % elsewhere. So the player's look (`yRot`) and its previous-tick value (`yRotO`) that a frame blends differ by that amount on every tick, while the look itself drifts by only a few degrees a tick. Cause not found. The camera code is the product's (`CraftCameras`), unchanged in the prototype; the prototype's teleports of seated players use absolute angles and the relative teleport of floaters was checked (the server converts it, so its angle delta is zero). First person was reported shaking too; the recordings do not show the look, so that is unconfirmed. The recorder now writes `p_yaw, p_yaw_old, p_pitch, p_pitch_old, cam_yaw, cam_pitch, riding, focused` per frame, to settle it on the next run (is it the window with the focus? is `yRotO` stale?).
+2. **"I can only move up and down, not left and right"**: A in steps 3 and 10, B in steps 4, 7, 9 and 10; sometimes it clears by itself ("now it's fixed"). Nothing recorded shows the look, so nothing is known beyond the note times. Possibly the same cause as 1.
+3. **The other craft is not seen** from step 6 on, and "stopped seeing the other craft very suddenly" (A, step 6). The crafts are hundreds of metres apart and further in these steps; the game stops sending entities beyond their tracking range. Probably the vanilla range (expected, not a transfer fault); the requester asks whether that range could be raised or set by the client, and for a pointer to where to look in the distant steps (they say to skip it if it is unnecessary work).
+4. Step 2: both craft were seen coming into view and leaving, "a little sudden" (the same range).
+5. Step 9: "two crafts side by side" for B while A saw only one; "never saw a craft" for A. Step 10: a craft came into view and a different one went out. Step 11: B saw only a top-down view of the earth, no craft.
+6. `Received passengers for unknown entity` appears 3 times in A's client log and 6 in B's (steps 1 to 5, 9, 10, 22): a rider's seat packet arrived before its craft. Not matched in time to the notes above.
+7. Server log: `moved too quickly` for both players (floating players, large relative moves). Not yet looked at.
+
+Features asked for, not needed for the node: an entity-range setting; a "where to look" pointer.
 
 Findings not yet written elsewhere, for the report (R9):
 
