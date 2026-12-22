@@ -17,7 +17,8 @@ never read `acceptance/`.
 
 ## Next steps
 
-1. New candidate: `git log --grep='^CORE-07: candidate' node/CORE-07-event-detection`.
+1. **C3 `fc7fdeb` is waiting.** It appeared after R001; only its subject line has been seen. Check for
+   anything newer: `git log --grep='^CORE-07: candidate' node/CORE-07-event-detection`.
 2. When CR-2 is decided: update `ProviderTest` (the excusal in `checkBound` and `widerJitter`
    implements the proposed wording only where B2 is impossible; replace it with what was approved),
    then freeze v2 with a new manifest, tag and `suite.md` entry giving the reason.
