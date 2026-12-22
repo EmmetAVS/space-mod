@@ -1,6 +1,6 @@
 # CORE-11: Exact-time propagation
 
-Roadmap node: **CORE-11** in [the roadmap](../roadmap.md), which holds this node's status, dependencies and artifacts. Node type: `impl`. Background: [DR-002](../decisions/DR-002-exact-time-propagation.md).
+Roadmap node: **CORE-11** in [the roadmap](../roadmap.md), which holds this node's status, dependencies and artifacts. Node type: `impl`. Background: [DR-002](../decisions/DR-002-exact-time-propagation.md) and its amendment.
 
 Verification level: V1
 
@@ -25,7 +25,7 @@ No gameplay, event detection, persistence format or display is part of this node
 
 - **Instant:** universe time in integer microseconds.
 - **Exact duration** of `micros`: the real number `micros / 10⁶` seconds.
-- **ε:** `2⁻⁵³`. **K:** the constant `2048` (`2¹¹`).
+- **ε:** `2⁻⁵³`. **K:** the constant `2048` (`2¹¹`). It comes from samples, not from a proof: the worst reading on the planning prototype, over the cases of R3's table, was 1,062.
 - **R:** the mean radius of the central body (BODY-01 R2).
 - **Distance:** from the centre of the central body, unless stated otherwise.
 - **Earlier propagator:** `KeplerPropagator` as it is on `main` when this spec is approved.
@@ -90,10 +90,10 @@ The candidate's message and the verification report state, for each family of ca
 
 `KeplerPropagator` changes so that R3 can be met for spans that end much closer to the body than they started. CORE-01's contract is unchanged and the propagator meets all of it.
 
-- Where the earlier propagator returns a `Success` whose final distance is at least `0.3 |r₀|`, the result is bit-identical to it in every field.
+- For a span that ends at a distance of at least `0.3 |r₀|`, the result, success or failure, is bit-identical to the earlier propagator's in every field. The end distance is that of the earlier success, or of the exact motion when the earlier result is a failure.
 - Every `INVALID_INPUT`, `UNSUPPORTED_RADIAL` and `UNSUPPORTED_MIN_DISTANCE` result is unchanged.
 - No input inside CORE-01's supported range that succeeded before fails now.
-- Other results may differ in value from the earlier propagator's.
+- Only results of spans that end closer than `0.3 |r₀|` may differ from the earlier propagator's.
 
 ### R5. Users of these functions
 
@@ -120,8 +120,11 @@ CORE-01's P9 holds: on the reference machine the mean on the `envelope` workload
 The level is V1: a passing final report from an independent suite, authored from this contract. The suite covers at least:
 
 1. **R2:** bit equality at exact durations; accuracy against an independent high-precision reference at other durations, including `|micros| > 2⁵³`.
-2. **R3:** every row of the table and "Between bodies", by dense and random sampling. Coasts that are low, eccentric, near-parabolic, hyperbolic, lunar and heliocentric, up to a full hop; coasts anchored far out that fall toward periapsis (start distance from 2 to 1000 times the periapsis); steep falls; dense scans where a span's end first comes within a quarter and within 0.3 of its starting distance, at hop boundaries, at half-period multiples and around periapsis passages; the reference cases below.
-3. **R4:** bit equality with the earlier propagator where required; CORE-01's accepted acceptance suite passes on the candidate, except assertions that fix output bits which R4 allows to change, each listed in the freeze record; accuracy of changed results against an independent reference.
+2. **R3:** every row of the table and "Between bodies", by dense and random sampling. Coasts that are low, eccentric, near-parabolic, hyperbolic, lunar and heliocentric, up to a full hop; falls and returns toward a body from far out (start distance from 2 to 1000 times the periapsis); steep falls; dense scans where a span's end first comes within a quarter and within 0.3 of its starting distance, at hop boundaries, at half-period multiples and around periapsis passages; the reference cases below.
+3. **R4:** bit equality with the earlier propagator where required; accuracy of changed results against an independent reference; and CORE-01's accepted verification, rerun on the candidate, because this node changes a V2 component:
+   - **Suite.** CORE-01's accepted acceptance suite (`acceptance/CORE-01/v2`, or the form of it on `main` at the final evaluation) passes, except assertions that fix output bits which R4 allows to change, each listed in the freeze record.
+   - **Held-out set.** CORE-01's snapshot `1734079c16a53b99` (360 cases) passes, with no exceptions.
+   - **Who runs it.** CORE-11's verification agent runs both. It runs the held-out set as part of its final evaluation, after `tools/harness/heldout verify CORE-01 1734079c16a53b99`, with the command in `docs/verification/CORE-01/suite.md`, and reports counts and any failing case as verification policy §7 requires. That agent needs a session that can read CORE-01's snapshot: a Claude Code verifier can, while the OpenCode backend limits a verifier to its own node's snapshots. A held-out set that was not run makes the verdict `incomplete`.
 4. **R5:** each equality bit for bit; CORE-06 R5's equalities; the mod's `CoastingOrbit` against `HopCoast`.
 5. **R6:** as CORE-01 P9 prescribes, and CORE-06 R8.
 6. All other `core` and `mod` tests, including the game tests, pass. CORE-06 acceptance assertions of the superseded statements are retired and listed in the freeze record.
@@ -144,13 +147,27 @@ For each, S1 holds at every instant from `t0 − 1000` to `t0 + 1000` µs on `Ex
 
 ## Supersedes
 
+- `docs/tasks/CORE-06-initial-powered-flight.md`: "Contract documents", the CORE-01 line (coasting as a call to `KeplerPropagator`)
 - `docs/tasks/CORE-06-initial-powered-flight.md`: R4, first bullet (coasting as a direct `KeplerPropagator` call)
 - `docs/tasks/CORE-06-initial-powered-flight.md`: R7, the condition for a coast interval with `μ > 0` (which call reports `accuracyGuaranteed`)
 - `docs/tasks/CORE-06-initial-powered-flight.md`: acceptance criteria item 4 (bit-identity with CORE-01)
+- `docs/tasks/BODY-01-body-catalog.md`: "Contract documents", the `docs/orbit-engine.md` line (`KeplerPropagator` as the only propagation method)
 - `docs/tasks/BODY-01-body-catalog.md`: R6, first bullet (one `KeplerPropagator` call over a `double` duration)
 - `docs/decisions/CORE-02-coordinate-time-identity.md`: §2, the bullet on a duration for CORE-01
 
 ## Replaced statements
+
+**CORE-06 "Contract documents", first line:**
+
+> `docs/tasks/001-orbital-simulator.md`: CORE-01's contract. Coasting about a body with μ > 0 is defined as a call to its `KeplerPropagator` (R4), including when that call fails.
+
+The document is still a contract document. Coasting about a body with μ > 0 is defined by R5.2's function, which calls `KeplerPropagator`, including when that call fails.
+
+**BODY-01 "Contract documents", second line:**
+
+> `docs/orbit-engine.md` and the CORE-01 contract it describes: `KeplerPropagator` is the only propagation method used.
+
+The documents are still contract documents. A body's state comes from R5.3's function, which calls `KeplerPropagator` and accounts for the remainder of the duration.
 
 **CORE-06 R4, first bullet:**
 
@@ -194,4 +211,4 @@ It now reads: subtract the integers first, and propagate by that integer number 
 
 | Date | Change | Reason |
 | --- | --- | --- |
-| 2026-12-21 | First version. Includes a change to `KeplerPropagator` (R4), decided by the requester during planning in place of DR-002's "`KeplerPropagator` does not change". | Splitting the time alone leaves coasts anchored far out up to about 19 times CORE-07's cap near periapsis. |
+| 2026-12-21 | First version. Includes a change to `KeplerPropagator` (R4), decided by the requester during planning and recorded in DR-002's amendment. Requires CORE-01's suite and held-out set to be rerun. | Splitting the time alone leaves coasts anchored far out up to about 19 times CORE-07's cap near periapsis. |

@@ -12,7 +12,7 @@ After this change the scatter is below one stated constant everywhere a craft or
 
 - [x] (2026-12-21) Planning: prototype built and measured (`prototypes/CORE-11/`), task spec and this plan drafted.
 - [x] (2026-12-21) Planning: requester decided to fix the propagator's own loss at its source, inside this node.
-- [ ] Before approval (roadmap session, not the implementer): amend DR-002 and CORE-11's "Done when" (see "Before approval").
+- [x] (2026-12-21) Before approval: DR-002 and CORE-11's "Done when" amended on `main` (`c898ff4`); spec checked against them; held-out rerun added.
 - [ ] Milestone 1: record the unchanged results' bits, then lower the restart trigger.
 - [ ] Milestone 2: `ExactPropagation`.
 - [ ] Milestone 3: `BodyCatalog`, `FlightPath` and `BurnIntegrator` use it.
@@ -49,7 +49,7 @@ All "readings" below are in units of `2^-53 × distance from the central body`. 
 
 ## Decision Log
 
-- Decision: change `KeplerPropagator`'s restart trigger (`RESTART_RATIO` from 1e-3 to 0.25) in this node, although DR-002 decided the propagator would not change.
+- Decision: change `KeplerPropagator`'s restart trigger (`RESTART_RATIO` from 1e-3 to 0.25) in this node, although DR-002 first decided the propagator would not change (it has since been amended).
   Rationale: it is the source of the second loss; a wrapper cannot reach it cleanly. The alternative of narrowing the claim leaves a lunar return over CORE-07's limit and keeps an exception in CORE-07.
   Date/Author: 2026-12-21, requester, on the planner's recommendation.
 
@@ -57,12 +57,16 @@ All "readings" below are in units of `2^-53 × distance from the central body`. 
   Rationale: the two routes differ by up to about 2,600 units, so switching between them by time makes a jump; choosing the route per anchor breaks bit-identical hop states; and it duplicates the propagator's periapsis code.
   Date/Author: 2026-12-21, planner.
 
+- Decision: CORE-01's held-out set is rerun, by CORE-11's verification agent.
+  Rationale: this node changes the one component verified with held-out cases. That agent already evaluates the candidate. It must run on Claude Code, because the OpenCode backend limits a verifier to its own node's snapshots (`tools/harness/backends.py`).
+  Date/Author: 2026-12-21, requester (the rerun); planner (who runs it).
+
 - Decision: 1/4 rather than 1/8.
   Rationale: on the same sweep the worst reading at 1/8 was 1,423 and the jump where the restart begins 598; at 1/4 they were 991 and 139. The cost difference is about 1.5 % on the envelope cases. The implementer may tune it; the spec only fixes that results ending at 0.3 of the starting distance or more are unchanged.
   Date/Author: 2026-12-21, planner.
 
 - Decision: the stated constant K is 2,048.
-  Rationale: twice the worst sampled reading (1,062) and half of CORE-07's cap. It comes from samples, not a proof; the ranges sampled are those listed under Surprises.
+  Rationale: twice the worst sampled reading (1,062) and half of CORE-07's cap. It comes from samples, not a proof; the ranges sampled are those listed under Surprises. The roadmap session found at most 1,014 in about 20 million further samples with other seeds and steeper falls (DR-002's amendment).
   Date/Author: 2026-12-21, planner.
 
 - Decision: the claim is made per instant (distance at least half a radius), not per orbit (periapsis height).
@@ -79,12 +83,7 @@ Planning: the roadmap's claim "CORE-01's code unchanged" did not survive measure
 
 ## Before approval
 
-The spec departs from two documents that the planner cannot edit. A roadmap session should amend them before `space-agent CORE-11 approve`:
-
-1. `docs/roadmap.md`, CORE-11 "Done when": "CORE-01's code and contract are unchanged" becomes "CORE-01's contract is unchanged and its code changes only where a span ends much closer than it started"; "Whole-hop states and saved anchors are bit-identical to before" becomes "... except where a hop ends at less than 0.3 of its starting distance"; "in every case" means the ranges of the spec (instants at least half a body radius out).
-2. `docs/decisions/DR-002-exact-time-propagation.md`: an addendum recording the second loss, that `KeplerPropagator` changes after all, and that CORE-01 joins the list of done nodes whose code changes.
-
-The requester may also decide whether the CORE-11 verification should rerun CORE-01's held-out set, since CORE-01 is the V2 component. The spec requires CORE-01's accepted suite only.
+Done. A roadmap session amended CORE-11's "Done when" in `docs/roadmap.md` and added an amendment to `docs/decisions/DR-002-exact-time-propagation.md` on `main` (commit `c898ff4`). Both now allow the propagator change with the 0.3 limit on changed results and claim smoothness at distances of at least half a body radius, and the task spec was checked against them. The requester also decided that CORE-01's held-out set is rerun; spec acceptance criterion 3 says who runs it. Nothing further is needed before `space-agent CORE-11 approve`.
 
 ## Context and Orientation
 
@@ -149,7 +148,7 @@ Reference case output from the prototype (`run.sh Cases`), lunar return:
     trigger 0.250 remainder false J=871
     trigger 0.250 remainder true  J=6
 
-For CORE-07's planner, after this node is done: the constant is 2,048 (worst sampled 1,062); it holds at instants at least half a radius from the body, so `bound` should return "no bound" for intervals that go closer; use `HopCoast.reanchor` followed by `ExactPropagation.propagate` to obtain both a state and its diagnostics; and DR-002's list of follow-up changes otherwise stands.
+For CORE-07's planner, after this node is done: the constant is 2,048 (worst sampled 1,062); it holds at instants at least half a radius from the body, and DR-002's amendment requires CORE-07's new change request to say what the providers and the search do on paths that go closer (returning "no bound" there is one candidate); use `HopCoast.reanchor` followed by `ExactPropagation.propagate` to obtain both a state and its diagnostics; and DR-002's list of follow-up changes otherwise stands.
 
 ## Interfaces and Dependencies
 
@@ -176,3 +175,5 @@ The four-argument `propagate` is not part of the contract; its `remainder` is at
 ## Revision notes
 
 2026-12-21: first version, written after prototyping. It includes the propagator change the requester chose.
+
+2026-12-21: marked "Before approval" done after the roadmap and DR-002 were amended (`c898ff4`); recorded the requester's decision to rerun CORE-01's held-out set; the spec gained the two "Contract documents" lines under "Supersedes", a tighter R4 and the derivation of K.
