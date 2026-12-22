@@ -585,6 +585,16 @@ class InvariantsTest(unittest.TestCase):
         self.assertEqual([r.check for r in results], ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8"])
         self.assertTrue(all(r.status == "PASS" for r in results), [r for r in results if r.status != "PASS"])
 
+    def test_only_a_blocked_node_may_wait_for_an_unfinished_dependency(self):
+        for status in ("planning", "planned", "in-progress", "done", "blocked: needs A-04"):
+            nodes = [n if n[0] != "A-05" else ("A-05", "impl", "no", ["A-04"], status) for n in NODES]
+            text = roadmap_text(nodes=nodes)
+            r5 = next(x for x in invariants.check_roadmap(self.repo.root, text) if x.check == "R5")
+            self.assertEqual(r5.status, "PASS" if status.startswith("blocked") else "FAIL", status)
+        # The launcher still refuses to work on it.
+        rm = harness_lib.parse_roadmap(text)
+        self.assertTrue(harness_lib.unmet_deps(rm, rm.nodes["A-05"]))
+
     def test_roadmap_detects_missing_tiers_and_stale_ready_list(self):
         r = self.repo
         nodes = [n if n[0] != "A-04" else ("A-04", "impl", "no", ["A-01"], "not-started", "V3", "big / small")

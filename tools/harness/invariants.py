@@ -79,7 +79,7 @@ def check_roadmap(repo: Path, text: str | None = None) -> list[Result]:
          f"Use one of: {', '.join(STATUSES)} (add a reason after 'blocked').")
     rule("R5", "Started nodes have all dependencies done",
          [f"{n.id} is {n.status} but depends on {d} ({nodes[d].status})"
-          for n in nodes.values() if n.status not in ("not-started",)
+          for n in nodes.values() if n.status not in ("not-started", "blocked")
           for d in n.deps if d in nodes and nodes[d].status != "done"],
          "Set the node back to not-started (or blocked with the reason) until its dependencies are done.")
 

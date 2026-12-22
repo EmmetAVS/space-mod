@@ -270,7 +270,7 @@ Decide each conflict from what each side changed and why. A path the node never 
   - R2: the tables and the graph agree.
   - R3: the graph is acyclic.
   - R4: statuses are known.
-  - R5: started nodes have their dependencies done.
+  - R5: started nodes have their dependencies done, except `blocked` ones, which may be waiting for a dependency added or reopened after they started.
   - R6: coarse nodes are gated by an RMAP node.
   - R7: detailed nodes state a level and tiers.
   - R8: the Ready and active list is current.
