@@ -15,12 +15,14 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import net.neoforged.neoforge.client.event.ViewportEvent;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import org.slf4j.Logger;
@@ -47,7 +49,11 @@ public final class RegionRecorder {
             + "p_yaw,p_yaw_old,p_pitch,p_pitch_old,cam_yaw,cam_pitch,riding,focused,"
             // The craft the player rides: its rotation at the start and at the end of the tick that
             // a frame blends (x y z w each), as the camera is given them.
-            + "rot0_x,rot0_y,rot0_z,rot0_w,rot1_x,rot1_y,rot1_z,rot1_w";
+            + "rot0_x,rot0_y,rot0_z,rot0_w,rot1_x,rot1_y,rot1_z,rot1_w,"
+            // What the camera-angle event of this frame was given and what it left: yaw and pitch in and out,
+            // whether the camera's entity is the local player, and the rotation the craft code was given.
+            + "ev_in_yaw,ev_in_pitch,ev_out_yaw,ev_out_pitch,ev_is_player,ev_craft_is_ridden,"
+            + "ev_rot_x,ev_rot_y,ev_rot_z,ev_rot_w,ev_calls";
     // The product keeps its display clock to itself; this one is fed and ticked the same way.
     private static final DisplayClock CLOCK = new DisplayClock();
     private static final Map<String, String> SEATS = new HashMap<>();
@@ -109,6 +115,40 @@ public final class RegionRecorder {
         events = null;
     }
 
+    // What the camera-angle event sees, before and after the product's handler (this only observes).
+    private static float inYaw;
+    private static float inPitch;
+    private static float outYaw;
+    private static float outPitch;
+    private static int isPlayer = -1;
+    private static int ridden = -1;
+    private static String usedRotation = ",,,";
+    private static int calls;
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    static void anglesIn(ViewportEvent.ComputeCameraAngles event) {
+        Minecraft minecraft = Minecraft.getInstance();
+        Entity viewer = event.getCamera().getEntity();
+        inYaw = event.getYaw();
+        inPitch = event.getPitch();
+        isPlayer = viewer == minecraft.player ? 1 : 0;
+        calls++;
+        if (viewer != null && viewer.getVehicle() instanceof CraftEntity craft) {
+            ridden = minecraft.player != null && craft == minecraft.player.getVehicle() ? 1 : 0;
+            spacemod.craft.math.Quat q = craft.pose((float) event.getPartialTick()).rotation();
+            usedRotation = q.x() + "," + q.y() + "," + q.z() + "," + q.w();
+        } else {
+            ridden = -1;
+            usedRotation = ",,,";
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    static void anglesOut(ViewportEvent.ComputeCameraAngles event) {
+        outYaw = event.getYaw();
+        outPitch = event.getPitch();
+    }
+
     @SubscribeEvent
     static void frame(RenderLevelStageEvent event) {
         Minecraft minecraft = Minecraft.getInstance();
@@ -165,6 +205,10 @@ public final class RegionRecorder {
         } else {
             row.append(",,,,,,,,");
         }
+        row.append(',').append(inYaw).append(',').append(inPitch).append(',').append(outYaw).append(',')
+                .append(outPitch).append(',').append(isPlayer).append(',').append(ridden).append(',')
+                .append(usedRotation).append(',').append(calls);
+        calls = 0;
         try {
             frames.append(row).append('\n');
         } catch (IOException e) {
