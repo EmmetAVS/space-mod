@@ -70,4 +70,4 @@ Throwaway probes compiled against `main` (not committed). `J` is the largest sec
 5. Fix the `maxDistance` defect in [DR-003](DR-003-engineering-audit.md), finding 3.
 6. The verifier then revises the suite; the next candidate is evaluated against it. Report R001 stands as the record for C2.
 
-The roadmap cannot yet show CORE-07's dependency on CORE-11 as an edge: `check-invariants` R5 rejects any started node with an unfinished dependency, `blocked` included, although its own hint and roadmap rule 4 expect such nodes to be `blocked`. The Status cell names CORE-11 instead. Add the edge when R5 allows it or when CORE-11 is done, whichever comes first.
+CORE-07 depends on CORE-11 in the roadmap, so the launcher refuses sessions on CORE-07 until CORE-11 is done. The requester then unblocks it back to `in-progress`.

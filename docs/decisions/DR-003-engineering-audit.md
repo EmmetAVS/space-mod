@@ -13,7 +13,7 @@ Not tied to one roadmap node. The requester asked for a search of done and in-pr
 | 3 | CORE-07's farthest-distance bound is wrong for nearly circular orbits | Fix now, CORE-07 |
 | 4 | "Accuracy lost" is dropped by every record in the mod | Schedule, PERSIST-01 |
 | 5 | An unreadable clock file restarts universe time at zero | Schedule, PERSIST-01 |
-| 6 | Nobody owns connecting craft to CORE-07's schedule | Requester's decision |
+| 6 | Nobody owned connecting craft to CORE-07's schedule | Decided: IMPACT-01 |
 | 7 | The reason recorded for the Moon's period is wrong | Schedule, RMAP-5 |
 | 8 | Instruments assume a single conic | Schedule, RMAP-5 |
 | 9 | Region thresholds come from the default view distance | Schedule, REGION-03 |
@@ -31,7 +31,7 @@ Not tied to one roadmap node. The requester asked for a search of done and in-pr
 
 **5. Clock resets silently (read in PLAT-03, consistent with `WorldClock`).** If `spacemod_clock.dat` cannot be read, Minecraft logs an error and starts a new clock at zero, while craft keep anchors from the old time. Every craft and body then jumps, with nothing shown to players. PLAT-03 noted this for PERSIST-01, but the roadmap row did not carry it. *Better:* refuse or recover (for example from the newest saved epoch), never start at zero in a world that has craft.
 
-**6. Schedule wiring has no owner.** CORE-04 §4 leaves switching craft to the core provider to "the first mod node that consumes events". CORE-11 removes most of that work. What remains is registering every craft with the schedule and letting it gate the clock. IMPACT-01 and TIME-02 both need it and neither depends on the other. DR-001 decision 8 says no craft passes through another or a planet during warp, yet TIME-02 could be finished without IMPACT-01. *Recommendation:* IMPACT-01 owns the wiring and TIME-02 depends on IMPACT-01. That lengthens the path to warp, so it is the requester's decision and is not in the roadmap.
+**6. Schedule wiring has no owner.** CORE-04 §4 leaves switching craft to the core provider to "the first mod node that consumes events". CORE-11 removes most of that work. What remains is registering every craft with the schedule and letting it gate the clock. IMPACT-01 and TIME-02 both need it and neither depends on the other. DR-001 decision 8 says no craft passes through another or a planet during warp, yet TIME-02 could be finished without IMPACT-01. *Decision (requester, 2026-12-21):* IMPACT-01 owns the wiring and TIME-02 depends on IMPACT-01. The path to warp is longer for it.
 
 **7. The Moon's gravity parameter.** BODY-01 propagates the Moon with Earth's `μ` alone and records that its 27.452-day period differs from the observed 27.32 "from the perturbations the model ignores". Most of the difference is instead the Moon's own mass: with `μ_Earth + μ_Moon` the same orbit takes 27.285 days. The spec says matching observation is not required, and Earth's `μ` alone has a merit: an object at the Moon's distance then keeps pace with it. So the model may be right but it was chosen for a wrong reason. *Better:* decide on purpose before CORE-05 and CORE-08 build transfers and reference cases on it. *Now:* one constant and its tests. *Later:* all of those reference cases.
 
