@@ -269,7 +269,9 @@ class ProvidersTest {
                 }
                 double ceiling = 4096 * eps * b.maxDistance();
                 assertTrue(b.error() <= ceiling * (1 + 1e-12), "ceiling: " + b.error());
-                assertTrue(worst <= b.error() + 1.1e-12 * (MU / (b.minDistance() * b.minDistance())),
+                // R3.4 as amended by CR-1: min(second difference, ceiling) <= error <= ceiling.
+                double curvature = 1.1e-12 * (MU / (b.minDistance() * b.minDistance()));
+                assertTrue(Math.min(worst - curvature, ceiling) <= b.error() * (1 + 1e-12),
                         "second difference " + worst + " vs error " + b.error());
             }
         }
