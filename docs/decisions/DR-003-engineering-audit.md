@@ -17,7 +17,7 @@ Not tied to one roadmap node. The requester asked for a search of done and in-pr
 | 7 | The reason recorded for the Moon's period is wrong | Schedule, RMAP-5 |
 | 8 | Instruments assume a single conic | Schedule, RMAP-5 |
 | 9 | Region thresholds come from the default view distance | Schedule, REGION-03 |
-| 10 | CORE-01's speed baseline was never set | Requester's measurement |
+| 10 | CORE-01's speed baseline was never set | Done: B = 345.9 ns |
 | 11 | Orbit shape is computed in several places | Leave until a third consumer needs it |
 | 12 | The mod has its own vector and quaternion types | Leave until REGION-04 |
 
@@ -39,7 +39,7 @@ Not tied to one roadmap node. The requester asked for a search of done and in-pr
 
 **9. Region thresholds.** REGION-02's starting values (merge at 192 m, split at 320 m, 128-block jumps) follow from the server's default view distance of 160 blocks, which servers change. Reasonable in a prototype. *Better:* REGION-03 states them as a rule in terms of view distance.
 
-**10. Speed baseline.** CORE-01's regression limit is 1.5 × B, but R003 and R004 both say B was never established because the machine was not idle. The 2.5 µs ceiling is in force, so only slow drift goes unnoticed. *Action:* two runs by the requester on a quiet machine, as P9 describes, ideally before CORE-11 is implemented.
+**10. Speed baseline.** CORE-01's regression limit is 1.5 × B, but R003 and R004 both say B was never established because the machine was not idle. The 2.5 µs ceiling is in force, so only slow drift goes unnoticed. *Done (2026-12-21):* the requester ran the standalone benchmark twice (`-f 5 -wi 5 -i 10 -prof gc`, propagator code last changed in `a4b01cd`). The `envelope` means were 345.857 ± 1.950 and 341.194 ± 0.601 ns, 1.4 % apart. P9 takes the larger, so **B = 345.9 ns and the regression limit 1.5 × B is 518.8 ns**, for this machine and these settings. Load and the time between the runs were not recorded. `docs/orbit-engine.md` still says that B is not set.
 
 **11. Orbit shape.** `Placement.shape`, `KeplerCoast.bound` and CORE-07's `Apsides` each derive it. Finding 3 is the one harmful difference. CORE-07 may put a small helper in `core` while fixing it; a separate node is not justified.
 
