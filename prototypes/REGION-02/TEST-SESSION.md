@@ -73,7 +73,9 @@ seating and the same two clients, but with the region code that moves things swi
 merges, splits, recentres or repositions a craft, and no one is seated again. The panel's
 instructions about merges and splits then do not apply; only look at the view from your seat (turn
 with the mouse, in third and first person) and type what you see in the chat. It is a control for the
-camera problem, not a test of the prototype.
+camera problem, not a test of the prototype. It turned out not to be a clean control: it also drops
+the sending of chunks to a craft's new place, so from the second sitting on the craft is where the
+client has no chunks. Do not use it to say that the region code is or is not at fault.
 
 ## If something goes wrong
 

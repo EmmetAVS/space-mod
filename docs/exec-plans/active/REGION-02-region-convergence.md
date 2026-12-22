@@ -26,9 +26,34 @@ After this work a developer can start a dedicated server and two game windows an
 - [x] (2026-12-18) Milestone 6: recovery from interrupted transfers; real-restart cases with simulated players (Decision Log); 140 of 140 pass in `results/restarts.md`.
 - [x] (2026-12-20) Milestone 7: session tooling (recorder, prompts, runner with server restarts, client rejoin, analysis), `TEST-SESSION.md`, headless run of the step list, dedicated-server run. Stopped for the requester's session.
 - [x] (2026-12-21) Requester: multiplayer session (R7) run once, `run/session-20261221-202307`; steps 12 to 21 skipped, because of the problems below. Their notes are in the chat-notes table of its `analysis.md`.
-- [ ] Investigate the session's findings (next section); rerun the skipped steps.
+- [x] (2026-12-22) Camera fault investigated: cause found, a fault of the session's placement, not of the region code or the product (see "Resume here"). Fix committed (`ad75b00`), not yet confirmed in a game.
+- [ ] Requester reruns the real session (no `--baseline`) from step 5 to confirm the fix, then runs steps 10 to 21 (never run by a person).
 - [ ] Milestone 8: analysis, report, candidate C1.
 
+
+### Resume here (2026-12-22, written at the end of the day)
+
+State: branch `node/REGION-02-seperate-regions-converge`, last commit `ad75b00`; the working tree is clean apart from `.codex/`, which is not mine (never stage it). No candidate committed yet.
+
+What was found. The camera that would not turn sideways and the shaking in the pilot seat, reported in the requester's first sessions, were caused by the session, not by merging, splitting or the product:
+
+1. The camera of a seated player takes the head yaw, not the body yaw (`LivingEntity.getViewYRot`); pitch takes the body pitch. In a faulty sitting the head yaw stays at 0, which `board` set.
+2. The local player and its craft were not ticked on the client (`ptick/s` 0, `craft_in_list` 0, the craft's section `TRACKED`): the player's look was never sent to the server, so the head yaw never followed the mouse.
+3. Cause: `SessionRunner.place()` teleports the player a long way and seats it; the client had no chunks under the craft, and the server only moves a seated player's chunks when the client sends its `Rot` packet, which a client with no chunk under the player never does (`LocalPlayer.tick` is guarded by `hasChunkAt`). A deadlock. The first sitting of each client worked because its view started at the origin; so did sittings with the craft in the distant region the client was already looking at.
+4. Fix: `place()` calls `Transfer.sendChunksTo` (ready the chunks at the craft, update the tracking, send the chunks around it) after each teleport.
+5. The `--baseline` flag (region logic off) is NOT a clean control for repeated sittings: it keeps the distant placement and drops the chunk sending. Its results must not be read as "the region code is excluded". The baseline mode stays in the code and in `TEST-SESSION.md` (check its text still says only what it can show).
+
+Next steps, in order:
+
+1. The requester runs `JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home prototypes/REGION-02/tools/session.sh --step 5` (no `--baseline`), steps 5 to 9, Ctrl+C after step 9. Then run `python3 -I prototypes/REGION-02/tools/analyze.py <session dir>` (Ctrl+C skips the automatic analysis) and check every recording's player tick rate: for each `client-*-step*.csv`, rows with `riding` = 1 and `own` set, the number of changes of `p_tick` per second should be 20 (it was 0 in faulty ones). The helper used was an inline Python snippet; add it to `tools/analyze.py` as a "player ticked" column (and a unit test in `tools/test_tools.py`) so later runs show it.
+2. If every sitting ticks: the camera fault is closed as a session fault. Then steps 10 to 21 (`--step 10`): the requester has never run them; expect new findings.
+3. If some still do not tick: look at `craft_chunk_ticking`, `craft_section` and the chunk load/unload lines (`REGION-02 chunk load|unload x z`) in `runClient.log`/`runClient2.log` of that session, and at the server's `look` events. If this resists another attempt, stop and recommend escalating the tier (the requester agreed).
+4. Milestone 8: the report `docs/decisions/REGION-02-region-convergence.md` (R9): the transfer procedure that preserved identity, position, velocity and occupants, the cases that failed, and these findings: the session fault above and its mechanism; a seated player placed far from where its client looks gets no chunks (not tested in the product; the product's seating command seats near the player's view); the recorded `p_tick`/`craft_in_list` method. Do not claim anything about what a pilot sees beyond what a person reported in a run with the fix. Then re-run the development tests (below) and commit `REGION-02: candidate C1` with contract revision 0d7dcddbce191cc2908fd291909fa9e39eb6c5bf, commands and results, decisions, limitations, and the Gradle workaround.
+5. Development tests to rerun before the candidate (last results, commit `c6b5188`): `/tmp/claude-501/gw.sh -p prototypes/REGION-02 test runGameTestServer` (77 pass; the script is the sandbox workaround below and may need recreating), `prototypes/REGION-02/tools/restarts.py --jobs 3` (140 of 140), `python3 -m unittest discover -s prototypes/REGION-02/tools` (12), root `./gradlew build`, and `git diff --stat main -- core mod prototypes/REGION-01` (empty). The `place()` change and the recorder columns are session code; the GameTests do not cover them, so rerun them anyway since `Transfer.sendAhead` became package-visible and `sendChunksTo` was added.
+
+Diagnostics in the code, kept on purpose (recorder columns `p_head`, `p_tick`, `p_chunk`, `craft_tick`, `craft_in_list`, `level_normal`, `craft_passengers`, `craft_chunk_ticking`, `craft_section`; server `look` events every 10 ticks; chat notes typed with T). They are cheap; leave them unless they get in the way.
+
+Requester's feedback to remember: they dislike leaving a fault open; they prefer isolating one variable at a time; "look here pointer" was only an idea for this test, not a general feature.
 
 ### Handoff (2026-12-20, waiting for the requester's session)
 
@@ -114,7 +139,7 @@ Real-code run `session-20261222-023217` (steps 5 to 9): the fault is exactly the
 
 Differences from REGION-01's session, which used the same `board(player, 0)` and did not meet the fault (its notes record a flicker in first person on one client, step 9, which was not explained by the camera): REGION-02's `place()` teleports each player beside the craft with yaw 0 or 90, sets creative mode and flying, and waits `PLACE_TICKS` before `board`; REGION-01 made the craft face each other (`Quat.ofYaw`) and waited 10 ticks. In REGION-02 every craft has the identity rotation.
 
-Open problem, not to be left open (the requester's decision, 2026-12-22): the camera-yaw fault above. Plan: (1) the requester checks the product alone, with no REGION-02 code: `./gradlew :mod:runClient` from the worktree root, a creative world, `/spacemod space enter @s`, two `/spacemod craft spawn` about 8 m apart, `/spacemod craft seat @s <id> 0`, third person, mouse; repeat unseating and seating several times, since the fault is set by a sitting. (2) If it reproduces, it is a product (or game) fault: record it as such with that recipe, and start a new session at a higher tier for it. (3) If it does not, the cause is in the prototype or in the sequence of the session, and a higher tier session is started with the recordings of runs `session-20261222-005507` and `-011701` (columns documented in `RegionRecorder.HEADER`), `tools/analyze.py` and these notes. Until then the report names it unresolved and leaves out any claim about what a player sees from the pilot's seat.
+Open problem, closed in principle (2026-12-22): the plan below (product alone, then escalate) was overtaken by finding the cause in the session itself; see "Resume here". Kept for the record; it is closed when the requester's rerun shows every sitting ticking.
 
 Features asked for, not needed for the node: an entity-range setting; a "where to look" pointer in the session only.
 
