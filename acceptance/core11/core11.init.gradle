@@ -1,0 +1,128 @@
+// CORE-11 acceptance suite wiring. Applied as an init script so that no shared build file
+// changes (acceptance/build.gradle.kts is covered by CORE-01's manifest):
+//
+//   ./gradlew -I acceptance/core11/core11.init.gradle :acceptance:core11Test
+//   ./gradlew -I acceptance/core11/core11.init.gradle :acceptance:core11ModTest
+//   ./gradlew -I acceptance/core11/core11.init.gradle :acceptance:core11Performance
+//
+// -Pcore11.seed=<n> changes the sampling seed (default 11). -Pcore11.ideal=true validates the suite.
+
+// The revision of main at which the CORE-11 spec was approved: the "earlier propagator".
+def EARLIER = '3bdc9c9'
+
+gradle.projectsEvaluated {
+    def p = gradle.rootProject.findProject(':acceptance')
+    if (p == null) return
+    def core = gradle.rootProject.project(':core')
+    def mod = gradle.rootProject.project(':mod')
+    def root = gradle.rootProject.projectDir
+    def base = new File(root, 'acceptance/core11')
+    def build = p.layout.buildDirectory.get().asFile
+    def earlierDir = new File(build, 'core11/earlier')
+    def reportDir = new File(build, 'reports/core11')
+
+    // The earlier propagator, taken from git and moved to package core11.earlier, unread.
+    def earlier = p.tasks.register('core11Earlier') {
+        outputs.dir(earlierDir)
+        outputs.upToDateWhen { false }
+        doLast {
+            def git = { List<String> args ->
+                def proc = (['git', '-C', root.path] + args).execute()
+                def out = new ByteArrayOutputStream()
+                def err = new ByteArrayOutputStream()
+                proc.waitForProcessOutput(out, err)
+                if (proc.exitValue() != 0) throw new GradleException("git ${args}: ${err}")
+                out.toString('UTF-8')
+            }
+            def target = new File(earlierDir, 'core11/earlier')
+            p.delete(earlierDir)
+            target.mkdirs()
+            git(['ls-tree', '--name-only', EARLIER, 'core/src/main/java/spacemod/orbit/']).readLines()
+                .findAll { it.endsWith('.java') }
+                .each { path ->
+                    def text = git(['show', "${EARLIER}:${path}".toString()]).replace('spacemod.orbit', 'core11.earlier')
+                    new File(target, new File(path).name).setText(text, 'UTF-8')
+                }
+        }
+    }
+
+    def junit = ['org.junit.jupiter:junit-jupiter:6.1.3']
+    def launcher = 'org.junit.platform:junit-platform-launcher:6.1.3'
+
+    def main = p.sourceSets.create('core11')
+    main.java.srcDirs = [new File(base, 'src'), earlierDir]
+    junit.each { p.dependencies.add('core11Implementation', it) }
+    p.dependencies.add('core11Implementation', p.dependencies.project(path: ':core'))
+    p.dependencies.add('core11RuntimeOnly', launcher)
+
+    def modSet = p.sourceSets.create('core11Mod')
+    modSet.java.srcDirs = [new File(base, 'mod')]
+    def modClasses = new File(mod.layout.buildDirectory.get().asFile, 'classes/java/main')
+    junit.each { p.dependencies.add('core11ModImplementation', it) }
+    p.dependencies.add('core11ModImplementation', p.dependencies.project(path: ':core'))
+    p.dependencies.add('core11ModImplementation', p.files(modClasses))
+    p.dependencies.add('core11ModRuntimeOnly', launcher)
+
+    def jmh = p.sourceSets.create('core11Jmh')
+    jmh.java.srcDirs = [new File(base, 'jmh'), earlierDir]
+    p.dependencies.add('core11JmhImplementation', p.dependencies.project(path: ':core'))
+    p.dependencies.add('core11JmhImplementation', 'org.openjdk.jmh:jmh-core:1.37')
+    def generator = p.configurations.create('core11JmhGenerator')
+    p.dependencies.add('core11JmhGenerator', 'org.openjdk.jmh:jmh-generator-bytecode:1.37')
+
+    p.tasks.named('compileCore11Java') { dependsOn(earlier) }
+    p.tasks.named('compileCore11JmhJava') { dependsOn(earlier) }
+    p.tasks.named('compileCore11ModJava') { dependsOn(':mod:compileJava') }
+
+    def common = { t ->
+        t.useJUnitPlatform()
+        t.maxHeapSize = '2g'
+        t.outputs.upToDateWhen { false }
+        t.systemProperty('core11.reportDir', reportDir.absolutePath)
+        t.systemProperty('core11.root', root.absolutePath)
+        t.systemProperty('core11.fixtures', new File(root, 'acceptance/src/test/resources/task001/fixtures.csv').absolutePath)
+        t.systemProperty('core11.seed', p.findProperty('core11.seed') ?: '11')
+        // Validation of the suite only: run the coast, hop and body tests on the rounded reference.
+        t.systemProperty('core11.ideal', p.findProperty('core11.ideal') ?: 'false')
+        t.testLogging {
+            events('failed')
+            exceptionFormat = 'full'
+        }
+    }
+    p.tasks.register('core11Test', org.gradle.api.tasks.testing.Test) {
+        testClassesDirs = main.output.classesDirs
+        classpath = main.runtimeClasspath
+        common(it)
+    }
+    p.tasks.register('core11ModTest', org.gradle.api.tasks.testing.Test) {
+        testClassesDirs = modSet.output.classesDirs
+        classpath = modSet.runtimeClasspath
+        common(it)
+    }
+
+    def genSources = new File(build, 'core11/jmh-sources')
+    def genResources = new File(build, 'core11/jmh-resources')
+    def genClasses = new File(build, 'core11/jmh-classes')
+    def generate = p.tasks.register('core11JmhGenerate', JavaExec) {
+        dependsOn('compileCore11JmhJava')
+        classpath = generator + jmh.runtimeClasspath
+        mainClass = 'org.openjdk.jmh.generators.bytecode.JmhBytecodeGenerator'
+        args(jmh.java.destinationDirectory.get().asFile.path, genSources.path, genResources.path, 'default')
+        doFirst { p.delete(genSources, genResources) }
+    }
+    def compileGenerated = p.tasks.register('core11JmhCompileGenerated', JavaCompile) {
+        dependsOn(generate)
+        source = p.fileTree(genSources)
+        classpath = jmh.runtimeClasspath
+        destinationDirectory = genClasses
+        options.compilerArgs = []
+    }
+    // CORE-01 P9: JMH, average time, -prof gc. -Pcore11.jmhArgs="..." overrides the defaults.
+    p.tasks.register('core11Performance', JavaExec) {
+        dependsOn(compileGenerated)
+        classpath = p.files(genClasses, genResources) + jmh.runtimeClasspath
+        mainClass = 'core11jmh.Gate'
+        systemProperty('core11.reportDir', reportDir.absolutePath)
+        args((p.findProperty('core11.jmhArgs') ?: '3 5 10').toString().split(' '))
+    }
+}
