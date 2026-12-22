@@ -13,11 +13,11 @@ After this change the scatter is below one stated constant everywhere a craft or
 - [x] (2026-12-21) Planning: prototype built and measured (`prototypes/CORE-11/`), task spec and this plan drafted.
 - [x] (2026-12-21) Planning: requester decided to fix the propagator's own loss at its source, inside this node.
 - [x] (2026-12-21) Before approval: DR-002 and CORE-11's "Done when" amended on `main` (`c898ff4`); spec checked against them; held-out rerun added.
-- [ ] Milestone 1: record the unchanged results' bits, then lower the restart trigger.
-- [ ] Milestone 2: `ExactPropagation`.
-- [ ] Milestone 3: `BodyCatalog`, `FlightPath` and `BurnIntegrator` use it.
-- [ ] Milestone 4: `HopCoast`, and the mod's `CoastingOrbit` delegates to it.
-- [ ] Milestone 5: smoothness sweeps, benchmark, documentation, candidate.
+- [x] (2026-12-21) Milestone 1: unchanged results' bits recorded from the old engine (`UnchangedSpansTest`), then `RESTART_RATIO` = 0.25.
+- [x] (2026-12-21) Milestone 2: split-time propagation and `ExactPropagation`.
+- [x] (2026-12-21) Milestone 3: `BodyCatalog`, `FlightPath` and `BurnIntegrator` use it.
+- [x] (2026-12-21) Milestone 4: `HopCoast`; the mod's `CoastingOrbit` delegates to it.
+- [x] (2026-12-21) Milestone 5: smoothness sweeps, benchmark, documentation, candidate C1.
 
 ## Surprises & Discoveries
 
@@ -77,9 +77,19 @@ All "readings" below are in units of `2^-53 × distance from the central body`. 
   Rationale: `spacemod.coast` already belongs to the mod, and the mod cannot share a package name with the embedded `core` jar.
   Date/Author: 2026-12-21, planner.
 
+- Decision: the split and correction are a public class in `spacemod.orbit` (`MicrosecondPropagation`), and `spacemod.motion.ExactPropagation` delegates to it; Milestone 2 had put them in `motion`.
+  Rationale: CORE-06 R1 and BODY-01 limit `spacemod.flight` and `spacemod.bodies` to `spacemod.orbit` and the JDK, and CORE-11 supersedes neither.
+  Date/Author: 2026-12-21, implementer.
+
+- Decision: `DeterminismTest.FINGERPRINT` replaced.
+  Rationale: the intended trigger change alters 2 of the 2,000 envelope results, by at most 26 µm.
+  Date/Author: 2026-12-21, implementer.
+
 ## Outcomes & Retrospective
 
 Planning: the roadmap's claim "CORE-01's code unchanged" did not survive measurement. Sampling random instants had hidden a whole family of failures; targeted sampling near periapsis from far anchors found it. Implementation and verification should both sample that family deliberately.
+
+Implementation (2026-12-21): every milestone went as planned. Compared with the engine on `main` over 3,000,000 random spans, 4,729 results changed, none that ends at 0.3 of its starting distance or more, and no guaranteed success became a failure; the largest move of a guaranteed result was 0.19 m, about the Sun with a periapsis far inside it. The smoothness sweep's worst readings were 725 for the second difference and 341 for the bound, against 2,048. The `envelope` benchmark costs 0.6 % more than on the old trigger, but both read about 470 ns here against the baseline of 345.9 ns, leaving little room under the 518.8 ns limit; that gap is not from this node's change.
 
 ## Before approval
 
