@@ -369,7 +369,22 @@ def analyse(directory):
     table(out, ["player", "step", "seconds into the step"],
           [[d.get("player", ""), d.get("step", ""), number(seconds_into(steps, row), "{:.1f}")]
            for row, d in ((row, details(row["details"])) for row in events if row["type"] == "mark")])
+
+    out += ["## Notes typed in chat", ""]
+    table(out, ["player", "step", "seconds into the step", "note"], notes(steps, events))
     return "\n".join(out)
+
+
+def notes(steps, events):
+    """Rows (player, step, seconds into the step, text) of what the players typed in the game's chat."""
+    rows_ = []
+    for row in events:
+        if row["type"] != "note":
+            continue
+        d = details(row["details"])
+        rows_.append([d.get("player", ""), d.get("step", ""), number(seconds_into(steps, row), "{:.1f}"),
+                      d.get("text", "")])
+    return rows_
 
 
 def seconds_into(steps, event):

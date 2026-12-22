@@ -27,6 +27,7 @@ import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import net.neoforged.neoforge.event.ServerChatEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.server.ServerStartingEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
@@ -637,6 +638,22 @@ public final class SessionRunner {
                 current.key(player.getScoreboardName(), key.action(), key.value());
             }
         };
+    }
+
+    /** What a player types in the game's chat is their note on the step they are in; the message is not held back. */
+    @SubscribeEvent
+    static void onChat(ServerChatEvent event) {
+        ServerPlayer player = event.getPlayer();
+        if (SESSION && current != null && current.server == player.server && current.phase != Phase.DONE) {
+            current.note(player.getScoreboardName(), event.getRawText());
+            player.sendSystemMessage(Component.literal("(noted at step " + (current.index + 1) + ")"));
+        }
+    }
+
+    /** The text goes in the event record as one value: no semicolons (they separate values) and no line breaks. */
+    void note(String player, String text) {
+        regions().event(null, "note", "player=" + player + ";step=" + (index + 1) + ";text="
+                + text.replace(';', ',').replace('\n', ' ').replace('\r', ' '));
     }
 
     @SubscribeEvent

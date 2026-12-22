@@ -39,6 +39,15 @@ class AnalysisTest(unittest.TestCase):
                          analyze.disturbances(events, frames(), START, START + 1_000_000))
 
 
+class NotesTest(unittest.TestCase):
+    def test_chat_notes_are_listed_with_their_step_and_time(self):
+        steps = [{"start_wall_us": str(START), "end_wall_us": str(START + 10_000_000)}]
+        events = [{"type": "mark", "wall_us": str(START), "details": "player=a;step=1"},
+                  {"type": "note", "wall_us": str(START + 2_500_000),
+                   "details": "player=PlayerB;step=1;text=it jumped, then a=b"}]
+        self.assertEqual([["PlayerB", "1", "2.5", "it jumped, then a=b"]], analyze.notes(steps, events))
+
+
 def flight(delay_us, shift_tick=None):
     """The server's record of two craft, b passing a at 5 m/s with a turn, and frames drawn late. From
     ``shift_tick`` the whole region is 100,000 blocks away: a transfer."""

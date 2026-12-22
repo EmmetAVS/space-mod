@@ -35,6 +35,12 @@ Keys work in whichever window has the focus, and either window's counts:
 | 1–5 | rate the step, when the panel asks (1 broken … 5 perfect); optional, 8 s |
 | C (hold) | zoom in four times |
 
+**Notes: type them in the chat.** Press T, type what you saw ("B's craft blinked when it merged"),
+Enter. It is recorded with the step and the time into it, and the game answers "(noted at step N)".
+Either window will do. The game's other keys do nothing while the chat is open. The step goes on while
+you type, so for a long note press K first (pause) and again after. Chat is not available during the two
+restart steps' disconnect; note it after you are back.
+
 Time is sped up through the long coasts; that is intended.
 
 What to look for, everywhere: a craft or player jumping, stuttering, blinking out or ending up somewhere
@@ -57,8 +63,8 @@ in the same seat, beside the same craft, moving as before, and rate it.
 
 The panel says the session is complete, both games close, the server stops, and the recordings are
 analysed. Say that it is done: everything is in `prototypes/REGION-02/run/session-<date-time>/`
-(`analysis.md` is the summary). If you noticed something you want to describe, say it in your own
-words; the step number and roughly when are enough to find it.
+(`analysis.md` is the summary). Notes you typed in the chat are already in `analysis.md` (section "Notes typed in chat"); anything
+else, say in your own words; the step number and roughly when are enough to find it.
 
 ## If something goes wrong
 
