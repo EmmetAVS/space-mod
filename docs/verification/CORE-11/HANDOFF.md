@@ -13,7 +13,14 @@ Temporary note. Delete it in the commit that adds R003, so that it does not reac
 
 Waiting for the requester to run, on `2cb910722818760f406b4954d850da3adf2d54a9` with no uncommitted
 change, the two commands under "Needed for a `pass`" in R002 (development tests; engine `envelope`
-benchmark, at most 518.8 ns). The requester was given them on 2026-12-22 and has not reported back.
+benchmark, at most 518.8 ns). The requester was given them on 2026-12-22.
+
+- **Engine benchmark: received, meets the limit.** Run by the requester in the node worktree:
+  `PropagatorBenchmark.envelope -f 5 -wi 5 -i 10 -prof gc -bm avgt -tu ns`, JMH 1.37, JDK 21.0.13.1:
+  **445.376 ± 0.947 ns/op** (99.9%, 50 samples; min 443.217, max 453.612), 1482.875 B/op.
+  `./gradlew :core:jmhJar` before it: `BUILD SUCCESSFUL`, 1 task executed, 7 up to date.
+- **Development tests: not received.** Also not received: `git log -1` and `git status --short`
+  from that worktree, which show what was run.
 
 Then write `R003.md` as R002 plus those results, marked as run by the requester, with their output
 and the commit they ran on:
