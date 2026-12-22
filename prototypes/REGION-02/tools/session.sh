@@ -1,18 +1,22 @@
 #!/usr/bin/env bash
 # The REGION-02 test session: a fresh server, the delay proxy and two clients that join by themselves.
-# Usage: prototypes/REGION-02/tools/session.sh [--step N] [--headless]
+# Usage: prototypes/REGION-02/tools/session.sh [--step N] [--headless] [--baseline]
 # The session runs by itself once both clients have joined and ends by itself; Ctrl-C stops it early.
 # Two of its steps end the server on purpose; this script starts it again on the same world.
+# --baseline: the same session with the region code that moves things switched off (a control for what a
+#   player sees from a seat); the steps' expectations then do not hold.
 # --headless: no windows and no proxy delay; the server plays both players, as a check of every step.
 set -euo pipefail
 
 step=1
 headless=0
+baseline=()
 while (($#)); do
     case "$1" in
         --step) step="$2"; shift 2 ;;
         --headless) headless=1; shift ;;
-        *) echo "usage: $0 [--step N] [--headless]" >&2; exit 2 ;;
+        --baseline) baseline=(-Pbaseline); shift ;;
+        *) echo "usage: $0 [--step N] [--headless] [--baseline]" >&2; exit 2 ;;
     esac
 done
 
@@ -99,7 +103,7 @@ echo "Starting the server..."
 # Started again each time the session asks for it; an abrupt stop makes Gradle report a failure.
 (
     while true; do
-        "$gradle" -p "$prototype" runServer -PsessionDir="$session" -PsessionStep="$step" ${fake[@]+"${fake[@]}"} \
+        "$gradle" -p "$prototype" runServer -PsessionDir="$session" -PsessionStep="$step" ${fake[@]+"${fake[@]}"} ${baseline[@]+"${baseline[@]}"} \
             < /dev/null >> "$session/server-console.log" 2>&1 || true
         [[ -f "$session/restart-requested" ]] || break
         rm "$session/restart-requested"

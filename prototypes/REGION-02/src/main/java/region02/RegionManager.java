@@ -71,6 +71,14 @@ public final class RegionManager implements CraftEntity.NativePositioner {
     private static final int PLACES = 64;
     private static final int NEAR_CHUNKS = 2;
 
+    /**
+     * A control for the session, not part of the prototype's design: with -Dregion02.baseline=true the
+     * regions keep their records and the scenarios still start, but nothing merges, splits, recentres,
+     * positions a craft, seats anyone again or sends chunks ahead. What a player sees from a seat then
+     * does not depend on the region code that moves things.
+     */
+    public static final boolean BASELINE = Boolean.getBoolean("region02.baseline");
+
     private static RegionManager current;
 
     private final MinecraftServer server;
@@ -131,8 +139,8 @@ public final class RegionManager implements CraftEntity.NativePositioner {
             current.log.stop();
         }
         current = new RegionManager(server, Registry.load(file(server)));
-        CraftEntity.positioner = current;
-        CraftEntity.seatListener = current.occupants;
+        CraftEntity.positioner = BASELINE ? null : current;
+        CraftEntity.seatListener = BASELINE ? null : current.occupants;
         if (!current.registry.craft.isEmpty() || !current.registry.journal.isEmpty()) {
             current.recovery.begin();
         }
@@ -527,7 +535,7 @@ public final class RegionManager implements CraftEntity.NativePositioner {
      */
     @SubscribeEvent
     static void onWatch(ChunkWatchEvent.Watch event) {
-        if (current == null || event.getLevel() != current.space() || !current.registry.mitigation) {
+        if (BASELINE || current == null || event.getLevel() != current.space() || !current.registry.mitigation) {
             return;
         }
         ChunkPos chunk = event.getPos();
@@ -915,6 +923,9 @@ public final class RegionManager implements CraftEntity.NativePositioner {
             return;
         }
         scenarios.removeIf(run -> !run.tick(this));
+        if (BASELINE) {
+            return;
+        }
         decide(now);
         if (frozen == null && auto && server.getTickCount() % 20 == 0) {
             recentre(now);
@@ -935,7 +946,7 @@ public final class RegionManager implements CraftEntity.NativePositioner {
     }
 
     private void afterTick() {
-        if (frozen != null || !recovery.done()) {
+        if (BASELINE || frozen != null || !recovery.done()) {
             return;
         }
         occupants.tick();
@@ -1018,7 +1029,7 @@ public final class RegionManager implements CraftEntity.NativePositioner {
     // A craft destroyed by anything leaves its region; an unloaded one stays a member.
     @SubscribeEvent
     static void onLeave(EntityLeaveLevelEvent event) {
-        if (current == null || current.stopping || current.frozen != null || !current.recovery.done()
+        if (BASELINE || current == null || current.stopping || current.frozen != null || !current.recovery.done()
                 || !(event.getEntity() instanceof CraftEntity craft) || craft.getServer() != current.server
                 || craft.getRemovalReason() == null || !craft.getRemovalReason().shouldDestroy()) {
             return;

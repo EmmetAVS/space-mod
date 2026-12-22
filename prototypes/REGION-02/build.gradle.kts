@@ -68,6 +68,9 @@ neoForge {
                 systemProperty("region02.output", sessionDir)
                 systemProperty("region02.session", "true")
                 systemProperty("region02.step", providers.gradleProperty("sessionStep").getOrElse("1"))
+                if (providers.gradleProperty("baseline").isPresent) {
+                    systemProperty("region02.baseline", "true")
+                }
                 if (providers.gradleProperty("fakePlayers").isPresent) {
                     systemProperty("region02.fake", "true")
                 }

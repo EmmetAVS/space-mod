@@ -66,6 +66,15 @@ analysed. Say that it is done: everything is in `prototypes/REGION-02/run/sessio
 (`analysis.md` is the summary). Notes you typed in the chat are already in `analysis.md` (section "Notes typed in chat"); anything
 else, say in your own words; the step number and roughly when are enough to find it.
 
+## The control run (`--baseline`)
+
+`prototypes/REGION-02/tools/session.sh --baseline --step 5` runs the same session, with the same
+seating and the same two clients, but with the region code that moves things switched off: nothing
+merges, splits, recentres or repositions a craft, and no one is seated again. The panel's
+instructions about merges and splits then do not apply; only look at the view from your seat (turn
+with the mouse, in third and first person) and type what you see in the chat. It is a control for the
+camera problem, not a test of the prototype.
+
 ## If something goes wrong
 
 Ctrl+C in the terminal stops everything. To go on from step N:
