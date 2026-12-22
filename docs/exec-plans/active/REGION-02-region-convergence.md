@@ -76,6 +76,13 @@ What they saw, with what the recordings say:
 6. `Received passengers for unknown entity` appears 3 times in A's client log and 6 in B's (steps 1 to 5, 9, 10, 22): a rider's seat packet arrived before its craft. Not matched in time to the notes above.
 7. Server log: `moved too quickly` for both players (floating players, large relative moves). Not yet looked at.
 
+Second run (`run/session-20261222-005507`, steps 5 to 9, with the look recorded; their notes are in its `analysis.md`):
+
+- The player's own look is not the cause of the shaking: in the shaking recordings `yRot` equals `yRotO` and both are steady (for example 24.5 / 23.0 in B's step 8), yet the camera's yaw sweeps about 66 degrees through every tick. So the sweep comes from the craft's rotation as `CraftCameras` composes it (`previousRotation.slerp(rotation, partial)` with the look). The craft's rotation was not recorded; the recorder now writes its quaternion at the start and end of the blended tick.
+- It happens only in seat 0, the pilot's: 6 of 6 shaking recordings over both runs are seat 0 (but most seat 0 recordings do not shake). They say it starts the moment they sit down. In B's step 8 recording the yaw hardly changes (3 of 340 two-second windows move it) while they report "only up and down": the shaking state and the look that will not turn go together there.
+- The session binds the arrow keys to the craft's pitch and yaw (`tools/session.sh`, options.txt). In seat 0 these steer the craft. Whether an arrow key, a key left held in the chat or a window change is involved is not known; the recorder does not log the steering.
+- Not shaking: seat 1 (never in 14 recordings), and any craft not ridden by a pilot.
+
 Features asked for, not needed for the node: an entity-range setting; a "where to look" pointer in the session only.
 
 Findings not yet written elsewhere, for the report (R9):

@@ -44,7 +44,10 @@ public final class RegionRecorder {
             + "eye_x,eye_y,eye_z,crafts,players,"
             // The player's own look and its previous tick's (what a frame blends), the camera's, whether
             // the player rides, and whether this window has the focus.
-            + "p_yaw,p_yaw_old,p_pitch,p_pitch_old,cam_yaw,cam_pitch,riding,focused";
+            + "p_yaw,p_yaw_old,p_pitch,p_pitch_old,cam_yaw,cam_pitch,riding,focused,"
+            // The craft the player rides: its rotation at the start and at the end of the tick that
+            // a frame blends (x y z w each), as the camera is given them.
+            + "rot0_x,rot0_y,rot0_z,rot0_w,rot1_x,rot1_y,rot1_z,rot1_w";
     // The product keeps its display clock to itself; this one is fed and ticked the same way.
     private static final DisplayClock CLOCK = new DisplayClock();
     private static final Map<String, String> SEATS = new HashMap<>();
@@ -153,6 +156,15 @@ public final class RegionRecorder {
                 .append(',').append(self.xRotO).append(',').append(camera.getYRot()).append(',')
                 .append(camera.getXRot()).append(',').append(self.isPassenger() ? 1 : 0).append(',')
                 .append(minecraft.isWindowActive() ? 1 : 0);
+        if (self.getVehicle() instanceof CraftEntity ridden) {
+            for (float fraction : new float[] {0f, 1f}) {
+                spacemod.craft.math.Quat q = ridden.pose(fraction).rotation();
+                row.append(',').append(q.x()).append(',').append(q.y()).append(',').append(q.z()).append(',')
+                        .append(q.w());
+            }
+        } else {
+            row.append(",,,,,,,,");
+        }
         try {
             frames.append(row).append('\n');
         } catch (IOException e) {
