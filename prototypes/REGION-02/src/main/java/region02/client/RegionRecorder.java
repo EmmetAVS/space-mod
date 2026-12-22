@@ -55,7 +55,10 @@ public final class RegionRecorder {
             + "ev_in_yaw,ev_in_pitch,ev_out_yaw,ev_out_pitch,ev_is_player,ev_craft_is_ridden,"
             + "ev_rot_x,ev_rot_y,ev_rot_z,ev_rot_w,ev_calls,"
             // The player's head yaw and its previous tick's: what the game's camera takes for a rider.
-            + "p_head,p_head_old";
+            + "p_head,p_head_old,"
+            // The game ticks the local player, and so sends its look to the server, only while the chunk
+            // it stands in is loaded here: its tick count and whether that chunk is.
+            + "p_tick,p_chunk";
     // The product keeps its display clock to itself; this one is fed and ticked the same way.
     private static final DisplayClock CLOCK = new DisplayClock();
     private static final Map<String, String> SEATS = new HashMap<>();
@@ -210,7 +213,8 @@ public final class RegionRecorder {
         row.append(',').append(inYaw).append(',').append(inPitch).append(',').append(outYaw).append(',')
                 .append(outPitch).append(',').append(isPlayer).append(',').append(ridden).append(',')
                 .append(usedRotation).append(',').append(calls).append(',').append(self.yHeadRot).append(',')
-                .append(self.yHeadRotO);
+                .append(self.yHeadRotO).append(',').append(self.tickCount).append(',')
+                .append(minecraft.level.hasChunkAt(self.getBlockX(), self.getBlockZ()) ? 1 : 0);
         calls = 0;
         try {
             frames.append(row).append('\n');
