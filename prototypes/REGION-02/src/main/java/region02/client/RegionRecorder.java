@@ -58,7 +58,11 @@ public final class RegionRecorder {
             + "p_head,p_head_old,"
             // The game ticks the local player, and so sends its look to the server, only while the chunk
             // it stands in is loaded here: its tick count and whether that chunk is.
-            + "p_tick,p_chunk";
+            + "p_tick,p_chunk,"
+            // Whether the craft the player rides is being ticked here: its tick count, whether the level's
+            // list of ticking entities holds it (-1: not readable), whether the level runs normally, and
+            // how many passengers the craft has here.
+            + "craft_tick,craft_in_list,level_normal,craft_passengers";
     // The product keeps its display clock to itself; this one is fed and ticked the same way.
     private static final DisplayClock CLOCK = new DisplayClock();
     private static final Map<String, String> SEATS = new HashMap<>();
@@ -215,11 +219,40 @@ public final class RegionRecorder {
                 .append(usedRotation).append(',').append(calls).append(',').append(self.yHeadRot).append(',')
                 .append(self.yHeadRotO).append(',').append(self.tickCount).append(',')
                 .append(minecraft.level.hasChunkAt(self.getBlockX(), self.getBlockZ()) ? 1 : 0);
+        if (self.getVehicle() instanceof CraftEntity vehicle) {
+            row.append(',').append(vehicle.tickCount).append(',').append(inTickList(minecraft.level, vehicle))
+                    .append(',').append(minecraft.level.tickRateManager().runsNormally() ? 1 : 0).append(',')
+                    .append(vehicle.getPassengers().size());
+        } else {
+            row.append(",,,,");
+        }
         calls = 0;
         try {
             frames.append(row).append('\n');
         } catch (IOException e) {
             fail(e);
+        }
+    }
+
+    private static java.lang.reflect.Field tickingEntities;
+    private static boolean tickingEntitiesTried;
+
+    /** 1 or 0 whether the level's list of entities it ticks holds {@code entity}; -1 if it cannot be read. */
+    private static int inTickList(ClientLevel level, Entity entity) {
+        try {
+            if (!tickingEntitiesTried) {
+                tickingEntitiesTried = true;
+                tickingEntities = ClientLevel.class.getDeclaredField("tickingEntities");
+                tickingEntities.setAccessible(true);
+            }
+            if (tickingEntities == null) {
+                return -1;
+            }
+            Object list = tickingEntities.get(level);
+            return (Boolean) list.getClass().getMethod("contains", Entity.class).invoke(list, entity) ? 1 : 0;
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            tickingEntities = null;
+            return -1;
         }
     }
 
