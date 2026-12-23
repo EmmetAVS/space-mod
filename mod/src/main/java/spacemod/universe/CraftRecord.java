@@ -45,8 +45,10 @@ public final class CraftRecord {
     }
 
     public void setPose(Vec newPosition, Quat newRotation) {
-        position = newPosition;
-        rotation = newRotation;
+        // NBT writes -0.0 as 0.0, and a restart must give the same doubles back. Adding 0.0 does that now.
+        position = new Vec(newPosition.x() + 0.0, newPosition.y() + 0.0, newPosition.z() + 0.0);
+        rotation = new Quat(newRotation.x() + 0.0, newRotation.y() + 0.0,
+                newRotation.z() + 0.0, newRotation.w() + 0.0);
     }
 
     public double fuelKg() {

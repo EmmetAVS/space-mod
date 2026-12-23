@@ -79,17 +79,16 @@ public final class CraftPresence {
         List<CraftEntity> unsaved = new ArrayList<>();
         for (CraftRecord record : List.copyOf(universe.crafts())) {
             Entity entity = record.entity();
-            boolean ready = ready(space, record.position());
-            // One that has moved into a chunk that is not loaded stays in memory, hidden.
-            if (entity != null && !entity.isRemoved() && loaded(record) == null && !ready) {
-                entity.discard();
-            }
-            if (ready && (record.entity() == null || record.entity().isRemoved())) {
-                space.addFreshEntity(CraftEntity.of(space, record));
-            }
-            CraftEntity craft = loaded(record);
-            if (craft != null && craft.needsDiskCopy()) {
-                unsaved.add(craft);
+            if (entity instanceof CraftEntity old && old.needsDiskCopy()) {
+                unsaved.add(old); // Left alone until the file holds it: discarding would unsave it.
+            } else if (loaded(record) == null) {
+                // One that has moved into a chunk that is not loaded stays in memory, hidden.
+                if (entity != null && !entity.isRemoved()) {
+                    entity.discard();
+                }
+                if (ready(space, record.position())) {
+                    space.addFreshEntity(CraftEntity.of(space, record));
+                }
             }
             for (Map.Entry<UUID, Integer> entry : List.copyOf(record.aboard().entrySet())) {
                 ServerPlayer player = server.getPlayerList().getPlayer(entry.getKey());
@@ -117,14 +116,12 @@ public final class CraftPresence {
         }
         Vec eye = new CraftPose(record.position(), record.rotation()).toWorld(CraftDesign.eye(seat));
         Vec3 feet = new Vec3(eye.x(), eye.y() - player.getEyeHeight(), eye.z());
-        ChunkPos chunk = new ChunkPos(BlockPos.containing(feet));
         if (!ready(space, record.position())) {
             ChunkPos centre = new ChunkPos(BlockPos.containing(
                     record.position().x(), record.position().y(), record.position().z()));
             space.getChunkSource().addRegionTicket(RETURNING, centre, 2, centre);
         }
-        if (player.level() != space || player.position().distanceToSqr(feet) > 64
-                || !space.hasChunk(chunk.x, chunk.z) && player.position().distanceToSqr(feet) > 1) {
+        if (player.level() != space || player.position().distanceToSqr(feet) > 64) {
             move(space, player, feet);
         }
         CraftEntity craft = loaded(record);

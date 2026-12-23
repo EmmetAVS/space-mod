@@ -5,6 +5,8 @@ import spacemod.frames.AstroState;
 import spacemod.motion.CoastResult;
 import spacemod.motion.HopCoast;
 import spacemod.orbit.FailureReason;
+import spacemod.orbit.StateVector;
+import spacemod.orbit.Vector3;
 
 /**
  * Unpowered two-body motion about one catalog body (FLY-01 R2), held as an anchor: a state at one
@@ -41,7 +43,7 @@ public final class CoastingOrbit {
     /** @param accuracyLost whether an earlier step that moved the anchor was not guaranteed */
     public CoastingOrbit(AstroState anchor, BodyCatalog catalog, boolean accuracyLost) {
         this.mu = catalog.body(anchor.body()).mu();
-        this.anchor = anchor;
+        this.anchor = unsigned(anchor);
         this.accuracyLost = accuracyLost;
     }
 
@@ -80,10 +82,19 @@ public final class CoastingOrbit {
                 break;
             }
             accuracyLost |= !hop.accuracyGuaranteed();
-            anchor = hop.state();
+            anchor = unsigned(hop.state());
             moved = true;
         }
         return moved;
+    }
+
+    // NBT writes -0.0 as 0.0: the anchor that is saved must be the one that is used.
+    private static AstroState unsigned(AstroState state) {
+        Vector3 r = state.state().position();
+        Vector3 v = state.state().velocity();
+        return new AstroState(state.body(), state.t(), new StateVector(
+                new Vector3(r.x() + 0.0, r.y() + 0.0, r.z() + 0.0),
+                new Vector3(v.x() + 0.0, v.y() + 0.0, v.z() + 0.0)));
     }
 
     private static Result result(CoastResult coast) {

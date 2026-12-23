@@ -1,0 +1,203 @@
+#!/bin/bash
+# PERSIST-01 development check against a real dedicated server, driven through its console.
+# Usage, from the worktree root:
+#   tools/persist/restart-check.sh restart    restart, kill and damaged-file checks (new world)
+#   tools/persist/restart-check.sh old-make   make a world (run this with an earlier build checked out)
+#   tools/persist/restart-check.sh old-open   open that world with the current build
+# It uses the worlds persist-check and persist-old under mod/run/ and deletes only those.
+# The server's port must be free. Needs JAVA_HOME; extra Gradle arguments go in GRADLE_ARGS.
+set -u
+cd "${ROOT:-$(dirname "$0")/../..}" || exit 1
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/persist.XXXXXX") || exit 1
+LOG=$WORK/server.log
+STATE=mod/run/persist-old.state
+FAILED=0
+
+say() { echo "== $*"; }
+fail() { echo "FAIL: $*"; FAILED=1; }
+
+world() {
+    mkdir -p mod/run
+    echo "eula=true" > mod/run/eula.txt
+    touch mod/run/server.properties
+    grep -v '^level-name=' mod/run/server.properties > "$WORK/props"
+    { cat "$WORK/props"; echo "level-name=$1"; } > mod/run/server.properties
+}
+
+# The server's own Java command, so that $! is the server and can be killed outright.
+prepare() {
+    world persist-smoke
+    ./gradlew ${GRADLE_ARGS:-} --info :mod:runServer -PsmokeStop > "$WORK/info.log" 2>&1 || return 1
+    SERVER=$(grep -m1 'Command: .*net\.neoforged\.devlaunch\.Main' "$WORK/info.log" | sed 's/.*Command: //')
+    # Writes the run's arguments again, without the smoke run's stop.
+    ./gradlew ${GRADLE_ARGS:-} :mod:prepareServerRun > /dev/null 2>&1 && [ -n "$SERVER" ]
+}
+
+# Starts the server; returns 1 if it exits without becoming ready.
+start() {
+    rm -f "$WORK/in" "$LOG"
+    mkfifo "$WORK/in"
+    (cd mod/run && exec $SERVER) < "$WORK/in" > "$LOG" 2>&1 &
+    PID=$!
+    exec 3> "$WORK/in"
+    for _ in $(seq 600); do
+        grep -q 'Done (' "$LOG" && return 0
+        kill -0 "$PID" 2>/dev/null || return 1
+        sleep 0.5
+    done
+    return 1
+}
+
+send() { echo "$1" >&3; sleep "${2:-1}"; }
+stop() { send stop 0; exec 3>&-; wait "$PID"; }
+
+kill_server() {
+    kill -9 "$PID" || fail "could not kill the server"
+    exec 3>&-
+    wait "$PID" 2>/dev/null
+}
+
+# The record of craft $1 as name=value lines.
+record() {
+    local from
+    from=$(wc -l < "$LOG")
+    send "spacemod craft record $1" 1.5
+    tail -n +"$((from + 1))" "$LOG" | sed 's/^\[[^]]*\] \[[^]]*\] \[[^]]*\]: //' | grep -E '^[a-z_0-9]+='
+}
+
+value() { grep "^$2=" "$1" | cut -d= -f2-; }
+
+same() { # file file label names...
+    local a=$1 b=$2 label=$3 name
+    shift 3
+    for name in "$@"; do
+        [ "$(value "$a" "$name")" = "$(value "$b" "$name")" ] \
+            || fail "$label: $name was '$(value "$a" "$name")', now '$(value "$b" "$name")'"
+    done
+    # Attitude within 1e-12, as the spec has it; everything else exactly.
+    if grep -q '^rotation=' "$a"; then
+        echo "$(value "$a" rotation) $(value "$b" rotation)" | awk '{ for (i = 1; i <= 4; i++) {
+            d = $i - $(i + 4); if (d > 1e-12 || d < -1e-12) exit 1 } }' || fail "$label: rotation changed"
+    fi
+    [ "$(value "$b" time)" -ge "$(value "$a" time)" ] || fail "$label: the clock went back"
+}
+
+spawn() { # position
+    local from
+    from=$(wc -l < "$LOG")
+    send "execute in spacemod:space run spacemod craft spawn $1" 3
+    tail -n +"$((from + 1))" "$LOG" | grep -o 'Spawned craft [0-9a-f]*' | awk '{print $3}'
+}
+
+KEPT="id position fuel_kg trajectory body anchor_time anchor_state accuracy_lost"
+
+restart_check() {
+    rm -rf mod/run/persist-check
+    world persist-check
+    local data=mod/run/persist-check/data
+    start || { fail "no start"; return; }
+    send "execute in spacemod:space run forceload add 0 0"
+    send "execute in spacemod:space run forceload add 4000 4000" 3
+    A=$(spawn "8 100 8 33")
+    send "spacemod craft orbit $A earth circular 400"
+    B=$(spawn "4008 100 4008")
+    send "spacemod craft orbit $B moon circular 100"
+    send "execute in spacemod:space run forceload remove 4000 4000" 8
+    C=$(spawn "20 100 20")
+    send "tick freeze"
+    send "save-all flush" 2
+    for id in $A $B $C; do record "$id" > "$WORK/$id.before"; done
+    send "spacemod craft list"
+    grep -E "$A|$B|$C" "$LOG" | tail -3
+    [ "$(value "$WORK/$B.before" loaded)" = false ] || fail "craft B is still loaded"
+    stop
+
+    say "restart"
+    start || { fail "no start after a stop"; return; }
+    for id in $A $B $C; do
+        record "$id" > "$WORK/$id.after"
+        same "$WORK/$id.before" "$WORK/$id.after" "restart of $id" $KEPT
+    done
+    [ "$(value "$WORK/$B.after" state)" != "" ] || fail "no state"
+
+    say "kill"
+    send "tick freeze"
+    send "save-all flush" 2
+    for id in $A $B $C; do record "$id" > "$WORK/$id.before"; done
+    kill_server
+    start || { fail "no start after a kill"; return; }
+    for id in $A $B $C; do
+        record "$id" > "$WORK/$id.after"
+        same "$WORK/$id.before" "$WORK/$id.after" "kill, $id" $KEPT
+    done
+    stop
+
+    say "damaged universe file, good previous copy"
+    echo junk > $data/spacemod_universe.dat
+    start || fail "did not fall back to the previous copy"
+    grep -E 'is not valid' "$LOG" | head -1 || fail "no warning"
+    ls $data | grep -q '^spacemod_universe.dat_corrupted_' || fail "damaged bytes not kept"
+    record "$A" > "$WORK/$A.after"
+    [ "$(value "$WORK/$A.after" id)" != "" ] || fail "craft lost in the fallback"
+    stop
+
+    say "both damaged"
+    echo junk > $data/spacemod_universe.dat
+    echo other > $data/spacemod_universe.dat_old
+    shasum $data/spacemod_universe.dat $data/spacemod_universe.dat_old > "$WORK/sums"
+    if start; then
+        fail "started with no usable file"
+        stop
+    else
+        exec 3>&-
+        wait "$PID" 2>/dev/null
+    fi
+    grep -E 'Not starting' "$LOG" | head -1 || fail "no error naming the files"
+    shasum -c "$WORK/sums" || fail "a damaged file changed"
+}
+
+old_make() {
+    rm -rf mod/run/persist-old
+    world persist-old
+    start || { fail "no start"; return; }
+    send "execute in spacemod:space run forceload add 0 0" 3
+    A=$(spawn "8 100 8 33")
+    send "spacemod craft orbit $A earth circular 400"
+    send "spacemod clock"
+    CLOCK=$(grep -o 'Universe time: [0-9]*' "$LOG" | tail -1 | awk '{print $3}')
+    stop
+    echo "$A $CLOCK" > $STATE
+    say "made craft $A at clock $CLOCK"
+}
+
+old_open() {
+    world persist-old
+    read -r A CLOCK < $STATE
+    local data=mod/run/persist-old/data
+    start || { fail "no start"; return; }
+    sleep 3
+    record "$A" > "$WORK/a"
+    cat "$WORK/a"
+    [ "$(value "$WORK/a" id | cut -c1-8)" = "$A" ] || fail "the craft was not adopted"
+    [ "$(value "$WORK/a" time)" -ge "$CLOCK" ] || fail "the clock restarted"
+    [ -f $data/spacemod_clock.dat.migrated ] && [ ! -f $data/spacemod_clock.dat ] || fail "old clock not renamed"
+    say "kill just after adoption"
+    kill_server
+    start || { fail "no start after a kill"; return; }
+    sleep 3
+    send "spacemod craft list"
+    [ "$(grep 'spacemod:space at' "$LOG" | grep -c "$A")" = 1 ] || fail "not exactly one craft $A"
+    stop
+}
+
+case "${1:-}" in
+    restart | old-make | old-open) prepare || { echo "could not build the server: $WORK/info.log"; exit 1; } ;;
+esac
+case "${1:-}" in
+    restart) restart_check ;;
+    old-make) old_make ;;
+    old-open) old_open ;;
+    *) sed -n 2,9p "$0"; exit 2 ;;
+esac
+[ $FAILED = 0 ] && say "passed" || say "FAILED (server log: $LOG)"
+exit $FAILED

@@ -151,4 +151,18 @@ class CoastingOrbitTest {
         CoastingOrbit orbit = circular(Long.MIN_VALUE, 0);
         assertInstanceOf(Failed.class, orbit.stateAt(1_000_000));
     }
+
+    // The universe file cannot hold -0.0, so the anchor in use must not hold it either.
+    @Test
+    void theAnchorHasNoNegativeZeros() {
+        CoastingOrbit orbit = new CoastingOrbit(new AstroState(BodyCatalog.EARTH, 0, new StateVector(
+                new Vector3(R, -0.0, -0.0), new Vector3(-0.0, Math.sqrt(MU / R), -0.0))), CATALOG);
+        assertEquals(new Vector3(R, 0.0, 0.0), orbit.anchor().state().position());
+        assertEquals(0.0, orbit.anchor().state().velocity().x());
+        orbit.advanceTo(100 * DAY);
+        StateVector hopped = orbit.anchor().state();
+        for (double value : new double[] {hopped.position().z(), hopped.velocity().z()}) {
+            assertEquals(Double.doubleToLongBits(value + 0.0), Double.doubleToLongBits(value));
+        }
+    }
 }
