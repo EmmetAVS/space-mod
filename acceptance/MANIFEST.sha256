@@ -20,7 +20,7 @@ df540ce55fe547cc16a7bf59c986fb18cf7caa1bcf585f9c07faf7e18b5e3db8  ./src/test/jav
 18d3abfb2cd02c9f20840497e2b22aaa8ac140253d92291aaf5605b54a0a3c80  ./src/test/java/task001/mutants/Mutants.java
 1f2f007c094fef29931184299acc164d9ef79afb9eb307ee0da3f564b65f0946  ./src/test/java/task001/NearRadialTest.java
 d3da5b57ca4003f94b037ad4a692c931417076369d7aea16d236ae04bbc4391c  ./src/test/java/task001/Orbits.java
-9a86a6f90f96a92c000d2dc2c782e233457fe094a00d45ec3a7a053f2ed5b00a  ./src/test/java/task001/PerformanceMeasurementTest.java
+10ca7dd101bc5a4cf893c1ad46e03fea6ff323564debd9341444e826a79dab00  ./src/test/java/task001/PerformanceMeasurementTest.java
 c924ee6fb05559103b57dbef8c6cf9fd25d171661ec29385a3e5da538065dd2f  ./src/test/java/task001/ReferenceFixtureTest.java
 16bbb40b7b3ba831d65338a7fbab8b173c0fed24ea6178c3b22cad8fd9a28ef4  ./src/test/java/task001/Reports.java
 4e8e084e0ab09166b510c89223a3d4b61826285b2b2bdf8062f71f2e5efe475d  ./src/test/java/task001/SolverSettingsTest.java
