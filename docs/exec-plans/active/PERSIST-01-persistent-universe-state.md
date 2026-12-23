@@ -112,7 +112,7 @@ These come from reading the decompiled 1.21.1 sources with NeoForge 21.1.268 dur
 
 ### CR-1 (proposed): time ranges in the universe file, and infinite fuel
 
-Against contract revision `2f80b0f`. Work that depends on it is stopped until the requester decides. If approved, a planning session writes it into the spec.
+Against contract revision `2f80b0f`. The requester approved both parts as proposed, in the implementer session on 2026-12-23. It is not in force, and stays `(proposed)`, until a planning session writes it into the spec (`## Change requests`, the requirement text, Supersedes, contract documents, change history) and the requester runs `space-agent PERSIST-01 approve`. Then implement: CR-1, the autosave defect (see Surprises & Discoveries), and make the two optional tests required.
 
 #### Part A: time ranges (PLAT-06 finding 3)
 
