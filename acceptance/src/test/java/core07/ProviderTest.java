@@ -19,17 +19,17 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import spacemod.flight.Burn;
 import spacemod.flight.FlightPath;
 import spacemod.flight.FlightResult;
 import spacemod.flight.FlightState;
 import spacemod.flight.Propulsion;
 import spacemod.frames.AstroState;
-import spacemod.orbit.KeplerPropagator;
-import spacemod.orbit.PropagationResult;
+import spacemod.motion.CoastResult;
+import spacemod.motion.HopCoast;
 import spacemod.orbit.StateVector;
 import spacemod.orbit.Vector3;
-import spacemod.time.UniverseTime;
 import spacemod.trajectory.BodyTrajectories;
 import spacemod.trajectory.Bound;
 import spacemod.trajectory.KeplerCoast;
@@ -60,36 +60,16 @@ final class ProviderTest {
             new Anchor("hyperbola", K.EARTH, 0, K.elements(K.MU_EARTH, -2e7, 1.5, -2, 0.3, 0, 0)));
     }
 
-    /** R3.1 written out: hop, then one propagation. */
-    private static final class Rule {
-        final StateVector state;
-        final boolean guaranteed;
-        final String failure;
+    /** Anchors whose paths leave the smooth range: through the Earth, a drop, and beyond CORE-01's range. */
+    static Stream<Anchor> deep() {
+        return Stream.of(
+            new Anchor("through the body", K.EARTH, 0, K.sv(K.R_EARTH + 200_000, 0, 0, 0, 4000, 0)),
+            new Anchor("near-radial drop", K.EARTH, 3, K.sv(K.R_EARTH + 200_000, 0, 0, 0, 100, 0)),
+            new Anchor("leaving the range", K.SUN, 0, K.sv(1.495e13, 0, 0, 30_000, 2000, 0)));
+    }
 
-        Rule(Anchor a, long t) {
-            double mu = K.CATALOG.body(a.body()).mu();
-            KeplerPropagator propagator = new KeplerPropagator();
-            long time = a.t();
-            StateVector s = a.state();
-            boolean ok = true;
-            while (t - time > K.HOP || t != time) {
-                long next = t - time > K.HOP ? time + K.HOP : t;
-                PropagationResult r = propagator.propagate(s, mu, UniverseTime.secondsBetween(time, next));
-                if (r instanceof PropagationResult.Failure f) {
-                    state = null;
-                    guaranteed = false;
-                    failure = f.reason().name();
-                    return;
-                }
-                PropagationResult.Success success = (PropagationResult.Success) r;
-                ok &= success.diagnostics().accuracyGuaranteed();
-                s = success.state();
-                time = next;
-            }
-            state = s;
-            guaranteed = ok;
-            failure = null;
-        }
+    static Stream<Anchor> allAnchors() {
+        return Stream.concat(anchors(), deep());
     }
 
     private static long[] times(long t0) {
@@ -97,22 +77,32 @@ final class ProviderTest {
             t0 + K.HOP + 1, t0 + 2 * K.HOP - 1, t0 + 2 * K.HOP, t0 + 2 * K.HOP + 1, t0 + 5 * K.HOP + 98_765};
     }
 
+    private static CoastResult rule(Anchor a, long t) {
+        return HopCoast.stateAt(new AstroState(a.body(), a.t(), a.state()), K.CATALOG.body(a.body()).mu(), t);
+    }
+
+    private static boolean guaranteed(Anchor a, long t) {
+        return rule(a, t) instanceof CoastResult.Success s && s.accuracyGuaranteed();
+    }
+
+    /** R3.1: the state of {@code HopCoast.stateAt}, bit for bit. */
     private static void assertFollowsRule(KeplerCoast c, Anchor a, long t, boolean lost) {
-        Rule rule = new Rule(a, t);
+        CoastResult rule = rule(a, t);
         TrajectoryResult r = c.at(t);
-        if (rule.failure != null) {
+        if (rule instanceof CoastResult.Failure failure) {
             TrajectoryResult.Failure f = assertInstanceOf(TrajectoryResult.Failure.class, r);
-            assertTrue(f.reason().contains(rule.failure), f.reason());
+            assertTrue(f.reason().contains(failure.reason().name()), f.reason());
             return;
         }
+        CoastResult.Success expected = (CoastResult.Success) rule;
         TrajectoryResult.Success s = assertInstanceOf(TrajectoryResult.Success.class, r, "at " + t);
-        assertEquals(new AstroState(a.body(), t, rule.state), s.state(), "at " + t);
-        assertEquals(!lost && rule.guaranteed, s.accuracyGuaranteed(), "accuracy at " + t);
+        assertEquals(expected.state(), s.state(), "at " + t);
+        assertEquals(!lost && expected.accuracyGuaranteed(), s.accuracyGuaranteed(), "accuracy at " + t);
         assertEquals(OptionalDouble.empty(), s.propellant());
     }
 
     @ParameterizedTest
-    @MethodSource("anchors")
+    @MethodSource("allAnchors")
     void coastStatesFollowTheHopRule(Anchor a) {
         KeplerCoast c = new KeplerCoast(K.CATALOG, new AstroState(a.body(), a.t(), a.state()), false);
         assertEquals(new AstroState(a.body(), a.t(), a.state()), c.anchor());
@@ -131,7 +121,7 @@ final class ProviderTest {
     }
 
     @ParameterizedTest
-    @MethodSource("anchors")
+    @MethodSource("allAnchors")
     void coastHistoryIndependenceAndThreads(Anchor a) {
         KeplerCoast used = K.coast(a.body(), a.t(), a.state());
         long[] ts = times(a.t());
@@ -186,10 +176,30 @@ final class ProviderTest {
         StateVector outward = K.sv(1.495e13, 0, 0, 30_000, 2000, 0);
         Anchor a = new Anchor("leaving", K.SUN, 0, outward);
         KeplerCoast c = K.coast(K.SUN, 0, outward);
-        assertTrue(new Rule(a, K.HOP).guaranteed && !new Rule(a, K.HOP + 1).guaranteed, "suite setup");
+        assertTrue(guaranteed(a, K.HOP) && !guaranteed(a, K.HOP + 1), "suite setup");
         for (long t : new long[] {1, K.DAY, K.HOP, K.HOP + 1, K.HOP + K.S, 2 * K.HOP, 4 * K.HOP + 3}) {
             assertFollowsRule(c, a, t, false);
         }
+    }
+
+    /** R3.1: states to 2^20 hops; beyond that a failure is allowed, an exception never. */
+    @Test
+    void coastFarFromTheAnchor() {
+        Anchor a = anchors().findFirst().orElseThrow();
+        KeplerCoast c = K.coast(a.body(), a.t(), a.state());
+        long limit = a.t() + (1L << 20) * K.HOP;
+        assertFollowsRule(c, a, limit, false);
+        assertFollowsRule(c, a, limit - 12_345, false);
+        for (long t : new long[] {limit + 1, limit + 5 * K.HOP, Long.MAX_VALUE / 2, Long.MAX_VALUE}) {
+            assertDoesNotThrow(() -> c.at(t), "at " + t);
+            if (c.at(t) instanceof TrajectoryResult.Success s) {
+                assertEquals(((CoastResult.Success) rule(a, t)).state(), s.state(), "at " + t);
+            } else {
+                assertFalse(((TrajectoryResult.Failure) c.at(t)).reason().isEmpty());
+            }
+        }
+        KeplerCoast early = K.coast(a.body(), -10, a.state());
+        assertDoesNotThrow(() -> early.at(Long.MAX_VALUE));
     }
 
     @Test
@@ -204,6 +214,22 @@ final class ProviderTest {
             assertTrue(f.reason().contains("UNSUPPORTED_MIN_DISTANCE"), f.reason());
         }
         assertEquals(c.segment(0), c.segment(failAt), "segments do not depend on failure");
+    }
+
+    @ParameterizedTest
+    @MethodSource("deep")
+    void deepPathsIntroduceNoFailureOrNewSegments(Anchor a) {
+        KeplerCoast c = K.coast(a.body(), a.t(), a.state());
+        double mu = K.CATALOG.body(a.body()).mu();
+        boolean lost = false;
+        for (long t = a.t(); t < a.t() + 3 * K.HOP; t += K.HOP / 997) {
+            assertFollowsRule(c, a, t, false);
+            TrajectoryResult.Success s = K.ok(c, t);
+            assertTrue(!lost || !s.accuracyGuaranteed(), "accuracy came back at " + t);
+            lost |= !s.accuracyGuaranteed();
+        }
+        assertEquals(new Segment(a.t(), a.t() + K.HOP, a.body(), mu, KeplerCoast.MODEL, true, Segment.Cause.ANCHOR),
+            c.segment(a.t() + 1));
     }
 
     // Powered flight
@@ -333,11 +359,100 @@ final class ProviderTest {
 
     // Bounds and errors of all providers
 
-    record Sample(String name, Trajectory t, long span, boolean boundsAlways) {
+    /**
+     * {@code outside} lists the stretches closer than R / 2; {@code unguaranteed} is the first instant
+     * without the accuracy guarantee, from a record with accuracy not lost.
+     */
+    record Sample(String name, Trajectory t, long span, boolean boundsAlways, List<long[]> outside,
+                  long unguaranteed) {
+        Sample(String name, Trajectory t, long span, boolean boundsAlways) {
+            this(name, t, span, boundsAlways, List.of(), firstUnguaranteed(t));
+        }
+
+        /** Whether [from, to] lies in the smooth range of R3.4. */
+        boolean smooth(long from, long to) {
+            return to < unguaranteed && outside.stream().noneMatch(w -> from <= w[1] && to >= w[0]);
+        }
+
         @Override
         public String toString() {
             return name;
         }
+    }
+
+    /** The flag never comes back (P4), so the instant it goes can be bisected. */
+    private static long firstUnguaranteed(Trajectory t) {
+        long lo = t.start();
+        long hi = 1L << 60;
+        if (guaranteedAt(t, hi)) {
+            return Long.MAX_VALUE;
+        }
+        if (!guaranteedAt(t, lo)) {
+            return lo;
+        }
+        while (hi - lo > 1) {
+            long m = lo + (hi - lo) / 2;
+            if (guaranteedAt(t, m)) {
+                lo = m;
+            } else {
+                hi = m;
+            }
+        }
+        return hi;
+    }
+
+    private static boolean guaranteedAt(Trajectory t, long i) {
+        return !(t.at(i) instanceof TrajectoryResult.Success s) || s.accuracyGuaranteed();
+    }
+
+    /** A record with accuracy lost: the smooth range is that of its twin without. */
+    private static Sample lost(String name, Trajectory lost, Trajectory twin, long span, boolean boundsAlways) {
+        return new Sample(name, lost, span, boundsAlways, List.of(), firstUnguaranteed(twin));
+    }
+
+    private static boolean deepAt(Trajectory t, long i) {
+        return t.at(i) instanceof TrajectoryResult.Success s
+            && s.state().state().position().norm() < K.CATALOG.body(t.segment(i).body()).radius() / 2;
+    }
+
+    /**
+     * A sample that leaves the smooth range. The stretches closer than R / 2 are found from {@code at}
+     * by sampling every {@code step} and widened by a step at each end.
+     */
+    private static Sample leaving(String name, Trajectory t, long span, boolean boundsAlways, long step) {
+        List<long[]> out = new ArrayList<>();
+        long open = -1;
+        for (long i = t.start(); i <= t.start() + span + K.DAY; i += step) {
+            boolean deep = deepAt(t, i);
+            if (deep && open < 0) {
+                open = i - step;
+            } else if (!deep && open >= 0) {
+                out.add(new long[] {open, i});
+                open = -1;
+            }
+        }
+        if (open >= 0) {
+            out.add(new long[] {open, Long.MAX_VALUE});
+        }
+        long unguaranteed = firstUnguaranteed(t);
+        assertTrue(!out.isEmpty() || unguaranteed < t.start() + span,
+            "suite setup: " + name + " never leaves the smooth range");
+        return new Sample(name, t, span, boundsAlways, out, unguaranteed);
+    }
+
+    /** Back-to-back burns that turn and change throttle: one thrusting segment across many of them. */
+    private static List<Burn> touching() {
+        List<Burn> out = new ArrayList<>();
+        for (int i = 0; i < 40; i++) {
+            double angle = 0.7 * i;
+            out.add(new Burn(K.S + i * 250_000L + (i == 0 ? 0 : 1), K.S + (i + 1) * 250_000L + 1,
+                i % 2 == 0 ? 1 : 0.3, K.v(Math.cos(angle), Math.sin(angle), 0), K.v(0, 0, 0.05)));
+        }
+        return out;
+    }
+
+    private static PoweredTrajectory manyBurns() {
+        return new PoweredTrajectory(K.CATALOG, K.EARTH, ENGINE, anchorState(1000), touching(), false);
     }
 
     static Stream<Sample> samples() {
@@ -346,19 +461,34 @@ final class ProviderTest {
             3 * K.HOP, true)));
         out.add(new Sample("coast near-circular far", K.coast(K.SUN, 0,
             K.elements(K.MU_SUN, 7.7e11, 0, 1, 0.3, 0, 0)), 3 * K.HOP, true));
+        Anchor first = anchors().findFirst().orElseThrow();
+        out.add(lost("coast accuracy lost", new KeplerCoast(K.CATALOG,
+            new AstroState(first.body(), first.t(), first.state()), true),
+            K.coast(first.body(), first.t(), first.state()), 3 * K.HOP, true));
         out.add(new Sample("powered", powered(false), 400 * K.S, false));
+        out.add(lost("powered accuracy lost", powered(true), powered(false), 400 * K.S, false));
+        out.add(new Sample("powered many burns", manyBurns(), 20 * K.S, false));
         out.add(new Sample("powered long burn", new PoweredTrajectory(K.CATALOG, K.EARTH,
             new Propulsion(1000, 3000, 3000), anchorState(1000), List.of(new Burn(1000, 2000 * K.S, 1,
                 K.v(0, 1, 0), K.v(0, 0, 0.001))), false), 3000 * K.S, false));
+        out.add(new Sample("powered long coast", new PoweredTrajectory(K.CATALOG, K.EARTH,
+            new Propulsion(1000, 3000, 3000), anchorState(1000), List.of(new Burn(1000, 100 * K.S, 1,
+                K.v(0, 1, 0), K.v(0, 0, 0))), false), 29 * K.DAY, false));
         out.add(new Sample("rails moon", BodyTrajectories.of(K.CATALOG, K.MOON), 3650 * K.DAY, true));
         out.add(new Sample("rails earth", BodyTrajectories.of(K.CATALOG, K.EARTH), 3650 * K.DAY, true));
         out.add(new Sample("centre of moon", BodyTrajectories.centreOf(K.CATALOG, K.MOON), 3650 * K.DAY, true));
-        // R3.4 names these as known instances of the ceiling case.
-        out.add(new Sample("powered long coast", new PoweredTrajectory(K.CATALOG, K.EARTH,
-            new Propulsion(1000, 3000, 3000), anchorState(1000), List.of(new Burn(1000, 100 * K.S, 1,
-                K.v(0, 1, 0), K.v(0, 0, 0))), false), 90 * K.DAY, false));
         out.add(new Sample("rails moon after 150 years",
             new Offset(BodyTrajectories.of(K.CATALOG, K.MOON), 150 * 365 * K.DAY), 3650 * K.DAY, true));
+        out.add(new Sample("rails moon after 10000 years",
+            new Offset(BodyTrajectories.of(K.CATALOG, K.MOON), 10_000 * 365 * K.DAY), 3650 * K.DAY, true));
+        out.add(new Sample("rails earth after 10000 years",
+            new Offset(BodyTrajectories.of(K.CATALOG, K.EARTH), 10_000 * 365 * K.DAY), 3650 * K.DAY, true));
+        deep().limit(2).forEach(a -> out.add(leaving("coast " + a.name(), K.coast(a.body(), a.t(), a.state()),
+            8000 * K.S, true, 100_000)));
+        out.add(leaving("powered through the body", DeepPathTest.poweredThrough(), 8000 * K.S, false, 100_000));
+        Anchor gone = deep().skip(2).findFirst().orElseThrow();
+        out.add(leaving("coast " + gone.name(), K.coast(gone.body(), gone.t(), gone.state()), 3 * K.HOP, true,
+            K.HOP / 2000));
         return out.stream();
     }
 
@@ -384,22 +514,9 @@ final class ProviderTest {
         return Kep.vec(v);
     }
 
-    /** The largest second difference within 500 us of the interval (CR-2's proposed reading of J). */
-    private static double widerJitter(Trajectory t, long first, long from, long to) {
-        double largest = 0;
-        for (long i = Math.max(first + 1, from - 500); i <= to + 500; i++) {
-            if (t.at(i + 1) instanceof TrajectoryResult.Success) {
-                largest = Math.max(largest, secondDifference(t, i));
-            }
-        }
-        return largest;
-    }
-
-    /** Returns the number of state pairs on which B2 as written cannot be met by any error (CR-2). */
-    private static int checkBound(Sample s, long from, long to, Bound b, long[] ts, double jitter) {
-        int unsatisfiable = 0;
-        double wider = -1;
-        Segment segment = s.t().segment(from);
+    /** B1 and the ceiling of R3.4 always; B2 too when the interval lies in the smooth range. */
+    private static void checkBound(Trajectory trajectory, long from, long to, Bound b, long[] ts, boolean smooth) {
+        Segment segment = trajectory.segment(from);
         assertTrue(Double.isFinite(b.minDistance()) && Double.isFinite(b.maxDistance())
             && Double.isFinite(b.otherAcceleration()) && Double.isFinite(b.error()), b.toString());
         assertTrue(b.minDistance() >= 0 && b.minDistance() <= b.maxDistance() && b.otherAcceleration() >= 0
@@ -410,12 +527,15 @@ final class ProviderTest {
         assertFalse(segment.mu() > 0 && b.minDistance() == 0, "zero minimum distance with gravity");
         List<TrajectoryResult.Success> states = new ArrayList<>();
         for (long t : ts) {
-            if (s.t().at(t) instanceof TrajectoryResult.Success ok) {
+            if (trajectory.at(t) instanceof TrajectoryResult.Success ok) {
                 states.add(ok);
                 double r = ok.state().state().position().norm();
                 assertTrue(r >= b.minDistance() && r <= b.maxDistance(),
                     "B1 at " + t + " in [" + from + ", " + to + "]: " + r + " " + b);
             }
+        }
+        if (!smooth) {
+            return;
         }
         for (TrajectoryResult.Success at : states) {
             for (TrajectoryResult.Success base : List.of(states.get(0), states.get(states.size() / 2),
@@ -431,25 +551,95 @@ final class ProviderTest {
                 }
                 double departure = sum.sqrt(MC).doubleValue();
                 double seconds = tau.doubleValue();
-                double limit = acceleration * seconds * seconds / 2 + b.error() + jitter;
-                // CR-2: on a very short interval the second differences do not show the jitter, and then
-                // even the ceiling on error is too small. Only that case is excused, and only when the
-                // jitter just outside the interval accounts for the whole departure.
-                double most = acceleration * seconds * seconds / 2 + 0x1p-41 * b.maxDistance() + jitter;
-                if (departure > most * (1 + 1e-12) && to - from < 1000) {
-                    if (wider < 0) {
-                        wider = widerJitter(s.t(), s.t().start(), from, to);
-                    }
-                    if (departure <= limit - jitter + wider) {
-                        unsatisfiable++;
-                        continue;
-                    }
-                }
+                double limit = acceleration * seconds * seconds / 2 + b.error();
                 assertTrue(departure <= limit * (1 + 1e-12), "B2 from " + base.state().t() + " to "
                     + at.state().t() + " in [" + from + ", " + to + "]: " + departure + " > " + limit);
             }
         }
-        return unsatisfiable;
+    }
+
+    /** R3.4's floor on {@code error} around {@code centre}. */
+    private static void assertFloor(Trajectory trajectory, long from, long to, long centre, Bound b) {
+        for (long t = Math.max(from + 1, centre - 6); t <= Math.min(to - 1, centre + 6); t++) {
+            if (trajectory.at(t + 1) instanceof TrajectoryResult.Success) {
+                double second = secondDifference(trajectory, t);
+                assertTrue(second <= b.error(),
+                    "R3.4 on [" + from + ", " + to + "] at " + t + ": " + second + " > " + b.error());
+            }
+        }
+    }
+
+    /** B1, B2 and R3.4 on intervals that start and end on and around burn boundaries of one segment. */
+    @Test
+    void poweredIntervalsSpanningSeveralBurns() {
+        PoweredTrajectory t = manyBurns();
+        Segment segment = t.segment(K.S);
+        assertEquals(K.S, segment.start(), "suite setup");
+        assertEquals(K.S + 40 * 250_000L + 1, segment.end(), "the thrust never stops between touching burns");
+        List<Long> edges = touching().stream().map(Burn::start).toList();
+        Random random = new Random(23);
+        for (int i = 0; i < 300; i++) {
+            long from = edges.get(random.nextInt(30)) + random.nextInt(3) - 1;
+            long to = i % 7 == 0 ? segment.end() : edges.get(random.nextInt(30) + 10) + random.nextInt(3) - 1;
+            from = Math.max(segment.start(), Math.min(from, to));
+            to = Math.max(from, to);
+            Bound b = t.bound(from, to).orElse(null);
+            if (b == null) {
+                continue;
+            }
+            List<Long> ts = new ArrayList<>(List.of(from, to));
+            for (long edge : edges) {
+                for (long d = -2; d <= 2; d++) {
+                    if (edge + d >= from && edge + d <= to) {
+                        ts.add(edge + d);
+                        assertFloor(t, from, to, edge + d, b);
+                    }
+                }
+            }
+            for (int k = 0; k < 20; k++) {
+                ts.add(from + (long) (random.nextDouble() * (to - from)));
+            }
+            checkBound(t, from, to, b, ts.stream().mapToLong(Long::longValue).toArray(), true);
+        }
+        assertTrue(t.bound(segment.start(), segment.end()).isPresent(), "no bound across the whole segment");
+    }
+
+    /** B1 where the apoapsis of a nearly circular orbit is inside the interval. */
+    @ParameterizedTest
+    @ValueSource(doubles = {1e-9, 1e-8, 1e-7, 1e-6})
+    void nearlyCircularApoapsis(double e) {
+        record Case(String body, double a) {}
+        Random random = new Random(41);
+        for (Case c : new Case[] {new Case(K.EARTH, 7e6), new Case(K.EARTH, 4e8), new Case(K.MOON, 1.9e6),
+            new Case(K.SUN, 1.5e11)}) {
+            double mu = K.CATALOG.body(c.body()).mu();
+            double period = 2 * Math.PI * Math.sqrt(c.a() * c.a() * c.a() / mu);
+            // Anchored at periapsis, so the apoapsis is half a period on.
+            KeplerCoast coast = K.coast(c.body(), 0, K.elements(mu, c.a(), e, 0, 0.4, 0.7, 1.1));
+            long apoapsis = Math.round(period / 2 * 1e6);
+            for (long half : new long[] {1, K.S, Math.round(period / 8 * 1e6), Math.round(period / 2 * 1e6)}) {
+                Segment hop = coast.segment(apoapsis);
+                long from = Math.max(hop.start(), apoapsis - half);
+                long to = Math.min(hop.end(), apoapsis + half);
+                assertTrue(from < apoapsis && apoapsis < to, "suite setup: apoapsis outside the interval");
+                Bound b = coast.bound(from, to).orElseThrow();
+                long[] ts = new long[6000];
+                for (int i = 0; i < ts.length; i++) {
+                    ts[i] = i < 4001 ? apoapsis - 2000 + i
+                        : from + (long) (random.nextDouble() * (to - from));
+                    ts[i] = Math.max(from, Math.min(to, ts[i]));
+                }
+                checkBound(coast, from, to, b, ts, false);
+                long[] some = new long[24];
+                some[0] = from;
+                some[1] = to;
+                for (int i = 2; i < some.length; i++) {
+                    some[i] = ts[random.nextInt(ts.length)];
+                }
+                checkBound(coast, from, to, b, some, true);
+                assertFloor(coast, from, to, Math.max(from + 7, Math.min(to - 7, apoapsis)), b);
+            }
+        }
     }
 
     private static double secondDifference(Trajectory t, long at) {
@@ -461,11 +651,11 @@ final class ProviderTest {
 
     @ParameterizedTest
     @MethodSource("samples")
-    void boundsHoldAndErrorsCoverTheJitter(Sample s) {
+    void boundsHoldAndErrorsCoverTheSecondDifferences(Sample s) {
         Random random = new Random(17);
         long start = s.t().start();
         int present = 0;
-        int excused = 0;
+        int smoothOnes = 0;
         int intervals = 250;
         for (int i = 0; i < intervals; i++) {
             // Widths from 1 us to a whole segment, some touching segment ends.
@@ -502,8 +692,13 @@ final class ProviderTest {
             }
 
             // Second differences at consecutive microseconds inside the interval, ends included.
-            double largest = 0;
-            boolean ceilingCase = false;
+            Bound b = bound.get();
+            boolean smooth = s.smooth(from, to);
+            checkBound(s.t(), from, to, b, ts, smooth);
+            if (!smooth) {
+                continue;
+            }
+            smoothOnes++;
             List<Long> centres = new ArrayList<>(List.of(from + 1, to - 1));
             for (long t : ts) {
                 centres.add(t);
@@ -512,25 +707,10 @@ final class ProviderTest {
                 centres.add(from + (long) (random.nextDouble() * width));
             }
             for (long centre : centres) {
-                for (long t = Math.max(from + 1, centre - 6); t <= Math.min(to - 1, centre + 6); t++) {
-                    if (s.t().at(t + 1) instanceof TrajectoryResult.Success) {
-                        double second = secondDifference(s.t(), t);
-                        largest = Math.max(largest, second);
-                        ceilingCase |= second > 0x1p-41 * K.state(s.t(), t).position().norm();
-                    }
-                }
+                assertFloor(s.t(), from, to, centre, b);
             }
-            // R3.4: the floor is the second difference or the ceiling, whichever is less. In the
-            // ceiling case B2 allows the jitter as well.
-            Bound b = bound.get();
-            double floor = Math.min(largest, 0x1p-41 * b.maxDistance());
-            assertTrue(floor <= b.error(), "R3.4 on [" + from + ", " + to + "]: " + floor + " > " + b.error());
-            excused += checkBound(s, from, to, b, ts, ceilingCase ? largest : 0);
         }
-        if (excused > 0) {
-            System.out.println("CR-2: " + s.name() + ": B2 as written is unsatisfiable on " + excused
-                + " state pairs, not asserted");
-        }
+        assertTrue(smoothOnes > 20, "only " + smoothOnes + " intervals in the smooth range");
         assertTrue(present > intervals / 4, "bounds for only " + present + " intervals");
     }
 
@@ -542,6 +722,11 @@ final class ProviderTest {
             long end = s.t().segment(at).end();
             if (end == Long.MAX_VALUE) {
                 return;
+            }
+            if (!s.smooth(end - 1, end)) {
+                // Outside the smooth range the computed positions may jitter by any amount here.
+                at = end;
+                continue;
             }
             StateVector before = K.state(s.t(), end - 1);
             StateVector after = K.state(s.t(), end);

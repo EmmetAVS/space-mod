@@ -55,7 +55,7 @@ final class ScheduleTest {
         Vector3 none = K.v(0, 0, 0);
         List<Burn> burns = List.of(new Burn(1500 * K.S, 1600 * K.S + 1, 1, K.v(0, 1, 0), none),
             new Burn(1600 * K.S + 1, 1650 * K.S + 1, 1, K.v(0, 0, 1), none),
-            new Burn(3000 * K.S + 7, Long.MAX_VALUE, 1, K.v(1, 0, 0), none));
+            new Burn(3000 * K.S + 7, 3600 * K.S, 1, K.v(1, 0, 0), none));
         long out = new FlightPath(K.MU_EARTH, engine, anchor, burns).propellantExhaustedAt().orElseThrow();
         return Obj.plain(6, new PoweredTrajectory(K.CATALOG, K.EARTH, engine, anchor, burns, false), 4,
             List.of(new Structural(EventKind.BURN_START, 1500 * K.S),
