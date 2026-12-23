@@ -22,6 +22,7 @@ This node changes no product code, no spec and no roadmap row. It proposes; the 
 - [x] (2026-12-23) Milestone 3: every threshold classified (appendix A). Probes over millions of states, scored against the 80-digit reference.
 - [x] (2026-12-23) Milestone 4: R001 to R004 followed up (appendix C).
 - [x] (2026-12-23) Milestone 5: findings confirmed, report written, final tests green (580 core, 125 mod, 48 game tests, 0 failures), candidate C1.
+- [x] (2026-12-23) Candidate C4: `main` at `e3b351f` merged, tests run again (580 core, 125 mod, 55 game tests, 0 failures), report's opening brought up to date.
 
 
 ## Surprises & Discoveries
@@ -90,7 +91,7 @@ These come from planning, on `main` at `faf83e6`. They are starting points for t
 
 Nine findings: one to fix now (PERSIST-01, before its acceptance), five to schedule (a new node on CORE-01's propagator for two of them, PERSIST-01, DEPLOY-01, REND-08), two to leave, and one that needs the requester to measure speed again. All thirteen specs, every threshold and every item in CORE-01's reports have a row in the report's appendices. No product code, spec or roadmap row changed.
 
-Planning and implementation both ran at the advanced tier, with no requester intervention before candidate C1. C2 corrects finding 4's recommendation, which the implementer found wrong while explaining it to the requester: checking a proposed remedy against the data belongs before the candidate. C3 records what `main` had taken up by then.
+Planning and implementation both ran at the advanced tier, with no requester intervention before candidate C1. C2 corrects finding 4's recommendation, which the implementer found wrong while explaining it to the requester: checking a proposed remedy against the data belongs before the candidate. C3 records what `main` had taken up by then. C4 exists because `main` moved again before acceptance.
 
 The mod specs gave little that was new: most leads had already been answered by a spec sentence or a later node. The two correctness findings in `core` came from the thresholds, one from asking why a constant was 9.8 and one from scoring random states against the reference rather than against another variant of the engine. A later audit of numerical code should start there. Checking `main` again before submitting mattered: CTRL-02 landed during the work and produced finding 1.
 
