@@ -30,12 +30,19 @@ import net.neoforged.neoforge.common.IOUtilities;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import spacemod.SpaceMod;
+import spacemod.bodies.BodyCatalog;
+import spacemod.coast.Bodies;
+import spacemod.coast.CoastingOrbit;
 import spacemod.craft.CraftEntities;
 import spacemod.craft.CraftEntity;
+import spacemod.craft.OrbitTag;
 import spacemod.craft.math.CraftPose;
 import spacemod.craft.math.Quat;
 import spacemod.craft.math.Vec;
+import spacemod.frames.AstroState;
 import spacemod.gametest.CraftGameTests.Scene;
+import spacemod.orbit.StateVector;
+import spacemod.orbit.Vector3;
 import spacemod.universe.CraftRecord;
 import spacemod.universe.Universe;
 import spacemod.universe.UniverseFile;
@@ -412,6 +419,44 @@ public final class PersistGameTests {
                 .thenSucceed();
     }
 
+    // CR-1 (proposed), part A. Optional until the change request is decided: make it required then.
+    @GameTest(template = "empty", required = false)
+    public static void timesOutOfRangeAreDamagedData(GameTestHelper helper) {
+        long clock = 1_000_000;
+        for (long time : new long[] {0, clock, clock + 50_000}) {
+            UniverseFile.read(timed(clock, time));
+        }
+        UniverseFile.read(timed(1L << 53, 1L << 53));
+        for (long time : new long[] {Long.MIN_VALUE, -9_000_000_000_000_000_000L, -1, clock + 50_001, Long.MAX_VALUE}) {
+            invalid(helper, timed(clock, time), "Time " + time);
+        }
+        for (long late : new long[] {(1L << 53) + 1, Long.MAX_VALUE}) {
+            invalid(helper, timed(late, late), "Clock " + late);
+        }
+        helper.succeed();
+    }
+
+    // CR-1 (proposed), part A, R10: whatever an earlier save holds, the universe file stays valid.
+    @GameTest(template = "empty", required = false, timeoutTicks = 20000)
+    public static void anEarlierBuildsBadTimeIsNotCarriedOver(GameTestHelper helper) {
+        Scene s = new Scene(helper, 407);
+        s.start()
+                .thenExecute(s.step(() -> {
+                    long now = universe(s).micros();
+                    for (long time : new long[] {Long.MAX_VALUE, now + 600_000_000L}) {
+                        CraftRecord craft = adopt(s, time);
+                        check(helper, craft.orbit() != null && craft.orbit().anchor().t() == now,
+                                time + " was not brought back to the clock");
+                        check(helper, craft.orbit().accuracyLost(), time + " kept its accuracy");
+                    }
+                    for (long time : new long[] {Long.MIN_VALUE, -1}) {
+                        check(helper, adopt(s, time).orbit() == null, "an orbit at " + time + " was kept");
+                    }
+                }))
+                .thenExecute(s::close)
+                .thenSucceed();
+    }
+
     private static Universe universe(Scene s) {
         return Universe.of(server(s.helper));
     }
@@ -511,6 +556,33 @@ public final class PersistGameTests {
         retired.add(NbtUtils.createUUID(UUID.randomUUID()));
         data.put("Retired", retired);
         return data;
+    }
+
+    private static CompoundTag timed(long clock, long time) {
+        CompoundTag data = sample(clock);
+        trajectory(data).putLong("Time", time);
+        return data;
+    }
+
+    private static void invalid(GameTestHelper helper, CompoundTag data, String what) {
+        try {
+            UniverseFile.read(data);
+            helper.fail(what + " was accepted");
+        } catch (UniverseFile.Invalid expected) {
+            check(helper, !expected.laterFormat, what + " was taken for a later format");
+        }
+    }
+
+    /** Loads a craft saved by an earlier build, orbiting with the anchor time {@code time}. */
+    private static CraftRecord adopt(Scene s, long time) {
+        CraftEntity made = CraftEntity.create(s.level, new CraftPose(new Vec(s.x, 64, s.z), Quat.ofYaw(0)));
+        CompoundTag tag = new CompoundTag();
+        check(s.helper, made.save(tag), "not saved");
+        tag.put("CraftOrbit", OrbitTag.encode(new CoastingOrbit(new AstroState(BodyCatalog.EARTH, time,
+                new StateVector(new Vector3(7e6, 0, 0), new Vector3(0, 7500, 0))), Bodies.CATALOG)));
+        CraftEntity old = load(s, tag);
+        s.level.addLegacyChunkEntities(Stream.of(old));
+        return universe(s).craft(old.craftId()).orElseThrow();
     }
 
     private static CompoundTag craft(CompoundTag data) {

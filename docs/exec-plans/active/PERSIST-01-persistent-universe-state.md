@@ -56,6 +56,9 @@ These come from reading the decompiled 1.21.1 sources with NeoForge 21.1.268 dur
 - Observation (implementation): `HopCoast.reanchor` returns only a failure if any of several hops fails, which would leave the anchor where it started although earlier hops can be computed.
 - Observation (implementation): `/summon` moves the entity after it has read its data, so before this node a summoned craft jumped to the origin on its first tick. A new record now takes the entity's position when it joins the level.
 
+- Observation (after C1): autosave runs inside `tickServer` before `ServerTickEvent.Post`, so an autosave after a burn writes a craft one tick ahead of the clock. This is a C1 defect against R4 ("clock and records are always from the same moment"): that tick's fuel and thrust are applied again after a restart. Read from source, not reproduced; R001 did not report it. Fix in C2, with a test; it does not depend on CR-1.
+- Observation (after C1): `git merge main` fails in an agent session (`unable to create file docs/tasks/CORE-12-repair-failing-acceptance.md: Operation not permitted`). The requester, or the next launcher start, has to merge.
+
 ## Decision Log
 
 - Decision: the universe file is written at every world save (`isDirty` is always true); records are plain mutable objects with no change tracking.
@@ -104,6 +107,67 @@ These come from reading the decompiled 1.21.1 sources with NeoForge 21.1.268 dur
 - Decision: CTRL-02's infinite-fuel flag moves into the record and is written as an extra key, `InfiniteFuel` (byte), absent meaning off.
   Rationale: CTRL-02 R4 requires the flag to survive a reload and saves it in the entity, which this node stops writing. R9 ignores unlisted keys, so the contract does not change.
   Date/Author: 2026-12-23, planner.
+
+## Change requests
+
+### CR-1 (proposed): time ranges in the universe file, and infinite fuel
+
+Against contract revision `2f80b0f`. Work that depends on it is stopped until the requester decides. If approved, a planning session writes it into the spec.
+
+#### Part A: time ranges (PLAT-06 finding 3)
+
+- Requirement: R9 (`Clock`, a trajectory's `Time`), R8 (the old clock value), R10.
+- Cause: R9 accepts any `long` as a trajectory `Time` and any non-negative `Clock`. `HopCoast` computes one hop per 30 days between them and throws `ArithmeticException` when `t - anchor.t` overflows, both as CORE-11 R5.1 specifies.
+- Where the cause is: R9 of this spec (PERSIST-01). `core` behaves as specified.
+- Fix at the source: `HopCoast` cannot skip hops, because results must be bit-identical to the hop chain, so no `core` change is proposed. The range is checked where saved data enters.
+- Inherited by: TIME-02 (a warped clock must respect the limit).
+
+Measured on C1 with a temporary unit test (Earth orbit, one evaluation each):
+
+| Saved values | C1 behaviour |
+| --- | --- |
+| `Time` `Long.MIN_VALUE`, clock 1 s | no crash (`stateAt` returns a failure); the first anchor advance takes 1.4 s; the anchor is then written as an ordinary value, so the damage is no longer visible |
+| `Time` `-9e18`, clock 1 s | 1.3 s once, the same laundering |
+| `Time` `Long.MAX_VALUE`, clock 1 s | accepted; the state is computed backwards |
+| `Clock` near `Long.MAX_VALUE`, `Time` 0 | 1.3 s once per craft; `UniverseClock.advance` would then overflow and throw in the server tick (read, not run) |
+| `Clock` 2^53 (about 285 years), `Time` 0 | about 1 ms |
+
+The audit's crash and repeated stall are `main`'s code; C1 catches the exception and catches up once.
+
+Checks asked for:
+
+1. A legitimate path can save `Time` later than `Clock`, so `0 … Clock` is too tight. (a) `MinecraftServer.tickServer` autosaves before `ServerTickEvent.Post`, where the clock advances, so a craft that burned in that tick is written with `Time = Clock + 50,000` (read from the 1.21.1 source; not reproduced). (b) Earlier builds save chunks and the clock file separately, so after a crash, or with a deleted clock file (a limitation the spec already accepts), an imported craft can be any amount ahead. No path saves a negative `Time`.
+2. Imported craft need their own rule, not rejection: they arrive while the server runs, and C1 writes their `Time` unchecked, so under a range check an imported bad value would make both copies invalid and stop the next start.
+3. `Clock` needs an upper bound as well, mainly because of the overflow; the stall is once per craft.
+4. Invalidating the whole file is kept. It matches every other bad value (a non-finite `X` already does this), R8 forbids skipping or repairing records, and with the import rule the game cannot write such a value, so it can only come from damage or editing, where the previous copy is normally good. The narrower alternative is to keep the craft and report its state as unavailable without computing hops; it avoids a refused start but adds a second kind of invalid data with its own rules.
+
+Proposed wording:
+
+- R9, `Clock`: "universe time, µs, from 0 to 2^53". `Time`: "long, µs, from 0 to `Clock` + 50,000".
+- R9, new: "The clock does not advance beyond 2^53." (So the game never writes a file it would refuse.)
+- R8, last bullet: "a readable clock value from 0 to 2^53".
+- R10, new: "A craft of an earlier build whose orbit time is negative gets no trajectory, as for an unreadable orbit. One whose orbit time is later than the clock + 50,000 keeps its position and velocity, with the time set to the clock and \"accuracy lost\" true."
+
+#### Part B: CTRL-02's infinite fuel (CTRL-02 accepted after this spec was approved)
+
+- Requirement: R4, R6, R9, R10.
+- Cause: CTRL-02 R4 saves the flag with the craft entity, which this node no longer writes, and CTRL-02 R1 selects only loaded craft. This spec names neither. The planning decision (an unlisted key, no contract change) keeps the file valid but leaves the behaviour outside the contract, so it cannot be independently verified.
+- Where the cause is: this spec; CTRL-02 is `done` and correct on its own.
+- Fix at the source: the wording below.
+- Inherited by: CRAFT-02 and CRAFT-03, which change the tank.
+
+Proposed wording:
+
+- Contract documents: add `docs/tasks/CTRL-02-creative-fuel-commands.md`, R1, R3 and R4.
+- R4, the list kept across a restart: add "infinite fuel".
+- R6: `craft set <craft> ...` works on a craft that is not loaded as on one that is, and loads no chunk. `record` prints `infinite_fuel=true|false` after `fuel_kg`.
+- R9, record: `InfiniteFuel`, byte, 0 or 1, optional; absent means off.
+- R10: an earlier craft's `CraftInfiniteFuel` is carried over.
+- Supersedes: CTRL-02 R1, "a prefix of a loaded craft's ID".
+
+#### Regression tests
+
+`PersistGameTests.timesOutOfRangeAreDamagedData` and `anEarlierBuildsBadTimeIsNotCarriedOver` cover part A. They are `required = false` and fail on C1's code; make them required when implementing. Part B's test needs CTRL-02 merged.
 
 ## Outcomes & Retrospective
 
