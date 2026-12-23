@@ -29,7 +29,7 @@ import spacemod.frames.AstroState;
 import spacemod.frames.NativeState;
 import spacemod.frames.RegionFrame;
 import spacemod.gametest.CraftGameTests.Scene;
-import spacemod.orbit.KeplerPropagator;
+import spacemod.motion.ExactPropagation;
 import spacemod.orbit.PropagationResult;
 import spacemod.orbit.StateVector;
 import spacemod.orbit.Vector3;
@@ -107,8 +107,8 @@ public final class OrbitGameTests {
                 .thenExecute(s.step(() -> {
                     CraftEntity craft = s.craftAt(0);
                     long t1 = now(helper);
-                    PropagationResult core = new KeplerPropagator().propagate(placed,
-                            Bodies.CATALOG.body(BodyCatalog.MOON).mu(), (t1 - t0[0]) / 1e6);
+                    PropagationResult core = ExactPropagation.propagate(placed,
+                            Bodies.CATALOG.body(BodyCatalog.MOON).mu(), t1 - t0[0]);
                     check(helper, craft.astroState(t1).orElseThrow().state()
                             .equals(((PropagationResult.Success) core).state()), "not core's propagation of the placed state");
                     s.ok(s.operator(), "orbit " + id[0] + " sun state 150000000000 0 0 0 29780 0");

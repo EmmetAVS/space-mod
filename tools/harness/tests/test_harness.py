@@ -585,6 +585,16 @@ class InvariantsTest(unittest.TestCase):
         self.assertEqual([r.check for r in results], ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8"])
         self.assertTrue(all(r.status == "PASS" for r in results), [r for r in results if r.status != "PASS"])
 
+    def test_only_a_blocked_node_may_wait_for_an_unfinished_dependency(self):
+        for status in ("planning", "planned", "in-progress", "done", "blocked: needs A-04"):
+            nodes = [n if n[0] != "A-05" else ("A-05", "impl", "no", ["A-04"], status) for n in NODES]
+            text = roadmap_text(nodes=nodes)
+            r5 = next(x for x in invariants.check_roadmap(self.repo.root, text) if x.check == "R5")
+            self.assertEqual(r5.status, "PASS" if status.startswith("blocked") else "FAIL", status)
+        # The launcher still refuses to work on it.
+        rm = harness_lib.parse_roadmap(text)
+        self.assertTrue(harness_lib.unmet_deps(rm, rm.nodes["A-05"]))
+
     def test_roadmap_detects_missing_tiers_and_stale_ready_list(self):
         r = self.repo
         nodes = [n if n[0] != "A-04" else ("A-04", "impl", "no", ["A-01"], "not-started", "V3", "big / small")
@@ -881,6 +891,105 @@ class WorkflowTest(unittest.TestCase):
 
     # ------------------------------------------------------------------ requirement changes
 
+    @staticmethod
+    def spec(body, *records, extra=""):
+        return (f"# W-01\n\nVerification level: V0\n\n{body}\n\n## Contract documents\n\nNone.\n\n{extra}"
+                "## Change requests\n\n" + "\n".join(records))
+
+    @staticmethod
+    def cr(cr_id, requirement, **change):
+        fields = {"Requirement": requirement, "Cause": "time is rounded to a double",
+                  "Where the cause is": "`core/A.java`, node A-01",
+                  "Fix at the source": "keep the remainder; one new node; rejected because ...",
+                  "Inherited by": "none", **{k.replace("_", " "): v for k, v in change.items()}}
+        return f"### {cr_id}: change {requirement}\n\n" + "".join(f"- {k}: {v}\n" for k, v in fields.items() if v is not None)
+
+    def started(self):
+        wt = self.plan("W-01", "V0")
+        self.implement("W-01", {})
+        return wt
+
+    def propose(self, wt, text):
+        self.commit_in(wt, {"docs/tasks/W-01-x.md": text}, "W-01: change request")
+
+    def test_change_request_must_state_its_cause_and_the_fix_at_the_source(self):
+        wt = self.started()
+        self.propose(wt, "# W-01\n\nVerification level: V0\n\nLooser limit.\n")
+        self.refused(["W-01", "approve"], "has no new change request")
+        self.propose(wt, self.spec("Looser.", extra="## Change history\n\n| 2026-01-01 | CR-1. R3.4 looser |\n\n"))
+        self.refused(["W-01", "approve"], "CR-1 has no record")
+        self.propose(wt, self.spec("Looser.", self.cr("CR-1", "R3.4", Cause="TBD", Fix_at_the_source=None)))
+        self.refused(["W-01", "approve"], "CR-1 does not state: Cause, Fix at the source")
+        self.propose(wt, self.spec("Looser.", self.cr("CR-1", "R3.4")))
+        self.run_ok("W-01", "approve")
+
+    def test_second_change_to_a_requirement_needs_a_cause_review(self):
+        wt = self.started()
+        first = self.cr("CR-1", "R3.4")
+        self.propose(wt, self.spec("Looser.", first))
+        self.run_ok("W-01", "approve")
+        self.propose(wt, self.spec("Looser still.", first, self.cr("CR-2", "R3.4 and R5")))
+        self.refused(["W-01", "approve"], "CR-2 changes a requirement that CR-1 already changed")
+        review = "docs/decisions/DR-009-limit.md"
+        reviewed = self.spec("Looser still.", first, self.cr("CR-2", "R3.4 and R5", Cause_review=f"`{review}`"))
+        self.propose(wt, reviewed)
+        self.commit_in(wt, {review: "# W-01 CR-1\n"}, "W-01: a review on the node branch does not count")
+        self.refused(["W-01", "approve"], "already changed")
+        self.repo.write(review, "# DR-009\n\nAbout something else.\n")
+        self.repo.commit("roadmap: DR-009")
+        self.refused(["W-01", "approve"], "already changed")
+        self.repo.write(review, "# DR-009\n\nCause behind W-01's CR-1 and CR-2.\n")
+        self.repo.commit("roadmap: DR-009 covers W-01")
+        self.run_ok("W-01", "approve")
+
+    def test_change_to_another_requirement_needs_no_review_but_a_parent_does(self):
+        wt = self.started()
+        first = self.cr("CR-1", "R3.4")
+        self.propose(wt, self.spec("One.", first))
+        self.run_ok("W-01", "approve")
+        self.propose(wt, self.spec("Two.", first, self.cr("CR-2", "R3.1")))
+        self.run_ok("W-01", "approve")
+        self.propose(wt, self.spec("Three.", first, self.cr("CR-2", "R3.1"), self.cr("CR-3", "R3")))
+        self.refused(["W-01", "approve"], "CR-3 changes a requirement that CR-1, CR-2 already changed")
+
+    def test_earlier_change_requests_count_from_the_change_history_of_older_specs(self):
+        old = "# W\n\n## Change history\n\n| Date | Change |\n| --- | --- |\n| 2026-01-01 | CR-1. R3.4: looser. |\n"
+        problems = harness_lib.change_request_problems(self.repo.root, "W-01",
+                                                       old + "\n## Change requests\n\n" + self.cr("CR-2", "R3.4"), old)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("CR-1 already changed", problems[0])
+
+    def test_superseding_a_done_node_marks_its_spec(self):
+        old = "docs/tasks/B-01-base.md"
+        self.repo.write(old, "# B-01 base\n\nR4: use a double.\n")
+        self.repo.commit("B-01 spec")
+        _, launched = self.run_ok("W-01", "planner", "--slug", "x")
+        wt = Path(launched["cwd"])
+        def draft(items):
+            self.commit_in(wt, {"docs/tasks/W-01-x.md": f"# W-01\n\nVerification level: V0\n\n## Supersedes\n\n{items}\n",
+                                "docs/exec-plans/active/W-01-x.md": "# Plan\n"}, "W-01: plan")
+        draft("- `docs/tasks/missing.md`: R1")
+        self.refused(["W-01", "approve"], "'docs/tasks/missing.md' is not a task spec")
+        draft(f"- `{old}`")
+        self.refused(["W-01", "approve"], "say which statement")
+        draft("- `docs/tasks/W-01-x.md`: R1")
+        self.refused(["W-01", "approve"], "W-01")
+        draft(f"- `{old}`: R4, first bullet\n- `{old}`: acceptance item 4")
+        self.run_ok("W-01", "approve")
+        text = self.repo.git("show", f"main:{old}")
+        self.assertIn("[W-01](W-01-x.md), in force once that node is `done`:** R4, first bullet; acceptance item 4.", text)
+        self.assertIn("R4: use a double.", text, "the approved text itself is kept")
+        self.implement("W-01", {"core/W01.java": "class W01 {}\n"})
+        self.run_ok("W-01", "accept")
+        self.assertEqual(self.repo.git("show", f"main:{old}").count("Superseded in part"), 1)
+
+    def test_a_node_still_in_work_cannot_be_superseded(self):
+        self.plan("W-01", "V0")
+        rm = harness_lib.load_roadmap(self.repo.root)
+        problems = harness_lib.supersede_problems(self.repo.root, rm, rm.nodes["W-02"],
+                                                  "## Supersedes\n\n- `docs/tasks/W-01-x.md`: R1\n")
+        self.assertIn("raise a change request there", problems[0])
+
     def test_requirement_change_blocks_acceptance_until_decided(self):
         r = self.repo
         wt = self.plan("W-01", "V0")
@@ -889,8 +998,7 @@ class WorkflowTest(unittest.TestCase):
         self.refused(["W-01", "accept"], "CR-1 (proposed)")
         # The requester agrees: a planner session revises the spec on the branch; approve publishes it.
         self.run_ok("W-01", "planner")
-        self.commit_in(wt, {"docs/tasks/W-01-x.md": "# W-01\n\nVerification level: V0\n\nRevised limit.\n\n"
-                                                    "## Contract documents\n\nNone.\n",
+        self.commit_in(wt, {"docs/tasks/W-01-x.md": self.spec("Revised limit.", self.cr("CR-1", "R3.4")),
                             "docs/exec-plans/active/W-01-x.md": "# Plan\n\n- CR-1 (approved)\n"}, "W-01: CR-1")
         self.run_ok("W-01", "approve")
         self.assertEqual(self.status("W-01"), "in-progress")

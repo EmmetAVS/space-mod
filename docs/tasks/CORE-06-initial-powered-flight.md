@@ -1,5 +1,7 @@
 # CORE-06: Powered flight
 
+> **Superseded in part by [CORE-11](CORE-11-exact-time-propagation.md), in force once that node is `done`:** "Contract documents", the CORE-01 line (coasting as a call to `KeplerPropagator`); R4, first bullet (coasting as a direct `KeplerPropagator` call); R7, the condition for a coast interval with `μ > 0` (which call reports `accuracyGuaranteed`); acceptance criteria item 4 (bit-identity with CORE-01).
+
 Roadmap node: **CORE-06** in [the roadmap](../roadmap.md), which holds this node's status, dependencies and artifacts. Node type: `impl`.
 
 Verification level: V1

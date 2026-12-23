@@ -146,8 +146,12 @@ final class BurnIntegrator {
         nextStep = stepSize();
     }
 
-    /** The state {@code seconds >= 0} after the interval's start, with thrust on throughout. */
-    Sample at(double seconds) throws Stopped {
+    /**
+     * The state {@code seconds + remainder} after the interval's start, with thrust on
+     * throughout. {@code seconds >= 0} chooses the grid node; {@code remainder}, at most about a
+     * unit in its last place, only lengthens the last partial step.
+     */
+    Sample at(double seconds, double remainder) throws Stopped {
         if (seconds == 0.0) {
             double r = norm(start[0], start[1], start[2]);
             return new Sample(vector(start), r, r, norm(start[3], start[4], start[5]));
@@ -196,7 +200,7 @@ final class BurnIntegrator {
             maxSpeed = Math.max(maxSpeed, norm(high[3], high[4], high[5]));
             nextStep = stepSize();
         }
-        step((seconds - time) - timeLow);
+        step(((seconds - time) - timeLow) + remainder);
         double[] out = new double[6];
         for (int i = 0; i < 6; i++) {
             out[i] = high[i] + (increment[i] + low[i]);

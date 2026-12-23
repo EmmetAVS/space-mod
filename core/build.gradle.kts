@@ -44,6 +44,8 @@ tasks.test {
         excludeTags("slow", "comparison")
     }
     maxHeapSize = "1g"
+    // DocumentationTest reads this page, so a change to it must rerun the tests.
+    inputs.file(rootProject.file("docs/orbit-engine.md"))
 }
 
 tasks.register<Test>("slowTest") {

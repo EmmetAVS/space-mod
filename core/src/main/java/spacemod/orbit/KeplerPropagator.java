@@ -29,8 +29,13 @@ public final class KeplerPropagator {
     private static final double LAGRANGE_GUARD = 1e-6;
     /** Use the increment form of the final state when |f − 1| or |ġ − 1| is below this (D23). */
     private static final double INCREMENT_FORM_LIMIT = 0.5;
-    /** Restart from periapsis when |r_f| is below this fraction of |r₀| (D24). */
-    private static final double RESTART_RATIO = 1e-3;
+    /**
+     * Restart from periapsis when |r_f| is below this fraction of |r₀| (D24). The sums
+     * f·r₀ + g·v₀ cancel by about |r₀|/|r_f|, which coarsens the computed position from one
+     * microsecond to the next; CORE-11 R3 allows that only down to about a quarter. CORE-11 R4
+     * requires bit-identical results for spans ending at 0.3 |r₀| or more, so this stays below.
+     */
+    private static final double RESTART_RATIO = 0.25;
     /**
      * Restart from periapsis when the Lagrange sums r = f·r₀ + g·v₀ or v = ḟ·r₀ + ġ·v₀ cancel by
      * more than this factor and the span passes periapsis (D31). Package-private and mutable only
@@ -200,7 +205,8 @@ public final class KeplerPropagator {
 
         // D24 and D31: r = f·r₀ + g·v₀ and v = ḟ·r₀ + ġ·v₀ cancel when the span swings through a
         // periapsis much closer than its endpoints (by |r₀|/|r_f| when the end is near the
-        // centre, D24; by the Lagrange sums' own cancellation factor after a deep flyby, D31).
+        // centre or merely far closer than the start, D24; by the Lagrange sums' own cancellation
+        // factor after a deep flyby, D31).
         // That leaves an error of about u·|r₀| that is not along the orbit. Restart from the
         // periapsis state nearest the end, which is known in closed form without cancellation;
         // from there both sums add orthogonal components. The remaining error is the timing of

@@ -7,7 +7,7 @@ import java.util.OptionalLong;
 import spacemod.flight.BurnIntegrator.Sample;
 import spacemod.flight.BurnIntegrator.Stopped;
 import spacemod.orbit.Diagnostics;
-import spacemod.orbit.KeplerPropagator;
+import spacemod.orbit.MicrosecondPropagation;
 import spacemod.orbit.PropagationResult;
 import spacemod.orbit.StateVector;
 import spacemod.orbit.Vector3;
@@ -20,13 +20,12 @@ import spacemod.orbit.Vector3;
  * <p>The path is evaluated interval by interval between <em>boundaries</em>: the anchor's time and
  * every burn's start and end. Each interval starts from the doubles that {@link #at} returns for
  * its starting boundary, so a path re-anchored at a boundary continues bit for bit. Coasts are one
- * {@link KeplerPropagator} call from the boundary; burns are integrated numerically.
+ * {@link MicrosecondPropagation} call from the boundary; burns are integrated numerically. Both
+ * are evaluated at the exact duration, not at its nearest {@code double} (CORE-11 R5.2).
  *
  * <p>Thread-safe. See {@code docs/powered-flight.md}.
  */
 public final class FlightPath {
-    private static final KeplerPropagator KEPLER = new KeplerPropagator();
-
     private static final long MAX_BURN_MICROS = 21_600L * 1_000_000L;
     private static final long MAX_LINEAR_COAST_MICROS = 30L * 86_400L * 1_000_000L;
 
@@ -197,9 +196,12 @@ public final class FlightPath {
         double propellant = propellantAt[i];
         long micros = time - boundaries[i];
         double elapsed = seconds(boundaries[i], time);
+        // What the double above leaves out of the elapsed time.
+        double elapsedLow = MicrosecondPropagation.remainder(micros);
         Burn burn = burnOf[i];
         if (burn == null || !(propellant > 0.0)) {
-            return coast(from, propellant, elapsed, micros <= MAX_LINEAR_COAST_MICROS);
+            return coast(from, propellant, elapsed, elapsedLow,
+                    micros <= MAX_LINEAR_COAST_MICROS);
         }
 
         MassFlow flow = new MassFlow(propulsion, burn, propellant);
@@ -213,7 +215,7 @@ public final class FlightPath {
         double powered = left > 0.0 ? elapsed : Math.min(flow.secondsToEmpty, elapsed);
         Sample sample;
         try {
-            sample = integrator.at(powered);
+            sample = integrator.at(powered, powered == elapsed ? elapsedLow : 0.0);
         } catch (Stopped stopped) {
             return Outcome.failed(stopped.reason, stopped.getMessage());
         }
@@ -231,11 +233,16 @@ public final class FlightPath {
                 && supported(sample.minDistance(), sample.maxDistance(), sample.maxSpeed());
 
         double coasting = elapsed - powered;
+        // Exhaustion falls between microseconds, so keep what that subtraction rounds off too.
+        double back = elapsed - coasting;
+        double coastingLow =
+                ((elapsed - (coasting + back)) + (back - powered)) + elapsedLow;
         if (!(coasting > 0.0)) {
             return new Outcome(sample.state(), left, guaranteed, null);
         }
         if (mu > 0.0) {
-            PropagationResult result = KEPLER.propagate(sample.state(), mu, coasting);
+            PropagationResult result =
+                    MicrosecondPropagation.propagate(sample.state(), mu, coasting, coastingLow);
             if (result instanceof PropagationResult.Failure failure) {
                 return coastFailed(failure);
             }
@@ -251,7 +258,7 @@ public final class FlightPath {
                             Math.max(fastest, norm(success.state().velocity())));
             return new Outcome(success.state(), left, guaranteed, null);
         }
-        Outcome end = coast(sample.state(), left, coasting, true);
+        Outcome end = coast(sample.state(), left, coasting, coastingLow, true);
         if (end.failure != null) {
             return end;
         }
@@ -266,10 +273,12 @@ public final class FlightPath {
         return timeScale && farthest <= 1e12 && fastest <= 1e5;
     }
 
-    private Outcome coast(StateVector from, double propellant, double elapsed,
+    /** A coast of {@code elapsed + elapsedLow} seconds. */
+    private Outcome coast(StateVector from, double propellant, double elapsed, double elapsedLow,
             boolean linearInRange) {
         if (mu > 0.0) {
-            PropagationResult result = KEPLER.propagate(from, mu, elapsed);
+            PropagationResult result =
+                    MicrosecondPropagation.propagate(from, mu, elapsed, elapsedLow);
             if (result instanceof PropagationResult.Failure failure) {
                 return coastFailed(failure);
             }
@@ -281,6 +290,11 @@ public final class FlightPath {
         Vector3 v = from.velocity();
         Vector3 moved = new Vector3(Math.fma(v.x(), elapsed, r.x()),
                 Math.fma(v.y(), elapsed, r.y()), Math.fma(v.z(), elapsed, r.z()));
+        if (elapsedLow != 0.0) {
+            moved = new Vector3(Math.fma(v.x(), elapsedLow, moved.x()),
+                    Math.fma(v.y(), elapsedLow, moved.y()),
+                    Math.fma(v.z(), elapsedLow, moved.z()));
+        }
         if (!moved.isFinite()) {
             return Outcome.failed(FlightFailure.NUMERICAL_FAILURE,
                     "position after coasting " + elapsed + " s is not representable");
