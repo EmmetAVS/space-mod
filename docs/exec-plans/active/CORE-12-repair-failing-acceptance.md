@@ -14,7 +14,7 @@ The failures are in the "acceptance suites": tests under `acceptance/` written b
 
 - [x] (2026-12-23) Spec and ExecPlan drafted; baseline build without `acceptance/` run by the planner.
 - [ ] Requester approves with `space-agent CORE-12 approve`.
-- [ ] Implementer: run `./gradlew build`, record the result here, commit `CORE-12: candidate C1`.
+- [x] (2026-12-23) Implementer: ran `./gradlew --offline --no-daemon --rerun-tasks build` in the node worktree: BUILD SUCCESSFUL. core 580 tests, 0 failures, 0 skipped; mod 125 tests, 0 failures, 0 skipped. Committed as `CORE-12: candidate C1`.
 - [ ] Verifier (separate session): repair and freeze the suites, evaluate the candidate, commit the final report.
 - [ ] Requester accepts with `space-agent CORE-12 accept`.
 
@@ -42,7 +42,7 @@ The failures are in the "acceptance suites": tests under `acceptance/` written b
 
 ## Outcomes & Retrospective
 
-Not started.
+Candidate C1: the node worktree build passes with no code change. The acceptance suites are not in this worktree, so `:acceptance:performanceTest` and the CORE-06 and CORE-01 repairs are the verifier's part and are not yet evidenced.
 
 ## Context and Orientation
 
