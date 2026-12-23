@@ -28,7 +28,7 @@ After this change every craft has a saved record next to the clock. An operator 
 - [x] (2026-12-23) CR-1 written into the task spec (planning session).
 - [x] (2026-12-23) Requester approved the revised spec (1970011).
 - [x] (2026-12-23) M5: CR-1 implemented and tested; the autosave defect does not exist (see Surprises), and a test now shows that. `build`, 69 game tests, `runServer -PsmokeStop` and `restart-check.sh` (`restart`, `old-make` with `main`'s build, `old-open`) pass.
-- [ ] Merge `main` at 8fa9e6d, which an agent session cannot do (see Surprises), then commit candidate C2.
+- [x] (2026-12-23) The requester merged `main` at 8fa9e6d; `build`, game tests and smoke start rerun on it; candidate C2.
 
 ## Surprises & Discoveries
 
