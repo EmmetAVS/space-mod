@@ -1,5 +1,7 @@
 # PLAT-03: Core in the mod and the astronomical clock
 
+> **Superseded in part by [PERSIST-01](PERSIST-01-persistent-universe-state.md), in force once that node is `done`:** R4, "The clock advances by exactly `50000` microseconds in each server tick in which game elements run", for a clock that has reached 2^53.
+
 Roadmap node: **PLAT-03** in [the roadmap](../roadmap.md), which holds this node's status, dependencies and artifacts. Node type: `impl`.
 
 Verification level: V0
