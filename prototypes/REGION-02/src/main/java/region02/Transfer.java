@@ -312,25 +312,47 @@ public final class Transfer {
     private static final Method REMOVE_ENTITY = chunkMapMethod("removeEntity");
 
     /**
-     * For a craft just set down a long way from where it was: has the game's tracker forget it and track it
-     * anew. A tracker tells a client that starts to track an entity where it last <em>sent</em> it, and sends
-     * the entity's changes only while some player is within range of it; so a client that pairs with a craft
-     * moved far since, before anything has been sent, is told the old place. The rider of a craft is
-     * controlled by its own client, which then ignores the later correction, and a craft at a place its client
-     * has not loaded is not ticked there (found in the recordings: the craft of every faulty sitting was drawn
-     * where it had been made, 100000 blocks from where the server had put it). Not for a craft that has
-     * riders, whose clients a removal would unseat.
+     * Sets a craft down at {@code to}, however far, so that every client that can see it is told where it
+     * went. A craft not yet added to the level is only placed: whoever adds it next adds it there, and no
+     * client has been told anything else. For one already added, a bare {@code setPos} is not enough: a
+     * tracker tells a client that starts to track an entity where it last <em>sent</em> it, and sends changes
+     * only while some player is within range of it, so a client that pairs with a craft moved far since,
+     * before anything has been sent, is told the old place. The rider of a craft is controlled by its own
+     * client, which then ignores the later correction, and a craft at a place its client has not loaded is
+     * not ticked there (found in the recordings: the craft of every faulty sitting was drawn where it had
+     * been made, 100000 blocks from where the server had put it). So:
+     * <ul>
+     * <li>with riders, the transfer's own procedure: their clients are sent a {@link Payloads.Shift} first,
+     * which moves the craft and its riders on the client in one go, and the chunks there ahead of the
+     * move;</li>
+     * <li>without, the game's tracker is made to forget the craft and track it anew.</li>
+     * </ul>
      */
-    public static void retrack(ServerLevel space, Entity craft) {
-        if (!craft.getPassengers().isEmpty()) {
+    public static void relocate(ServerLevel space, CraftEntity craft, Vec3 to) {
+        if (!craft.isAddedToLevel()) {
+            craft.setPos(to);
             return;
         }
-        ChunkMap chunks = space.getChunkSource().chunkMap;
-        try {
-            REMOVE_ENTITY.invoke(chunks, craft);
-            ADD_ENTITY.invoke(chunks, craft);
-        } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException(e);
+        Vec3 shift = to.subtract(craft.position());
+        List<ServerPlayer> riders = craft.getPassengers().stream().filter(ServerPlayer.class::isInstance)
+                .map(ServerPlayer.class::cast).toList();
+        riders.forEach(player -> Payloads.send(player, new Payloads.Shift(shift.x, shift.y, shift.z, 0, 0, 0,
+                true, List.of(craft.getId()), List.of())));
+        craft.setPos(to);
+        craft.getPassengers().forEach(craft::positionRider);
+        if (riders.isEmpty()) {
+            ChunkMap chunks = space.getChunkSource().chunkMap;
+            try {
+                REMOVE_ENTITY.invoke(chunks, craft);
+                ADD_ENTITY.invoke(chunks, craft);
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException(e);
+            }
+            return;
+        }
+        for (ServerPlayer player : riders) {
+            sendAhead(space, player, List.of(to));
+            space.getChunkSource().move(player);
         }
     }
 

@@ -435,9 +435,7 @@ public final class RegionManager implements CraftEntity.NativePositioner {
         Vec3 to = mapped(region, id, t).orElseThrow(() -> new Refused("the craft has no place in that region"));
         load(to);
         Chunks.ready(space(), List.of(to));
-        craft.setPos(to);
-        craft.getPassengers().forEach(craft::positionRider);
-        Transfer.retrack(space(), craft);
+        Transfer.relocate(space(), craft, to);
         note(craft);
         registry.write();
         event(region, "add", "member=" + id);

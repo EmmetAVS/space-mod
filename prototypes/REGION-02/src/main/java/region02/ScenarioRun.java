@@ -6,7 +6,6 @@ import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.phys.Vec3;
 import region02.math.Scenarios;
 import spacemod.craft.CraftEntity;
 import spacemod.craft.PilotInput;
@@ -66,16 +65,16 @@ public final class ScenarioRun {
         List<CraftEntity> made = new ArrayList<>();
         for (int i = 0; i < states.size(); i++) {
             BlockPos at = new BlockPos(8 * i, 128, 0);
-            Chunks.ready(space, List.of(Vec3.atCenterOf(at)));
-            CraftEntity entity = CraftEntity.create(space, new CraftPose(new Vec(at.getX() + 0.5, at.getY(), 0.5),
-                    Quat.ofYaw(scenario.craft().get(i).yaw())));
-            if (!space.addFreshEntity(entity)) {
-                throw new Refused("a craft could not be added");
-            }
-            made.add(entity);
+            made.add(CraftEntity.create(space, new CraftPose(new Vec(at.getX() + 0.5, at.getY(), 0.5),
+                    Quat.ofYaw(scenario.craft().get(i).yaw()))));
         }
+        // Each is put in its region before it is added, so that it is added where it belongs and no client
+        // is ever told another place (see Transfer.relocate).
         for (int i = 0; i < states.size(); i++) {
             manager.orbit(made.get(i), states.get(i));
+            if (!space.addFreshEntity(made.get(i))) {
+                throw new Refused("a craft could not be added");
+            }
             run.craft.add(made.get(i).craftId());
             run.pilots.add(new Pilot());
         }
