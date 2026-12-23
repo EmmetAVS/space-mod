@@ -21,7 +21,7 @@ After this work a developer can run one script, sit in a craft, and watch others
 - [x] (2026-12-23) Planning: REGION-02's prototype sources shown to compile against today's product once its `CraftEntity.java` copy is brought up to date.
 - [x] (2026-12-23) Contract revision recorded: `f343c47`.
 - [x] (2026-12-23) Milestone 1: prototype build with the product's and REGION-02's sources; all 98 GameTests of both pass in it. (Root build checked again before the candidate.)
-- [ ] Milestone 2: placement and choice code without Minecraft, its tests, and the hand-over simulation.
+- [x] (2026-12-23) Milestone 2: `rend05.view` (history, send rule, placement, choice, patch counting, scenario orbits) with tests; hand-over simulation passes for both policies with over 10,600 hand-overs each, and its three broken clients fail.
 - [ ] Milestone 3: the server's table and messages, with GameTests.
 - [ ] Milestone 4: client drawing under both policies, recorder and picture check.
 - [ ] Milestone 5: scenarios, session, analysis, headless rehearsal. Commit and stop for the requester's session.
@@ -69,6 +69,15 @@ After this work a developer can run one script, sit in a craft, and watch others
 - Decision: check the finished picture as well as the log.
   Rationale: a log of draw calls says "drawn once" even if the craft was culled, hidden or behind the far plane. Nobody but the requester can see the window.
   Date/Author: 2026-12-23, planner.
+- Decision: `switch` draws from the history whenever there is no entity, also after an end has been announced (the plan said never again).
+  Rationale: a history draws nothing from its end on, so a destroyed craft cannot come back; the plan's rule would only have left it undrawn for the display's 100 ms lag.
+  Date/Author: 2026-12-23, implementer.
+- Decision: a seated viewer's reference is their own craft as the product draws it (its interpolated entity), with other craft placed at `M (r - r_own)` from it, in both policies. Only a floating viewer needs the region frame.
+  Rationale: relative position is then exact whatever the region does, merges and splits need no frame message for a seated viewer, and the rider camera is the product's own, untouched.
+  Date/Author: 2026-12-23, implementer.
+- Decision: a change of engine, steering or orbit is sent with the state one tick before it.
+  Rationale: the client draws a curve towards a thrusting record; without the earlier point a burn would be spread back over everything since the last message.
+  Date/Author: 2026-12-23, implementer.
 
 
 ## Outcomes & Retrospective
