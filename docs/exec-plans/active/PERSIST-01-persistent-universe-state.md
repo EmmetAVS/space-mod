@@ -18,10 +18,11 @@ After this change every craft has a saved record next to the clock. An operator 
 - [x] (2026-12-23) Revised for the requester's answers on seats and damaged data.
 - [x] (2026-12-23) Requester approved the spec (2f80b0f).
 - [x] (2026-12-23) Plan reviewed against the code and the decompiled sources; M1 to M3 corrected (see the last revision note).
-- [ ] M1: universe file, strict reading, clock migration.
-- [ ] M2: records own craft data; entity as representation; commands on unloaded craft; accuracy lost.
-- [ ] M3: players aboard and reconnection.
-- [ ] M4: restart, kill and old-world checks; candidate commit.
+- [x] (2026-12-23) M1: universe file, strict reading, clock migration.
+- [x] (2026-12-23) M2: records own craft data; entity as representation; commands on unloaded craft; accuracy lost. CTRL-02 was not on `main`, so its infinite-fuel flag is not handled here (see Decision Log).
+- [x] (2026-12-23) M3: players aboard and reconnection.
+- [x] (2026-12-23) M4: restart, kill and old-world checks on a dedicated server; candidate C1.
+- [ ] Verification of C1; requester checks with two clients.
 
 ## Surprises & Discoveries
 
@@ -49,8 +50,29 @@ These come from reading the decompiled 1.21.1 sources with NeoForge 21.1.268 dur
   Evidence: `net/neoforged/neoforge/common/IOUtilities.java`.
 - Observation: a teleport within one dimension loads no chunk by itself. `ServerGamePacketListenerImpl.teleport` only sets the position; the player's chunk view and tickets move in `ChunkMap.move`, which runs when the client's next movement packet arrives. REGION-02 (`docs/decisions/REGION-02-region-convergence.md` on `main`, section 8) saw clients deadlock when seated far away without chunks: a client does not tick its player, so sends no movement, until it has the chunk under them. The mock players in the game tests never answer at all.
 
+- Observation (implementation): NBT cannot hold `-0.0`. `DoubleTag.valueOf` returns its `0.0` constant for both, so a craft spawned at yaw 0 came back from a restart with rotation `0.0` where it had `-0.0`, and an anchor could change sign of zero across a save.
+  Evidence: the first run of `tools/persist/restart-check.sh restart`: `rotation was '-0.0 -0.0 -0.0 1.0', now '0.0 0.0 0.0 1.0'`.
+- Observation (implementation): the sandbox of an agent session has no `pgrep`, and killing `gradlew` lets Gradle stop the server itself, so a kill test through Gradle proves nothing. The script starts the server's own Java command and SIGKILLs that process.
+- Observation (implementation): `HopCoast.reanchor` returns only a failure if any of several hops fails, which would leave the anchor where it started although earlier hops can be computed.
+- Observation (implementation): `/summon` moves the entity after it has read its data, so before this node a summoned craft jumped to the origin on its first tick. A new record now takes the entity's position when it joins the level.
+
 ## Decision Log
 
+- Decision: the universe file is written at every world save (`isDirty` is always true); records are plain mutable objects with no change tracking.
+  Rationale: a missed `setDirty` would be silent loss, and writing a few records per autosave costs nothing that matters.
+  Date/Author: 2026-12-23, implementer.
+- Decision: `-0.0` is turned into `0.0` where poses, fuel and anchors are set, not only when saved.
+  Rationale: the live value and the one after a restart must be the same double; numerically nothing changes.
+  Date/Author: 2026-12-23, implementer.
+- Decision: anchors are advanced one hop per `HopCoast.reanchor` call.
+  Rationale: a later hop that fails keeps the earlier ones, which the spec's limit on `Clock - Time` allows only up to the next hop that cannot be computed.
+  Date/Author: 2026-12-23, implementer.
+- Decision: the universe file is read to the end of its gzip stream before parsing.
+  Rationale: `NbtIo` stops at the end of the root tag, so the checksum would not be verified and a damaged file could load with wrong numbers.
+  Date/Author: 2026-12-23, implementer.
+- Decision: CTRL-02's `InfiniteFuel` work (decision below) is deferred until CTRL-02 is on `main`.
+  Rationale: it is not there yet. Whichever node is integrated second must move the flag into the record, or infinite fuel is lost when a craft unloads.
+  Date/Author: 2026-12-23, implementer.
 - Decision: one file, `data/spacemod_universe.dat`, holds the clock and all records.
   Rationale: CORE-02 §2 requires them to be saved as one consistent set. NeoForge writes each saved-data file through a temporary file and an atomic rename, so one file cannot be half new; two files can.
   Date/Author: 2026-12-23, planner.
@@ -85,7 +107,7 @@ These come from reading the decompiled 1.21.1 sources with NeoForge 21.1.268 dur
 
 ## Outcomes & Retrospective
 
-Nothing yet. At acceptance, record the tiers used, the number of candidates and requester interventions.
+Candidate C1 implements M1 to M4; its commit message holds the evidence. Not checked: anything needing a game window, and power loss. At acceptance, record the tiers used, the number of candidates and requester interventions.
 
 ## Context and Orientation
 
@@ -177,6 +199,14 @@ The first runs unit tests and `core`'s boundary check, the second prints a count
 
 Damaged-file check: run `./gradlew :mod:runServer`, wait for `Done`, type `save-all flush` twice and `stop`, so that `mod/run/world/data/` holds `spacemod_universe.dat` and `spacemod_universe.dat_old`. Overwrite the first with a few bytes of text and start: expect a warning naming both files, `Done`, and a `spacemod_universe.dat_corrupted_*` file. Stop, overwrite both files, note their checksums with `shasum`, and start: expect an error, no `Done` line, and unchanged checksums. Move the files aside afterwards.
 
+The restart, kill, damaged-file and earlier-world checks are scripted (M4). The usage is at the head of the script:
+
+    tools/persist/restart-check.sh restart
+    tools/persist/restart-check.sh old-make     # with main checked out; run a copy of the script, with ROOT set
+    tools/persist/restart-check.sh old-open     # back on the branch
+
+In an agent session, set `JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home`; give Gradle a writable `GRADLE_USER_HOME` under `$TMPDIR` (copy `~/.gradle/wrapper` and `~/.gradle/caches`, delete lock files, pass `--offline`, and pass `GRADLE_ARGS=--offline` to the script); and add `-Djava.io.tmpdir=$TMPDIR` to `JAVA_TOOL_OPTIONS`, or `StarCatalogTest` cannot read images.
+
 ## Validation and Acceptance
 
 The level is V1: an independent verifier writes its own suite from the spec and reports on each candidate; read reports with `git log verify/PERSIST-01 -- docs/verification/PERSIST-01/`. Development tests are not acceptance evidence.
@@ -208,5 +238,7 @@ No new dependency and no `core` change. At the end these exist in `mod` (signatu
     /spacemod craft record <craft>
 
 Revision 2026-12-23: the requester answered the first draft's open choices. Absent players no longer block seats and `release` is gone (Decision Log, M3); damaged data falls back to a previous copy as Minecraft does for `level.dat` (Decision Log, M1). Destruction harming nobody and the replaced VEH-02 and FLY-01 statements were accepted.
+
+Revision 2026-12-23 (implementation): progress, discoveries, decisions and concrete steps brought up to date with candidate C1.
 
 Revision 2026-12-23 (after approval, spec unchanged): a review against the code and the decompiled sources found cases where M1 to M3 as written would break the spec: riders losing their place when a craft is teleported to another dimension or discarded, `/summon` making an unloaded craft count as loaded, a burn starting before its anchor, an overflow crash, a failed copy stopping all later saves, CTRL-02's flag being lost, and a returning player waiting for chunks that never load (found with REGION-02's report). The milestones, Surprises and Decision Log now cover them.
