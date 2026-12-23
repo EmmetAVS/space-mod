@@ -1,17 +1,21 @@
 #!/bin/sh
 # PLAT-06 probes. Run from the repository root after:
 #   ./gradlew :core:testClasses :mod:classes
-#   prototypes/PLAT-06/run.sh Probe
+#   prototypes/PLAT-06/run.sh Probe          (also PlacedCircles, SyncSize)
 #   prototypes/PLAT-06/run.sh spacemod.orbit.Thresholds [-DNAME=value ...]
 # The second form runs against a copy of KeplerPropagator whose thresholds are read from system
 # properties. Product sources are never changed; output goes to a temporary directory.
 set -eu
 : "${JAVA_HOME:=/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home}"
 main=$1; shift
+root=$(pwd)
 here=prototypes/PLAT-06
 out=$(mktemp -d "${TMPDIR:-/tmp}/plat06.XXXXXX")
 trap 'rm -rf "$out"' EXIT
-cp="core/build/classes/java/main:core/build/classes/java/test:core/build/resources/test:mod/build/classes/java/main"
+cp="$root/core/build/classes/java/main:$root/core/build/classes/java/test:$root/core/build/resources/test:$root/mod/build/classes/java/main"
+if [ "$main" = SyncSize ]; then # the one probe that needs the game's classes
+    cp="$cp:$root/mod/build/moddev/artifacts/neoforge-21.1.268-merged.jar:$(tr '\n' ':' < mod/build/moddev/gameTestServerLegacyClasspath.txt)"
+fi
 python3 -I - core/src/main/java/spacemod/orbit/KeplerPropagator.java "$out/KeplerPropagator.java" <<'P'
 import re, sys
 s = open(sys.argv[1]).read()
@@ -31,5 +35,6 @@ sub(r'> 2\.0 \* Math\.ulp\(chi\)', '> ' + tunable('REFINE_ULPS', '2.0') + ' * Ma
 sub(r'\* 8\.0 \* Math\.ulp\(tp\)', '* ' + tunable('TIMING_ULPS', '8.0') + ' * Math.ulp(tp)')
 open(sys.argv[2], 'w').write(s)
 P
-"$JAVA_HOME/bin/javac" -nowarn -cp "$cp" -d "$out" "$out/KeplerPropagator.java" "$here"/*.java
+"$JAVA_HOME/bin/javac" -nowarn -cp "$cp" -d "$out" "$out/KeplerPropagator.java" "$here/${main##*.}.java"
+cd "$out" # so that nothing a probe logs lands in the repository
 "$JAVA_HOME/bin/java" "$@" -cp "$out:$cp" "$main"

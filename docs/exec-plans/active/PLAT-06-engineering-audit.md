@@ -17,8 +17,8 @@ This node changes no product code, no spec and no roadmap row. It proposes; the 
 ## Progress
 
 - [x] (2026-12-23) Planning: scope fixed, mod code and `KeplerPropagator` read once, toolchain and probe method proven, first leads recorded.
-- [ ] Milestone 1: baseline recorded, tests green.
-- [ ] Milestone 2: thirteen mod specs checked against their code.
+- [x] (2026-12-23) Milestone 1: baseline `8069775` (the `main` commit merged in at the implementer's start; all line references are to it; `core/` and `mod/` are the same as at `faf83e6`). Tests green: 580 core, 125 mod, 48 game tests, 0 failures.
+- [x] (2026-12-23) Milestone 2: thirteen mod specs checked against their code; table below.
 - [ ] Milestone 3: every internal threshold of the propagator classified.
 - [ ] Milestone 4: CORE-01's reports R001 to R004 followed up.
 - [ ] Milestone 5: findings confirmed, report written, candidate C1.
@@ -72,6 +72,9 @@ These come from planning, on `main` at `faf83e6`. They are starting points for t
 - Decision: a finding is reported only with evidence of a consequence. Style and matters of taste are left out.
   Rationale: DR-003 was useful because it was short. Every weak finding costs the requester a decision.
   Date/Author: 2026-12-23, planner.
+- Decision: the coverage and threshold tables live only in the report, as appendices.
+  Rationale: two copies of a long table would drift. The report is committed from milestone 2 on, so an interrupted session still resumes from it.
+  Date/Author: 2026-12-23, implementer.
 
 
 ## Outcomes & Retrospective
@@ -109,6 +112,8 @@ Go through the thirteen specs in the order of what later work builds on: FLY-01,
 Where a later spec replaced a statement, judge the replacement; the notice under the spec's title says which. Before reporting something that CTRL-02 or PERSIST-01 will change, read their specs in `docs/tasks/`. If the approved spec already settles it, say so in one line and do not count it as a finding.
 
 Keep a coverage table in this plan, one row per spec: requirements checked, how (read, existing test, probe), and result. It becomes the evidence for "found sound". A requirement that needs a game window or a second player cannot be checked by an agent: mark it so and list it as unreviewed, never as sound.
+
+The coverage table is Appendix B of the report, `docs/decisions/PLAT-06-engineering-audit.md`.
 
 Besides the observations above, these leads came from one reading of the code. Each is a question, not yet a finding.
 
