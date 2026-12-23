@@ -164,7 +164,7 @@ public final class SessionSteps {
         out.add(step("delay-approach", "Approach, distant, 100 ms delay", "With network delay and jitter. "
                 + JOIN, approach(470), delayed()));
         out.add(step("delay-rejoin", "Drift apart and back, near, 100 ms delay", "With network delay and jitter. "
-                + JOIN, scenario("rejoin", 100), near(), delayed()));
+                + REJOIN, scenario("rejoin", 92), near(), delayed(), sprints(14, 38, 58, 75)));
         out.add(restart("restart-orderly", "Server stopped during a merge", "near:merge:MOVE:orderly"));
         out.add(restart("restart-abrupt", "Server killed during a merge", "distant:merge:MOVE:abrupt"));
         return out;
