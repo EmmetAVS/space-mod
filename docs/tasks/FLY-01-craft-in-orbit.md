@@ -1,5 +1,7 @@
 # FLY-01: Craft in orbit
 
+> **Superseded in part by [PERSIST-01](PERSIST-01-persistent-universe-state.md), in force once that node is `done`:** R1, "`<craft>` is a unique ID prefix of a loaded craft"; R4, "The orbit is saved with the craft".
+
 Roadmap node: **FLY-01** in [the roadmap](../roadmap.md), which holds this node's status, dependencies and artifacts. Node type: `impl`.
 
 Verification level: V0
