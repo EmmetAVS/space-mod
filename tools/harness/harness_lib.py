@@ -316,6 +316,20 @@ def change_requests(spec_text: str | None) -> dict[str, dict[str, str]]:
     return records
 
 
+def outdated_proposals(repo: Path, node: Node, branch: str) -> list[str]:
+    """Change requests the ExecPlan on `branch` still calls (proposed) although the spec on main records the
+    decision. Check M4 refuses that label, so it would otherwise surface only after the final evaluation."""
+    spec_path, plan_path = node.artifact("tasks/"), node.artifact("exec-plans/")
+    if not spec_path or not plan_path:
+        return []
+    spec = show(repo, MAIN, spec_path)
+    decided = set(change_requests(spec))
+    for row in _section(spec, "Change history").splitlines():
+        decided.update(re.findall(r"\bCR-\d+\b", row)[:1] if row.lstrip().startswith("|") else [])
+    proposed = set(re.findall(r"(CR-\d+) \(proposed\)", show(repo, branch, plan_path) or ""))
+    return sorted(proposed & decided, key=lambda cr: int(cr[3:]))
+
+
 def _requirement_ids(text: str) -> set[str]:
     # V0-V2 are verification levels and C1, C2 are candidates.
     return set(re.findall(r"\b[ABD-UW-Z]\d+(?:\.\d+)*\b", text)) or {text.strip().lower()} - {""}

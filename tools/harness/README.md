@@ -44,7 +44,7 @@ Put the folder on your `PATH`, or alias it, e.g. `alias space-agent=~/dev/space-
 
 Verifier branches live outside `node/`, so they are never mistaken for a node's development branch.
 
-**At each start** of a planner, implementer or verifier the launcher merges `main` into the session's branch (node or `verify/`), because the sandboxed session cannot. If the worktree has uncommitted changes, or the merge conflicts, it merges nothing and says so. The implementer is also shown any contract problem and the latest verification report.
+**At each start** of a planner, implementer or verifier the launcher merges `main` into the session's branch (node or `verify/`), because the sandboxed session cannot. If the worktree has uncommitted changes, or the merge conflicts, it merges nothing and says so. The implementer is also shown any contract problem and the latest verification report, and is told if the ExecPlan still calls a change request `(proposed)` that the spec on `main` records as decided.
 
 **Changes to `main`** are made only by these short commands:
 

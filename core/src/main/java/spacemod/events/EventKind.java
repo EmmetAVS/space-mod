@@ -1,0 +1,13 @@
+package spacemod.events;
+
+/**
+ * What happened (CORE-07 R8). Declaration order is the order of events at one instant.
+ */
+public enum EventKind {
+    SEGMENT_CHANGE, BURN_START, BURN_END, PROPELLANT_EXHAUSTED,
+    PERIAPSIS, APOAPSIS,
+    ATMOSPHERE_ENTRY, ATMOSPHERE_EXIT, SURFACE_CONTACT,
+    RANGE_ENTRY, RANGE_EXIT, IMPACT_CANDIDATE,
+    NEAREST, FARTHEST, CLOSEST_APPROACH,
+    PREDICTION_END, SEARCH_LIMIT
+}

@@ -1034,6 +1034,23 @@ class WorkflowTest(unittest.TestCase):
         self.implement("W-01", {}, n=2)
         self.run_ok("W-01", "accept")
 
+    def test_implementer_is_told_of_an_outdated_proposed_label(self):
+        wt = self.started()
+        plan = "docs/exec-plans/active/W-01-x.md"
+        self.commit_in(wt, {plan: "# Plan\n\n- CR-1 (proposed)\n"}, "W-01: CR-1")
+        proc, launched = self.run_ok("W-01", "implementer")
+        self.assertNotIn("still says '(proposed)'", proc.stdout + json.dumps(launched), "CR-1 is still open")
+        self.propose(wt, self.spec("Looser.", self.cr("CR-1", "R3.4")))
+        self.run_ok("W-01", "approve")
+        self.commit_in(wt, {plan: "# Plan\n\n- CR-1 (proposed)\n- CR-2 (proposed)\n"}, "W-01: CR-2")
+        proc, launched = self.run_ok("W-01", "implementer")
+        told = "still says '(proposed)' for CR-1, already decided"
+        self.assertIn(told, proc.stdout)
+        self.assertIn(told, json.dumps(launched), "the session itself is told")
+        self.commit_in(wt, {plan: "# Plan\n\n- CR-1 (approved)\n"}, "W-01: label")
+        proc, launched = self.run_ok("W-01", "implementer")
+        self.assertNotIn("still says '(proposed)'", proc.stdout + json.dumps(launched))
+
     # ------------------------------------------------------------------ migration and authorization
 
     def test_verifier_work_left_in_the_main_checkout_moves_to_its_worktree(self):
