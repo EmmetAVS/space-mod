@@ -89,7 +89,7 @@ spawn() { # position
     tail -n +"$((from + 1))" "$LOG" | grep -o 'Spawned craft [0-9a-f]*' | awk '{print $3}'
 }
 
-KEPT="id position fuel_kg trajectory body anchor_time anchor_state accuracy_lost"
+KEPT="id position fuel_kg infinite_fuel trajectory body anchor_time anchor_state accuracy_lost"
 
 restart_check() {
     rm -rf mod/run/persist-check
@@ -103,6 +103,9 @@ restart_check() {
     B=$(spawn "4008 100 4008")
     send "spacemod craft orbit $B moon circular 100"
     send "execute in spacemod:space run forceload remove 4000 4000" 8
+    # CTRL-02's commands on an unloaded craft.
+    send "spacemod craft set $B fuel 0"
+    send "spacemod craft set $B infinite-fuel on"
     C=$(spawn "20 100 20")
     send "tick freeze"
     send "save-all flush" 2
@@ -110,6 +113,8 @@ restart_check() {
     send "spacemod craft list"
     grep -E "$A|$B|$C" "$LOG" | tail -3
     [ "$(value "$WORK/$B.before" loaded)" = false ] || fail "craft B is still loaded"
+    [ "$(value "$WORK/$B.before" infinite_fuel) $(value "$WORK/$B.before" fuel_kg)" = "true 200.0" ] \
+        || fail "craft B was not set while unloaded"
     stop
 
     say "restart"
@@ -163,6 +168,7 @@ old_make() {
     send "execute in spacemod:space run forceload add 0 0" 3
     A=$(spawn "8 100 8 33")
     send "spacemod craft orbit $A earth circular 400"
+    send "spacemod craft set $A infinite-fuel on"
     send "spacemod clock"
     CLOCK=$(grep -o 'Universe time: [0-9]*' "$LOG" | tail -1 | awk '{print $3}')
     stop
@@ -180,6 +186,7 @@ old_open() {
     cat "$WORK/a"
     [ "$(value "$WORK/a" id | cut -c1-8)" = "$A" ] || fail "the craft was not adopted"
     [ "$(value "$WORK/a" time)" -ge "$CLOCK" ] || fail "the clock restarted"
+    [ "$(value "$WORK/a" infinite_fuel)" = true ] || fail "infinite fuel was not carried over"
     [ -f $data/spacemod_clock.dat.migrated ] && [ ! -f $data/spacemod_clock.dat ] || fail "old clock not renamed"
     say "kill just after adoption"
     kill_server
