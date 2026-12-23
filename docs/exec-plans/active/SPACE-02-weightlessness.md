@@ -4,7 +4,7 @@ This ExecPlan is a living document. The sections `Progress`, `Surprises & Discov
 
 It implements roadmap node SPACE-02 (`docs/roadmap.md`). The binding requirements are in `docs/tasks/SPACE-02-weightlessness.md`, cited here as R1 to R10. That file wins over this one. The implementer never edits it; a requirement that proves wrong or infeasible is recorded here as `CR-<n> (proposed)` with evidence, and dependent work stops.
 
-Contract revision: to be recorded by the implementer after approval (`git log -1 --format=%H main -- docs/tasks/SPACE-02-weightlessness.md`).
+Contract revision: `0d6f9e297240fe34d26ca46a1195d4cdf4b0f729` (`git log -1 --format=%H main -- docs/tasks/SPACE-02-weightlessness.md`).
 
 ## Purpose / Big Picture
 
@@ -13,12 +13,9 @@ The mod has a dimension `spacemod:space` with no blocks, sky or weather, reached
 ## Progress
 
 - [x] (2026-12-23) Planning: task spec and this ExecPlan drafted; vanilla motion code read.
-- [ ] Requester: approve.
-- [ ] Milestone 1: mixin setup, gravity, falling blocks, test fixture in space.
-- [ ] Milestone 2: drag removal.
-- [ ] Milestone 3: mobs, boats, orb collection.
-- [ ] Milestone 4: throwing and releasing items.
-- [ ] Milestone 5: compatibility list, reload, overworld controls, validation, candidate C1.
+- [x] (2026-12-23) Requester approved the spec (`0d6f9e2`).
+- [x] (2026-12-23) Milestones 1 to 4: all mixins, throwing and releasing items.
+- [x] (2026-12-23) Milestone 5: compatibility list, reload, overworld controls, validation, candidate C1.
 - [ ] Requester: two-player check and accept.
 
 ## Surprises & Discoveries
@@ -40,6 +37,19 @@ Found while planning, by reading Minecraft 1.21.1 with NeoForge 21.1.268 sources
 - Observation: items from broken blocks and mob loot start with 0.2 upward (the `ItemEntity` constructor that takes only a position and stack), experience orbs with up to 0.4 upward, and death drops with up to 0.5 sideways and 0.2 up. Weightless, all of these leave for good. Hence R7.
 
 - Observation: `FallingBlockEntity.fall` removes the block and spawns the entity, and is the single entry point used by `FallingBlock`, `BrushableBlock`, `ScaffoldingBlock` and `PointedDripstoneBlock`. In an empty dimension `FallingBlock.isFree(below)` is true, so placed sand would turn into a hovering entity, not a block.
+
+Found while implementing:
+
+- Observation: unsupported scaffolding does not fall first. `ScaffoldingBlock.tick` destroys it, dropping it as an item, when its stored distance was below 7, so hooking `FallingBlockEntity.fall` is not enough.
+
+- Observation: without gravity, vanilla's pull cannot hold a moving orb. With the planned 0.98 damping, orbs started at 0.4 left the 8-block attraction range.
+  Evidence: `orbsarecollected failed ... orbs left` at 52 and 34 blocks from their start.
+
+- Observation: knockback from a shield or thorns happens inside `Mob.serverAiStep`, so restoring the whole velocity after it would undo it.
+
+- Observation: `Entity.onGround` is set only by a move with downward motion, so a weightless thing lying still on a floor, or sliding along it, counts as not on the ground.
+
+- Observation: a player who has just been teleported between dimensions cannot be hurt until the client confirms; game tests call `hasChangedDimension`.
 
 ## Decision Log
 
@@ -63,9 +73,21 @@ Found while planning, by reading Minecraft 1.21.1 with NeoForge 21.1.268 sources
   Rationale: the requester wants other mods not to have to consider this one. A list the server owner edits fixes a mod that should not be weightless without its author doing anything.
   Date/Author: 2026-12-23, requester direction, recorded by the planning agent.
 
+- Decision: an orb following a player in space, within vanilla's 8 blocks, has its velocity moved a fifth of the way towards 0.15 blocks per tick at the player each tick, instead of 0.98 damping.
+  Rationale: replaces the plan's damping, which failed R5's 10-second bound. Steering cannot orbit, and an orb leaving at 0.4 overshoots by under 2 blocks.
+  Date/Author: 2026-12-23, implementer.
+
+- Decision: the Ender Dragon and the Wither have no gravity (R1) but keep their drag and propulsion (R5).
+  Rationale: the Wither flies through the ordinary living-entity movement, so removing its drag would change its flight.
+  Date/Author: 2026-12-23, implementer.
+
+- Decision: mob propulsion is stopped in two places: `Entity.moveRelative` does nothing for an adrift mob, and `Mob.serverAiStep` restores the velocity it started with plus any knockback received during it.
+  Rationale: hooking `moveRelative` itself, not each `travel`, also covers other mods' movement code.
+  Date/Author: 2026-12-23, implementer.
+
 ## Outcomes & Retrospective
 
-Not started.
+(2026-12-23) Candidate C1 implements R1 to R10. `./gradlew :core:check build` and `:mod:runServer -PsmokeStop` pass, and `:mod:runGameTestServer` passes all 66 tests (11 new in `gametest/WeightlessGameTests.java`). Each behaviour mixin was removed in turn and some test failed; `ScaffoldingBlockMixin` needed a better test first. What remains is the requester's two-player check. Not covered by a test: the client side (screen jitter), a returning Loyalty trident, and the Wither and Ender Dragon.
 
 ## Context and Orientation
 
