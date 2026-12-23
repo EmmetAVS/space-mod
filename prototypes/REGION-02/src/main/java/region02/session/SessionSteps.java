@@ -52,6 +52,20 @@ public final class SessionSteps {
         };
     }
 
+    /**
+     * The quiet stretches of a scenario, in the script's seconds. The other craft is beyond about 150 m,
+     * where the game stops showing a craft, from about 8 s on, and the merge (192 m) and split (320 m) are
+     * further, so a person sees nothing in them (found in the session of 22 December: every rejoin step
+     * showed no other craft after 19 s). Kept clear of the transfers, so each is at normal speed.
+     */
+    private static Change sprints(double... bounds) {
+        return b -> {
+            for (int i = 0; i + 1 < bounds.length; i += 2) {
+                b.sprints.add(new Sprint(bounds[i], bounds[i + 1]));
+            }
+        };
+    }
+
     private static Change scenario(String name, double seconds) {
         return b -> {
             b.scenario = name;
@@ -98,6 +112,11 @@ public final class SessionSteps {
     private static final String JOIN = "Watch the other craft. A merge moves one of you to the other's region, and "
             + "later a split moves you apart. Mark (M) any jump, flicker, stutter or change in your view.";
 
+    private static final String REJOIN = "Your own craft is what you can watch: the other one is out of sight "
+            + "after about 15 s (the game stops showing a craft beyond roughly 150 m, and the merge and split "
+            + "happen at 192 and 320 m). Mark (M) any jump, flicker, stutter or change in your view at the "
+            + "recentring, the split and the merge. Time is sped up through the quiet stretches.";
+
     public static List<Step> all() {
         List<Step> out = new ArrayList<>();
         out.add(step("approach-distant-b", "Approach, distant transfer (B moved)", JOIN, approach(470)));
@@ -109,13 +128,14 @@ public final class SessionSteps {
         out.add(step("approach-near-b", "Approach, near procedure (B moved)", JOIN, approach(470), near()));
         out.add(step("approach-near-a", "Approach, near procedure (A moved)", JOIN, approach(470), near(),
                 seatsSwapped()));
-        out.add(step("rejoin-near-b", "Drift apart and back, near (B moved)", JOIN, scenario("rejoin", 100),
-                near()));
-        out.add(step("rejoin-near-a", "Drift apart and back, near (A moved)", JOIN, scenario("rejoin", 100),
-                near(), seatsSwapped()));
-        out.add(step("rejoin-through", "Come back from far ahead: a merge made in stages", JOIN,
-                scenario("rejoin-through", 175), near()));
-        out.add(step("rejoin-distant", "Drift apart and back, distant", JOIN, scenario("rejoin", 100)));
+        out.add(step("rejoin-near-b", "Drift apart and back, near (B moved)", REJOIN, scenario("rejoin", 92),
+                near(), sprints(14, 38, 58, 75)));
+        out.add(step("rejoin-near-a", "Drift apart and back, near (A moved)", REJOIN, scenario("rejoin", 92),
+                near(), seatsSwapped(), sprints(14, 38, 58, 75)));
+        out.add(step("rejoin-through", "Come back from far ahead: a merge made in stages", REJOIN,
+                scenario("rejoin-through", 175), near(), sprints(14, 38, 84, 140)));
+        out.add(step("rejoin-distant", "Drift apart and back, distant", REJOIN, scenario("rejoin", 92),
+                sprints(14, 38, 58, 75)));
         out.add(step("floating-distant", "One of you floats, distant",
                 "B floats beside the second craft, A sits in the first. Watch both, through a merge and a split. "
                         + "B: do not steer; see whether you stay beside your craft.", approach(470),

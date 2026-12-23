@@ -41,7 +41,10 @@ Either window will do. The game's other keys do nothing while the chat is open. 
 you type, so for a long note press K first (pause) and again after. Chat is not available during the two
 restart steps' disconnect; note it after you are back.
 
-Time is sped up through the long coasts; that is intended.
+Time is sped up through the long coasts and, in the drift-apart-and-back steps, through the stretches where the
+other craft is out of view; that is intended. In those steps the other craft leaves your view after about 15 s (the
+game shows no craft beyond roughly 150 m; the merge is at 192 m, the split at 320 m), so the merge and split
+are not seen as a craft: watch your own view, and mark any jump at them.
 
 What to look for, everywhere: a craft or player jumping, stuttering, blinking out or ending up somewhere
 else; being thrown out of a seat; your view shaking or flashing.

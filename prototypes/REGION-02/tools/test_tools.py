@@ -40,6 +40,23 @@ class AnalysisTest(unittest.TestCase):
 
 
 class NotesTest(unittest.TestCase):
+    def test_a_seated_player_that_is_not_ticked_is_found(self):
+        def seated(ticking):
+            out = []
+            for i in range(600):  # 10 s at 60 frames a second
+                tick = str(i // 3 if ticking else 7)
+                out.append({"wall": START + i * 16_667, "seated": True, "player_tick": tick})
+            return out
+
+        middle, low = analyze.seated_ticks(seated(True))
+        self.assertGreaterEqual(middle, 18)
+        self.assertEqual(low, 0)
+        middle, low = analyze.seated_ticks(seated(False))
+        self.assertEqual(middle, 1)
+        self.assertGreaterEqual(low, 5)
+        self.assertIsNone(analyze.seated_ticks(seated(True)[:100]))
+        self.assertIsNone(analyze.seated_ticks([{"wall": START, "seated": False, "player_tick": "1"}]))
+
     def test_chat_notes_are_listed_with_their_step_and_time(self):
         steps = [{"start_wall_us": str(START), "end_wall_us": str(START + 10_000_000)}]
         events = [{"type": "mark", "wall_us": str(START), "details": "player=a;step=1"},

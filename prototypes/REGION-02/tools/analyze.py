@@ -63,6 +63,8 @@ def client_frames(path):
             "own": row["own"],
             "eye": (float(row["eye_x"]), float(row["eye_y"]), float(row["eye_z"])) if row["eye_x"] else None,
             "crafts": triples(row["crafts"]),
+            "seated": bool(row["own"] and row["seat"]),
+            "player_tick": row.get("p_tick", ""),
         })
     return frames
 
@@ -191,6 +193,24 @@ def camera_error(frames):
     return max(errors) if errors else None
 
 
+def seated_ticks(frames, grace_s=3):
+    """(the middle count, the number of seconds under 10) of different ticks of the player itself seen in a
+    second while seated, leaving out the first {grace_s} s of the sitting and the last second (cut short).
+    A seated player whose craft is not ticked on its client is not ticked either and sends nothing: that is
+    0 or 1 a second, against 20 (more while time is sped up). A few low seconds are a client that stalled
+    (seen where a sprint starts or ends); a faulty sitting has most of them low. None if the player was
+    never seated for long enough."""
+    per_second = {}
+    for f in frames:
+        if f.get("seated") and f.get("player_tick") != "":
+            per_second.setdefault(f["wall"] // 1_000_000, set()).add(f["player_tick"])
+    seconds = sorted(per_second)
+    if len(seconds) <= grace_s + 1:
+        return None
+    counts = sorted(len(per_second[second]) for second in seconds[grace_s:-1])
+    return counts[len(counts) // 2], sum(c < 10 for c in counts)
+
+
 def own_craft(frames, start, end):
     return {f["own"] for f in frames if start - WINDOW_US <= f["wall"] < end and f["own"]}
 
@@ -305,11 +325,13 @@ def analyse(directory):
         label = "step%02d-%s-%s" % (int(s["step"]), s["slug"], s["attempt"])
         cameras = "; ".join(f"{p[-1]} {number(camera_error(f), '{:.4f}')}"
                             for p, (f, _, _) in sorted(clients.get(label, {}).items())) or "–"
+        ticking = "; ".join(f"{p[-1]} " + ("–" if seated_ticks(f) is None else "%d (%d s low)" % seated_ticks(f))
+                            for p, (f, _, _) in sorted(clients.get(label, {}).items())) or "–"
         body.append([label, s["outcome"], s["expected"] or "–", s["got"] or "–", s["rating_A"] or "–",
                      s["rating_B"] or "–", s["marks"],
-                     number(max((e[1] for e in inside if e[2]), default=None), "{:.6f}"), cameras])
+                     number(max((e[1] for e in inside if e[2]), default=None), "{:.6f}"), cameras, ticking])
     table(out, ["step", "outcome", "expected", "got", "rating A", "rating B", "marks", "max mapping error m",
-                "camera from seat eye m"], body)
+                "camera from seat eye m", "seated ticks/s, middle (seconds under 10)"], body)
 
     out += ["## What each client drew", "",
             "The drawn relative position of craft in one region against the server's, shifted by the best single",

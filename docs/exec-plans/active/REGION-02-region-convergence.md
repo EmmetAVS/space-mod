@@ -27,7 +27,9 @@ After this work a developer can start a dedicated server and two game windows an
 - [x] (2026-12-20) Milestone 7: session tooling (recorder, prompts, runner with server restarts, client rejoin, analysis), `TEST-SESSION.md`, headless run of the step list, dedicated-server run. Stopped for the requester's session.
 - [x] (2026-12-21) Requester: multiplayer session (R7) run once, `run/session-20261221-202307`; steps 12 to 21 skipped, because of the problems below. Their notes are in the chat-notes table of its `analysis.md`.
 - [x] (2026-12-22) Camera fault investigated: cause found, a fault of the session's placement, not of the region code or the product (see "Resume here"). Fix committed (`ad75b00`), not yet confirmed in a game.
-- [ ] Requester reruns the real session (no `--baseline`) from step 5 to confirm the fix, then runs steps 10 to 21 (never run by a person).
+- [x] (2026-12-22) Requester reran the session from step 5 (`run/session-20261222-140152`): 4 of 10 seated recordings still frozen; the client drew the own craft at its spawn point. Second cause found (a craft moved far with a bare `setPos` after it was added) and fixed: crafts are put in their region before they are added, and one already in the level is moved by `Transfer.relocate` (`d7faa2b`).
+- [x] (2026-12-22) Requester reran steps 5 to 9 on that (`run/session-20261222-192545`): every seated sitting ticked (median 20 a second, 0 seconds under 10 except 1 s of stall at a sprint's start in step 5), the craft in the client's ticking list and chunk ticking, drawn within 0.03 m rms of the server; the camera fault is closed as a fault of the session's setup. Steps 7 to 9 were skipped by the requester before the merge, because the other craft is out of view after about 15 s (the game shows no craft beyond roughly 150 m; the merge is at 192 m and the split at 320 m), so nothing was to be seen; the rejoin steps now sprint through the quiet stretches (clear of the transfers) and say what to expect, and end 8 s sooner.
+- [ ] Requester reruns steps 5 to 9 once more on that, then runs steps 10 to 21 (never run by a person).
 - [ ] Milestone 8: analysis, report, candidate C1.
 
 
