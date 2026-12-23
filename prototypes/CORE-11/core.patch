@@ -1,0 +1,111 @@
+diff -ru a/spacemod/bodies/BodyCatalog.java b/spacemod/bodies/BodyCatalog.java
+--- a/spacemod/bodies/BodyCatalog.java	2026-12-21 22:58:45
++++ b/spacemod/bodies/BodyCatalog.java	2026-12-21 22:58:39
+@@ -149,9 +149,9 @@
+         if (body.parentId() == null) {
+             return new StateVector(Vector3.ZERO, Vector3.ZERO);
+         }
+-        double seconds = Math.subtractExact(t, EPOCH_UT) / 1e6;
++        long micros = Math.subtractExact(t, EPOCH_UT);
+         PropagationResult result =
+-                propagator.propagate(anchors.get(id), body(body.parentId()).mu(), seconds);
++                spacemod.orbit.Exact.propagate(anchors.get(id), body(body.parentId()).mu(), micros);
+         if (result instanceof PropagationResult.Failure failure) {
+             throw new IllegalStateException("cannot propagate " + id + " to t = " + t + ": "
+                     + failure.reason() + ", " + failure.message());
+diff -ru a/spacemod/flight/BurnIntegrator.java b/spacemod/flight/BurnIntegrator.java
+--- a/spacemod/flight/BurnIntegrator.java	2026-12-21 22:58:45
++++ b/spacemod/flight/BurnIntegrator.java	2026-12-21 22:58:39
+@@ -147,7 +147,9 @@
+     }
+ 
+     /** The state {@code seconds >= 0} after the interval's start, with thrust on throughout. */
+-    Sample at(double seconds) throws Stopped {
++    Sample at(double seconds) throws Stopped { return at(seconds, 0.0); }
++
++    Sample at(double seconds, double lo) throws Stopped {
+         if (seconds == 0.0) {
+             double r = norm(start[0], start[1], start[2]);
+             return new Sample(vector(start), r, r, norm(start[3], start[4], start[5]));
+@@ -196,7 +198,7 @@
+             maxSpeed = Math.max(maxSpeed, norm(high[3], high[4], high[5]));
+             nextStep = stepSize();
+         }
+-        step((seconds - time) - timeLow);
++        step(((seconds - time) - timeLow) + lo);
+         double[] out = new double[6];
+         for (int i = 0; i < 6; i++) {
+             out[i] = high[i] + (increment[i] + low[i]);
+diff -ru a/spacemod/flight/FlightPath.java b/spacemod/flight/FlightPath.java
+--- a/spacemod/flight/FlightPath.java	2026-12-21 22:58:45
++++ b/spacemod/flight/FlightPath.java	2026-12-21 22:58:39
+@@ -199,7 +199,7 @@
+         double elapsed = seconds(boundaries[i], time);
+         Burn burn = burnOf[i];
+         if (burn == null || !(propellant > 0.0)) {
+-            return coast(from, propellant, elapsed, micros <= MAX_LINEAR_COAST_MICROS);
++            return coast(from, propellant, spacemod.orbit.Exact.split(micros), micros <= MAX_LINEAR_COAST_MICROS);
+         }
+ 
+         MassFlow flow = new MassFlow(propulsion, burn, propellant);
+@@ -213,7 +213,7 @@
+         double powered = left > 0.0 ? elapsed : Math.min(flow.secondsToEmpty, elapsed);
+         Sample sample;
+         try {
+-            sample = integrator.at(powered);
++            sample = integrator.at(powered, spacemod.orbit.Exact.remainder && powered == elapsed ? spacemod.orbit.Exact.split(micros)[1] : 0.0);
+         } catch (Stopped stopped) {
+             return Outcome.failed(stopped.reason, stopped.getMessage());
+         }
+@@ -230,12 +230,15 @@
+                 && peakThrust <= 200.0
+                 && supported(sample.minDistance(), sample.maxDistance(), sample.maxSpeed());
+ 
++        double[] whole = spacemod.orbit.Exact.split(micros);
+         double coasting = elapsed - powered;
++        double back = elapsed - coasting;
++        double coastingLow = ((elapsed - (coasting + back)) + (back - powered)) + whole[1];
+         if (!(coasting > 0.0)) {
+             return new Outcome(sample.state(), left, guaranteed, null);
+         }
+         if (mu > 0.0) {
+-            PropagationResult result = KEPLER.propagate(sample.state(), mu, coasting);
++            PropagationResult result = spacemod.orbit.Exact.propagate(sample.state(), mu, coasting, coastingLow);
+             if (result instanceof PropagationResult.Failure failure) {
+                 return coastFailed(failure);
+             }
+@@ -251,7 +254,7 @@
+                             Math.max(fastest, norm(success.state().velocity())));
+             return new Outcome(success.state(), left, guaranteed, null);
+         }
+-        Outcome end = coast(sample.state(), left, coasting, true);
++        Outcome end = coast(sample.state(), left, new double[] {coasting, coastingLow}, true);
+         if (end.failure != null) {
+             return end;
+         }
+@@ -266,10 +269,11 @@
+         return timeScale && farthest <= 1e12 && fastest <= 1e5;
+     }
+ 
+-    private Outcome coast(StateVector from, double propellant, double elapsed,
++    private Outcome coast(StateVector from, double propellant, double[] time,
+             boolean linearInRange) {
++        double elapsed = time[0];
+         if (mu > 0.0) {
+-            PropagationResult result = KEPLER.propagate(from, mu, elapsed);
++            PropagationResult result = spacemod.orbit.Exact.propagate(from, mu, time[0], time[1]);
+             if (result instanceof PropagationResult.Failure failure) {
+                 return coastFailed(failure);
+             }
+diff -ru a/spacemod/orbit/KeplerPropagator.java b/spacemod/orbit/KeplerPropagator.java
+--- a/spacemod/orbit/KeplerPropagator.java	2026-12-21 22:58:45
++++ b/spacemod/orbit/KeplerPropagator.java	2026-12-21 22:58:39
+@@ -30,7 +30,7 @@
+     /** Use the increment form of the final state when |f − 1| or |ġ − 1| is below this (D23). */
+     private static final double INCREMENT_FORM_LIMIT = 0.5;
+     /** Restart from periapsis when |r_f| is below this fraction of |r₀| (D24). */
+-    private static final double RESTART_RATIO = 1e-3;
++    static double RESTART_RATIO = Double.parseDouble(System.getProperty("ratio", "0.25"));
+     /**
+      * Restart from periapsis when the Lagrange sums r = f·r₀ + g·v₀ or v = ḟ·r₀ + ġ·v₀ cancel by
+      * more than this factor and the span passes periapsis (D31). Package-private and mutable only

@@ -53,9 +53,10 @@ import backends  # noqa: E402
 import delegation  # noqa: E402
 import opencode_auth  # noqa: E402
 import usage  # noqa: E402
-from harness_lib import (LEVELS, MAIN, ROADMAP_PATH, TIERS, HarnessError, Node, contract_documents,  # noqa: E402
-                         field_value, get_node, git, git_ok, load_roadmap, ls_dir, main_checkout, node_branches, node_row,
-                         parse_roadmap, resolve, set_row, show, unmet_deps, worktree_paths, worktrees)
+from harness_lib import (LEVELS, MAIN, ROADMAP_PATH, TIERS, HarnessError, Node, add_superseded_notice,  # noqa: E402
+                         change_request_problems, contract_documents, field_value, get_node, git, git_ok, load_roadmap, ls_dir, main_checkout, node_branches, node_row,
+                         parse_roadmap, resolve, set_row, show, supersede_problems, superseded_documents,
+                         unmet_deps, worktree_paths, worktrees)
 
 NODE_ROLES = ("planner", "implementer", "verifier")
 # Statuses each role may start in. The first transition listed is recorded by the launcher.
@@ -626,11 +627,23 @@ def approve(repo: Path, node: Node, rm, args) -> int:
                                 "by approving a requirement change of the started node (docs/verification/README.md §2)")
             elif on_branch is not None and on_branch != on_main:
                 publish[path] = on_branch
+        if change and publish:
+            problems += change_request_problems(repo, node.id, spec_text, show(repo, MAIN, spec))
+        problems += supersede_problems(repo, rm, node, spec_text)
     if change and not publish:
         problems.append(f"{node.id} is '{node.status}' and its spec and contract documents on {branch} equal "
                         f"{MAIN}: there is no requirement change to approve")
     if problems:
         raise HarnessError(f"Cannot approve {node.id}:\n  - " + "\n  - ".join(problems))
+
+    superseded = superseded_documents(spec_text) if spec else {}
+    for path, statements in superseded.items():
+        base = publish.get(path) or show(repo, MAIN, path)
+        noticed = add_superseded_notice(base, path, node.id, spec, statements)
+        if noticed != show(repo, MAIN, path):
+            publish[path] = noticed
+        else:
+            publish.pop(path, None)
 
     cell = [l for l in links(node.artifacts)]
     for label, path in (("task", spec), ("ExecPlan", plan)):
@@ -647,7 +660,8 @@ def approve(repo: Path, node: Node, rm, args) -> int:
                + f"\nApproved-at: {git(repo, 'rev-parse', branch)}")
     print(f"space-agent: approving {node.id} as planned at {branch} {head}.")
     for path in publish:
-        print(f"space-agent: publishing {path} from {branch} to {MAIN}.")
+        print(f"space-agent: marking {path} on {MAIN} as superseded in part." if path in superseded
+              else f"space-agent: publishing {path} from {branch} to {MAIN}.")
     if plan:
         print(f"space-agent: ExecPlan {plan} stays on {branch} until acceptance.")
     if args.dry_run:

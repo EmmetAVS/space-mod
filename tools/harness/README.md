@@ -62,7 +62,34 @@ Each builds its commits without touching any working tree, then fast-forwards `m
   - publishes the spec and any new contract documents from the node branch to `main` (refusing if `main` already holds a different version);
   - links the artifacts;
   - sets `planned`.
-- For an `in-progress` or `blocked` node, it approves a requirement change: it publishes the revised spec from the node branch and sets `in-progress`.
+- For an `in-progress` or `blocked` node, it approves a requirement change: it publishes the revised spec from the node branch and sets `in-progress`. It first checks the change request's record (below).
+- For either, it marks each document the spec lists under `## Supersedes`.
+
+**Change requests.** Each new change request needs a record in the task spec. `approve` refuses if a field is missing or empty:
+
+```markdown
+## Change requests
+
+### CR-1: short title
+
+- Requirement: R3.4
+- Cause: why the requirement cannot be met, down to the defect or limit itself
+- Where the cause is: the file and node, even if that node is `done`
+- Fix at the source: what it would take and cost, and why it is or is not proposed
+- Inherited by: the later nodes that must live with the exception, or `none`
+```
+
+If an earlier change request already changed the same requirement (R3 and R3.4 count as the same), `approve` also needs a review of the cause. A roadmap session writes it as a record in `docs/decisions/` on `main` that names the node and the earlier requests, and the new request adds `- Cause review: docs/decisions/<file>.md`. For specs without records, the earlier requests are read from the Change history table. These checks show that the reasoning is there, not that it is right: read it.
+
+**Superseding a `done` node's contract.** A new node that replaces part of an accepted spec or decision record lists it, one item per statement:
+
+```markdown
+## Supersedes
+
+- `docs/tasks/CORE-06-initial-powered-flight.md`: R4, first bullet
+```
+
+`approve` adds a line under the title of each listed document on `main` that points to the new spec, and leaves the rest of its text alone. The new statement applies once the new node is `done`. A document whose own node is not `done` is refused: raise a change request on that node.
 
 **`accept`** is the requester's acceptance. It refuses inside agent sessions. It runs the acceptance checks (below) and refuses, changing nothing, if any fails, saying what to run next. Otherwise it:
 
@@ -270,7 +297,7 @@ Decide each conflict from what each side changed and why. A path the node never 
   - R2: the tables and the graph agree.
   - R3: the graph is acyclic.
   - R4: statuses are known.
-  - R5: started nodes have their dependencies done.
+  - R5: started nodes have their dependencies done, except `blocked` ones, which may be waiting for a dependency added or reopened after they started.
   - R6: coarse nodes are gated by an RMAP node.
   - R7: detailed nodes state a level and tiers.
   - R8: the Ready and active list is current.

@@ -13,7 +13,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import org.junit.jupiter.api.Test;
-import spacemod.orbit.KeplerPropagator;
+import spacemod.motion.ExactPropagation;
 import spacemod.orbit.PropagationResult;
 import spacemod.orbit.Vector3;
 
@@ -67,8 +67,8 @@ class FlightPredictionTest {
         FlightState dry = success(path.at(EXHAUSTED)).state();
         assertBits(0.0, dry.propellant(), "propellant at exhaustion");
         for (long after : new long[] {1_000_000L, 200_000_000L, 380_000_000L}) {
-            PropagationResult.Success coast = (PropagationResult.Success) new KeplerPropagator()
-                    .propagate(dry.state(), EARTH, after / 1e6);
+            PropagationResult.Success coast = (PropagationResult.Success) ExactPropagation
+                    .propagate(dry.state(), EARTH, after);
             FlightResult.Success result = success(path.at(EXHAUSTED + after));
             assertNear(coast.state(), result.state().state(), 1e-5, 1e-8);
             assertTrue(result.accuracyGuaranteed());

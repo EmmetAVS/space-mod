@@ -5,7 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static spacemod.flight.FlightFixtures.*;
 
 import org.junit.jupiter.api.Test;
-import spacemod.orbit.KeplerPropagator;
+import spacemod.motion.ExactPropagation;
 import spacemod.orbit.PropagationResult;
 import spacemod.orbit.StateVector;
 import spacemod.orbit.Vector3;
@@ -13,12 +13,11 @@ import spacemod.orbit.Vector3;
 /** R3's anchor rule and R4: coasting before, between and after burns. */
 class CoastingTest {
     private static StateVector kepler(StateVector from, long micros) {
-        return ((PropagationResult.Success) new KeplerPropagator()
-                .propagate(from, EARTH, micros / 1e6)).state();
+        return ((PropagationResult.Success) ExactPropagation.propagate(from, EARTH, micros)).state();
     }
 
     @Test
-    void coastsAreBitIdenticalToCore01FromEachBoundary() {
+    void coastsAreBitIdenticalToExactPropagationFromEachBoundary() {
         FlightPath path = path(EARTH, ENGINE, new FlightState(7, leo(), 15000),
                 burn(300_000_007, 400_000_000, Y), burn(900_000_000, 950_000_000, Y));
         for (long t : new long[] {8, 123_456_789, 300_000_007}) {
@@ -30,8 +29,10 @@ class CoastingTest {
                     success(path.at(t)).state().state());
         }
         StateVector afterSecond = success(path.at(950_000_000)).state().state();
-        assertSameVectors(kepler(afterSecond, 86_400_000_000L),
-                success(path.at(86_400_000_000L + 950_000_000)).state().state());
+        // A duration no double holds: the old rule, micros / 1e6, would give other bits here.
+        long longSpan = 29 * 86_400_000_000L + 1;
+        assertSameVectors(kepler(afterSecond, longSpan),
+                success(path.at(longSpan + 950_000_000)).state().state());
     }
 
     @Test
