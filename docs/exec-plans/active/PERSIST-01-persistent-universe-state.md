@@ -1,0 +1,180 @@
+# PERSIST-01: craft records saved with the clock, independent of entities and players
+
+This ExecPlan is a living document. The sections `Progress`, `Surprises & Discoveries`, `Decision Log`, and `Outcomes & Retrospective` must be kept up to date as work proceeds. It is maintained in accordance with `PLANS.md` at the repository root.
+
+Roadmap node: **PERSIST-01** in `docs/roadmap.md`. The binding requirements are in the task spec `docs/tasks/PERSIST-01-persistent-universe-state.md` (R1 to R11 below refer to it). The implementer must not edit that file or read anything under `acceptance/`. This plan restates the spec as first proposed; after approval, find the contract revision with `git log -1 --format=%H main -- docs/tasks/PERSIST-01-persistent-universe-state.md` plus the contract documents it lists, record it here, and re-read the spec in case the requester changed it.
+
+Contract revision: not yet approved.
+
+## Purpose / Big Picture
+
+The mod has a placeholder spacecraft that players sit in and that can be put on an orbit around the Earth, Moon or Sun. Today all of a craft's data lives in its Minecraft entity. It cannot be found while its chunk is unloaded, the world clock is saved in a different file from it, and a player who disconnects loses their seat.
+
+After this change every craft has a saved record next to the clock. An operator can list and command craft that are nowhere near any player. A player who disconnects, or whose server restarts, rejoins in the same seat wherever the craft has got to. A damaged save stops the server instead of silently restarting time at zero. To see it: spawn a craft in space, orbit it, sit in it, restart the server, rejoin, and run `/spacemod craft record <id>`.
+
+## Progress
+
+- [x] (2026-12-23) Research, task spec and this plan drafted.
+- [ ] Requester approval of the spec (`space-agent PERSIST-01 approve`).
+- [ ] M1: universe file, strict reading, clock migration.
+- [ ] M2: records own craft data; entity as representation; commands on unloaded craft; accuracy lost.
+- [ ] M3: seat holds and reconnection.
+- [ ] M4: restart, kill and old-world checks; candidate commit.
+
+## Surprises & Discoveries
+
+These come from reading the decompiled 1.21.1 sources with NeoForge 21.1.268 during planning. None was run; verify each with the test named in the milestones. The sources are in a zip named `sourcesWithNeoForge_*_output.zip` under `~/.gradle/caches/neoformruntime/intermediate_results/`; extract single files with `unzip` into a temporary directory.
+
+- Observation: a saved-data file that cannot be read is replaced, not preserved. `DimensionDataStorage.readSavedData` catches every exception and logs it, `get` then caches null, and `computeIfAbsent` constructs a new object, which the next world save writes over the damaged file. This is how a corrupt `spacemod_clock.dat` restarts time at zero today.
+  Evidence: `net/minecraft/world/level/storage/DimensionDataStorage.java`, `computeIfAbsent`, `get`, `readSavedData`.
+- Observation: removing a craft entity for any reason dismounts its riders. `Entity.setRemoved` calls `getPassengers().forEach(Entity::stopRiding)` even for chunk unload, so `CraftEntity.removePassenger` cannot take a dismount as proof that the player got up.
+  Evidence: `net/minecraft/world/entity/Entity.java`, `setRemoved`.
+- Observation: overriding `shouldBeSaved()` to false would not work for the representation. `PersistentEntitySectionManager.storeChunkSections` unloads only the entities that pass `shouldBeSaved`, so such an entity would stay in memory, hidden, after its chunk unloads and reappear when it reloads. Overriding `saveAsPassenger` to return false keeps the normal unload and writes nothing.
+  Evidence: `PersistentEntitySectionManager.storeChunkSections` and `processChunkUnload`; `EntityStorage.storeEntities` adds an entity only when `save` returns true.
+- Observation: during server stop the logout event may not fire for every player. `MinecraftServer.stopServer` saves players while seated, and `PlayerList.removeAll` loops by index over a list that a disconnect can shorten. This is consistent with the unverified report that a seated player drifts after a restart. The design does not depend on logout firing at server stop, and fixes the drift by reseating with zero velocity.
+  Evidence: `PlayerList.removeAll`, `ServerCommonPacketListenerImpl.disconnect`.
+- Observation: `DedicatedServer.initServer` calls `handleServerAboutToStart` before `loadLevel`, so a check there can refuse to start before any level or saved data exists. The crash path then runs `stopServer`, which may log a second exception because there is no overworld; confirm it writes nothing under `data/`.
+
+## Decision Log
+
+- Decision: one file, `data/spacemod_universe.dat`, holds the clock and all records.
+  Rationale: CORE-02 §2 requires them to be saved as one consistent set. NeoForge writes each saved-data file through a temporary file and an atomic rename, so one file cannot be half new; two files can.
+  Date/Author: 2026-12-23, planner.
+- Decision: the record is the only holder of a craft's data; the entity reads and writes through it and is never written to chunks.
+  Rationale: the alternative, keeping entities in chunks and reconciling them with records on load, needs both reconciliation and re-creation, and every missed write-back is silent loss.
+  Date/Author: 2026-12-23, planner.
+- Decision: absent players keep their seat; operators get `release`.
+  Rationale: DR-001 decision 11 says reconnection restores the association. Freeing the seat would need a rule for a taken seat and could lose the association. Proposed to the requester in the spec.
+  Date/Author: 2026-12-23, planner.
+- Decision: an invalid file stops the server; nothing is skipped or repaired, and there is no recovery from the newest saved epoch.
+  Rationale: DR-003 finding 5 allows "refuse or recover". With one file there is no second source to recover from, and dropping one record is a loss.
+  Date/Author: 2026-12-23, planner.
+- Decision: destroyed IDs are kept in a retired list.
+  Rationale: CORE-02 §8 says an ID is never reused, and entities from earlier builds, structure blocks or `/summon` can carry an old ID.
+  Date/Author: 2026-12-23, planner.
+- Decision: the consequences of destruction for occupants stay with IMPACT-01.
+  Rationale: nothing destroys a craft in play yet, and DR-001 leaves open what happens to players aboard. IMPACT-01's roadmap row does not mention absent players; a roadmap session should decide whether to add it.
+  Date/Author: 2026-12-23, planner.
+- Decision: no `core` change and no switch to `KeplerCoast` or CORE-07's schedule.
+  Rationale: IMPACT-01 owns that wiring (DR-003 finding 6). The record already holds what `KeplerCoast(catalog, anchor, accuracyLost)` needs.
+  Date/Author: 2026-12-23, planner.
+
+## Outcomes & Retrospective
+
+Nothing yet. At acceptance, record the tiers used, the number of candidates and requester interventions.
+
+## Context and Orientation
+
+The repository has two Gradle projects. `core` is plain Java with the physics and no Minecraft imports; this node does not change it. `mod` is the NeoForge mod for Minecraft 1.21.1. Paths below are under `mod/src/main/java/spacemod/`.
+
+Terms. *Universe time* is a `long` count of microseconds; it is the world's astronomical clock, advances 50,000 µs per running server tick, and is unrelated to day time. An *anchor* is a craft's position and velocity about one body at one universe time (`frames/AstroState` in `core`); the state at any other time is computed from it. A *hop* is 30 days: the anchor is only ever moved forward in whole hops so that results stay bit-identical (`motion/HopCoast` in `core`, which returns each state with an `accuracyGuaranteed` flag). *Accuracy lost* is a permanent flag saying that some step that moved the anchor was not guaranteed. *Saved data* is Minecraft's mechanism (`SavedData`, `DimensionDataStorage`) for a mod's world-level files in `<world>/data/`; a `SavedData` is written on every world save if marked dirty with `setDirty()`. A *representation* is the craft entity standing for a record. A *seat holder* is the player recorded in a seat, connected or not.
+
+What must be true at the end, in brief (the spec is binding and more exact). Every craft has one record until `/spacemod craft remove` or `/kill` destroys it, and its ID is then retired; any other loss of the entity changes nothing. A record has at most one entity, and has one within 20 ticks of its chunk running entities; craft never change dimension; no chunk is loaded for an unloaded craft except to seat a returning player. Orbit states are bit-identical to `HopCoast.stateAt` whatever was loaded or restarted, and after 20 ticks no written anchor is more than one hop plus one second behind the clock. Clock and records are saved together. A seat is held through disconnects, restarts and entity loss; it ends only when the connected player gets up, on unseat or release, a move to another seat, death, dimension change, teleport or destruction; a returning holder is seated within 100 ticks with zero velocity; a player holds at most one seat in the world. Debug motion and pilot controls are never saved. "Accuracy lost" is set by any unguaranteed hop or burn and cleared only by placing or clearing an orbit. Any invalid universe file, or invalid old clock file with no universe file, stops the server with the file unchanged. Craft from earlier builds are adopted when their chunk first loads and survive a kill at any later moment. A dedicated server needs no client classes.
+
+The new command `/spacemod craft record <craft>` prints `name=value` lines in this order: `id`, `representation`, `dimension`, `loaded`, `position`, `rotation`, `fuel_kg`, `seat0`, `seat1`, `seat2`, `seat3` (a UUID or `free`), `time`, `trajectory` (`spacemod:kepler-coast` or `none`) and, when there is a trajectory, `body`, `anchor_time`, `anchor_state`, `accuracy_lost`, `state` (six numbers, or `unavailable` and the reason), `state_guaranteed`. Several numbers on a line are separated by single spaces. `/spacemod craft release <craft> <seat>` ends a hold and is refused if the seat is free. Both need permission level 2.
+
+Existing files that matter:
+
+`clock/WorldClock.java` is a `SavedData` named `spacemod_clock` holding the clock; `WorldClock.of(server).micros()` is how everything reads it. `clock/ClockTicks.java` advances it in `ServerTickEvent.Post` at `EventPriority.LOWEST` and then sends it to clients. It must stay after all level ticking.
+
+`craft/CraftEntity.java` holds a craft ID (not the entity's UUID), rotation, fuel, a `coast/CoastingOrbit` (the anchor, or null), seats as synced data from seat number to player UUID, debug motion and pilot controls. `addAdditionalSaveData` writes `CraftId`, `CraftRotation` (x, y, z, w), `CraftFuel` and `CraftOrbit` into the chunk. `tick` advances the anchor, or integrates a burn (`tickFlight`, `burn`). `removePassenger` frees the seat. `hasExactlyOnePlayerPassenger` returns false so vanilla never saves the craft into a player's data; keep that.
+
+`coast/CoastingOrbit.java` wraps `HopCoast`; `advanceTo(now)` discards the accuracy flag today. `craft/OrbitTag.java` encodes the anchor (`Body`, `Time`, `X` … `VZ`) for the chunk save and for clients. `craft/CraftCommands.java` and `craft/OrbitCommands.java` are the `/spacemod craft` commands and find craft only among loaded entities. `craft/CraftEvents.java` unseats on logout, death, dimension travel and teleport, and refuses mounting except through the craft's `board`.
+
+`space/SpaceDimension.java` defines `spacemod:space`. `gametest/` holds development game tests (in-server tests run by Gradle); `gametest/TestSupport.java` logs in mock players through `PlayerList.placeNewPlayer`, and `gametest/SpaceTestLevel.java` adds the space level to the test server.
+
+The universe file (spec R9) is compressed NBT in the saved-data layout. Under `data`: `Format` int 1; `Clock` long ≥ 0; `Craft` list of compounds; `Retired` list of UUIDs. A record has `Id` (UUID), `Representation` `spacemod:placeholder`, `Dimension` `spacemod:space`, `Position` 3 finite doubles, `Rotation` 4 doubles (x, y, z, w, length 1 within 1e-6), `Fuel` 0 to 200, `Seats` compound `"0"`–`"3"` to UUID, and optionally `Trajectory`: `Version` int 1, `Model` `spacemod:kepler-coast`, `Body`, `Time` long, `X Y Z VX VY VZ`, `AccuracyLost` byte 0 or 1. A file with a missing or mistyped key, an unlisted value, a duplicate ID, an ID both live and retired, or a player in two seats is invalid. Unlisted keys are ignored.
+
+## Plan of Work
+
+### M1: the universe file
+
+After this milestone the clock lives in the universe file, a world from `main` keeps its time, and a damaged file stops the server.
+
+Create package `spacemod.universe` (no `core` package has this name, which matters because two Java modules cannot share one). `UniverseFile` converts between NBT and a `Universe` and is strict: it returns a result or throws an exception naming the key at fault; it never substitutes a default. `Universe extends SavedData`, name `spacemod_universe`, holds a `UniverseClock`, records in a map by craft ID, and the retired set. `Universe.of(server)` uses `get` first and only constructs a new one when the file does not exist; if the file exists and `get` returned null it throws, so `computeIfAbsent` can never overwrite a damaged file.
+
+Add a `ServerAboutToStartEvent` handler that reads the file with `NbtIo` from `server.getWorldPath(LevelResource.ROOT).resolve("data")`, parses it with `UniverseFile`, and throws with a logged error naming the file if invalid. With no universe file, check the old clock file the same way. On the integrated server this means the world fails to open; that is intended. Check whether the GameTest server fires this event; if not, the guard in `Universe.of` still holds.
+
+Migration: when there is no universe file and `spacemod_clock.dat` is valid, create the universe with its clock, write it (`setDirty`, save the overworld data storage, `IOUtilities.waitUntilIOWorkerComplete()`), then rename the old file to `spacemod_clock.dat.migrated`.
+
+Turn `clock/WorldClock` into a small view over `Universe` so that callers of `WorldClock.of(server).micros()` do not change. Update `gametest/ClockGameTests.savedWithTheWorld`, which reads the old file by name.
+
+Proof: game tests that round-trip a universe with every field and check that each invalid variant is rejected; the manual corrupt-file check in Concrete Steps.
+
+### M2: records and representations
+
+After this milestone craft survive with no entity, the commands work on them, and nothing about a craft is written to a chunk.
+
+`CraftRecord` holds the ID, position, rotation, fuel, orbit (`CoastingOrbit` or null) and four seat holders. Every mutator marks the universe dirty, including when the game is frozen. Give `CoastingOrbit` an `accuracyLost` flag: `advanceTo` sets it when `HopCoast.reanchor` reports not guaranteed; `At` also carries the guarantee of the coast, and a burn commit sets the flag if either the coast to the burn's start or the `FlightResult` was not guaranteed. A placement constructs a new `CoastingOrbit` with the flag false.
+
+Server-side `CraftEntity` holds a `CraftRecord` and delegates orbit, fuel and seats to it, writing position and rotation into it whenever they change. A newly constructed entity has an unbound record of its own, filled by `create` or `readAdditionalSaveData`. Binding happens in one place, an `EntityJoinLevelEvent` handler for server-side craft, in this order: a retired ID cancels the join; a known ID with a live entity cancels it; a known ID joining a non-space level cancels it; a known ID otherwise binds the stored record and applies its pose to the entity (the record wins over whatever the entity loaded); an unknown ID in space registers the entity's record; an unknown ID elsewhere is cancelled unless `loadedFromDisk()`, in which case leave the entity alone and unmanaged (R10's teleported craft, which must keep being written to its chunk). This one path covers spawn, `/summon`, old chunk data, duplicates and dimension changes, since `/tp` to another dimension removes the original and adds a copy that the handler refuses.
+
+Override `saveAsPassenger` to return false for managed craft. A craft registered from disk must keep being written to its chunk until the universe file containing it is on disk: set a flag, and at the end of that server tick save the overworld data storage, wait for the IO worker, and clear the flag. Keep reading the old entity tags (`CraftId`, `CraftRotation`, `CraftFuel`, `CraftOrbit`) with their current tolerant rules.
+
+Override `remove(reason)`: for `KILLED` on the server, destroy the record (delete and retire). `/spacemod craft remove` destroys the record itself and then discards the entity if there is one. Other reasons leave the record.
+
+In `ClockTicks`, after advancing the clock and before `ClockSync.send`, call one universe tick that does, in order: advance every record's anchor (`advanceTo(now)`), which costs a comparison per record except at a hop; for each record without a live entity whose chunk satisfies both `ServerLevel.areEntitiesLoaded(chunk)` and `isPositionEntityTicking(pos)` in the space level, create a bound entity and add it (waiting for `areEntitiesLoaded` lets a stale entity from disk arrive first); then M3's seating; then the pending flush. A live entity is one in a map from craft ID that `!isRemoved()`. Note that an entity ticking while unchanged must not mark anything that changes its published data.
+
+Commands: `craft` prefixes resolve over records. `list` prints a line per record, `unloaded` where there is no entity. Add `record` (the names and order are in spec R6; print numbers with `Double.toString` and `Long.toString`; take `state` from `CoastingOrbit.stateAt(now)`) and `release`. `orbit` subcommands and `remove` act on records. `move`, `spin`, `stop` and `seat` refuse a craft with no entity. No command path may call `getChunk` for an unloaded craft.
+
+Proof: game tests for unload and reload (use `execute in spacemod:space run forceload add|remove` and wait; if test chunks cannot be made to unload, say so and rely on the dedicated-server script of M4), duplicate and retired IDs, discard versus kill, dimension change, commands on unloaded craft, and accuracy lost across a hop and a burn. Existing tests that save a craft with `craft.save(tag)` (`OrbitGameTests.savingAndReloadingAnOrbit`, the flight control save tests) must be rewritten against the universe file, and test helpers that `discard()` craft to clean up must destroy records instead, or records from one test will reappear in another.
+
+### M3: seat holds and reconnection
+
+After this milestone seats survive disconnects and restarts.
+
+The record's seats are the truth. `board` and `request` refuse a held seat, and boarding releases any other hold the player has anywhere. A hold is released by: `removePassenger` when the player is still connected, not in a logout, and the craft entity is not being removed (`!isRemoved()`); the `unseat` command; `release`; death, dimension travel and teleport events (also for a holder who is not currently riding); and destruction. It is kept on logout: in `CraftEvents.onLogout`, mark the player as leaving before calling `stopRiding`, rather than relying on `hasDisconnected()`, because tests call `PlayerList.remove` directly.
+
+Seating step of the universe tick: for each hold whose player is connected, alive, not riding that craft, and whose craft has an entity, seat them (an internal path that accepts the holder's own seat). On `PlayerLoggedInEvent`, if the player holds a seat, zero their velocity and move them to the craft: change dimension if needed, then teleport to the seat's eye position computed from the record's pose, which loads the chunk so that M2 creates the entity within a few ticks. This movement must not itself trigger the release handlers for travel or teleport; guard it. A player who holds no seat is left as vanilla places them.
+
+Velocity: in `positionRider`, on the server, set the passenger's velocity to zero. Every save of a seated player, including the one at server stop that happens before any logout event, then holds zero velocity, so a player whose hold ends while they are absent (craft destroyed or seat released) rejoins at rest without any extra bookkeeping. This is also the likely cause of the reported drift.
+
+Keep the synced `SEATS` data equal to the record's holders so that clients see held seats as taken, and check that client code that looks up a seat by UUID (`client/craft/`) tolerates a holder with no player entity.
+
+Proof: game tests for disconnect and rejoin (loaded and unloaded craft), refusals, each release cause, craft removed while absent, two players, and a discarded entity reseating its connected rider.
+
+### M4: restart, kill and old worlds
+
+Write a development script, `tools/persist/restart-check.sh`, that drives `./gradlew :mod:runServer` through its standard input (already forwarded by `mod/build.gradle.kts`) to spawn and orbit craft, `save-all flush`, `stop`, start again and compare `craft record` output; then repeats with the server process killed. For the old-world check, run the same spawn and orbit on a checkout of `main` first and open that world with the branch; `mod/run/` is the server's directory and is not committed. Then commit `PERSIST-01: candidate C1` with the evidence the spec's "Acceptance criteria" asks for, including the requester's checks with exact commands.
+
+## Concrete Steps
+
+From the worktree root:
+
+    ./gradlew build
+    ./gradlew :mod:runGameTestServer
+    ./gradlew :mod:runServer -PsmokeStop
+
+The first runs unit tests and `core`'s boundary check, the second prints a count of completed game tests and fails if any fails or none ran, the third starts and stops a dedicated server. All must exit 0.
+
+Corrupt-file check: run `./gradlew :mod:runServer`, wait for `Done`, type `stop`; then overwrite `mod/run/world/data/spacemod_universe.dat` with a few bytes of text, note its checksum with `shasum`, start again, and expect an error naming the file, no `Done` line, and an unchanged checksum. Move the file aside afterwards.
+
+## Validation and Acceptance
+
+The level is V1: an independent verifier writes its own suite from the spec and reports on each candidate; read reports with `git log verify/PERSIST-01 -- docs/verification/PERSIST-01/`. Development tests are not acceptance evidence.
+
+A working result looks like this. After a restart with a seated player, `/spacemod craft record <id>` shows the same `id`, `position`, `fuel_kg`, `anchor_state` and `seat0` as before, `time` no smaller than before, and the rejoining player is in the pilot seat. With no player near, `list` shows the craft `unloaded` and `record` shows a `state` that changes as `time` does.
+
+## Idempotence and Recovery
+
+Builds and tests can be repeated; the game test task deletes its world first. The only destructive steps are on development worlds under `mod/run/`; copy a world before the old-world check, since opening it with the branch renames its clock file and an earlier build would then start its clock at zero.
+
+## Artifacts and Notes
+
+None yet.
+
+## Interfaces and Dependencies
+
+No new dependency and no `core` change. At the end these exist in `mod` (signatures are a guide, names may change if recorded here):
+
+    spacemod.universe.Universe extends SavedData
+        static Universe of(MinecraftServer)
+        long micros(); Optional<CraftRecord> craft(UUID); Collection<CraftRecord> crafts()
+        CraftRecord register(CraftRecord); void destroy(UUID); boolean retired(UUID)
+    spacemod.universe.CraftRecord
+        UUID id(); Vec position(); Quat rotation(); double fuelKg(); CoastingOrbit orbit(); UUID holder(int seat)
+    spacemod.universe.UniverseFile
+        static CompoundTag write(Universe); static Universe read(CompoundTag)   // strict
+    spacemod.coast.CoastingOrbit
+        CoastingOrbit(AstroState, BodyCatalog, boolean accuracyLost); boolean accuracyLost()
+    /spacemod craft record <craft>, /spacemod craft release <craft> <seat>
