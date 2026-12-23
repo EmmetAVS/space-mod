@@ -30,11 +30,13 @@ After this work a developer can start a dedicated server and two game windows an
 - [x] (2026-12-22) Requester reran the session from step 5 (`run/session-20261222-140152`): 4 of 10 seated recordings still frozen; the client drew the own craft at its spawn point. Second cause found (a craft moved far with a bare `setPos` after it was added) and fixed: crafts are put in their region before they are added, and one already in the level is moved by `Transfer.relocate` (`d7faa2b`).
 - [x] (2026-12-22) Requester reran steps 5 to 9 on that (`run/session-20261222-192545`): every seated sitting ticked (median 20 a second, 0 seconds under 10 except 1 s of stall at a sprint's start in step 5), the craft in the client's ticking list and chunk ticking, drawn within 0.03 m rms of the server; the camera fault is closed as a fault of the session's setup. Steps 7 to 9 were skipped by the requester before the merge, because the other craft is out of view after about 15 s (the game shows no craft beyond roughly 150 m; the merge is at 192 m and the split at 320 m), so nothing was to be seen; the rejoin steps now sprint through the quiet stretches (clear of the transfers) and say what to expect, and end 8 s sooner.
 - [x] (2026-12-22) Requester ran steps 5 to 10 on that (`run/session-20261222-194301`): all six steps done with the expected merges and splits (steps 7 to 9 now reach the merge), every seated sitting ticked (median 20 a second, 0 seconds under 10), mapping error 0, no faults or craft added or removed in any transfer; the requester's notes are all "fine", plus their question whether a new craft appearing beside the floating player in step 10 was meant (it is the other craft coming into range, and they decided it looked right). Step 10 has one mark, from B. The delayed rejoin step (19) got the same sprints.
-- [ ] Requester runs steps 11 to 21 (never run by a person), then milestone 8.
-- [ ] Milestone 8: analysis, report, candidate C1.
+- [x] (2026-12-22) Requester ran steps 11 to 23 (`run/session-20261222-200212`), steps 1 to 4 (`-203417`) and steps 8 to 11 (`-205621`): every step done, every `got` equals `expected`, both restarts recovered, mapping error 0 except one 5.7 mm row (a logging mistake, `Ticking.ticked`). Findings: the staged-merge blink at the last hop (inherent: the craft's true place is past the 144-block tracking range), the entry transient (closing speed x 0.116 s, vanilla), and a 0.01 s removal of a seated player from a floating player's view at a recentring.
+- [x] (2026-12-23) The removal at the recentring reproduced (`run/session-20261223-030542`) with the server's new record (`chunk_in_view=false`): `Transfer.run` moved and tracked the riders before the floating player's view was updated. Fixed by updating every affected player's view before any `ChunkMap.move` (`Transfer.updateView`, also in `relocate`), with the GameTest `recentringKeepsAFloatingPlayersViewOfARider`, which failed on the old code with two removals and passes now. Confirmed by the requester's rerun of step 11 (`run/session-20261223-032600`): nothing removed or added at the 89-block recentring.
+- [x] (2026-12-23) Milestone 8: report `docs/decisions/REGION-02-region-convergence.md` written; development tests rerun on the final build (see the candidate's message).
+- [ ] Candidate C1 committed; waiting for the requester's acceptance, then this plan moves to `completed/`.
 
 
-### Resume here (2026-12-22, written at the end of the day)
+### Resume here (2026-12-22, written at the end of the day; superseded by the Progress list above and the report, kept for the record. Items 3 and 4 of the first finding below are not the whole cause: the second finding adds the stale position of a craft moved after it was added)
 
 State: branch `node/REGION-02-seperate-regions-converge`, last commit `ad75b00`; the working tree is clean apart from `.codex/`, which is not mine (never stage it). No candidate committed yet.
 
@@ -325,9 +327,29 @@ Found during planning by reading the repository and the decompiled Minecraft 1.2
   Rationale: Surprises. The cause is the queueing itself, so it is handled where it happens rather than by looking for removals afterwards. The session's unmitigated step still shows bare vanilla behaviour. It costs some chunks sent outside the game's rate limit, which the session's traffic figures include. A product would need the same or another way to keep a rider's craft tracked; REGION-02's report says so.
   Date/Author: 2026-12-20, implementer.
 
+- Decision: remove the reflective `retrack` (`ChunkMap.addEntity/removeEntity`) that was added for riderless craft moved after they were added.
+  Rationale: there was no evidence that it was needed; crafts are now put in their region before they are added (`ScenarioRun`), and a craft with riders is moved by `Transfer.relocate` using the transfer's own procedure. Fewer reflective hooks into the game.
+  Date/Author: 2026-12-23, implementer.
+
+- Decision: a craft's first tick is logged as the manager left it (`Ticking.ticked`); the 5.7 mm row was a logging artifact, not a position error.
+  Rationale: a craft with no tick behind it was treated as ticking, so a pre-correction error was logged; the end-of-tick invariant never failed. Unit test `TickingTest`.
+  Date/Author: 2026-12-23, implementer.
+
+- Decision: every affected player's chunk view is brought up to date before any player is moved in the tracker (`Transfer.updateView`; MOVE and `relocate` are two loops).
+  Rationale: `ChunkMap.move(p)` asks every other player whether `p`'s entity is still in their view; a player updated later is judged against stale views. Found from the server's `untracked` record (`PlayerEvent.StopTracking`, `RegionManager.onStopTracking`), reproduced by a GameTest.
+  Date/Author: 2026-12-23, implementer.
+
+- Decision: the staged-merge blink (a craft's true place past the 144-block tracking range at the last hop) is reported as a finding, not fixed.
+  Rationale: avoiding it means changing when a merge is allowed or abandoning staging for regions further apart than the view range, which is REGION-03's decision; the report recommends it.
+  Date/Author: 2026-12-23, implementer.
+
 ## Outcomes & Retrospective
 
-Nothing yet. At acceptance, record what was learned, the tiers used (`space-agent usage REGION-02`), the number of candidates and the number of requester interventions.
+Built and measured: regions with identity, merge and split with hysteresis, a journalled six-step transfer (distant and near procedures), recovery by rolling the journal forward (140 of 140 cases and two real restarts), and the two-player session with analysis. Everything is in the report. Findings that are not region defects: the session's placement and a bare `setPos` of an added craft left clients unable to tick their craft (found after many sessions; mechanism in the report). Open: the staged-merge blink, the entry transient, (the recentring removal is fixed and confirmed).
+
+What cost time: the camera fault (hypotheses disproved one by one before the cause, the placement, was found); the baseline run that was not a clean control. What helped: recording both clients every frame, the server's own record of why an entity stopped being tracked, and reproducing each client finding in a paced GameTest before changing code.
+
+At acceptance, add the tiers used (`space-agent usage REGION-02`), the number of candidates and the number of requester interventions.
 
 
 ## Context and Orientation

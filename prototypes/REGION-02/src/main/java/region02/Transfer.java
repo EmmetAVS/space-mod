@@ -192,10 +192,16 @@ public final class Transfer {
             // look before the chunks had gone out and remove the craft from its own rider. A long one does
             // so only as the mitigation that the session compares against.
             boolean ahead = shift.norm() <= RegionMath.INVISIBLE_JUMP || registry.mitigation;
+            // Every view is brought up to date before any tracker looks: the tracker that looks for one
+            // player's entity asks every other player whether the chunk under it is in their view.
             for (ServerPlayer player : affected) {
                 if (ahead) {
                     sendAhead(space, player, moving.stream().map(m -> m.to).toList());
+                } else {
+                    updateView(space, player);
                 }
+            }
+            for (ServerPlayer player : affected) {
                 space.getChunkSource().move(player);
             }
         }
@@ -283,12 +289,7 @@ public final class Transfer {
      * before the tracker looks again. Without this the craft is removed and added again.
      */
     static void sendAhead(ServerLevel space, ServerPlayer player, List<Vec3> arriving) {
-        ChunkMap chunks = space.getChunkSource().chunkMap;
-        try {
-            UPDATE_CHUNK_TRACKING.invoke(chunks, player);
-        } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException(e);
-        }
+        updateView(space, player);
         List<Vec3> around = new ArrayList<>(arriving);
         around.add(player.position());
         Set<Long> sent = new java.util.LinkedHashSet<>();
@@ -304,6 +305,19 @@ public final class Transfer {
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * Tells the player's view of the world where they now are. {@code ChunkMap.move} does this only after
+     * it has asked every other player whether they still see the moved player, so a player moved first
+     * would be judged against the views of the others as they were before the transfer.
+     */
+    private static void updateView(ServerLevel space, ServerPlayer player) {
+        try {
+            UPDATE_CHUNK_TRACKING.invoke(space.getChunkSource().chunkMap, player);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
         }
     }
 
@@ -332,10 +346,8 @@ public final class Transfer {
                 true, List.of(craft.getId()), List.of())));
         craft.setPos(to);
         craft.getPassengers().forEach(craft::positionRider);
-        for (ServerPlayer player : riders) {
-            sendAhead(space, player, List.of(to));
-            space.getChunkSource().move(player);
-        }
+        riders.forEach(player -> sendAhead(space, player, List.of(to)));
+        riders.forEach(player -> space.getChunkSource().move(player));
     }
 
     private static Method updateChunkTracking() {

@@ -339,6 +339,60 @@ public final class RegionGameTests {
     }
 
     /**
+     * A floating player who is farther out than a rider, on the side the recentring moves the rider away
+     * from, is still told about the rider through it. (Found in a recording: the rider was removed from
+     * the floating player's world and added again within 0.01 s, because the transfer moved the rider and
+     * let the tracker look at the floating player's view of them before that view had been brought up to
+     * date.) The floating player here keeps 120 blocks ahead of the craft as it drifts out, so the recentring
+     * that brings the craft back puts it at 120 + 64 blocks or more from where the player's view still is.
+     */
+    @GameTest(template = "empty", batch = "r2r14", timeoutTicks = 4000)
+    public static void recentringKeepsAFloatingPlayersViewOfARider(GameTestHelper helper) {
+        Run r = new Run(helper);
+        RestartCase set = RestartCase.build(r.manager(), "distant", "merge");
+        List<ServerPlayer> players = List.of(r.join(), r.join(), r.join());
+        List<String> removed = new ArrayList<>();
+        int[] ticks = {0};
+        Runnable tick = () -> {
+            LockSupport.parkNanos(50_000_000);
+            r.clients();
+        };
+        helper.startSequence()
+                .thenExecuteAfter(5, () -> set.seat(r.manager(), players))
+                .thenExecuteFor(100, () -> {
+                    tick.run();
+                    players.forEach(r::sent);
+                })
+                .thenExecute(() -> {
+                    set.release(r.manager());
+                    r.manager().kick((CraftEntity) players.get(1).getVehicle(), new Vector3(20, 0, 0));
+                })
+                .thenExecuteFor(400, () -> {
+                    ticks[0]++;
+                    tick.run();
+                    ServerPlayer rider = players.get(1);
+                    ServerPlayer floater = players.get(2);
+                    List<Object> sent = r.sent(floater);
+                    players.forEach(r::sent);
+                    if (rider.position().distanceTo(floater.position()) < 140
+                            && (forgets(sent, rider.getVehicle().getId()) || forgets(sent, rider.getId()))) {
+                        removed.add("rider at " + ticks[0]);
+                    }
+                    floater.setPos(rider.getX() + 120, rider.getY(), rider.getZ());
+                    ((net.minecraft.server.level.ServerLevel) floater.level()).getChunkSource().move(floater);
+                })
+                .thenExecute(() -> {
+                    long recentres = r.manager().results().stream().filter(t -> t.kind().equals("recentre")
+                            && t.floating() > 0 && t.riders() > 0).count();
+                    System.out.println("REGION-02 floater ahead: recentrings " + recentres + ", removals " + removed);
+                    r.check(recentres >= 1, "no recentring moved the rider and the floating player");
+                    r.check(removed.isEmpty(), "the rider was removed from a floating player's world: " + removed);
+                    r.close();
+                })
+                .thenSucceed();
+    }
+
+    /**
      * A staged near merge moves one region towards the other in jumps of up to 128 blocks, 2 s apart, and
      * the craft of the player who does not move is in view of the other the whole time: nobody is told
      * to forget a craft that stays within view before and after a jump, whether it is their own or the
