@@ -4,7 +4,7 @@ This ExecPlan is a living document. The sections `Progress`, `Surprises & Discov
 
 Roadmap node: **PERSIST-01** in `docs/roadmap.md`. The binding requirements are in the task spec `docs/tasks/PERSIST-01-persistent-universe-state.md` (R1 to R11 below refer to it). The implementer must not edit that file or read anything under `acceptance/`. This plan restates the spec as approved; the spec governs. Before each candidate, check the contract revision with `git log -1 --format=%H main -- docs/tasks/PERSIST-01-persistent-universe-state.md` plus the contract documents it lists, and update it here if it has moved.
 
-Contract revision: 2f80b0f878cc277f7d2a18718397c0dfc4c35943, which candidate C1 is based on. CR-1 is written into the spec on this branch; `space-agent PERSIST-01 approve` publishes it and makes a new revision, which C2 must name.
+Contract revision: 1970011384a034209d911d3b8276ee9fa7194dbc, which includes CR-1; C2 must name it. Candidate C1 was based on 2f80b0f878cc277f7d2a18718397c0dfc4c35943.
 
 ## Purpose / Big Picture
 
@@ -22,10 +22,11 @@ After this change every craft has a saved record next to the clock. An operator 
 - [x] (2026-12-23) M2: records own craft data; entity as representation; commands on unloaded craft; accuracy lost. CTRL-02 was not on `main`, so its infinite-fuel flag was left to the merge (next item).
 - [x] (2026-12-23) M3: players aboard and reconnection.
 - [x] (2026-12-23) M4: restart, kill and old-world checks on a dedicated server; candidate C1.
-- [ ] Verification of C1; requester checks with two clients.
+- [x] (2026-12-23) Verification of C1: pass (R001 on `verify/PERSIST-01`, suite v2, against 2f80b0f). It does not count for the new contract revision.
+- [ ] Requester checks with two clients.
 - [x] (2026-12-23) Merged `main` with CTRL-02: the infinite-fuel flag is in `CraftRecord`, written as `InfiniteFuel` only when on, and adopted from `CraftInfiniteFuel`; the `set` commands act on loaded craft only, with CTRL-02's refusal messages. Its game tests moved to sites 501–507 (401–407 were PERSIST-01's). `build`, `runGameTestServer` (66 required pass; the 2 optional CR-1 tests fail as before) and `runServer -PsmokeStop` pass. CR-1 is not implemented; `restart-check.sh` was not rerun.
 - [x] (2026-12-23) CR-1 written into the task spec (planning session).
-- [ ] Requester approves the revised spec.
+- [x] (2026-12-23) Requester approved the revised spec (1970011).
 - [ ] M5: CR-1 and the autosave defect; candidate C2.
 
 ## Surprises & Discoveries
@@ -114,9 +115,9 @@ These come from reading the decompiled 1.21.1 sources with NeoForge 21.1.268 dur
 
 ## Change requests
 
-### CR-1 (proposed): time ranges in the universe file, and infinite fuel
+### CR-1 (approved): time ranges in the universe file, and infinite fuel
 
-Against contract revision `2f80b0f`. The requester approved both parts as proposed, in the implementer session on 2026-12-23. A planning session has written it into the spec on this branch (`## Change requests` there holds the record). It is not in force, and stays `(proposed)` here, until the requester runs `space-agent PERSIST-01 approve`. After that the implementer corrects this label, which `accept` otherwise refuses, and does M5. What follows is the evidence; the spec holds the wording.
+Raised against contract revision `2f80b0f`; approved and published to `main` in 1970011. The spec's `## Change requests` holds the record and its requirements hold the wording; M5 implements it. What follows is the evidence.
 
 Writing it in added consistency edits that the proposal did not spell out: PLAT-03 R4 is listed under Supersedes (the 2^53 stop contradicts its every-tick advance); R2, R7 and the Terms mention infinite fuel or the R10 import rule; and the acceptance coverage list names the new cases. CTRL-02 R2 is not a listed contract document, as proposed.
 
@@ -219,7 +220,7 @@ Override `remove(reason)`: for `KILLED` on the server, destroy the record (delet
 
 In `ClockTicks`, before advancing the clock, advance every record's anchor to the current value, which costs a comparison per record except at a hop. The order matters: with the new value, a burn in the next tick could start before its anchor (see Surprises). Then, after advancing the clock and before `ClockSync.send`, call one universe tick that does, in order: for each record without a live entity whose chunk satisfies both `ServerLevel.areEntitiesLoaded(chunk)` and `isPositionEntityTicking(pos)` in the space level, create a bound entity and add it; then M3's seating; then the pending flush. A live entity is one in a map from craft ID that is not removed and that the space level's `getEntity(int)` returns, so a hidden one does not count. A craft moving under debug velocity can carry its entity into an unloaded chunk, where it stays hidden: discard such an entity at the start of the universe tick, keeping the record and who is aboard, so that the craft counts as unloaded and gets a new entity when its chunk loads. Note that an entity ticking while unchanged must not mark anything that changes its published data.
 
-Commands: `craft` prefixes resolve over records. `list` prints a line per record, `unloaded` where there is no entity. Add `record` (the names and order are in spec R6; print numbers with `Double.toString` and `Long.toString`; take `state` from `CoastingOrbit.stateAt(now)`). `orbit` subcommands and `remove` act on records. `move`, `spin`, `stop` and `seat` refuse a craft with no entity, and so do CTRL-02's `set` commands, whose spec covers loaded craft only. No command path may call `getChunk` for an unloaded craft.
+Commands: `craft` prefixes resolve over records. `list` prints a line per record, `unloaded` where there is no entity. Add `record` (the names and order are in spec R6; print numbers with `Double.toString` and `Long.toString`; take `state` from `CoastingOrbit.stateAt(now)`). `orbit` subcommands and `remove` act on records. `move`, `spin`, `stop` and `seat` refuse a craft with no entity, CTRL-02's `set` commands act on records (spec R6; see M5). No command path may call `getChunk` for an unloaded craft.
 
 CTRL-02 (creative fuel commands) is being implemented at the same time and changes `CraftEntity`, `FlightTelemetry` and `CraftCommands`. Before starting M2, check whether it is on `main`. If it is, move its infinite-fuel flag into the record: write `InfiniteFuel` beside `Fuel`, adopt it from the old entity tag `CraftInfiniteFuel`, and move its save test to the universe file. If it lands later, do this after the launcher merges it and before the next candidate.
 
@@ -243,7 +244,7 @@ Write a development script, `tools/persist/restart-check.sh`, that drives `./gra
 
 ### M5: CR-1 and the autosave defect
 
-Start only after the revised spec is on `main`. After this milestone, out-of-range times cannot stall or crash the server, infinite fuel is part of the contract, and no written craft is ahead of the written clock because of an autosave.
+The revised spec is on `main` (1970011). After this milestone, out-of-range times cannot stall or crash the server, infinite fuel is part of the contract, and no written craft is ahead of the written clock because of an autosave.
 
 Time ranges (R8, R9, R10): in `universe/UniverseFile`, reject `Clock` outside 0 to 2^53 and a trajectory `Time` outside 0 to `Clock + 50,000`. Apply the same upper limit where the old clock file is read. Stop the clock at 2^53 where it advances, without throwing. Where a craft of an earlier build is adopted, give a negative orbit time no trajectory, and give one later than `clock + 50,000` the same anchor position and velocity at the clock's time with "accuracy lost" true.
 
@@ -308,5 +309,7 @@ Revision 2026-12-23: the requester answered the first draft's open choices. Abse
 Revision 2026-12-23 (implementation): progress, discoveries, decisions and concrete steps brought up to date with candidate C1.
 
 Revision 2026-12-23 (after approval, spec unchanged): a review against the code and the decompiled sources found cases where M1 to M3 as written would break the spec: riders losing their place when a craft is teleported to another dimension or discarded, `/summon` making an unloaded craft count as loaded, a burn starting before its anchor, an overflow crash, a failed copy stopping all later saves, CTRL-02's flag being lost, and a returning player waiting for chunks that never load (found with REGION-02's report). The milestones, Surprises and Decision Log now cover them.
+
+Revision 2026-12-23 (after CR-1's approval, spec unchanged): contract revision, CR-1's label, progress and M2's note on the `set` commands brought up to date.
 
 Revision 2026-12-23 (planning): CR-1 written into the task spec; M5 added for it and the autosave defect; the proposed wording removed here because the spec now holds it.
