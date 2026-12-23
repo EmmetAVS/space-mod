@@ -10,7 +10,6 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import net.minecraft.commands.CommandSourceStack;
@@ -186,23 +185,6 @@ public final class CraftCommands {
         return craft;
     }
 
-    /** As {@link #find}, among loaded craft only, which is what CTRL-02 R1's commands act on. */
-    private static CraftEntity findAmongLoaded(CommandContext<CommandSourceStack> context) throws Refused {
-        String prefix = StringArgumentType.getString(context, "craft").toLowerCase(Locale.ROOT);
-        List<CraftEntity> matches = universe(context).crafts().stream()
-                .filter(craft -> craft.id().toString().startsWith(prefix))
-                .map(CraftPresence::loaded)
-                .filter(Objects::nonNull)
-                .toList();
-        if (matches.isEmpty()) {
-            throw new Refused("no loaded craft has an ID starting with " + prefix);
-        }
-        if (matches.size() > 1) {
-            throw new Refused(matches.size() + " loaded craft have an ID starting with " + prefix);
-        }
-        return matches.get(0);
-    }
-
     private static String spawn(CommandSourceStack source, Vec3 at, double yaw) throws Refused {
         ServerLevel level = source.getLevel();
         if (level.dimension() != SpaceDimension.KEY) {
@@ -287,6 +269,7 @@ public final class CraftCommands {
         line(out, "position", p.x() + " " + p.y() + " " + p.z());
         line(out, "rotation", q.x() + " " + q.y() + " " + q.z() + " " + q.w());
         line(out, "fuel_kg", record.fuelKg());
+        line(out, "infinite_fuel", record.infiniteFuel());
         for (int seat = 0; seat < CraftRecord.SEATS; seat++) {
             ServerPlayer player = inSeat(server, record, seat);
             line(out, "seat" + seat, player == null ? "free" : player.getUUID());
@@ -393,15 +376,25 @@ public final class CraftCommands {
             throw new Refused(String.format(Locale.ROOT, "the fuel must be a finite number from 0 to %.0f kg",
                     FlightTelemetry.CAPACITY_KG));
         }
-        CraftEntity craft = findAmongLoaded(context);
-        craft.setFuelKg(kg);
-        return "Set fuel of craft " + craft.shortId() + " to " + (kg + 0.0) + " kg";
+        CraftRecord record = find(context);
+        CraftEntity craft = CraftPresence.loaded(record);
+        if (craft != null) {
+            craft.setFuelKg(kg); // Also stops an emptied engine and tells the clients.
+        } else {
+            record.setFuelKg(kg);
+        }
+        return "Set fuel of craft " + shortId(record) + " to " + (kg + 0.0) + " kg";
     }
 
     private static String setInfiniteFuel(CommandContext<CommandSourceStack> context, boolean on) throws Refused {
-        CraftEntity craft = findAmongLoaded(context);
-        craft.setInfiniteFuel(on);
-        return "Craft " + craft.shortId() + " infinite fuel " + (on ? "on" : "off");
+        CraftRecord record = find(context);
+        CraftEntity craft = CraftPresence.loaded(record);
+        if (craft != null) {
+            craft.setInfiniteFuel(on);
+        } else {
+            record.switchInfiniteFuel(on);
+        }
+        return "Craft " + shortId(record) + " infinite fuel " + (on ? "on" : "off");
     }
 
     private static String stop(CommandContext<CommandSourceStack> context) throws Refused {

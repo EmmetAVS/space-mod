@@ -59,7 +59,7 @@ public final class CraftPresence {
             }
             return;
         }
-        universe.register(craft.adopt(event.loadedFromDisk()));
+        universe.register(craft.adopt(event.loadedFromDisk(), universe.micros()));
     }
 
     /** The record's entity, if it is in the world. */

@@ -69,6 +69,14 @@ public final class CraftRecord {
         infiniteFuel = on;
     }
 
+    /** What the command does (CTRL-02 R3): switching on also fills an empty tank. */
+    public void switchInfiniteFuel(boolean on) {
+        infiniteFuel = on;
+        if (on && fuelKg == 0) {
+            fuelKg = FULL_TANK_KG;
+        }
+    }
+
     /** Null when not orbiting. */
     public CoastingOrbit orbit() {
         return orbit;

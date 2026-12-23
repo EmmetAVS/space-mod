@@ -55,7 +55,8 @@ import spacemod.universe.Universe;
  * <p>A craft may be orbiting (FLY-01). That does not move it in Minecraft: its centre stands for a
  * point on the orbit, which is evaluated at the world clock's time.
  *
- * entity is only its representation: it is not written into chunks (PERSIST-01). Debug motion and
+ * <p>What is saved about a craft is in its {@link CraftRecord}, not in this entity, which is only
+ * its representation: it is not written into chunks (PERSIST-01). Debug motion and
  * pilot controls are not saved at all.
  */
 public final class CraftEntity extends Entity implements IEntityWithComplexSpawn {
@@ -146,13 +147,33 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
     }
 
     /** Makes this new entity the representation of its own data, which becomes a record. */
-    CraftRecord adopt(boolean loadedFromDisk) {
+    CraftRecord adopt(boolean loadedFromDisk, long now) {
         managed = true;
+        boundOrbitTime(now);
         needsDiskCopy = loadedFromDisk;
         record.setEntity(this);
         // /summon moves an entity after reading its data.
         setMotion(CraftMotion.still(new CraftPose(new Vec(getX(), getY(), getZ()), rotation)));
         return record;
+    }
+
+    /**
+     * Keeps a time that the universe file would refuse, and that could stall the server, out of the
+     * record (PERSIST-01 R10): earlier builds and /summon can give any {@code long}.
+     */
+    private void boundOrbitTime(long now) {
+        CoastingOrbit orbit = record.orbit();
+        if (orbit == null) {
+            return;
+        }
+        AstroState anchor = orbit.anchor();
+        if (anchor.t() < 0) {
+            LOG.warn("Craft {} has a negative orbit time, {}; dropping the orbit", craftId(), anchor.t());
+            setOrbit(null);
+        } else if (anchor.t() > now + TICK_MICROS) {
+            LOG.warn("Craft {} has an orbit time, {}, later than the clock; using {}", craftId(), anchor.t(), now);
+            setOrbit(new CoastingOrbit(new AstroState(anchor.body(), now, anchor.state()), Bodies.CATALOG, true));
+        }
     }
 
     boolean needsDiskCopy() {
@@ -272,10 +293,7 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
 
     /** Switching on fills an empty tank; otherwise the amount is kept either way. */
     void setInfiniteFuel(boolean on) {
-        record.setInfiniteFuel(on);
-        if (on && record.fuelKg() == 0) {
-            record.setFuelKg(PoweredStep.TANK_KG);
-        }
+        record.switchInfiniteFuel(on);
         publishOrbit();
     }
 
@@ -450,7 +468,9 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
             clientTick();
             return;
         }
-        if (record.orbit() != null && level() instanceof ServerLevel serverLevel) {
+        // Not an unmanaged craft, one that an earlier build let out of space: it is left as it was,
+        // and its saved time has not been checked.
+        if (managed && record.orbit() != null && level() instanceof ServerLevel serverLevel) {
             long now = WorldClock.of(serverLevel.getServer()).micros();
             boolean flightCraft = isFlightCraft();
             if (flightCraft && (!serverLevel.getServer().tickRateManager().runsNormally() || now == lastFlightTick)) {

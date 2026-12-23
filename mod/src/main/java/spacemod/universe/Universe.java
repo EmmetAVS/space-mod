@@ -31,6 +31,8 @@ import spacemod.time.UniverseClock;
 public final class Universe extends SavedData {
     /** Saved as {@code <world>/data/spacemod_universe.dat}. */
     public static final String NAME = "spacemod_universe";
+    /** The clock stops here, about 285 years on (PERSIST-01 R9). */
+    public static final long MAX_CLOCK_MICROS = 1L << 53;
     private static final Logger LOG = LogUtils.getLogger();
 
     public static final Factory<Universe> FACTORY =
@@ -67,7 +69,10 @@ public final class Universe extends SavedData {
     }
 
     public void advanceClock() {
-        clock.advance(UniverseClock.NORMAL_TICK_MICROS);
+        long step = Math.min(UniverseClock.NORMAL_TICK_MICROS, MAX_CLOCK_MICROS - clock.micros());
+        if (step > 0) {
+            clock.advance(step);
+        }
     }
 
     /** Moves every anchor by the hops due at the clock's current value. */

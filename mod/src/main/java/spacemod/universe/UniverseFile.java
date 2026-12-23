@@ -202,7 +202,7 @@ public final class UniverseFile {
         check(format == FORMAT, "Format is " + format);
         require(data, "Clock", Tag.TAG_LONG);
         long clock = data.getLong("Clock");
-        check(clock >= 0, "Clock is negative");
+        check(clock >= 0 && clock <= Universe.MAX_CLOCK_MICROS, "Clock is " + clock);
         Universe universe = new Universe(UniverseClock.ofMicros(clock));
 
         ListTag retired = list(data, "Retired", Tag.TAG_INT_ARRAY);
@@ -214,7 +214,7 @@ public final class UniverseFile {
         Set<UUID> players = new HashSet<>();
         ListTag crafts = list(data, "Craft", Tag.TAG_COMPOUND);
         for (int i = 0; i < crafts.size(); i++) {
-            CraftRecord craft = readCraft(crafts.getCompound(i));
+            CraftRecord craft = readCraft(crafts.getCompound(i), clock);
             check(!universe.retired(craft.id()), "craft " + craft.id() + " is also retired");
             check(universe.craft(craft.id()).isEmpty(), "craft " + craft.id() + " appears twice");
             for (Map.Entry<UUID, Integer> entry : craft.aboard().entrySet()) {
@@ -225,7 +225,7 @@ public final class UniverseFile {
         return universe;
     }
 
-    private static CraftRecord readCraft(CompoundTag tag) {
+    private static CraftRecord readCraft(CompoundTag tag, long clock) {
         CraftRecord craft = new CraftRecord(uuid(tag, "Id"));
         value(tag, "Representation", REPRESENTATION);
         value(tag, "Dimension", DIMENSION);
@@ -238,7 +238,9 @@ public final class UniverseFile {
         double fuel = tag.getDouble("Fuel");
         check(fuel >= 0 && fuel <= CraftRecord.FULL_TANK_KG, "Fuel is " + fuel);
         craft.setFuelKg(fuel);
-        craft.setInfiniteFuel(tag.getBoolean("InfiniteFuel")); // Optional: absent means off.
+        if (tag.contains("InfiniteFuel")) { // Optional: absent means off.
+            craft.setInfiniteFuel(flag(tag, "InfiniteFuel"));
+        }
         ListTag aboard = list(tag, "Aboard", Tag.TAG_COMPOUND);
         for (int i = 0; i < aboard.size(); i++) {
             CompoundTag entry = aboard.getCompound(i);
@@ -249,30 +251,32 @@ public final class UniverseFile {
         }
         if (tag.contains("Trajectory")) {
             require(tag, "Trajectory", Tag.TAG_COMPOUND);
-            craft.setOrbit(readTrajectory(tag.getCompound("Trajectory")));
+            craft.setOrbit(readTrajectory(tag.getCompound("Trajectory"), clock));
         }
         return craft;
     }
 
-    private static CoastingOrbit readTrajectory(CompoundTag tag) {
+    private static CoastingOrbit readTrajectory(CompoundTag tag, long clock) {
         require(tag, "Version", Tag.TAG_INT);
         check(tag.getInt("Version") == TRAJECTORY_VERSION, "Version is " + tag.getInt("Version"));
         value(tag, "Model", MODEL);
         require(tag, "Body", Tag.TAG_STRING);
         require(tag, "Time", Tag.TAG_LONG);
+        long time = tag.getLong("Time");
+        // Up to one tick ahead of the clock. Much further, and computing the hops in between
+        // would stall the server.
+        check(time >= 0 && time <= clock + UniverseClock.NORMAL_TICK_MICROS, "Time is " + time);
         double[] v = new double[6];
         for (int i = 0; i < 6; i++) {
             require(tag, COMPONENTS[i], Tag.TAG_DOUBLE);
             v[i] = tag.getDouble(COMPONENTS[i]);
             check(Double.isFinite(v[i]), COMPONENTS[i] + " is not finite");
         }
-        require(tag, "AccuracyLost", Tag.TAG_BYTE);
-        byte lost = tag.getByte("AccuracyLost");
-        check(lost == 0 || lost == 1, "AccuracyLost is " + lost);
+        boolean accuracyLost = flag(tag, "AccuracyLost");
         // Refuses a body that is not in the catalog.
-        return new CoastingOrbit(new AstroState(tag.getString("Body"), tag.getLong("Time"),
+        return new CoastingOrbit(new AstroState(tag.getString("Body"), time,
                 new StateVector(new Vector3(v[0], v[1], v[2]), new Vector3(v[3], v[4], v[5]))),
-                Bodies.CATALOG, lost == 1);
+                Bodies.CATALOG, accuracyLost);
     }
 
     private static void check(boolean condition, String otherwise) {
@@ -283,6 +287,13 @@ public final class UniverseFile {
 
     private static void require(CompoundTag tag, String key, int type) {
         check(tag.getTagType(key) == type, key + " is missing or of the wrong type");
+    }
+
+    private static boolean flag(CompoundTag tag, String key) {
+        require(tag, key, Tag.TAG_BYTE);
+        byte value = tag.getByte(key);
+        check(value == 0 || value == 1, key + " is " + value);
+        return value == 1;
     }
 
     private static void value(CompoundTag tag, String key, String expected) {

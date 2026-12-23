@@ -91,13 +91,14 @@ public final class UniverseStartup {
     private static long readOldClock(Path oldClock) {
         try {
             CompoundTag data = UniverseFile.readNbt(oldClock).getCompound("data");
-            if (data.getTagType("micros") == Tag.TAG_LONG && data.getLong("micros") >= 0) {
-                return data.getLong("micros");
+            long micros = data.getLong("micros");
+            if (data.getTagType("micros") == Tag.TAG_LONG && micros >= 0 && micros <= Universe.MAX_CLOCK_MICROS) {
+                return micros;
             }
         } catch (IOException | RuntimeException unreadable) {
             throw refuse(oldClock + " holds no readable clock value: " + unreadable, unreadable);
         }
-        throw refuse(oldClock + " holds no readable, non-negative clock value", null);
+        throw refuse(oldClock + " holds no readable clock value from 0 to " + Universe.MAX_CLOCK_MICROS, null);
     }
 
     private static void retire(Path oldClock) throws IOException {

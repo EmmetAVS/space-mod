@@ -16,6 +16,7 @@ import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
@@ -68,6 +69,8 @@ public final class PersistGameTests {
                 t -> craft(t).put("Position", doubles(1, 2)), t -> craft(t).put("Position", doubles(1, 2, Double.NaN)),
                 t -> craft(t).put("Rotation", doubles(0, 0, 0, 1.00001)), t -> craft(t).putDouble("Fuel", 200.5),
                 t -> craft(t).putFloat("Fuel", 1), t -> craft(t).remove("Aboard"),
+                t -> craft(t).putByte("InfiniteFuel", (byte) 2), t -> craft(t).putInt("InfiniteFuel", 1),
+                t -> craft(t).putString("InfiniteFuel", "true"),
                 t -> aboard(t).putInt("Seat", 4), t -> aboard(t).remove("Player"),
                 t -> craft(t).getList("Aboard", 10).add(aboard(t).copy()),
                 t -> craft(t).putString("Trajectory", "no"), t -> trajectory(t).putInt("Version", 2),
@@ -142,6 +145,11 @@ public final class PersistGameTests {
             refuses(helper, dir, null, null);
             check(helper, Files.readString(oldClock).equals("junk"), "the old clock file changed");
             CompoundTag clock = new CompoundTag();
+            for (long outside : new long[] {-1, (1L << 53) + 1}) {
+                clock.putLong("micros", outside);
+                write(oldClock, clock);
+                refuses(helper, dir, null, null);
+            }
             clock.putLong("micros", 4321);
             write(oldClock, clock);
             UniverseStartup.prepare(dir);
@@ -201,6 +209,13 @@ public final class PersistGameTests {
                     }
                     s.ok(s.operator(), "orbit " + id[0] + " moon circular 100");
                     s.ok(s.operator(), "orbit " + id[0] + " info");
+                    s.ok(s.operator(), "set " + id[0] + " fuel 0");
+                    check(helper, record(s, id[0]).get("infinite_fuel").equals("false"), "infinite from the start");
+                    s.ok(s.operator(), "set " + id[0] + " infinite-fuel on");
+                    Map<String, String> set = record(s, id[0]);
+                    check(helper, set.get("infinite_fuel").equals("true") && set.get("fuel_kg").equals("200.0"),
+                            "switching on did not fill the empty tank: " + set);
+                    s.ok(s.operator(), "set " + id[0] + " fuel 75");
                     before[0] = record(s, id[0]);
                     check(helper, before[0].get("body").equals("spacemod:moon"), "not placed while unloaded");
                     check(helper, before[0].get("loaded").equals("false"), "a command loaded it");
@@ -209,7 +224,8 @@ public final class PersistGameTests {
                 .thenWaitUntil(() -> check(helper, record(s, id[0]).get("loaded").equals("true"), "not back"))
                 .thenExecute(s.step(() -> {
                     Map<String, String> back = record(s, id[0]);
-                    for (String key : new String[] {"position", "rotation", "fuel_kg", "anchor_state", "body"}) {
+                    for (String key : new String[] {"position", "rotation", "fuel_kg", "infinite_fuel",
+                            "anchor_state", "body"}) {
                         check(helper, back.get(key).equals(before[0].get(key)), key + " changed on reloading");
                     }
                     check(helper, s.craft().size() == 1 && s.craftAt(0).craftId().equals(id[0]),
@@ -408,8 +424,11 @@ public final class PersistGameTests {
                     joined[0] = universe(s).micros();
                     away[0] = s.join(profile);
                 }))
-                .thenWaitUntil(() -> check(helper, away[0].getVehicle() instanceof CraftEntity c
-                        && c.craftId().equals(id[0]) && c.seatOf(away[0]) == 3, "not yet seated"))
+                .thenWaitUntil(() -> {
+                    awaitRealTick(helper);
+                    check(helper, away[0].getVehicle() instanceof CraftEntity c
+                            && c.craftId().equals(id[0]) && c.seatOf(away[0]) == 3, "not yet seated");
+                })
                 .thenExecute(s.step(() -> {
                     check(helper, universe(s).micros() - joined[0] <= 100 * 50_000, "took over 100 ticks");
                     check(helper, away[0].position().distanceTo(new Vec3(far.x(), far.y(), far.z())) < 8, "not there");
@@ -419,8 +438,8 @@ public final class PersistGameTests {
                 .thenSucceed();
     }
 
-    // CR-1 (proposed), part A. Optional until the change request is decided: make it required then.
-    @GameTest(template = "empty", required = false)
+    // R8, R9: the ranges of the saved times.
+    @GameTest(template = "empty")
     public static void timesOutOfRangeAreDamagedData(GameTestHelper helper) {
         long clock = 1_000_000;
         for (long time : new long[] {0, clock, clock + 50_000}) {
@@ -436,8 +455,20 @@ public final class PersistGameTests {
         helper.succeed();
     }
 
-    // CR-1 (proposed), part A, R10: whatever an earlier save holds, the universe file stays valid.
-    @GameTest(template = "empty", required = false, timeoutTicks = 20000)
+    // R9.
+    @GameTest(template = "empty")
+    public static void theClockStopsAtItsLimit(GameTestHelper helper) {
+        long limit = 1L << 53;
+        Universe universe = UniverseFile.read(sample(limit - 70_000));
+        for (long expected : new long[] {limit - 20_000, limit, limit}) {
+            universe.advanceClock();
+            check(helper, universe.micros() == expected, "the clock is at " + universe.micros());
+        }
+        helper.succeed();
+    }
+
+    // R10: whatever an earlier save holds, the universe file stays valid.
+    @GameTest(template = "empty", timeoutTicks = 20000)
     public static void anEarlierBuildsBadTimeIsNotCarriedOver(GameTestHelper helper) {
         Scene s = new Scene(helper, 407);
         s.start()
@@ -449,12 +480,67 @@ public final class PersistGameTests {
                                 time + " was not brought back to the clock");
                         check(helper, craft.orbit().accuracyLost(), time + " kept its accuracy");
                     }
+                    CraftRecord tickAhead = adopt(s, now + 50_000);
+                    check(helper, tickAhead.orbit().anchor().t() == now + 50_000 && !tickAhead.orbit().accuracyLost(),
+                            "a time one tick ahead was changed");
                     for (long time : new long[] {Long.MIN_VALUE, -1}) {
                         check(helper, adopt(s, time).orbit() == null, "an orbit at " + time + " was kept");
                     }
                 }))
                 .thenExecute(s::close)
                 .thenSucceed();
+    }
+
+    // R10: a craft an earlier build let out of space is left alone, so its bad time stalls nothing.
+    @GameTest(template = "empty")
+    public static void anUnmanagedCraftsOrbitIsNotAdvanced(GameTestHelper helper) {
+        BlockPos at = helper.absolutePos(new BlockPos(1, 2, 1));
+        CraftEntity made = CraftEntity.create(helper.getLevel(),
+                new CraftPose(new Vec(at.getX(), at.getY(), at.getZ()), Quat.ofYaw(0)));
+        CompoundTag tag = new CompoundTag();
+        check(helper, made.save(tag), "not saved");
+        tag.put("CraftOrbit", orbitAt(Long.MIN_VALUE));
+        CraftEntity old = (CraftEntity) net.minecraft.world.entity.EntityType.create(tag, helper.getLevel())
+                .orElseThrow();
+        helper.getLevel().addLegacyChunkEntities(Stream.of(old));
+        // Called here: the overworld, with nobody in it, does not always tick its entities.
+        old.tick();
+        check(helper, old.orbit().orElseThrow().anchor().t() == Long.MIN_VALUE, "its orbit was advanced");
+        check(helper, Universe.of(server(helper)).craft(old.craftId()).isEmpty(), "it got a record");
+        old.discard();
+        helper.succeed();
+    }
+
+    // R4: an autosave comes after the entities' tick and before the clock advances.
+    @GameTest(template = "empty", batch = "persistBurnSave", timeoutTicks = 20000)
+    public static void aSaveAfterABurnIsFromOneMoment(GameTestHelper helper) {
+        Scene s = new Scene(helper, 408);
+        AstroState[] start = new AstroState[1];
+        FuelCommandGameTests.ignite(s, "fuel 150", "infinite-fuel off", start)
+                .thenExecuteAfter(3, s.step(() -> {
+                    CraftEntity craft = s.craftAt(0);
+                    double fuel = universe(s).craft(craft.craftId()).orElseThrow().fuelKg();
+                    check(helper, fuel < 150, "it did not burn");
+                    long clock = save(helper);
+                    Universe saved = UniverseFile.read(server(helper).getWorldPath(LevelResource.ROOT)
+                            .resolve("data").resolve("spacemod_universe.dat"));
+                    CraftRecord record = saved.craft(craft.craftId()).orElseThrow();
+                    check(helper, saved.micros() == clock && record.orbit().anchor().t() == clock,
+                            "clock " + saved.micros() + " but craft at " + record.orbit().anchor().t());
+                    check(helper, record.fuelKg() == fuel, "saved fuel " + record.fuelKg() + ", had " + fuel);
+                }))
+                .thenExecute(s::close)
+                .thenSucceed();
+    }
+
+    /**
+     * Waits out the 50 ms a real server's tick takes, running queued tasks as an idle server does.
+     * The test server runs ticks back to back, but chunks load in real time: a test that counts the
+     * ticks a load takes needs this.
+     */
+    private static void awaitRealTick(GameTestHelper helper) {
+        long until = System.nanoTime() + 50_000_000;
+        server(helper).managedBlock(() -> System.nanoTime() >= until);
     }
 
     private static Universe universe(Scene s) {
@@ -578,11 +664,15 @@ public final class PersistGameTests {
         CraftEntity made = CraftEntity.create(s.level, new CraftPose(new Vec(s.x, 64, s.z), Quat.ofYaw(0)));
         CompoundTag tag = new CompoundTag();
         check(s.helper, made.save(tag), "not saved");
-        tag.put("CraftOrbit", OrbitTag.encode(new CoastingOrbit(new AstroState(BodyCatalog.EARTH, time,
-                new StateVector(new Vector3(7e6, 0, 0), new Vector3(0, 7500, 0))), Bodies.CATALOG)));
+        tag.put("CraftOrbit", orbitAt(time));
         CraftEntity old = load(s, tag);
         s.level.addLegacyChunkEntities(Stream.of(old));
         return universe(s).craft(old.craftId()).orElseThrow();
+    }
+
+    private static CompoundTag orbitAt(long time) {
+        return OrbitTag.encode(new CoastingOrbit(new AstroState(BodyCatalog.EARTH, time,
+                new StateVector(new Vector3(7e6, 0, 0), new Vector3(0, 7500, 0))), Bodies.CATALOG));
     }
 
     private static CompoundTag craft(CompoundTag data) {

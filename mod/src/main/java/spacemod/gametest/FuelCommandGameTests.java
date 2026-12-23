@@ -116,7 +116,7 @@ public final class FuelCommandGameTests {
                     String start = "set " + craft.craftId() + " ";
                     for (String end : new String[] {"fuel 1", "fuel full", "infinite-fuel on", "infinite-fuel off"}) {
                         s.refused(s.operator().withPermission(1), start + end, "craft commands need permission level 2");
-                        s.refused(s.operator(), "set zzzz " + end, "no loaded craft has an ID starting with zzzz");
+                        s.refused(s.operator(), "set zzzz " + end, "no craft has an ID starting with zzzz");
                     }
                     String huge = "9".repeat(400);
                     CommandSourceStack op = s.operator().withPermission(2);
@@ -139,9 +139,9 @@ public final class FuelCommandGameTests {
                         }
                     }
                     double[] before = s.craft().stream().mapToDouble(c -> tank(helper, c)).toArray();
-                    s.refused(s.operator(), "set " + shared + " fuel 5", "loaded craft have an ID starting with");
+                    s.refused(s.operator(), "set " + shared + " fuel 5", "craft have an ID starting with");
                     s.refused(s.operator(), "set " + shared + " infinite-fuel on",
-                            "loaded craft have an ID starting with");
+                            "craft have an ID starting with");
                     check(helper, java.util.Arrays.equals(before,
                             s.craft().stream().mapToDouble(c -> tank(helper, c)).toArray())
                             && s.craft().stream().noneMatch(c -> save(helper, c).getBoolean("CraftInfiniteFuel")),
@@ -298,7 +298,7 @@ public final class FuelCommandGameTests {
     }
 
     /** A craft in orbit with the tank set and its pilot just lit at full throttle. */
-    private static GameTestSequence ignite(Scene s, String fuel, String flag, AstroState[] start) {
+    static GameTestSequence ignite(Scene s, String fuel, String flag, AstroState[] start) {
         return s.start()
                 .thenExecute(s.step(() -> s.ok(s.operator(), "spawn " + s.coords(0, 0, 0))))
                 .thenIdle(2)
