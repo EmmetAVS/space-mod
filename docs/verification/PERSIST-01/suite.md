@@ -1,19 +1,29 @@
 # PERSIST-01 acceptance suite — freeze record
 
-Suite revision: acceptance/PERSIST-01/v1
+Suite revision: acceptance/PERSIST-01/v2
 Contract revision: 2f80b0f878cc277f7d2a18718397c0dfc4c35943
 
 - Node: PERSIST-01 (persistent universe state). Spec: `docs/tasks/PERSIST-01-persistent-universe-state.md`,
   with the contract documents it lists. Verification level V1.
-- Tag `acceptance/PERSIST-01/v1` on commit `2407ddc5e448d60cfd0577f7ddec58e54ab24031`.
+- Tag `acceptance/PERSIST-01/v2` on commit `f94f9372dba1a922fac225cb47f6daebe6e16b93`.
 - Sources: `acceptance/persist01/` (22 files). The shared `acceptance/build.gradle.kts` is unchanged;
   the suite adds its tasks by init script.
 - Manifest: `acceptance/PERSIST-01.MANIFEST.sha256`, SHA-256 of the manifest file
-  `6a2208642f67334e884bad71abfa7be7a49a0cc7531a0970da695ce9d4e22c61`.
-- Frozen 2026-12-23 by the verification agent (session verify-PERSIST-01), before candidate C1 was
-  built or run and before its message or diff was read.
+  `b3e175e137bb7788d69cb3e1eb60baefc8cceb1c7ccc19133c03d403e6fe8b07`.
+- Frozen 2026-12-23 by the verification agent (session verify-PERSIST-01). v1 was frozen before
+  candidate C1 was built or run and before its message or diff was read. v2 was frozen after the v1
+  run of C1, and after reading C1's message and its list of changed files.
 
 How to run it, and how it observes the mod: `acceptance/persist01/README.md`.
+
+## Changes from v1, and why
+
+The mock player now reports its position after acknowledging a teleport, as a client does. Without
+that the player's chunk loading stayed at the old place. In the v1 run of C1 this made the two cases
+that teleport a player away and then wait for a craft's chunk to unload time out. A check with no
+universe-state requirement in it showed the same on the build at `2f80b0f`: the chunk stayed loaded
+600 ticks after the player had gone, and unloaded once the harness was corrected. Only
+`harness/src/p01h/Harness.java` changed; no case or assertion changed.
 
 ## Coverage
 
