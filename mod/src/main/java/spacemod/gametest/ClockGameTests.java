@@ -23,6 +23,7 @@ import spacemod.SpaceMod;
 import spacemod.bodies.Body;
 import spacemod.bodies.BodyCatalog;
 import spacemod.clock.WorldClock;
+import spacemod.universe.Universe;
 import spacemod.coast.Bodies;
 
 /**
@@ -89,13 +90,13 @@ public final class ClockGameTests {
         TestSupport.check(helper, server.saveEverything(true, true, true), "world did not save");
         IOUtilities.waitUntilIOWorkerComplete();
         Path folder = server.getWorldPath(LevelResource.ROOT).resolve("data");
-        TestSupport.check(helper, Files.isRegularFile(folder.resolve(WorldClock.NAME + ".dat")),
+        TestSupport.check(helper, Files.isRegularFile(folder.resolve(Universe.NAME + ".dat")),
                 "no clock file in " + folder);
         DimensionDataStorage fresh = new DimensionDataStorage(
                 folder.toFile(), server.getFixerUpper(), server.registryAccess());
-        WorldClock loaded = fresh.get(WorldClock.FACTORY, WorldClock.NAME);
+        Universe loaded = fresh.get(Universe.FACTORY, Universe.NAME);
         TestSupport.check(helper, loaded != null, "clock file could not be read");
-        TestSupport.check(helper, loaded != WorldClock.of(server), "not a fresh instance");
+        TestSupport.check(helper, loaded != Universe.of(server), "not a fresh instance");
         TestSupport.check(helper, loaded.micros() == live,
                 "live clock is " + live + " but the file holds " + loaded.micros());
         BodyCatalog restarted = new BodyCatalog();

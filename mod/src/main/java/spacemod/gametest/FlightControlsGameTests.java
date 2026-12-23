@@ -404,9 +404,7 @@ public final class FlightControlsGameTests {
     }
 
     static CompoundTag save(GameTestHelper helper, CraftEntity craft) {
-        CompoundTag tag = new CompoundTag();
-        check(helper, craft.save(tag), "craft did not save");
-        return tag;
+        return TestSupport.entityData(craft);
     }
 
     static CraftEntity load(CompoundTag tag, Level level) {

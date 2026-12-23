@@ -47,6 +47,7 @@ import spacemod.craft.SeatRequest;
 import spacemod.craft.math.CraftPose;
 import spacemod.craft.math.Quat;
 import spacemod.craft.math.Vec;
+import spacemod.universe.Universe;
 
 /** Game tests for VEH-02; requirement numbers refer to its task spec. */
 @GameTestHolder(SpaceMod.MOD_ID)
@@ -128,8 +129,8 @@ public final class CraftGameTests {
                     s.refused(op, "spin " + id[0] + " roll -45.5", "-45 to 45");
                     s.refused(op, "spin " + id[0] + " pitch " + huge, "finite");
                     s.refused(op, "spawn " + s.coords(0, 0, 20) + " " + huge, "finite");
-                    s.refused(op, "remove zzzz", "no loaded craft");
-                    s.refused(op, "stop zzzz", "no loaded craft");
+                    s.refused(op, "remove zzzz", "no craft has an ID");
+                    s.refused(op, "stop zzzz", "no craft has an ID");
                     s.refused(op, "seat " + name + " " + id[0] + " 4", "no seat 4");
                     s.refused(op, "seat " + name + " " + id[0] + " -1", "no seat -1");
                     s.refused(op, "unseat " + name, "not seated");
@@ -161,7 +162,7 @@ public final class CraftGameTests {
                             shared = c.craftId().toString().charAt(0);
                         }
                     }
-                    s.refused(s.operator(), "remove " + shared, "loaded craft have an ID starting with");
+                    s.refused(s.operator(), "remove " + shared, "craft have an ID starting with");
                     check(helper, s.craft().size() == 17, "an ambiguous prefix removed a craft");
                 }))
                 .thenExecute(s::close)
@@ -428,7 +429,6 @@ public final class CraftGameTests {
                     rider[0] = s.join(profile);
                     rider[0].teleportTo(s.level, s.x, 64, s.z, 0, 0);
                     check(helper, craft.board(rider[0], 0) == null, "could not sit");
-                    check(helper, craft.shouldBeSaved(), "a craft with one rider would not be saved with its chunk");
                     check(helper, !rider[0].saveWithoutId(new CompoundTag()).contains("RootVehicle"),
                             "the craft would be saved into its rider's player data");
                     UUID id = craft.craftId();
@@ -436,14 +436,15 @@ public final class CraftGameTests {
                     check(helper, !craft.isRemoved(), "the craft left with its rider");
                     check(helper, craft.occupant(0) == null, "the seat was not freed by logging out");
                     rider[0] = s.join(profile);
-                    check(helper, !rider[0].isPassenger(), "logged in again seated");
                     check(helper, s.craft().size() == 1 && s.craft().get(0).craftId().equals(id),
                             "logging in again changed the craft");
                 }))
                 .thenIdle(5)
                 .thenExecute(s.step(() -> {
-                    // With someone else aboard, that rider is undisturbed.
+                    // PERSIST-01 R5: back in their seat.
                     CraftEntity craft = s.craftAt(0);
+                    check(helper, craft.seatOf(rider[0]) == 0, "not seated again after logging in");
+                    // With someone else aboard, that rider is undisturbed.
                     rider[0].teleportTo(s.level, s.x, 64, s.z, 0, 0);
                     check(helper, craft.board(s.player, 1) == null, "could not seat the bystander");
                     check(helper, craft.board(rider[0], 2) == null, "could not seat the leaver");
@@ -570,8 +571,8 @@ public final class CraftGameTests {
                 .thenIdle(30)
                 .thenExecute(s.step(() -> {
                     CraftEntity craft = s.craft().get(0);
-                    CompoundTag tag = new CompoundTag();
-                    check(helper, craft.save(tag), "a moving craft with a rider was not saved");
+                    check(helper, !craft.save(new CompoundTag()), "a craft with a record was written to its chunk");
+                    CompoundTag tag = TestSupport.entityData(craft);
                     check(helper, !tag.contains("Passengers") || tag.getList("Passengers", 10).isEmpty(),
                             "a rider was saved with the craft");
                     Entity loaded = EntityType.create(tag, s.level).orElseThrow();
@@ -698,6 +699,17 @@ public final class CraftGameTests {
             });
         }
 
+        /** Lets the test's chunks unload, by logging its players out and dropping its ticket. */
+        void unload() {
+            List.copyOf(players).forEach(this::leave);
+            chunks().forEach(chunk -> level.getChunkSource().removeRegionTicket(TICKET, chunk, 2, chunk));
+        }
+
+        /** Loads them again, without a player. */
+        void reload() {
+            chunks().forEach(chunk -> level.getChunkSource().addRegionTicket(TICKET, chunk, 2, chunk));
+        }
+
         private List<ChunkPos> chunks() {
             ChunkPos low = new ChunkPos(BlockPos.containing(at(-16, 0, -16)));
             ChunkPos high = new ChunkPos(BlockPos.containing(at(48, 0, 96)));
@@ -797,7 +809,11 @@ public final class CraftGameTests {
         }
 
         void close() {
-            craft().forEach(Entity::discard);
+            Universe universe = Universe.of(server(helper));
+            craft().forEach(craft -> {
+                universe.destroy(craft.craftId());
+                craft.discard();
+            });
             List.copyOf(players).forEach(this::leave);
             chunks().forEach(chunk -> level.getChunkSource().removeRegionTicket(TICKET, chunk, 2, chunk));
         }

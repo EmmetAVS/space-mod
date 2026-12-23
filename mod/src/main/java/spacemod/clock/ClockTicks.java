@@ -6,6 +6,8 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import spacemod.SpaceMod;
+import spacemod.craft.CraftPresence;
+import spacemod.universe.Universe;
 
 /** The only place the world clock advances. */
 @EventBusSubscriber(modid = SpaceMod.MOD_ID)
@@ -16,9 +18,14 @@ public final class ClockTicks {
     @SubscribeEvent(priority = EventPriority.LOWEST)
     static void afterTick(ServerTickEvent.Post event) {
         MinecraftServer server = event.getServer();
+        Universe universe = Universe.of(server);
+        // Before advancing: an anchor must stay at or before the start of the next tick's burn,
+        // which is the value the entities have just seen.
+        universe.advanceAnchors();
         if (server.tickRateManager().runsNormally()) {
-            WorldClock.of(server).advanceOneTick();
+            universe.advanceClock();
         }
+        CraftPresence.tick(server);
         ClockSync.send(server);
     }
 
