@@ -181,6 +181,7 @@ flowchart TD
     subgraph P1_G["Phase 1 Basic playable space"]
         SPACE_01["SPACE-01 Space dimension"]
         SPACE_02["SPACE-02 Weightless items"]
+        SPACE_03["SPACE-03 Spacesuit movement"]
         VEH_01[/"VEH-01 Vehicle prototype"/]
         VEH_02["VEH-02 Placeholder spacecraft"]
         REND_04["REND-04 Basic celestial rendering"]
@@ -346,6 +347,7 @@ flowchart TD
     VEH_01 --> REGION_01
     SPACE_01 --> REGION_01
     SPACE_01 --> SPACE_02
+    SPACE_02 --> SPACE_03
     CORE_02 --> REGION_01
     REGION_01 --> REGION_02
     VEH_02 --> VEH_03
@@ -589,7 +591,8 @@ Columns: **Type** and **Coarse** as above; **Depends on** lists every direct dep
 | ID | Node | Type | Coarse | Depends on | Status | Level | Tiers (plan / exec / verify) | Done when | Artifacts |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | SPACE-01 | Space dimension: one shared void dimension without terrain, weather or vanilla sky; debug command to move players there | impl | no | PLAT-02 | done | V0 | small / standard / — | Players enter and leave the dimension by command; no chunks are generated beyond those players occupy; it survives restart. | [task](tasks/SPACE-01-initial-space-dimension.md), [ExecPlan](exec-plans/completed/SPACE-01-initial-space-dimension.md) |
-| SPACE-02 | Weightless items: items and experience orbs in `spacemod:space` have no gravity, so they do not fall out of the world and players can drop or throw them to each other | impl | no | SPACE-01 | not-started | V0 | small / standard / — | Dropped and thrown items keep no gravity in space, including items from a player's death and items already there after a save and reload; an item thrown towards another player nearby reaches them and can be picked up; experience orbs behave the same way; items outside `spacemod:space` fall as normal. GameTests cover these, plus a check by the requester with two players. |  |
+| SPACE-02 | Weightless items: items and experience orbs in `spacemod:space` have no gravity, so they do not fall out of the world and players can drop or throw them to each other | impl | no | SPACE-01 | not-started | V0 | small / standard / — | Dropped and thrown items keep no gravity in space, including items from a player's death and items already there after a save and reload; an item thrown towards another player nearby reaches them and can be picked up; experience orbs behave the same way; items outside `spacemod:space` fall as normal. GameTests cover these, plus a check by the requester with two players. Players' own movement is unchanged in this node. |  |
+| SPACE-03 | Spacesuit movement: a suited player in space moves with momentum, using thrusters, a stop control, a tether and block grabbing | impl | no | SPACE-02 | not-started | V0 | advanced / standard / — | A suited player in space keeps their velocity when not thrusting; thrusters accelerate gently and use limited fuel that can be refilled; a hold control stops the player relative to a nearby craft or structure, using fuel; a tether clips to a craft and lets the player pull back without fuel; players can push off and grab blocks; velocity, fuel and tether survive a save and reload; the requester checks it with two players. |  |
 | VEH-01 | Prototype: a full-size placeholder vehicle built from blocks, moved by debug command, with several seated players, first-person view through its windows and an exterior camera for a seated player; study Create contraptions and one aircraft mod first | research | no | PLAT-02 | done | review | advanced / advanced / — | Report in `docs/decisions/` answering: can players ride, look out and switch camera smoothly in multiplayer; what representation the flight configuration should use; what it costs (measured). Prototype code may seed VEH-02. | [task](tasks/VEH-01-vehicle-prototype.md), [ExecPlan](exec-plans/completed/VEH-01-vehicle-prototype.md) |
 | VEH-02 | Placeholder spacecraft: a fixed-design, full-size craft spawned by command, with pilot and passenger seats, cockpit view, exterior camera and debug movement, synchronized by the server | impl | no | VEH-01, SPACE-01 | done | V0 | standard / standard / — | Two players in two craft see each other through their windows in the space dimension; leaving and re-entering seats works; game tests cover spawning and seating. | [task](tasks/VEH-02-placeholder-spacecraft.md), [ExecPlan](exec-plans/completed/VEH-02-placeholder-spacecraft.md) |
 | REND-04 | Basic celestial rendering in the space dimension: Sun, Earth, Moon and star background drawn from astronomical positions relative to the viewer | impl | no | SPACE-01, CORE-02 | done | V0 | standard / standard / — | Bodies appear at the correct direction and angular size for given positions (fixed positions until FLY-01 supplies real ones), without precision artifacts at astronomical distances. | [task](tasks/REND-04-initial-celestial-rendering.md), [ExecPlan](exec-plans/completed/REND-04-initial-celestial-rendering.md) |
@@ -687,7 +690,7 @@ Columns: **Type** and **Coarse** as above; **Depends on** lists every direct dep
 | SYS-01 | Survival systems: EVA, life support, artificial gravity, power, heat shields and materials | design | yes | RMAP-1 | not-started | — | provisional | To be defined by RMAP-1. |  |
 | SYS-02 | Power | impl | yes | RMAP-1, SYS-01 | not-started | — | provisional | To be defined by RMAP-1. |  |
 | SYS-03 | Thermal effects, reentry, heat shields and material suitability | impl | yes | RMAP-1, SYS-01 | not-started | — | provisional | To be defined by RMAP-1. |  |
-| SYS-04 | Life support and EVA | impl | yes | RMAP-1, SYS-01 | not-started | — | provisional | To be defined by RMAP-1. |  |
+| SYS-04 | Life support and EVA | impl | yes | RMAP-1, SYS-01 | not-started | — | provisional | To be defined by RMAP-1. Requester's direction: without a suit in vacuum a player blacks out after about 10 to 15 seconds and then dies; sealed, pressurised spaces need no suit. |  |
 | GATE-5 | Orbital infrastructure: rendezvous, dock, build stations, deploy satellites | gate | no | ORB-01, ORB-03, ORB-04, SAT-01 | not-started | — | — | Vision milestone "Orbital infrastructure" demonstrated. |  |
 
 ### Phase 7: Standalone industry and interoperability (coarse)
@@ -818,3 +821,4 @@ Generated from the tables by the launcher; `check-invariants roadmap` (R8) check
 - 2026-12-23: New: CORE-13 (propagator fixes, phase 3, V1, after CORE-01, CORE-11 and CORE-12) on the requester's request, for findings 2, 4 and 5 of the PLAT-06 audit, which the requester wants fixed even where the game is unaffected today. For finding 4 the requester chose to fix the precision rather than allow a looser limit, as the audit had proposed. From findings 7 and 8, DEPLOY-01 and REND-08 each gained a criterion. No gate depends on CORE-13. No existing dependency, level or tier changed.
 - 2026-12-23: PERSIST-01 gained two criteria from findings 1 and 3 of the PLAT-06 audit, on the requester's decision. No dependency, level or tier changed.
 - 2026-12-23: New: SPACE-02 (weightless items and experience orbs, phase 1, V0, after SPACE-01) on the requester's request, from finding 7 of the PLAT-06 audit. DEPLOY-01's criterion from that finding now covers only falling blocks, mobs and other entities. No gate depends on SPACE-02. No existing dependency, level or tier changed.
+- 2026-12-23: New: SPACE-03 (spacesuit movement, phase 1, V0, after SPACE-02) on the requester's request. SPACE-02 states that players' own movement is unchanged in it. SYS-04 records the requester's direction on unsuited exposure to vacuum, for RMAP-1 to detail. No gate depends on SPACE-03. No existing dependency, level or tier changed.
