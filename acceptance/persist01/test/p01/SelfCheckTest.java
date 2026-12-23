@@ -1,0 +1,28 @@
+package p01;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import java.util.stream.Stream;
+import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestFactory;
+
+/** Checks the suite's own constructions; none of these starts a server or reads the candidate. */
+class SelfCheckTest {
+
+    @Test
+    void theWorldsTheSuiteWritesAreValid() throws Exception {
+        Universe.check(DamageTest.universe(5, true));
+        Universe.check(DamageTest.universe(5, false));
+        byte[] bytes = Nbt.bytes(DamageTest.universe(5, true));
+        assertArrayEquals(bytes, Nbt.bytes(Nbt.parse(bytes)), "NBT round trip");
+    }
+
+    /** Each damaged file is one that the suite's own reading of R9 rejects. */
+    @TestFactory
+    Stream<DynamicTest> everyDamagedFileIsInvalid() {
+        return DamageTest.invalid().entrySet().stream().map(e -> DynamicTest.dynamicTest(e.getKey(),
+                () -> assertThrows(Throwable.class, () -> Universe.check(Nbt.parse(e.getValue())))));
+    }
+}

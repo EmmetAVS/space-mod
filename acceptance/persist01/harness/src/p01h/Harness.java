@@ -20,11 +20,18 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.TextColor;
+import net.minecraft.ChatFormatting;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.common.ClientboundKeepAlivePacket;
+import net.minecraft.network.protocol.common.ServerboundKeepAlivePacket;
 import net.minecraft.network.protocol.game.ClientboundBundlePacket;
+import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
+import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
 import net.minecraft.network.protocol.game.ServerboundClientCommandPacket;
+import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerInputPacket;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
@@ -78,6 +85,8 @@ public final class Harness {
         Connection connection;
         final List<double[]> motion = new ArrayList<>();
         boolean disconnectSeen;
+        final List<Integer> teleports = new ArrayList<>();
+        final List<Long> keepAlives = new ArrayList<>();
     }
 
     public Harness() {
@@ -130,6 +139,7 @@ public final class Harness {
         }
         for (Bot bot : bots.values()) {
             drain(bot);
+            act(bot);
         }
         waiting.removeIf(w -> {
             if (ticks < w.until()) {
@@ -138,6 +148,25 @@ public final class Harness {
             emit(map("id", w.id(), "ok", true, "tick", ticks));
             return true;
         });
+    }
+
+    /**
+     * What a client does by itself: answer keep-alives, acknowledge teleports and, while riding, report
+     * where it looks.
+     */
+    private void act(Bot bot) {
+        for (int id : bot.teleports) {
+            bot.player.connection.handleAcceptTeleportPacket(new ServerboundAcceptTeleportationPacket(id));
+        }
+        bot.teleports.clear();
+        for (long id : bot.keepAlives) {
+            bot.player.connection.handleKeepAlive(new ServerboundKeepAlivePacket(id));
+        }
+        bot.keepAlives.clear();
+        if (bot.player.isPassenger() && !bot.player.isRemoved()) {
+            bot.player.connection.handleMovePlayer(new ServerboundMovePlayerPacket.Rot(
+                    bot.player.getYRot(), bot.player.getXRot(), bot.player.onGround()));
+        }
     }
 
     private void drain(Bot bot) {
@@ -152,6 +181,10 @@ public final class Harness {
             for (Packet<?> p : bundle.subPackets()) {
                 inspect(bot, p);
             }
+        } else if (out instanceof ClientboundKeepAlivePacket keepAlive) {
+            bot.keepAlives.add(keepAlive.getId());
+        } else if (out instanceof ClientboundPlayerPositionPacket position) {
+            bot.teleports.add(position.getId());
         } else if (out instanceof ClientboundSetEntityMotionPacket motion
                 && motion.getId() == bot.player.getId()) {
             bot.motion.add(new double[] {motion.getXa(), motion.getYa(), motion.getZa()});
@@ -280,9 +313,14 @@ public final class Harness {
         List<String> messages = new ArrayList<>();
         boolean[] success = {false};
         int[] value = {0};
+        boolean[] failed = {false};
         CommandSource sink = new CommandSource() {
             @Override public void sendSystemMessage(Component message) {
                 messages.add(message.getString());
+                // CommandSourceStack.sendFailure is what sends a message in red.
+                if (TextColor.fromLegacyFormat(ChatFormatting.RED).equals(message.getStyle().getColor())) {
+                    failed[0] = true;
+                }
             }
             @Override public boolean acceptsSuccess() {
                 return true;
@@ -299,7 +337,7 @@ public final class Harness {
             value[0] = result;
         });
         server.getCommands().performPrefixedCommand(source, command);
-        return map("success", success[0], "value", value[0], "messages", messages);
+        return map("success", success[0], "value", value[0], "failed", failed[0], "messages", messages);
     }
 
     private Bot bot(String name) {
@@ -393,7 +431,14 @@ public final class Harness {
                 UUID occupant = c.occupant(seat);
                 occupants.add(occupant == null ? "free" : occupant.toString());
             }
+            var q = c.pose().rotation();
+            CompoundTag nbt = new CompoundTag();
+            c.saveWithoutId(nbt);
             out.add(map("craft", String.valueOf(c.craftId()), "uuid", c.getUUID().toString(),
+                    "type", EntityType.getKey(c.getType()).toString(),
+                    "rotation", new double[] {q.x(), q.y(), q.z(), q.w()},
+                    "fuel", c.flightTelemetry().map(t -> (Double) t.fuelKg()).orElse(null),
+                    "nbt", nbt.toString(),
                     "dimension", c.level().dimension().location().toString(),
                     "pos", new double[] {c.getX(), c.getY(), c.getZ()},
                     "riders", riders, "occupants", occupants));

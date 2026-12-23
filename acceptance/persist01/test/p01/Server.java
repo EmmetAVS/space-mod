@@ -253,13 +253,14 @@ public final class Server implements AutoCloseable {
         await(send("wait", Integer.toString(n)), TIMEOUT_MS + n * 100L);
     }
 
+    /** success is false for a command that did not run, and for one that was refused. */
     public record Result(boolean success, List<String> lines) {
         public String text() {
             return String.join("\n", lines);
         }
     }
 
-    private static Result result(JsonObject reply) {
+    private static Result result(String command, JsonObject reply) {
         List<String> out = new ArrayList<>();
         JsonArray messages = reply.getAsJsonArray("messages");
         for (JsonElement m : messages) {
@@ -267,17 +268,22 @@ public final class Server implements AutoCloseable {
                 out.add(line);
             }
         }
-        return new Result(reply.get("success").getAsBoolean(), out);
+        boolean success = reply.get("success").getAsBoolean() && !reply.get("failed").getAsBoolean();
+        // A refusal changes nothing, so a craft command that changes something and reports 0 was refused.
+        if (command.contains("spacemod craft ") && !command.contains("spacemod craft list")) {
+            success &= reply.get("value").getAsInt() > 0;
+        }
+        return new Result(success, out);
     }
 
     /** Runs a command as the console. */
     public Result run(String command) {
-        return result(request("run", command));
+        return result(command, request("run", command));
     }
 
     /** Runs a command as a connected player, with that player's permissions. */
     public Result runAs(String player, String command) {
-        return result(request("runas", player, command));
+        return result(command, request("runas", player, command));
     }
 
     /** Runs a command that must succeed. */
