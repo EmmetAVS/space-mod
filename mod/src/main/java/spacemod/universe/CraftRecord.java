@@ -23,6 +23,8 @@ public final class CraftRecord {
     private Vec position = Vec.ZERO;
     private Quat rotation = Quat.IDENTITY;
     private double fuelKg = FULL_TANK_KG;
+    /** While set, burns leave the fuel as it is (CTRL-02 R3). */
+    private boolean infiniteFuel;
     private CoastingOrbit orbit;
     private final Map<UUID, Integer> aboard = new LinkedHashMap<>();
     /** The entity standing for this record, or the last one that did. Not saved. */
@@ -57,6 +59,14 @@ public final class CraftRecord {
 
     public void setFuelKg(double kg) {
         fuelKg = kg + 0.0; // As for the pose.
+    }
+
+    public boolean infiniteFuel() {
+        return infiniteFuel;
+    }
+
+    public void setInfiniteFuel(boolean on) {
+        infiniteFuel = on;
     }
 
     /** Null when not orbiting. */

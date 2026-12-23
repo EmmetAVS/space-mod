@@ -403,19 +403,19 @@ public final class FlightControlsGameTests {
         helper.succeed();
     }
 
-    private static CompoundTag save(GameTestHelper helper, CraftEntity craft) {
+    static CompoundTag save(GameTestHelper helper, CraftEntity craft) {
         return TestSupport.entityData(craft);
     }
 
-    private static CraftEntity load(CompoundTag tag, Level level) {
+    static CraftEntity load(CompoundTag tag, Level level) {
         return (CraftEntity) EntityType.create(tag, level).orElseThrow();
     }
 
-    private static void place(Scene s, CraftEntity craft) {
+    static void place(Scene s, CraftEntity craft) {
         s.ok(s.operator(), "orbit " + craft.craftId() + " earth circular 400");
     }
 
-    private static void input(Scene s, CraftEntity craft, int steering, int step, boolean toggle) {
+    static void input(Scene s, CraftEntity craft, int steering, int step, boolean toggle) {
         check(s.helper, new PilotInput(craft.getId(), steering, step, toggle).handle(s.player), "pilot input refused");
     }
 
@@ -423,7 +423,7 @@ public final class FlightControlsGameTests {
         return WorldClock.of(TestSupport.server(helper)).micros();
     }
 
-    private static FlightState coreStep(AstroState start, double fuel, double throttle, Quat pose, Vec turn) {
+    static FlightState coreStep(AstroState start, double fuel, double throttle, Quat pose, Vec turn) {
         double mu = Bodies.CATALOG.body(start.body()).mu();
         long end = start.t() + TICK;
         Vector3 nose = astronomical(pose.apply(new Vec(0, 0, 1)));
@@ -445,14 +445,14 @@ public final class FlightControlsGameTests {
         return NavigationReadout.of(Bodies.CATALOG, craft.astroState(t).orElseThrow());
     }
 
-    private static void checkFlight(GameTestHelper helper, CraftEntity craft,
+    static void checkFlight(GameTestHelper helper, CraftEntity craft,
             double throttle, boolean enabled, boolean thrusting) {
         FlightTelemetry flight = craft.flightTelemetry().orElseThrow();
         check(helper, flight.throttle() == throttle && flight.engineEnabled() == enabled
                 && flight.thrusting() == thrusting, "unexpected flight readings: " + flight);
     }
 
-    private static void checkLateTracker(GameTestHelper helper, CraftEntity craft) {
+    static void checkLateTracker(GameTestHelper helper, CraftEntity craft) {
         var packet = new ClientboundSetEntityDataPacket(craft.getId(), craft.getEntityData().getNonDefaultValues());
         var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), craft.level().registryAccess());
         CompoundTag received;
@@ -482,7 +482,7 @@ public final class FlightControlsGameTests {
                 .minus(expected.state().position()).norm() < 1e-8, "coast diverged after cutoff");
     }
 
-    private static void checkEndpoint(GameTestHelper helper, CraftEntity craft, FlightState expected) {
+    static void checkEndpoint(GameTestHelper helper, CraftEntity craft, FlightState expected) {
         AstroState anchor = craft.orbit().orElseThrow().anchor();
         check(helper, anchor.t() == expected.time(), "wrong powered anchor time: " + anchor.t());
         check(helper, anchor.state().position().minus(expected.state().position()).norm() < 1e-8, "wrong position");

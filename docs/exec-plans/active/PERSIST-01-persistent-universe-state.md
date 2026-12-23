@@ -19,10 +19,11 @@ After this change every craft has a saved record next to the clock. An operator 
 - [x] (2026-12-23) Requester approved the spec (2f80b0f).
 - [x] (2026-12-23) Plan reviewed against the code and the decompiled sources; M1 to M3 corrected (see the last revision note).
 - [x] (2026-12-23) M1: universe file, strict reading, clock migration.
-- [x] (2026-12-23) M2: records own craft data; entity as representation; commands on unloaded craft; accuracy lost. CTRL-02 was not on `main`, so its infinite-fuel flag is not handled here (see Decision Log).
+- [x] (2026-12-23) M2: records own craft data; entity as representation; commands on unloaded craft; accuracy lost. CTRL-02 was not on `main`, so its infinite-fuel flag was left to the merge (next item).
 - [x] (2026-12-23) M3: players aboard and reconnection.
 - [x] (2026-12-23) M4: restart, kill and old-world checks on a dedicated server; candidate C1.
 - [ ] Verification of C1; requester checks with two clients.
+- [x] (2026-12-23) Merged `main` with CTRL-02: the infinite-fuel flag is in `CraftRecord`, written as `InfiniteFuel` only when on, and adopted from `CraftInfiniteFuel`; the `set` commands act on loaded craft only, with CTRL-02's refusal messages. Its game tests moved to sites 501–507 (401–407 were PERSIST-01's). `build`, `runGameTestServer` (66 required pass; the 2 optional CR-1 tests fail as before) and `runServer -PsmokeStop` pass. CR-1 is not implemented; `restart-check.sh` was not rerun.
 
 ## Surprises & Discoveries
 

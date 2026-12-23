@@ -55,7 +55,6 @@ import spacemod.universe.Universe;
  * <p>A craft may be orbiting (FLY-01). That does not move it in Minecraft: its centre stands for a
  * point on the orbit, which is evaluated at the world clock's time.
  *
- * <p>On the server the craft's saved data is its {@link CraftRecord}, in the universe file, and the
  * entity is only its representation: it is not written into chunks (PERSIST-01). Debug motion and
  * pilot controls are not saved at all.
  */
@@ -71,6 +70,7 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
     private static final Logger LOG = LogUtils.getLogger();
     private static final int LERP_STEPS = 3;
     private static final String FUEL_KEY = "CraftFuel";
+    private static final String INFINITE_FUEL_KEY = "CraftInfiniteFuel";
     private static final long INPUT_TIMEOUT_MICROS = 500_000;
     private static final long TICK_MICROS = UniverseClock.NORMAL_TICK_MICROS;
     private static final double TICK_SECONDS = TICK_MICROS / 1e6;
@@ -227,7 +227,8 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
         CoastingOrbit orbit = record.orbit();
         AstroState anchor = orbit == null ? null : orbit.anchor();
         FlightTelemetry readings = orbit == null ? null
-                : new FlightTelemetry(record.fuelKg(), throttle, engineEnabled, thrusting, appliedSteering);
+                : new FlightTelemetry(record.fuelKg(), record.infiniteFuel(), throttle, engineEnabled,
+                        thrusting, appliedSteering);
         if (anchor != publishedAnchor || !Objects.equals(readings, publishedFlight)) {
             CompoundTag tag = OrbitTag.encode(orbit);
             if (readings != null) {
@@ -255,6 +256,27 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
             orbitFailureLogged = true;
             LOG.warn("Craft {} has no astronomical state: {}, {}", craftId(), failed.reason(), failed.message());
         }
+    }
+
+    // Tank. Server only.
+
+    /** Sets the tank, which the caller keeps within its capacity. An empty tank stops the engine. */
+    void setFuelKg(double kg) {
+        record.setFuelKg(kg);
+        if (record.fuelKg() == 0) {
+            engineEnabled = false;
+            thrusting = false;
+        }
+        publishOrbit();
+    }
+
+    /** Switching on fills an empty tank; otherwise the amount is kept either way. */
+    void setInfiniteFuel(boolean on) {
+        record.setInfiniteFuel(on);
+        if (on && record.fuelKg() == 0) {
+            record.setFuelKg(PoweredStep.TANK_KG);
+        }
+        publishOrbit();
     }
 
     // Flight controls. Server only.
@@ -349,7 +371,11 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
         AstroState initial = coasted.state();
         FlightResult result;
         try {
-            result = PoweredStep.advance(initial, end, record.fuelKg(), throttle,
+            // Under infinite fuel the tank is the basis, so mass is constant, but never less than a
+            // tick can consume: CORE-06 would cut the burn inside the interval.
+            double propellant = record.infiniteFuel()
+                    ? Math.max(record.fuelKg(), PoweredStep.TICK_PROPELLANT_KG) : record.fuelKg();
+            result = PoweredStep.advance(initial, end, propellant, throttle,
                     astroVector(rotation.apply(NOSE)), astroVector(rotation.apply(angularVelocity)));
         } catch (IllegalArgumentException refused) {
             // A loaded anchor can be finite and still be unusable by CORE-06 (e.g. zero radius).
@@ -363,9 +389,11 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
             record.setOrbit(new CoastingOrbit(new AstroState(initial.body(), state.time(), state.state()),
                     Bodies.CATALOG, accuracyLost));
             orbitFailureLogged = false;
-            record.setFuelKg(state.propellant());
-            if (record.fuelKg() == 0) {
-                engineEnabled = false;
+            if (!record.infiniteFuel()) {
+                record.setFuelKg(state.propellant());
+                if (record.fuelKg() == 0) {
+                    engineEnabled = false;
+                }
             }
             // CORE-06 uses a half-open burn; at the endpoint it has already ended.
             thrusting = engineEnabled;
@@ -799,6 +827,7 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
         }
         tag.put("CraftRotation", q);
         tag.putDouble(FUEL_KEY, record.fuelKg());
+        tag.putBoolean(INFINITE_FUEL_KEY, record.infiniteFuel());
         if (record.orbit() != null) {
             tag.put("CraftOrbit", OrbitTag.encode(record.orbit()));
         }
@@ -820,6 +849,7 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
         setMotion(CraftMotion.still(new CraftPose(new Vec(getX(), getY(), getZ()), saved)));
         previousRotation = rotation;
         record.setFuelKg(readFuel(tag));
+        record.setInfiniteFuel(tag.getBoolean(INFINITE_FUEL_KEY));
         setOrbit(OrbitTag.decode(tag.getCompound("CraftOrbit")));
     }
 

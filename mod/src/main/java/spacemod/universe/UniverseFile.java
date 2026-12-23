@@ -92,6 +92,9 @@ public final class UniverseFile {
         Quat q = craft.rotation();
         tag.put("Rotation", doubles(q.x(), q.y(), q.z(), q.w()));
         tag.putDouble("Fuel", craft.fuelKg());
+        if (craft.infiniteFuel()) {
+            tag.putBoolean("InfiniteFuel", true);
+        }
         ListTag aboard = new ListTag();
         craft.aboard().forEach((player, seat) -> {
             CompoundTag entry = new CompoundTag();
@@ -235,6 +238,7 @@ public final class UniverseFile {
         double fuel = tag.getDouble("Fuel");
         check(fuel >= 0 && fuel <= CraftRecord.FULL_TANK_KG, "Fuel is " + fuel);
         craft.setFuelKg(fuel);
+        craft.setInfiniteFuel(tag.getBoolean("InfiniteFuel")); // Optional: absent means off.
         ListTag aboard = list(tag, "Aboard", Tag.TAG_COMPOUND);
         for (int i = 0; i < aboard.size(); i++) {
             CompoundTag entry = aboard.getCompound(i);
