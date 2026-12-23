@@ -73,7 +73,7 @@ Numerical care, each choice justified in the ExecPlan:
 - D20: a sub-ulp final correction.
 - D21: an anomaly form of g and r for hyperbolic spans that swing through periapsis.
 - D23: an increment form of the final state for short spans.
-- D24, D31: a restart from periapsis when the span ends much closer to the centre than it started, or when it passes a periapsis and the Lagrange sums cancel by more than 64. The time and direction of periapsis are formed without cancellation.
+- D24, D31: a restart from periapsis when the span ends at less than a quarter of its starting distance, or when it passes a periapsis and the Lagrange sums cancel by more than 64. The quarter is CORE-11's (it was 1/1000): the cancelling sums made positions at neighbouring microseconds scatter. Results that end at 0.3 of the starting distance or more have the bits they had before. The time and direction of periapsis are formed without cancellation.
 - D36: when a span ends so close to a deep periapsis that a few ulps of the periapsis time would move the velocity by more than 1e-6 m/s, the time from periapsis is computed with 40-digit interval arithmetic.
 - D30: exact near-radial classification before the solve (below).
 - D34: the final state is formed in polar coordinates in the orbital plane, with transverse speed |h|/r, so angular momentum is conserved to rounding; and ġ is formed as (r₀U0 + σ₀U1)/r when 1 − U2/r would cancel.
@@ -131,14 +131,22 @@ Typical calls never leave the double filter. The slowest call measured, on spans
 
 Identical inputs on the same build and runtime give bit-identical results. All transcendental functions come from `StrictMath`, which is specified to return the same fdlibm results on every platform. `Math.fma` and `Math.sqrt` are correctly rounded by specification, and there is no multithreading inside a call. `DeterminismTest` checks repeated and parallel runs and compares a SHA-256 fingerprint of every output bit over the envelope with a committed constant. Bit-identity across platforms is expected from this design but has been verified only on the reference platform.
 
+## Exact-time propagation
+
+Universe time is an integer number of microseconds, and a long duration does not fit a `double`. `spacemod.motion.ExactPropagation.propagate(state, mu, micros)` splits it into the nearest seconds `hi` and a remainder `lo`, runs `KeplerPropagator` over `hi`, and carries the state over `lo` to first order (`r + v·lo`, `v + a·lo`). The split and correction live in `spacemod.orbit.MicrosecondPropagation`, so that `spacemod.flight` and `spacemod.bodies` can use them. `spacemod.motion.HopCoast` holds the one 30-day hop rule; the mod's `CoastingOrbit`, and the body catalog and flight paths through the same split, use these.
+
+With that and the earlier restart, computed positions about the Sun, Earth and Moon, at least half the body's mean radius from its centre, have a second difference over three neighbouring microseconds of at most 2048 ε × distance (ε = 2⁻⁵³). The CORE-11 task spec states the claim and its limits. The constant comes from samples, not a proof; `SmoothnessTest` in `core` repeats them.
+
 ## Performance
 
-**The numbers below predate ExecPlan Milestones 7–11 and are superseded.** The approved threshold (P9) is 1.5 × B, where B is the larger `envelope` mean of two JMH runs on an otherwise idle machine, at least 10 minutes apart, measured by the requester. A provisional run after Milestone 11 is recorded in the ExecPlan.
+**Threshold (P9).** The baseline is B = 345.9 ns and the regression limit is 1.5 × B = 518.8 ns on the `envelope` workload. The requester measured B on 2026-12-21 as two runs of `-f 5 -wi 5 -i 10 -prof gc`: `envelope` means of 345.857 ± 1.950 and 341.194 ± 0.601 ns, with the propagator code last changed in `a4b01cd`. The machine's load and the time between the runs were not recorded. B is the larger mean (DR-003, finding 10).
+
+**The table below predates ExecPlan Milestones 7–11 and is superseded.**
 
 Reproduce with the standalone benchmark jar and the allocation profiler, on a JDK 21 `java`:
 
     ./gradlew :core:jmhJar
-    java -jar core/build/libs/core-jmh.jar -prof gc
+    java -jar core/build/libs/core-<version>-jmh.jar -prof gc
 
 Results are printed to the console; add `-rf text -rff <file>` to save the table. The benchmark is `core/src/jmh/java/spacemod/orbit/bench/PropagatorBenchmark.java`. Each benchmark runs 3 forks, each with 5 warm-up iterations of 1 s and 10 measured iterations of 1 s, in average-time and sample-time modes, single-threaded.
 
@@ -171,7 +179,7 @@ Accuracy on the same workloads:
 
 The envelope maxima are its ill-conditioned cases. The 12.7 m is on a hyperbola with κ = 55 m, and the 1.9e5 m/s is on an ellipse that completes 2e11 revolutions in the span. Every case of the envelope fixture is within its limits (`EnvelopeSweepTest`); after Milestone 10 the worst uses 20% of its state limit and 1% of its drift limit.
 
-**Threshold (ExecPlan D14, P9).** The product ceiling is a mean of 2.5 µs per propagation: 5% of a 50 ms tick spent on 1000 craft. The regression threshold is 1.5 × B, with B measured by the requester as described above; it is not yet set. The 390 ns in the table was measured while another job ran and is not B.
+**Threshold (ExecPlan D14, P9).** The product ceiling is a mean of 2.5 µs per propagation: 5% of a 50 ms tick spent on 1000 craft. The regression limit is the 518.8 ns stated above (1.5 × B). The 390 ns in the table was measured while another job ran and is not B.
 
 **Cost of `StrictMath` (D5).** A sin + cos + sinh + cosh mix costs 18.0 ± 0.7 ns with `StrictMath` and 13.2 ± 7.7 ns with `Math`. That is about 1.2 ns per call, roughly a dozen calls per propagation, so about 5% of the `envelope` mean. This is well under the 25% that would reopen D5.
 
