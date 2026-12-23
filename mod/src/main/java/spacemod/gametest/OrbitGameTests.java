@@ -201,7 +201,9 @@ public final class OrbitGameTests {
                 .thenSucceed();
     }
 
-    @GameTest(template = "empty", timeoutTicks = 20000)
+    // Its own batch: an orbit time this far back is before the test world's clock began, so the
+    // universe file is invalid while the craft exists, and other tests read that file.
+    @GameTest(template = "empty", batch = "orbitFromThePast", timeoutTicks = 20000)
     public static void savingAndReloadingAnOrbit(GameTestHelper helper) {
         Scene s = new Scene(helper, 105);
         CoastingOrbit[] original = new CoastingOrbit[1];
@@ -384,7 +386,9 @@ public final class OrbitGameTests {
         return Double.toString(Math.sqrt(MU * 2 * periapsis / (apoapsis * (periapsis + apoapsis))));
     }
 
-    @GameTest(template = "empty", timeoutTicks = 20000)
+    // Its own batch: an orbit time this far back is before the test world's clock began, so the
+    // universe file is invalid while the craft exists, and other tests read that file.
+    @GameTest(template = "empty", batch = "orbitFromThePast", timeoutTicks = 20000)
     public static void aStateCoreCannotComputeIsReported(GameTestHelper helper) {
         Scene s = new Scene(helper, 108);
         s.start()
