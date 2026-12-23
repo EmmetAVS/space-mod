@@ -1,5 +1,7 @@
 # DR-003: Audit of requirements, constants and duplicated logic (2026-12-21)
 
+Second part, covering most of "Not reviewed" below: [PLAT-06](PLAT-06-engineering-audit.md).
+
 Not tied to one roadmap node. The requester asked for a search of done and in-progress nodes for quick fixes: requirements loosened to fit an implementation, special cases that describe a defect, constants fitted to samples, duplicated logic, and decisions later nodes would build on without good reason. The timing loss itself is in [DR-002](DR-002-exact-time-propagation.md).
 
 "Confirmed" below means checked in code or by a probe in this session. "Read" means taken from a document.

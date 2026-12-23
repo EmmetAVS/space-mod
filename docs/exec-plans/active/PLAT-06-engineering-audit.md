@@ -18,9 +18,9 @@ This node changes no product code, no spec and no roadmap row. It proposes; the 
 
 - [x] (2026-12-23) Planning: scope fixed, mod code and `KeplerPropagator` read once, toolchain and probe method proven, first leads recorded.
 - [x] (2026-12-23) Milestone 1: baseline `8069775` (the `main` commit merged in at the implementer's start; all line references are to it; `core/` and `mod/` are the same as at `faf83e6`). Tests green: 580 core, 125 mod, 48 game tests, 0 failures.
-- [x] (2026-12-23) Milestone 2: thirteen mod specs checked against their code; table below.
-- [ ] Milestone 3: every internal threshold of the propagator classified.
-- [ ] Milestone 4: CORE-01's reports R001 to R004 followed up.
+- [x] (2026-12-23) Milestone 2: thirteen mod specs checked against their code; coverage table is appendix B of the report.
+- [x] (2026-12-23) Milestone 3: every threshold classified (appendix A). Probes over millions of states, scored against the 80-digit reference.
+- [x] (2026-12-23) Milestone 4: R001 to R004 followed up (appendix C).
 - [ ] Milestone 5: findings confirmed, report written, candidate C1.
 
 
@@ -51,6 +51,15 @@ These come from planning, on `main` at `faf83e6`. They are starting points for t
 
 - Observation: in an agent's sandbox `:mod:test` fails one test, `StarCatalogTest.mapsAreAtLeast2048By1024AndNoticeIsBundled`, with "Can't create cache file!", because Java's default temporary directory is not writable. With `java.io.tmpdir` set as in Concrete Steps all tests pass. It is not a product fault.
 
+- Observation (implementation): the near-radial rule returns `Success` for spans it must refuse when the minimum-distance fraction is close to 1, after about 12 s. The classifier refuses a bracket at `αΔ² ≥ 9.8`, short of π². Found by reading the constant, confirmed by `FractionNearOne` and cured in a copy by raising it to π².
+
+- Observation (implementation): inside the supported range, near-parabolic hyperbolas about bodies of μ ≥ about 5e15 starting under 1 km out can exceed the position target (worst 1.70 times, the same at 160 digits), with every success check passing. The committed fixtures do not sample this corner densely.
+
+- Observation (implementation): large differences between the two sides of a switch, up to 1e12 times the limit without the conditioning allowance, are nearly all ill-conditioning. Comparing variants with each other is not enough; score each against the reference.
+
+- Observation (implementation): PERSIST-01's candidate C1 does not carry CTRL-02's infinite-fuel flag (its message says so). CTRL-02 was integrated during this audit.
+
+- Observation (implementation): `pip` in the sandbox fails certificate checks through the system trust store; `--use-deprecated=legacy-certs` verifies with pip's own bundle instead. Used once to install the pinned mpmath 1.4.1 into a temporary environment.
 
 ## Decision Log
 
@@ -73,7 +82,7 @@ These come from planning, on `main` at `faf83e6`. They are starting points for t
   Rationale: DR-003 was useful because it was short. Every weak finding costs the requester a decision.
   Date/Author: 2026-12-23, planner.
 - Decision: the coverage and threshold tables live only in the report, as appendices.
-  Rationale: two copies of a long table would drift. The report is committed from milestone 2 on, so an interrupted session still resumes from it.
+  Rationale: two copies of a long table would drift. The report is committed, so an interrupted session still resumes from it.
   Date/Author: 2026-12-23, implementer.
 
 
@@ -113,7 +122,7 @@ Where a later spec replaced a statement, judge the replacement; the notice under
 
 Keep a coverage table in this plan, one row per spec: requirements checked, how (read, existing test, probe), and result. It becomes the evidence for "found sound". A requirement that needs a game window or a second player cannot be checked by an agent: mark it so and list it as unreviewed, never as sound.
 
-The coverage table is Appendix B of the report, `docs/decisions/PLAT-06-engineering-audit.md`.
+The coverage table is Appendix B of the report, `docs/decisions/PLAT-06-engineering-audit.md`, not a table in this plan.
 
 Besides the observations above, these leads came from one reading of the code. Each is a question, not yet a finding.
 
@@ -208,7 +217,7 @@ If the work proves too large, finish milestones in order and report the rest as 
 
 ## Artifacts and Notes
 
-Planning committed three files in `prototypes/PLAT-06/`: `Probe.java` (old anchors, burns per tick, apoapsis sensitivity, near-radial cost), `Thresholds.java` (fixtures against changed thresholds) and `run.sh`. They are throwaway evidence, not product code, and are outside the Gradle build.
+`prototypes/PLAT-06/` holds throwaway evidence, not product code, outside the Gradle build. The report's Reproducing section lists each probe and what it is evidence for. `run.sh` compiles a probe against a copy of `KeplerPropagator` with assignable thresholds and of `NearRadialClassifier` with a tunable bound.
 
 
 ## Interfaces and Dependencies
