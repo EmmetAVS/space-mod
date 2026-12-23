@@ -124,7 +124,7 @@ Nothing changes in the game, because wiring into the mod belongs to later nodes.
 
 - Requirement change: **CR-2 (rejected)**, R2 B2 in the ceiling case, raised by the verifier in `verify/CORE-07:docs/verification/CORE-07/R001.md`. Superseded by [DR-002](../../decisions/DR-002-exact-time-propagation.md): CORE-11 removes the jitter it made room for. Its wording is not to be published. Date: 2026-12-22.
 
-- Proposed requirement change: **CR-3 (proposed)**, in the task spec under "Change requests": reverses CR-1. Cause review: DR-002. Date/Author: 2026-12-22, planner.
+- Proposed requirement change: **CR-3 (approved)**, in the task spec under "Change requests": reverses CR-1. Cause review: DR-002. Date/Author: 2026-12-22, planner.
 
 - Decision: the spec states the limit inside half a radius as outcomes (no false reports, everything before the first such instant `Z` exact), not as an allowance. Rationale: every predicted path of a falling craft goes on through the planet, so the promise that matters, surface contact, must survive that. Rejected: saying nothing is promised for a search that ever comes that close (loses surface contact for every suborbital path); providers returning no bound there (the search would evaluate every microsecond and end at the work limit on each falling craft); ending the prediction at `R / 2` (a new behaviour of `at` and R9 for a case no consumer needs). Date/Author: 2026-12-22, planner.
 
