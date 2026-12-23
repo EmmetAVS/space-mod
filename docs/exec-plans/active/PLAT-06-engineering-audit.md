@@ -21,7 +21,7 @@ This node changes no product code, no spec and no roadmap row. It proposes; the 
 - [x] (2026-12-23) Milestone 2: thirteen mod specs checked against their code; coverage table is appendix B of the report.
 - [x] (2026-12-23) Milestone 3: every threshold classified (appendix A). Probes over millions of states, scored against the 80-digit reference.
 - [x] (2026-12-23) Milestone 4: R001 to R004 followed up (appendix C).
-- [ ] Milestone 5: findings confirmed, report written, candidate C1.
+- [x] (2026-12-23) Milestone 5: findings confirmed, report written, final tests green (580 core, 125 mod, 48 game tests, 0 failures), candidate C1.
 
 
 ## Surprises & Discoveries
@@ -53,7 +53,7 @@ These come from planning, on `main` at `faf83e6`. They are starting points for t
 
 - Observation (implementation): the near-radial rule returns `Success` for spans it must refuse when the minimum-distance fraction is close to 1, after about 12 s. The classifier refuses a bracket at `αΔ² ≥ 9.8`, short of π². Found by reading the constant, confirmed by `FractionNearOne` and cured in a copy by raising it to π².
 
-- Observation (implementation): inside the supported range, near-parabolic hyperbolas about bodies of μ ≥ about 5e15 starting under 1 km out can exceed the position target (worst 1.70 times, the same at 160 digits), with every success check passing. The committed fixtures do not sample this corner densely.
+- Observation (implementation): inside the supported range, near-radial hyperbolas with e just over 1 about bodies of μ ≥ about 5e15, starting under 1 km out, can exceed the accuracy targets (worst 1.70 times, the same at 160 digits), with every success check passing. The committed fixtures do not sample this corner densely.
 
 - Observation (implementation): large differences between the two sides of a switch, up to 1e12 times the limit without the conditioning allowance, are nearly all ill-conditioning. Comparing variants with each other is not enough; score each against the reference.
 
@@ -88,7 +88,11 @@ These come from planning, on `main` at `faf83e6`. They are starting points for t
 
 ## Outcomes & Retrospective
 
-To be written at the candidate: findings by action, tiers used, number of candidates and requester interventions, and what should be done differently in a later audit.
+Candidate C1. Nine findings: one to fix now (PERSIST-01, before its acceptance), five to schedule (a new node on CORE-01's propagator for two of them, PERSIST-01, DEPLOY-01, REND-08), two to leave, and one that needs the requester to measure speed again. All thirteen specs, every threshold and every item in CORE-01's reports have a row in the report's appendices. No product code, spec or roadmap row changed.
+
+Planning and implementation both ran at the advanced tier, with one candidate and no requester intervention during implementation.
+
+The mod specs gave little that was new: most leads had already been answered by a spec sentence or a later node. The two correctness findings in `core` came from the thresholds, one from asking why a constant was 9.8 and one from scoring random states against the reference rather than against another variant of the engine. A later audit of numerical code should start there. Checking `main` again before submitting mattered: CTRL-02 landed during the work and produced finding 1.
 
 
 ## Context and Orientation
