@@ -7,28 +7,27 @@ import java.util.Optional;
 import java.util.OptionalDouble;
 import spacemod.bodies.BodyCatalog;
 import spacemod.frames.AstroState;
+import spacemod.motion.CoastResult;
+import spacemod.motion.ExactPropagation;
+import spacemod.motion.HopCoast;
 import spacemod.orbit.Diagnostics;
-import spacemod.orbit.KeplerPropagator;
 import spacemod.orbit.PropagationResult;
 import spacemod.orbit.StateVector;
 import spacemod.orbit.Vector3;
-import spacemod.time.UniverseTime;
 
 /**
  * Unpowered two-body motion about one catalog body, from an anchor state (CORE-07 R3.1).
  *
- * <p>The state at {@code t} is computed on the hop grid of the mod's {@code CoastingOrbit}: let
- * {@code a} be the anchor; while {@code t - a.t > HOP_MICROS}, replace {@code a} by the state
- * {@link KeplerPropagator} gives after {@code HOP_MICROS}; then, if {@code t != a.t}, propagate
- * once from {@code a}. The result is bit for bit what {@code CoastingOrbit.stateAt} returns for the
- * same anchor, however the hop states were reached and in whatever order instants are asked for.
- * Hop states are kept in a growing list so that a query far ahead does not redo every hop.
+ * <p>The state at {@code t} is that of {@link HopCoast#stateAt} for the anchor, bit for bit, which
+ * is also what the mod's {@code CoastingOrbit} returns. The states at the start of each hop are
+ * kept in a growing list, so that a query far ahead does not redo every hop; {@code HopCoast}
+ * gives the same bits from any of them as from the anchor.
  *
  * <p>Segments are the hops. Thread-safe.
  */
 public final class KeplerCoast implements Trajectory {
     /** 30 days, the length of a hop and of one propagation inside CORE-01's guaranteed range. */
-    public static final long HOP_MICROS = 2_592_000_000_000L;
+    public static final long HOP_MICROS = HopCoast.HOP_MICROS;
     public static final String MODEL = "spacemod:kepler-coast";
 
     /**
@@ -38,8 +37,6 @@ public final class KeplerCoast implements Trajectory {
     private static final long MAX_HOPS = 1L << 20;
 
     private static final double WIDEN = 1e-9;
-
-    private static final KeplerPropagator PROPAGATOR = new KeplerPropagator();
 
     private final String body;
     private final double mu;
@@ -68,7 +65,7 @@ public final class KeplerCoast implements Trajectory {
         this.body = anchor.body();
         this.mu = catalog.body(body).mu();
         this.accuracyLost = accuracyLost;
-        PropagationResult zero = PROPAGATOR.propagate(anchor.state(), mu, 0.0);
+        PropagationResult zero = ExactPropagation.propagate(anchor.state(), mu, 0);
         this.anchorGuaranteed = zero instanceof PropagationResult.Success s
                 && s.diagnostics().accuracyGuaranteed();
         hops.add(new Hop(anchor, !accuracyLost));
@@ -129,19 +126,18 @@ public final class KeplerCoast implements Trajectory {
         if (base == null) {
             return new TrajectoryResult.Failure(why);
         }
-        if (t == base.state.t()) {
-            boolean guaranteed = base.guaranteed && (hopsNeeded != 0 || anchorGuaranteed);
-            return success(base.state, guaranteed);
-        }
-        PropagationResult result = PROPAGATOR.propagate(base.state.state(), mu,
-                UniverseTime.secondsBetween(base.state.t(), t));
-        if (result instanceof PropagationResult.Failure failure) {
+        // At most one hop past the base, so this is a single propagation from it, or none.
+        CoastResult result = HopCoast.stateAt(base.state, mu, t);
+        if (result instanceof CoastResult.Failure failure) {
             return new TrajectoryResult.Failure(
                     "propagation failed: " + failure.reason() + ", " + failure.message());
         }
-        PropagationResult.Success ok = (PropagationResult.Success) result;
-        return success(new AstroState(body, t, ok.state()),
-                base.guaranteed && ok.diagnostics().accuracyGuaranteed());
+        CoastResult.Success ok = (CoastResult.Success) result;
+        // HopCoast propagates nothing at the anchor itself, so it cannot tell whether the anchor
+        // is inside the supported range.
+        boolean guaranteed = base.guaranteed && ok.accuracyGuaranteed()
+                && (t != anchor.t() || anchorGuaranteed);
+        return success(ok.state(), guaranteed);
     }
 
     private TrajectoryResult success(AstroState state, boolean guaranteed) {
@@ -156,8 +152,8 @@ public final class KeplerCoast implements Trajectory {
                 return null;
             }
             Hop last = hops.get(hops.size() - 1);
-            PropagationResult result = PROPAGATOR.propagate(last.state.state(), mu,
-                    UniverseTime.secondsBetween(0, HOP_MICROS));
+            PropagationResult result =
+                    ExactPropagation.propagate(last.state.state(), mu, HOP_MICROS);
             if (result instanceof PropagationResult.Failure failure) {
                 chainFailure = "hop propagation failed: " + failure.reason() + ", "
                         + failure.message();
@@ -168,13 +164,6 @@ public final class KeplerCoast implements Trajectory {
                     last.guaranteed && ok.diagnostics().accuracyGuaranteed()));
         }
         return hops.get((int) k);
-    }
-
-    /** Seconds from the hop anchor that {@link #at} propagates from, to {@code t}. */
-    private double elapsedSinceHop(long t) {
-        long delta = t - anchor.t();
-        long hopsNeeded = delta == 0 ? 0 : Long.divideUnsigned(delta - 1, HOP_MICROS);
-        return (delta - hopsNeeded * HOP_MICROS) / 1e6;
     }
 
     @Override
@@ -188,8 +177,7 @@ public final class KeplerCoast implements Trajectory {
             return Optional.empty();
         }
         StateVector s = start.state().state();
-        PropagationResult result =
-                PROPAGATOR.propagate(s, mu, UniverseTime.secondsBetween(from, to));
+        PropagationResult result = ExactPropagation.propagate(s, mu, to - from);
         if (!(result instanceof PropagationResult.Success ok)) {
             return Optional.empty();
         }
@@ -199,24 +187,26 @@ public final class KeplerCoast implements Trajectory {
         double rb = ok.state().position().norm();
         double min = d.minimumDistanceInSpan();
         double max = Math.max(ra, rb);
-        double v2 = s.velocity().dot(s.velocity());
-        double energy = v2 / 2 - mu / ra;
-        double eccentricity = Double.POSITIVE_INFINITY;
+        double energy = s.velocity().dot(s.velocity()) / 2 - mu / ra;
         if (energy < 0.0) {
-            double h = r0.cross(s.velocity()).norm();
             double a = -mu / (2 * energy);
-            eccentricity = Math.sqrt(Math.max(0.0, 1 - h * h / (mu * a)));
-            max = Math.max(max, a * (1 + eccentricity));
+            max = Math.max(max, a * (1 + eccentricity(s, mu)));
         }
         min *= 1 - WIDEN;
         max *= 1 + WIDEN;
         if (!(min > 0.0 && max < Double.POSITIVE_INFINITY)) {
             return Optional.empty();
         }
-        // Fastest where closest: vis-viva at the (widened) least distance.
-        double fastest = Math.sqrt(Math.max(0.0, v2 + 2 * mu * (1 / min - 1 / ra)));
-        double elapsed = elapsedSinceHop(to);
-        double error = Jitter.error(eccentricity, fastest, elapsed, mu / (min * min), max);
-        return Optional.of(new Bound(min, max, 0.0, error));
+        return Optional.of(new Bound(min, max, 0.0, Jitter.error(max)));
+    }
+
+    /**
+     * The eccentricity as the length of the eccentricity vector. {@code sqrt(1 - h²/(μa))} is
+     * rounding noise near a circle, and can put the apoapsis below where the object goes.
+     */
+    private static double eccentricity(StateVector s, double mu) {
+        Vector3 r = s.position();
+        Vector3 v = s.velocity();
+        return v.cross(r.cross(v)).scale(1 / mu).minus(r.scale(1 / r.norm())).norm();
     }
 }

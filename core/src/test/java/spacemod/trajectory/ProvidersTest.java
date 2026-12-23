@@ -18,11 +18,12 @@ import spacemod.flight.FlightResult;
 import spacemod.flight.FlightState;
 import spacemod.flight.Propulsion;
 import spacemod.frames.AstroState;
-import spacemod.orbit.KeplerPropagator;
+import spacemod.motion.CoastResult;
+import spacemod.motion.ExactPropagation;
+import spacemod.motion.HopCoast;
 import spacemod.orbit.PropagationResult;
 import spacemod.orbit.StateVector;
 import spacemod.orbit.Vector3;
-import spacemod.time.UniverseTime;
 
 /** The three providers against the contract of CORE-07 R2 and R3. */
 class ProvidersTest {
@@ -31,7 +32,6 @@ class ProvidersTest {
     private static final double R_EARTH = CATALOG.body(BodyCatalog.EARTH).radius();
     private static final long S = 1_000_000L;
     private static final long HOP = KeplerCoast.HOP_MICROS;
-    private static final KeplerPropagator K = new KeplerPropagator();
 
     private static StateVector leo() {
         double r = R_EARTH + 400e3;
@@ -54,17 +54,16 @@ class ProvidersTest {
         return assertInstanceOf(TrajectoryResult.Success.class, r).state().state();
     }
 
-    /** R3.1 written again from the text: hops of HOP_MICROS, then one propagation. */
+    /** R3.1 written again from CORE-11 R5.1: whole hops, then one propagation. */
     private static StateVector independent(AstroState anchor, long t) {
         long at = anchor.t();
         StateVector s = anchor.state();
         while (t - at > HOP) {
-            s = ((PropagationResult.Success) K.propagate(s, MU, HOP / 1e6)).state();
+            s = ((PropagationResult.Success) ExactPropagation.propagate(s, MU, HOP)).state();
             at += HOP;
         }
         if (t != at) {
-            s = ((PropagationResult.Success) K.propagate(s, MU, UniverseTime.secondsBetween(at, t)))
-                    .state();
+            s = ((PropagationResult.Success) ExactPropagation.propagate(s, MU, t - at)).state();
         }
         return s;
     }
@@ -94,6 +93,9 @@ class ProvidersTest {
         for (long offset : offsets) {
             long t = anchorTime + offset;
             assertSameBits(independent(anchor, t), position(coast.at(t)), "offset " + offset);
+            CoastResult hop = HopCoast.stateAt(anchor, MU, t);
+            assertSameBits(assertInstanceOf(CoastResult.Success.class, hop).state().state(),
+                    position(coast.at(t)), "HopCoast, offset " + offset);
         }
     }
 
@@ -177,6 +179,38 @@ class ProvidersTest {
     void keplerCoastBoundsHoldForEveryInstantSampled() {
         for (StateVector start : new StateVector[] {leo(), elliptic()}) {
             checkBounds(coast(start, 0, false), MU, 20 * 86_400L * S, 40);
+        }
+    }
+
+    /**
+     * DR-003 finding 3: near a circle {@code sqrt(1 - h²/(μa))} is rounding noise, so the farthest
+     * distance fell short of the apoapsis of an interval that contains it.
+     */
+    @Test
+    void boundsOfNearlyCircularOrbitsReachTheApoapsis() {
+        Random random = new Random(3);
+        for (double e : new double[] {1e-9, 3e-9, 3e-8, 1e-7, 1e-6}) {
+            for (int n = 0; n < 300; n++) {
+                double a = R_EARTH + 200e3 + random.nextDouble() * 2_000e3;
+                Vector3 x = unit(new Vector3(random.nextGaussian(), random.nextGaussian(),
+                        random.nextGaussian()));
+                Vector3 y = new Vector3(random.nextGaussian(), random.nextGaussian(),
+                        random.nextGaussian());
+                y = unit(y.minus(x.scale(x.dot(y))));
+                // Starts at periapsis, so the apoapsis is half a period later.
+                double rp = a * (1 - e);
+                double vp = Math.sqrt(MU * (1 + e) / rp);
+                KeplerCoast coast = coast(new StateVector(x.scale(rp), y.scale(vp)), 0, false);
+                long half = Math.round(Math.PI * Math.sqrt(a * a * a / MU) * 1e6);
+                long from = half - 200 * S;
+                long to = half + 200 * S;
+                Bound b = coast.bound(from, to).orElseThrow();
+                for (long t = from; t <= to; t += 4 * S) {
+                    double r = position(coast.at(t)).position().norm();
+                    assertTrue(r >= b.minDistance() && r <= b.maxDistance(),
+                            "B1 at e=" + e + ", t=" + t + ": r=" + r + " outside " + b);
+                }
+            }
         }
     }
 
@@ -269,9 +303,9 @@ class ProvidersTest {
                 }
                 double ceiling = 4096 * eps * b.maxDistance();
                 assertTrue(b.error() <= ceiling * (1 + 1e-12), "ceiling: " + b.error());
-                // R3.4 as amended by CR-1: min(second difference, ceiling) <= error <= ceiling.
+                // R3.4 in the smooth range: second difference <= error <= ceiling.
                 double curvature = 1.1e-12 * (MU / (b.minDistance() * b.minDistance()));
-                assertTrue(Math.min(worst - curvature, ceiling) <= b.error() * (1 + 1e-12),
+                assertTrue(worst - curvature <= b.error(),
                         "second difference " + worst + " vs error " + b.error());
             }
         }
@@ -285,7 +319,7 @@ class ProvidersTest {
         double second = p0.minus(p1.scale(2)).plus(p2).norm();
         double ceiling = 0x1p-41 * b.maxDistance();
         assertTrue(b.error() <= ceiling * (1 + 1e-12), "ceiling: " + b.error());
-        assertTrue(b.error() >= Math.min(second, ceiling),
+        assertTrue(b.error() >= second,
                 "second difference " + second + " at " + t + " vs error " + b.error()
                         + ", ceiling " + ceiling);
     }
@@ -339,7 +373,9 @@ class ProvidersTest {
             long from = 1 + (long) (random.nextDouble() * (HOP - 3_600 * S));
             long to = from + (long) Math.pow(10, 2 + 7 * random.nextDouble());
             Optional<Bound> bound = coast.bound(from, to);
-            if (bound.isEmpty()) {
+            // R3.4 promises the floor only for an interval in the smooth range.
+            if (bound.isEmpty()
+                    || bound.get().minDistance() < CATALOG.body(body).radius() / 2) {
                 continue;
             }
             for (int i = 0; i < 20; i++) {
@@ -349,16 +385,42 @@ class ProvidersTest {
         }
     }
 
+    /**
+     * Report R001's example of B2 failing on the Moon's rails, about 160 years from the epoch, when
+     * the time was one double of seconds.
+     */
+    @Test
+    void theMoonsRailsFarFromTheEpochStayOnTheirPath() {
+        Trajectory moon = BodyTrajectories.of(CATALOG, BodyCatalog.MOON);
+        long from = 5_045_846_399_999_993L;
+        long to = 5_045_846_400_000_000L;
+        Bound b = moon.bound(from, to).orElseThrow();
+        double a = MU / (b.minDistance() * b.minDistance());
+        for (long s = from; s <= to; s++) {
+            StateVector ps = position(moon.at(s));
+            for (long t = from; t <= to; t++) {
+                double h = (t - s) / 1e6;
+                double deviation = position(moon.at(t)).position().minus(ps.position())
+                        .minus(ps.velocity().scale(h)).norm();
+                assertTrue(deviation <= a * h * h / 2 + b.error(),
+                        "B2 between " + s + " and " + t + ": " + deviation);
+            }
+            if (s > from && s < to) {
+                assertErrorCovers(moon, b, s);
+            }
+        }
+    }
+
     private static Vector3 unit(Vector3 v) {
         return v.scale(1 / v.norm());
     }
 
     /**
-     * Report R001, F2: where the jitter exceeds the ceiling, the error must be the ceiling of the
-     * very {@code maxDistance} the bound returns.
+     * Report R001, F2: powered flight late after a burn, where the computed positions jittered to
+     * within rounding of the ceiling. With exact time they are far below the error.
      */
     @Test
-    void errorReachesTheCeilingOfTheReturnedDistanceInPoweredFlight() {
+    void errorCoversTheJitterOfALongPoweredCoast() {
         StateVector s = new StateVector(
                 new Vector3(3761414.9179280372, 5395627.479881196, 2281234.7093310473),
                 new Vector3(-6350.102356371128, 3824.998803083286, 1617.1835556251988));
@@ -492,6 +554,88 @@ class ProvidersTest {
             assertFalse(assertInstanceOf(TrajectoryResult.Success.class, path.at(t))
                     .accuracyGuaranteed());
         }
+    }
+
+    /**
+     * A {@code PoweredTrajectory} segment can hold several of {@code FlightPath}'s intervals:
+     * back-to-back burns, and burns after the tank is empty. CORE-11 R3 claims smoothness of one
+     * interval only, so B2 and the floor on {@code error} are sampled across the boundaries.
+     */
+    @Test
+    void poweredBoundsHoldAcrossBurnBoundariesInsideASegment() {
+        Random random = new Random(17);
+        double worst = 0;
+        int checked = 0;
+        for (int n = 0; n < 1500; n++) {
+            double r = R_EARTH + 200e3 * Math.pow(10, 2.3 * random.nextDouble());
+            Vector3 x = unit(new Vector3(random.nextGaussian(), random.nextGaussian(),
+                    random.nextGaussian()));
+            Vector3 y = new Vector3(random.nextGaussian(), random.nextGaussian(),
+                    random.nextGaussian());
+            y = unit(y.minus(x.scale(x.dot(y))));
+            double speed = Math.sqrt(MU / r) * (0.7 + 0.6 * random.nextDouble());
+            boolean runsDry = n % 3 == 0;
+            // Back-to-back burns a few microseconds to tens of seconds long, then one more.
+            long[] edges = new long[6];
+            edges[0] = 1 + (long) (random.nextDouble() * 20 * S);
+            for (int i = 1; i < edges.length; i++) {
+                edges[i] = edges[i - 1] + 2 + (long) Math.pow(10, 7.3 * random.nextDouble());
+            }
+            List<Burn> burns = new java.util.ArrayList<>();
+            for (int i = 0; i + 1 < edges.length; i++) {
+                burns.add(new Burn(edges[i], edges[i + 1], 0.05 + 0.95 * random.nextDouble(),
+                        unit(new Vector3(random.nextGaussian(), random.nextGaussian(),
+                                random.nextGaussian())), Vector3.ZERO));
+            }
+            PoweredTrajectory path = new PoweredTrajectory(CATALOG, BodyCatalog.EARTH, ENGINE,
+                    new FlightState(0, new StateVector(x.scale(r), y.scale(speed)),
+                            runsDry ? 1 + 100 * random.nextDouble() : 40_000),
+                    burns, false);
+            // Intervals centred on a boundary of FlightPath, inside whatever segment holds it.
+            for (int i = 0; i < edges.length; i++) {
+                long edge = edges[i];
+                long reach = (long) Math.pow(10, 0.5 + 8 * random.nextDouble());
+                Segment segment = path.segment(Math.max(0, edge - 1));
+                long from = Math.max(segment.start(), edge - reach);
+                long to = Math.min(segment.end(), edge + reach);
+                Optional<Bound> ob = path.bound(from, to);
+                if (ob.isEmpty() || ob.get().minDistance() < R_EARTH / 2) {
+                    continue;
+                }
+                Bound b = ob.get();
+                double a = MU / (b.minDistance() * b.minDistance()) + b.otherAcceleration();
+                List<Long> times = new java.util.ArrayList<>(List.of(from, to));
+                for (long edgeInside : edges) {
+                    for (long d = -1; d <= 1; d++) {
+                        if (edgeInside + d >= from && edgeInside + d <= to) {
+                            times.add(edgeInside + d);
+                        }
+                    }
+                }
+                for (int k = 0; k < 8; k++) {
+                    times.add(from + (long) (random.nextDouble() * (to - from)));
+                }
+                for (long s : times) {
+                    StateVector ps = position(path.at(s));
+                    for (long t : times) {
+                        double h = (t - s) / 1e6;
+                        double deviation = position(path.at(t)).position().minus(ps.position())
+                                .minus(ps.velocity().scale(h)).norm();
+                        assertTrue(deviation <= a * h * h / 2 + b.error(),
+                                "B2 between " + s + " and " + t + " across boundaries: "
+                                        + (deviation - a * h * h / 2) + " > " + b.error());
+                        worst = Math.max(worst, (deviation - a * h * h / 2) / b.error());
+                    }
+                    if (s > from && s < to) {
+                        assertErrorCovers(path, b, s);
+                    }
+                }
+                checked++;
+            }
+        }
+        assertTrue(checked > 3000, "too few intervals checked: " + checked);
+        System.out.println("B2 across burn boundaries: " + checked
+                + " bounds, worst departure beyond A h^2/2 = " + worst + " of the error");
     }
 
     // ---- bodies ----

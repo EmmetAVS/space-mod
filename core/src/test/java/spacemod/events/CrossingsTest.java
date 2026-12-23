@@ -296,10 +296,25 @@ class CrossingsTest {
         for (long k = 0; k < 8; k++) {
             splits.add(new long[] {0, truth.get(0) + 1 + 23 * k, span});
         }
+        // This crossing takes slightly more than the default work limit: the search says so, and
+        // resuming from where it stopped gives the same list.
+        List<Long> resumed = new ArrayList<>();
+        long at = 0;
+        int searches = 0;
+        EventSearch.Crossings part;
+        do {
+            part = cross(a, b, 2000, at, span);
+            resumed.addAll(part.instants());
+            assertTrue(part.completeThrough() > at, "no progress from " + at);
+            at = part.completeThrough();
+        } while (part.end() == EventSearch.End.WORK_LIMIT && ++searches < 10);
+        assertEquals(EventSearch.End.COMPLETE, part.end());
+        assertEquals(truth, resumed);
+        EventSearch roomy = new EventSearch(CATALOG, new EventSearch.Limits(10_000_000L));
         for (long[] ends : splits) {
             List<Long> joined = new ArrayList<>();
             for (int i = 0; i + 1 < ends.length; i++) {
-                EventSearch.Crossings piece = cross(a, b, 2000, ends[i], ends[i + 1]);
+                EventSearch.Crossings piece = roomy.crossings(a, b, 2000, ends[i], ends[i + 1]);
                 assertEquals(EventSearch.End.COMPLETE, piece.end());
                 joined.addAll(piece.instants());
             }

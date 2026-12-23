@@ -737,12 +737,12 @@ public final class EventSchedule {
                         .ifPresent(this::queue);
             }
             fresh = false;
-            boolean inside = found.insideAtStart();
             for (long t : found.instants()) {
-                inside = !inside;
-                EventKind kind = inside ? entry() : exit();
-                if (kind != null) {
-                    double d = search.distanceAt(a, b, t).orElse(0.0);
+                // Entry or exit is read from the side at the instant, not by alternating: after the
+                // smooth range a change may be missing from the list (R10.10).
+                double d = search.distanceAt(a, b, t).orElse(Double.NaN);
+                EventKind kind = d <= threshold ? entry() : exit();
+                if (kind != null && !Double.isNaN(d)) {
                     search.event(kind, a, b, t, threshold, d, false).ifPresent(this::queue);
                 }
             }

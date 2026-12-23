@@ -26,7 +26,8 @@ Nothing changes in the game, because wiring into the mod belongs to later nodes.
 - [x] (2026-12-21) R001 on C2: fail, 412 of 414, both failures on R3.4's floor on `error` (F1, a far-out hyperbola; F2, powered flight short of the ceiling by rounding). Both fixed with regression tests in `ProvidersTest`; candidate C3.
 - [x] (2026-12-21) R001 also proposed CR-2 (a wider allowance for B2). It was written into the spec on this branch, never approved, and is now rejected (Decision Log).
 - [x] (2026-12-22) CORE-11 done. Planner: rejected CR-2 and wrote CR-3, which reverses CR-1, into the spec, and milestone M7 below. Awaiting `space-agent CORE-07 approve`.
-- [ ] **Resume here after CR-3 is approved** (implementer): milestone M7, then commit `CORE-07: candidate C4`.
+- [x] (2026-12-22) CR-3 approved and published (`0c4d610`, contract revision `0c4d6108d6f6d4868fdad50b1e8bf44e5ccde293`).
+- [x] (2026-12-22) M7 done; candidate C4: `:core:check` (579 tests) and `:core:slowTest` (7) pass, `build` passes (core 579, mod 125), 0 failures, 0 skipped.
 - [ ] Final evaluation on `verify/CORE-07` and requester acceptance.
 
 ## Surprises & Discoveries
@@ -67,6 +68,12 @@ Nothing changes in the game, because wiring into the mod belongs to later nodes.
 - Observation (planner, 2026-12-22, probe of `main`'s `core` after CORE-11): the three cases of report R001 are now well inside CORE-11's K = 2048. In units of `ε × distance`, as second difference / departure from `p(s) + v(s)τ`: the Moon example 22 / 18, the F1 hyperbola 141 / 76, the powered long coast 19 / 10. Closer than half a radius on day 29: circles of 0.5, 0.25 and 0.1 R stay under 42, a circle of 0.02 R reads 1,755; a drop from 200 km reads 163 / 101 with periapsis 0.16 R and 23,212 / 39,992 with periapsis 0.0086 R. In metres the last is still below `2¹² ε × maxDistance` of its ellipse. These are samples, not limits.
 
 - Observation (planner, 2026-12-22, read of C3's code): four places rely on bounds holding everywhere or on a claim CORE-11 does not make. (1) `EventSearch` excludes intervals on a midpoint taken anywhere, so a bound that is wrong deep inside a body could silence a change of side that happens before the craft gets there. (2) `Sweep.direct` compares against `lastInside`, which after a wrong exclusion can report an instant at which nothing changed. (3) `EventSchedule.CrossFeed` labels entry and exit by toggling from `insideAtStart`, so one omitted change would swap every later label in that chunk. (4) CORE-11 R3 (S2) is claimed only within one interval between `FlightPath` boundaries, but a `PoweredTrajectory` segment can hold several (back-to-back burns, burns after the tank is empty).
+
+- Observation (M7): with `error` at `2048 ε × maxDistance` the slow crossing between two low-orbit craft (17 µm/s, `CrossingsTest`) takes 1,079,340 evaluations (0.6 s), just over the default limit of 1,000,000. It now ends in `WORK_LIMIT` once and resumes to the same list; the test checks that.
+
+- Observation (M7, step 4): B2 across burn boundaries inside one segment: over 9,000 bounds the worst departure beyond `A h²/2` was 0.4 % of `error`, so the one constant stays and no special case is made.
+
+- Observation (M7): a deep-inside position does not by itself mislead the search: the acceleration bound `μ / minDistance²` there is so large that only intervals of a few seconds or less could be ruled out. The synthetic regression tests therefore jump to `R / 4` within seconds, and mutation checks confirmed that each new safeguard (halving on distance, halving on the guarantee, the side computed before a direct block, computed-side labels) has a test that fails without it.
 
 ## Decision Log
 
@@ -125,6 +132,12 @@ Nothing changes in the game, because wiring into the mod belongs to later nodes.
 - Decision: `error` is `2048 ε × maxDistance` for all three providers, CORE-11's K and not its measured 1,634.8 (requester; DR-002 amendment). It supersedes both error formulas below and M1's "Choosing error". Consequence: for quiet orbits the margin is up to 8 times C3's, so a slow crossing costs up to 8 times more. Date/Author: 2026-12-22, planner.
 
 - Decision: `KeplerCoast` follows CORE-11's `HopCoast`, which `mod` also uses; this supersedes "the hop rule is duplicated". The spec now also records what C1 to C3 already did: `at` may fail beyond 2^20 hops. Date/Author: 2026-12-22, planner.
+
+- Decision (implementer, M7): the instant at which a guarantee present at the start of a search is lost is found once per subject and search, by halving (P4), and only when an interval is about to be ruled out; an interval that holds it is halved. It gives the plan's "guaranteed at `lo` and not at `hi`" without a call at every node, and the shell test never pays for it (R5.6). Date/Author: 2026-12-22, implementer.
+
+- Decision (implementer, M7): the two smooth-range rules apply to every segment with `mu > 0`, not only those of the three shipped providers, so that a wrapper around one of them is treated as the provider is. For a trajectory that obeys R2 everywhere they only cost evaluations. Date/Author: 2026-12-22, implementer.
+
+- Limitation (M7): for a record with `accuracyLost` true every state reports no guarantee, so a later loss for another reason (leaving CORE-01's supported range) cannot be seen; only the distance rule applies to it. Recorded in `docs/event-detection.md`.
 
 ## Outcomes & Retrospective
 

@@ -42,6 +42,13 @@ import spacemod.trajectory.TrajectoryResult;
  * interval holds no change of side. Otherwise it is halved; at 8 microseconds or less every instant
  * is evaluated. The margin is the providers' own {@code error} plus room for this class's rounding.
  *
+ * <p>B2 is not promised where a subject leaves the smooth range (R3.4): closer to its central body's
+ * centre than half the radius, or without an accuracy guarantee it had. An interval that starts in
+ * the range and may leave it is therefore never ruled out by B2, only halved, so that everything up
+ * to the first instant outside is exact. After that instant changes of side may be missed, but none
+ * is reported that is not one: an instant is reported only if the computed sides there and one
+ * microsecond before differ.
+ *
  * <p>Instances are immutable and thread-safe.
  */
 public final class EventSearch {
@@ -137,7 +144,7 @@ public final class EventSearch {
             throw new IllegalArgumentException("threshold must be finite and >= 0: " + threshold);
         }
         checkSpan(a, b, from, to);
-        Pair pair = new Pair(a, b);
+        Pair pair = new Pair(a, b, from, to);
         double first = pair.distance(from);
         if (Double.isNaN(first)) {
             return new Crossings(false, List.of(), from, End.FAILURE, pair.evaluations);
@@ -185,7 +192,7 @@ public final class EventSearch {
                     "tolerance must be finite and >= 0: " + tolerance);
         }
         checkSpan(a, b, from, to);
-        Pair pair = new Pair(a, b);
+        Pair pair = new Pair(a, b, from, to);
         double first = pair.distance(from);
         if (Double.isNaN(first)) {
             return new Extremum(Optional.empty(), tolerance, from, End.FAILURE, pair.evaluations);
@@ -278,7 +285,7 @@ public final class EventSearch {
 
     /** {@code d(t)} of R4, or empty if either subject has no state at {@code t}. */
     java.util.OptionalDouble distanceAt(Subject a, Subject b, long t) {
-        double d = new Pair(a, b).distance(t);
+        double d = new Pair(a, b, t, t).distance(t);
         return Double.isNaN(d) ? java.util.OptionalDouble.empty()
                 : java.util.OptionalDouble.of(d);
     }
@@ -366,17 +373,24 @@ public final class EventSearch {
      */
     private record Bounds(double accel, double other, double mu, double minDistance,
             boolean tidal, double margin, boolean shells, double shellLow, double shellHigh,
-            String common) {}
+            Segment segmentA, Segment segmentB, double nearestA, double nearestB) {}
 
     private final class Pair {
         final Subject a;
         final Subject b;
         long evaluations;
         private long limit;
+        /** The span searched. */
+        private final long from;
+        private final long to;
+        /** For each subject, the answer of {@link #guaranteeLost}, or null until asked. */
+        private final Long[] lost = new Long[2];
 
-        Pair(Subject a, Subject b) {
+        Pair(Subject a, Subject b, long from, long to) {
             this.a = a;
             this.b = b;
+            this.from = from;
+            this.to = to;
             budget();
         }
 
@@ -528,7 +542,62 @@ public final class EventSearch {
             boolean tidal = sameBody && sa.mu() > 0.0 && sa.mu() == sb.mu();
             return new Bounds(accel, ba.otherAcceleration() + bb.otherAcceleration(), sa.mu(),
                     Math.min(ba.minDistance(), bb.minDistance()), tidal, margin, sameBody,
-                    shellLow, shellHigh, c);
+                    shellLow, shellHigh, sa, sb, ba.minDistance(), bb.minDistance());
+        }
+
+        /**
+         * Whether a subject that is in the smooth range at {@code lo} may be outside it somewhere in
+         * {@code (lo, hi]}, so that B2 cannot rule the interval out. An interval whose start is
+         * already outside is treated as any other: it lies after the first instant outside.
+         */
+        boolean mayLeaveSmoothRange(Bounds bd, long lo, long hi) {
+            return mayLeave(0, a, bd.segmentA, bd.nearestA, lo, hi)
+                    || mayLeave(1, b, bd.segmentB, bd.nearestB, lo, hi);
+        }
+
+        private boolean mayLeave(int side, Subject s, Segment segment, double nearest, long lo,
+                long hi) {
+            // Without gravity there is no smooth range to leave; a body's centre is such a case.
+            if (!(segment.mu() > 0.0)) {
+                return false;
+            }
+            double half = catalog.body(segment.body()).radius() / 2;
+            if (nearest < half && at(s, lo) instanceof TrajectoryResult.Success start
+                    && start.state().state().position().norm() >= half) {
+                return true;
+            }
+            long gone = guaranteeLost(side, s);
+            return lo < gone && gone <= hi;
+        }
+
+        /**
+         * The first instant in {@code (from, to]} without the accuracy guarantee that the subject
+         * has at {@code from}, found by halving (P4: once lost, always lost); the largest long if it
+         * keeps it or never had it. A missing state counts as no guarantee.
+         */
+        private long guaranteeLost(int side, Subject s) {
+            if (lost[side] == null) {
+                long good = from;
+                long bad = to;
+                if (guaranteed(s, to) || !guaranteed(s, from)) {
+                    bad = Long.MAX_VALUE;
+                } else {
+                    while (bad - good > 1) {
+                        long middle = good + ((bad - good) >>> 1);
+                        if (guaranteed(s, middle)) {
+                            good = middle;
+                        } else {
+                            bad = middle;
+                        }
+                    }
+                }
+                lost[side] = bad;
+            }
+            return lost[side];
+        }
+
+        private boolean guaranteed(Subject s, long t) {
+            return at(s, t) instanceof TrajectoryResult.Success ok && ok.accuracyGuaranteed();
         }
 
         private double accel(Segment s, Bound b) {
@@ -595,6 +664,11 @@ public final class EventSearch {
         /** Everything in (from, lastT] is decided; {@code lastInside} is the side at lastT. */
         long lastT;
         boolean lastInside;
+        /**
+         * Whether {@code lastInside} was computed from the states at lastT rather than concluded
+         * from an enclosure, which after the smooth range may be wrong.
+         */
+        private boolean computed = true;
 
         Sweep(Pair pair, double threshold, long from, boolean inside) {
             this.pair = pair;
@@ -636,12 +710,9 @@ public final class EventSearch {
                     throw new Stop(false, m);
                 }
                 double[] e = pair.enclose(bd, mid, lo, hi, m);
-                if (e[0] > threshold) {
-                    settle(hi, false);
-                    return;
-                }
-                if (e[1] <= threshold) {
-                    settle(hi, true);
+                if ((e[0] > threshold || e[1] <= threshold)
+                        && !pair.mayLeaveSmoothRange(bd, lo, hi)) {
+                    settle(hi, e[1] <= threshold);
                     return;
                 }
             }
@@ -652,18 +723,28 @@ public final class EventSearch {
         private void settle(long hi, boolean inside) {
             lastInside = inside;
             lastT = hi;
+            computed = false;
+        }
+
+        private boolean insideAt(long t) {
+            double d = pair.distance(t);
+            if (Double.isNaN(d)) {
+                throw new Stop(false, t);
+            }
+            return d <= threshold;
         }
 
         private void direct(long lo, long hi) {
+            // An instant is a change only against the side computed one microsecond before it.
+            if (!computed) {
+                lastInside = insideAt(lo);
+                computed = true;
+            }
             long t = lo;
             while (t != hi) {
                 t++;
                 pair.checkLimit();
-                double d = pair.distance(t);
-                if (Double.isNaN(d)) {
-                    throw new Stop(false, t);
-                }
-                boolean inside = d <= threshold;
+                boolean inside = insideAt(t);
                 if (inside != lastInside) {
                     instants.add(t);
                 }
@@ -739,7 +820,7 @@ public final class EventSearch {
                 double[] e = pair.enclose(bd, mid, lo, hi, m);
                 double allowed = Math.max(effective, bd.margin);
                 boolean prune = minimum ? e[0] >= value - allowed : e[1] <= value + allowed;
-                if (prune) {
+                if (prune && !pair.mayLeaveSmoothRange(bd, lo, hi)) {
                     effective = allowed;
                     return;
                 }
