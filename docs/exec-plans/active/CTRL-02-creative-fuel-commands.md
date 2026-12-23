@@ -15,7 +15,9 @@ After this change, an operator with permission level 2 can change a loaded craft
 - [x] (2026-12-23) Requester approved the spec (`roadmap: approve CTRL-02 (planned)` on `main`).
 - [x] (2026-12-23) Milestones 1 to 3 implemented together: commands, tank setters, infinite-fuel burn basis, persistence, synchronized flag, fuel-row marker, and tests in `FuelCommandGameTests` and `NavigationTextTest`.
 - [x] (2026-12-23) `build`, `:mod:runGameTestServer` (55 of 55) and `:mod:runServer -PsmokeStop` passed; candidate C1 committed.
-- [ ] Requester check in a creative world (`:mod:runClient`, spec "Acceptance criteria") and acceptance.
+- [x] (2026-12-23) Requester check in a creative world (`:mod:runClient`, spec "Acceptance criteria"): the requester reported that it worked, on 056a30f.
+- [x] (2026-12-23) Merged `main` (roadmap only), reran the validation commands and committed candidate C2.
+- [ ] Acceptance.
 
 ## Surprises & Discoveries
 
@@ -96,7 +98,7 @@ After this change, an operator with permission level 2 can change a loaded craft
 
 ## Outcomes & Retrospective
 
-Candidate C1 implements the spec's R1 to R5 as far as development tests show. Model tier: standard. The planned design held without change. The creative-world client check is still to be done by the requester.
+Candidate C1 implements the spec's R1 to R5 as far as development tests show. Model tier: standard. The planned design held without change. The requester ran the creative-world client check and reported that it worked. Candidate C2 is the same code with `main` merged.
 
 ## Context and Orientation
 
