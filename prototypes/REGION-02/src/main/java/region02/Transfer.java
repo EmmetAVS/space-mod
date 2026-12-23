@@ -15,7 +15,6 @@ import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.RelativeMovement;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.Vec3;
 import region02.math.RegionMath;
@@ -308,61 +307,34 @@ public final class Transfer {
         }
     }
 
-    private static final Method ADD_ENTITY = chunkMapMethod("addEntity");
-    private static final Method REMOVE_ENTITY = chunkMapMethod("removeEntity");
-
     /**
      * Sets a craft down at {@code to}, however far, so that every client that can see it is told where it
      * went. A craft not yet added to the level is only placed: whoever adds it next adds it there, and no
-     * client has been told anything else. For one already added, a bare {@code setPos} is not enough: a
-     * tracker tells a client that starts to track an entity where it last <em>sent</em> it, and sends changes
-     * only while some player is within range of it, so a client that pairs with a craft moved far since,
-     * before anything has been sent, is told the old place. The rider of a craft is controlled by its own
-     * client, which then ignores the later correction, and a craft at a place its client has not loaded is
-     * not ticked there (found in the recordings: the craft of every faulty sitting was drawn where it had
-     * been made, 100000 blocks from where the server had put it). So:
-     * <ul>
-     * <li>with riders, the transfer's own procedure: their clients are sent a {@link Payloads.Shift} first,
-     * which moves the craft and its riders on the client in one go, and the chunks there ahead of the
-     * move;</li>
-     * <li>without, the game's tracker is made to forget the craft and track it anew.</li>
-     * </ul>
+     * client has been told anything else. One already added needs this only if it has riders. A tracker
+     * tells a client that starts to track an entity where it last <em>sent</em> it, which can be where it
+     * was before a move nothing has sent, and the game corrects that within a tick or two, except for the
+     * craft a player rides: its rider's client controls it and ignores the correction, and the craft is
+     * then not ticked there if its chunk is not (found in the recordings: the craft of every faulty
+     * sitting was drawn where it had been made, 100000 blocks from where the server had put it). So with
+     * riders the transfer's own procedure is used: their clients are sent a {@link Payloads.Shift} first,
+     * which moves the craft and its riders on the client in one go, and the chunks there ahead of the move.
      */
     public static void relocate(ServerLevel space, CraftEntity craft, Vec3 to) {
-        if (!craft.isAddedToLevel()) {
+        List<ServerPlayer> riders = craft.isAddedToLevel() ? craft.getPassengers().stream()
+                .filter(ServerPlayer.class::isInstance).map(ServerPlayer.class::cast).toList() : List.of();
+        if (riders.isEmpty()) {
             craft.setPos(to);
+            craft.getPassengers().forEach(craft::positionRider);
             return;
         }
         Vec3 shift = to.subtract(craft.position());
-        List<ServerPlayer> riders = craft.getPassengers().stream().filter(ServerPlayer.class::isInstance)
-                .map(ServerPlayer.class::cast).toList();
         riders.forEach(player -> Payloads.send(player, new Payloads.Shift(shift.x, shift.y, shift.z, 0, 0, 0,
                 true, List.of(craft.getId()), List.of())));
         craft.setPos(to);
         craft.getPassengers().forEach(craft::positionRider);
-        if (riders.isEmpty()) {
-            ChunkMap chunks = space.getChunkSource().chunkMap;
-            try {
-                REMOVE_ENTITY.invoke(chunks, craft);
-                ADD_ENTITY.invoke(chunks, craft);
-            } catch (ReflectiveOperationException e) {
-                throw new IllegalStateException(e);
-            }
-            return;
-        }
         for (ServerPlayer player : riders) {
             sendAhead(space, player, List.of(to));
             space.getChunkSource().move(player);
-        }
-    }
-
-    private static Method chunkMapMethod(String name) {
-        try {
-            Method method = ChunkMap.class.getDeclaredMethod(name, Entity.class);
-            method.setAccessible(true);
-            return method;
-        } catch (NoSuchMethodException e) {
-            throw new IllegalStateException(e);
         }
     }
 

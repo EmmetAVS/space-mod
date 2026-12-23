@@ -57,6 +57,16 @@ class NotesTest(unittest.TestCase):
         self.assertIsNone(analyze.seated_ticks(seated(True)[:100]))
         self.assertIsNone(analyze.seated_ticks([{"wall": START, "seated": False, "player_tick": "1"}]))
 
+    def test_an_entity_event_is_named_without_its_place_and_reason(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "events.csv")
+            with open(path, "w") as file:
+                file.write("wall_us,type,details\n")
+                file.write("5,removed,craft=a;at=1.0 2.0 3.0;chunk_loaded=true;reason=DISCARDED\n")
+                file.write("6,shift,coordinated=true;shift=1 2 3\n")
+            self.assertEqual(analyze.client_events(path),
+                             [(5, "removed", "craft=a"), (6, "shift", "coordinated=true;shift=1 2 3")])
+
     def test_chat_notes_are_listed_with_their_step_and_time(self):
         steps = [{"start_wall_us": str(START), "end_wall_us": str(START + 10_000_000)}]
         events = [{"type": "mark", "wall_us": str(START), "details": "player=a;step=1"},

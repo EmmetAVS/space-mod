@@ -37,8 +37,19 @@ public record RestartCase(String procedure, String kind, List<CraftEntity> craft
     private static final Thresholds TOGETHER = new Thresholds(400, 128, 1000, 800, false, 0);
     public static final List<String> PLAYERS = List.of("r2seatA", "r2seatB", "r2float");
 
+    /** How far a staged merge's regions start apart: two jumps and a bit. */
+    public static final double STAGED = 300;
+
     /** Creates the craft and their regions; the craft are ticking some ticks later. */
     public static RestartCase build(RegionManager manager, String procedure, String kind) {
+        return build(manager, procedure, kind, STAGED);
+    }
+
+    /**
+     * As above; {@code mismatch} is how far a near merge's absorbed region lies from where it belongs
+     * (a {@code hop} case only), 300 for the restart cases and about 370 for three jumps.
+     */
+    public static RestartCase build(RegionManager manager, String procedure, String kind, double mismatch) {
         manager.procedure(procedure);
         boolean split = kind.equals("split");
         manager.thresholds(split ? TOGETHER : APART);
@@ -67,7 +78,7 @@ public record RestartCase(String procedure, String kind, List<CraftEntity> craft
             // A region of B's own, near A's: the mismatch is what a split and a drift would have left,
             // within one jump for a merge, and more than two jumps for a staged one.
             Vector3 truth = RegionMath.nativePosition(first.anchor(), a, b);
-            manager.allocate(craft.get(1), b, truth.plus(new Vector3(kind.equals("hop") ? 300 : 100, 0, 0)));
+            manager.allocate(craft.get(1), b, truth.plus(new Vector3(kind.equals("hop") ? mismatch : 100, 0, 0)));
         }
         return new RestartCase(procedure, kind, craft,
                 PLAYERS.stream().map(name -> FakePlayers.profile(name).getId()).toList());

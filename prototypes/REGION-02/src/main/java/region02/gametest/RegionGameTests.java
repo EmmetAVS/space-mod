@@ -286,6 +286,106 @@ public final class RegionGameTests {
                 .thenSucceed();
     }
 
+    /**
+     * As {@link #recentringRemovesNothing}, for a player who floats beside one craft and watches: through
+     * a recentring they are told to forget neither craft nor either rider that is near enough to be seen.
+     * (Found in a recording: a seated player was removed from a floating player's world and added again
+     * within 0.01 s at a recentring.)
+     */
+    @GameTest(template = "empty", batch = "r2r13", timeoutTicks = 4000)
+    public static void recentringRemovesNothingFromAFloatingPlayer(GameTestHelper helper) {
+        Run r = new Run(helper);
+        RestartCase set = RestartCase.build(r.manager(), "distant", "merge");
+        List<ServerPlayer> players = List.of(r.join(), r.join(), r.join());
+        List<String> removed = new ArrayList<>();
+        int[] ticks = {0};
+        Runnable tick = () -> {
+            LockSupport.parkNanos(50_000_000);
+            r.clients();
+        };
+        helper.startSequence()
+                .thenExecuteAfter(5, () -> set.seat(r.manager(), players))
+                .thenExecuteFor(100, () -> {
+                    tick.run();
+                    players.forEach(r::sent);
+                })
+                .thenExecute(() -> set.release(r.manager()))
+                .thenExecuteFor(300, () -> {
+                    if (ticks[0] >= 60 && ticks[0] % 60 == 0) {
+                        double speed = ticks[0] % 120 == 60 ? 40 : -40;
+                        players.subList(0, 2).forEach(player -> r.manager().kick((CraftEntity) player.getVehicle(),
+                                new Vector3(speed, 0, 0)));
+                    }
+                    ticks[0]++;
+                    tick.run();
+                    ServerPlayer floater = players.get(2);
+                    List<Object> sent = r.sent(floater);
+                    players.forEach(r::sent);
+                    for (ServerPlayer rider : players.subList(0, 2)) {
+                        if (rider.position().distanceTo(floater.position()) < 140
+                                && (forgets(sent, rider.getVehicle().getId()) || forgets(sent, rider.getId()))) {
+                            removed.add("rider " + rider.getGameProfile().getName() + " at " + ticks[0]);
+                        }
+                    }
+                })
+                .thenExecute(() -> {
+                    long recentres = r.manager().results().stream().filter(t -> t.kind().equals("recentre")).count();
+                    System.out.println("REGION-02 floater: recentrings " + recentres + ", removals " + removed);
+                    r.check(recentres >= 3, "only " + recentres + " recentrings");
+                    r.check(removed.isEmpty(), "removed from a floating player at a recentring: " + removed);
+                    r.close();
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * A staged near merge moves one region towards the other in jumps of up to 128 blocks, 2 s apart, and
+     * the craft of the player who does not move is in view of the other the whole time: nobody is told
+     * to forget a craft that stays within view before and after a jump, whether it is their own or the
+     * other's. (Found in the recordings: in every session the player who stayed lost sight of the other
+     * craft for 0.5 s at the last jump.) Paced like a real server, as above.
+     */
+    @GameTest(template = "empty", batch = "r2r12", timeoutTicks = 4000)
+    public static void stagedMergeRemovesNothing(GameTestHelper helper) {
+        Run r = new Run(helper);
+        RestartCase set = RestartCase.build(r.manager(), "near", "hop", 370);
+        List<ServerPlayer> players = List.of(r.join(), r.join());
+        List<String> removed = new ArrayList<>();
+        Runnable tick = () -> {
+            LockSupport.parkNanos(50_000_000);
+            r.clients();
+        };
+        helper.startSequence()
+                .thenExecuteAfter(5, () -> set.seat(r.manager(), players))
+                .thenExecuteFor(100, () -> {
+                    tick.run();
+                    players.forEach(r::sent);
+                })
+                .thenExecute(() -> set.release(r.manager()))
+                .thenExecuteFor(240, () -> {
+                    tick.run();
+                    for (ServerPlayer player : players) {
+                        List<Object> sent = r.sent(player);
+                        for (ServerPlayer rider : players) {
+                            boolean near = rider.position().distanceTo(player.position()) < 140;
+                            if (near && forgets(sent, rider.getVehicle().getId())) {
+                                removed.add((rider == player ? "own" : "other") + " at " + r.server.getTickCount());
+                            }
+                        }
+                    }
+                })
+                .thenExecute(() -> {
+                    List<String> jumps = r.manager().results().stream()
+                            .filter(t -> t.kind().equals("hop") || t.kind().equals("merge"))
+                            .map(t -> t.kind() + "/" + Math.round(t.shift())).toList();
+                    System.out.println("REGION-02 staged merge: " + jumps + ", removals " + removed);
+                    r.check(jumps.size() >= 3, "only " + jumps);
+                    r.check(removed.isEmpty(), "craft removed during a staged merge: " + removed);
+                    r.close();
+                })
+                .thenSucceed();
+    }
+
     private static void command(Run r, String text) {
         r.server.getCommands().performPrefixedCommand(r.server.createCommandSourceStack().withSuppressedOutput(),
                 text);

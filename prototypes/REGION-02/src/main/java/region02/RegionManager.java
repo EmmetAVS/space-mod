@@ -24,6 +24,7 @@ import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.level.ChunkWatchEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
 import net.neoforged.neoforge.event.server.ServerStartingEvent;
@@ -544,6 +545,23 @@ public final class RegionManager implements CraftEntity.NativePositioner {
         }
     }
 
+    /**
+     * Written down, for finding out why a craft vanished from a player's view: the game stopped telling
+     * the player about it, and whether it had sent the chunk the craft was in, which is what it asks.
+     */
+    @SubscribeEvent
+    static void onStopTracking(PlayerEvent.StopTracking event) {
+        if (current == null || !(event.getTarget() instanceof CraftEntity craft)
+                || !(event.getEntity() instanceof ServerPlayer player) || player.level() != current.space()) {
+            return;
+        }
+        ChunkPos chunk = craft.chunkPosition();
+        current.event(null, "untracked", "player=" + player.getGameProfile().getName() + ";craft=" + craft.craftId()
+                + ";at=" + craft.getX() + " " + craft.getY() + " " + craft.getZ() + ";chunk_in_view="
+                + player.getChunkTrackingView().contains(chunk) + ";ticking=" + current.space().isPositionEntityTicking(craft.blockPosition()) + ";removed="
+                + craft.isRemoved());
+    }
+
     // Floating players.
 
     /** The member craft nearest to a place, if within 128 blocks. */
@@ -965,7 +983,7 @@ public final class RegionManager implements CraftEntity.NativePositioner {
                 }
                 // A craft whose chunk does not tick entities never reaches the hook in its own tick.
                 Integer before = tickCounts.put(id, craft.tickCount);
-                boolean ticking = before == null || before != craft.tickCount;
+                boolean ticking = Ticking.ticked(before, craft.tickCount);
                 double error = craft.position().distanceTo(wanted.get());
                 // Not placed by its own tick, or moved since by something else (a teleport).
                 if (running && (!ticking || error > 1e-6)) {

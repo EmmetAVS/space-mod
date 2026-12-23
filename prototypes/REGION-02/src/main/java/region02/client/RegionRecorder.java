@@ -310,10 +310,15 @@ public final class RegionRecorder {
         if (!entity.level().isClientSide) {
             return;
         }
+        // Where it was and, for a removal, why: the game's own reason tells a removal the server sent
+        // (DISCARDED) from a chunk that went (UNLOADED_TO_CHUNK) or the player's own leaving.
+        String where = String.format(java.util.Locale.ROOT, ";at=%.1f %.1f %.1f;chunk_loaded=%s;reason=%s",
+                entity.getX(), entity.getY(), entity.getZ(), entity.level().hasChunkAt(entity.blockPosition()),
+                entity.getRemovalReason());
         if (entity instanceof CraftEntity craft) {
-            event(type, "craft=" + craft.craftId());
+            event(type, "craft=" + craft.craftId() + where);
         } else if (entity instanceof AbstractClientPlayer player) {
-            event(type, "player=" + player.getScoreboardName());
+            event(type, "player=" + player.getScoreboardName() + where);
         }
     }
 

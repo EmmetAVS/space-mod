@@ -70,7 +70,11 @@ def client_frames(path):
 
 
 def client_events(path):
-    return [(int(row["wall_us"]), row["type"], row["details"]) for row in rows(path)]
+    """(wall, type, details). An added or removed entity's details are what it is, as ``craft=...``; where it
+    was and why it was removed follow after a ``;`` in the file, for reading by hand."""
+    return [(int(row["wall_us"]), row["type"],
+             row["details"].split(";")[0] if row["type"] in ("added", "removed") else row["details"])
+            for row in rows(path)]
 
 
 class Series:
