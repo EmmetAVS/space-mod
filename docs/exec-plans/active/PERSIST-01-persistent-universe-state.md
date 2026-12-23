@@ -27,7 +27,8 @@ After this change every craft has a saved record next to the clock. An operator 
 - [x] (2026-12-23) Merged `main` with CTRL-02: the infinite-fuel flag is in `CraftRecord`, written as `InfiniteFuel` only when on, and adopted from `CraftInfiniteFuel`; the `set` commands act on loaded craft only, with CTRL-02's refusal messages. Its game tests moved to sites 501–507 (401–407 were PERSIST-01's). `build`, `runGameTestServer` (66 required pass; the 2 optional CR-1 tests fail as before) and `runServer -PsmokeStop` pass. CR-1 is not implemented; `restart-check.sh` was not rerun.
 - [x] (2026-12-23) CR-1 written into the task spec (planning session).
 - [x] (2026-12-23) Requester approved the revised spec (1970011).
-- [ ] M5: CR-1 and the autosave defect; candidate C2.
+- [x] (2026-12-23) M5: CR-1 implemented and tested; the autosave defect does not exist (see Surprises), and a test now shows that. `build`, 69 game tests, `runServer -PsmokeStop` and `restart-check.sh` (`restart`, `old-make` with `main`'s build, `old-open`) pass.
+- [ ] Merge `main` at 8fa9e6d, which an agent session cannot do (see Surprises), then commit candidate C2.
 
 ## Surprises & Discoveries
 
@@ -63,6 +64,12 @@ These come from reading the decompiled 1.21.1 sources with NeoForge 21.1.268 dur
 
 - Observation (after C1): autosave runs inside `tickServer` before `ServerTickEvent.Post`, so an autosave after a burn writes a craft one tick ahead of the clock. This is a C1 defect against R4 ("clock and records are always from the same moment"): that tick's fuel and thrust are applied again after a restart. Read from source, not reproduced; R001 did not report it. Fix in C2, with a test; it does not depend on CR-1.
 - Observation (after C1): `git merge main` fails in an agent session (`unable to create file docs/tasks/CORE-12-repair-failing-acceptance.md: Operation not permitted`). The requester, or the next launcher start, has to merge.
+
+- Observation (M5): the "autosave defect" above was a misreading and is withdrawn. A burn covers the previous clock value up to the current one, so a craft autosaved before `Post` has `Time` equal to `Clock`, never a tick ahead. Part A's check 1(a) in CR-1 below is wrong for the same reason; the approved range `0 … Clock + 50,000` still holds, as a tolerance. No change request is needed.
+  Evidence: `CraftEntity.tickFlight` and `burn`; `MinecraftServer.tickServer` 1.21.1; `PersistGameTests.aSaveAfterABurnIsFromOneMoment`.
+- Observation (M5): a craft that an earlier build let out of space has no record, so nothing checks its saved time, and its `tick` advanced its anchor: a time near `Long.MIN_VALUE` would stall the server.
+- Observation (M5): in game tests, `LockSupport.parkNanos` in a test step does not pace ticks, because chunk workers keep unparking the server thread; and a level with no players and no forced chunks stops ticking entities after 300 ticks. Both made tests fail now and then. With real 50 ms ticks (`managedBlock`), 30 runs in a row passed, and a returning player had been seated after 34 to 55 ticks in ten measured runs.
+- Observation (M5): an agent session cannot merge or check out a commit that adds a file under `docs/tasks/`: `error: unable to create file docs/tasks/SPACE-02-weightlessness.md: Operation not permitted`.
 
 ## Decision Log
 
@@ -113,6 +120,13 @@ These come from reading the decompiled 1.21.1 sources with NeoForge 21.1.268 dur
   Rationale: CTRL-02 R4 requires the flag to survive a reload and saves it in the entity, which this node stops writing. R9 ignores unlisted keys, so the contract does not change.
   Date/Author: 2026-12-23, planner.
 
+- Decision: an unmanaged craft (outside `spacemod:space`) no longer advances its orbit.
+  Rationale: the spec leaves such a craft as it was, and not advancing it is the simplest way for its unchecked time not to stall the server. It is checked like any other if it is brought back to space.
+  Date/Author: 2026-12-23, implementer.
+- Decision: R10's limits on orbit times apply to every adopted craft, `/summon` included.
+  Rationale: any value outside them would make the universe file invalid and stop the next start.
+  Date/Author: 2026-12-23, implementer.
+
 ## Change requests
 
 ### CR-1 (approved): time ranges in the universe file, and infinite fuel
@@ -162,7 +176,7 @@ Checks asked for:
 
 ## Outcomes & Retrospective
 
-Candidate C1 implements M1 to M4; its commit message holds the evidence. Not checked: anything needing a game window, and power loss. At acceptance, record the tiers used, the number of candidates and requester interventions.
+Candidate C1 implements M1 to M4 and C2 adds M5; their commit messages hold the evidence. Not checked: anything needing a game window, and power loss. At acceptance, record the tiers used, the number of candidates and requester interventions.
 
 ## Context and Orientation
 
