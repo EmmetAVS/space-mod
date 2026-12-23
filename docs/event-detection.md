@@ -73,7 +73,7 @@ Implement `Trajectory`. Obey P1 to P4 (history independence, no effect before a 
 - **Outside the smooth range (R3.4).** A path predicted to go on through a body (every suborbital path, as far as the prediction is concerned) has exact events up to the first instant closer to the centre than half the radius, which is after its atmosphere entry and surface contact. After that, events are true but the list may be incomplete, two divisions of a span may omit different ones, and a schedule's clock may pass an omitted one. IMPACT-01 should act at surface contact and not on later events of the same path. The same holds after an accuracy guarantee is lost. For a record built with `accuracyLost` true every state already reports no guarantee, so the search cannot see a later loss for another reason (a path leaving CORE-01's supported range) and halves only on distance there.
 - **`error` comes from samples.** K = 2048 is CORE-11's measured bound with headroom, not a proof (CORE-11, "Terms").
 - **Slow crossings are dearer.** A search costs evaluations in proportion to the time the computed distance spends within the margin of the threshold, which is at least the sum of the two `error`s. Two craft in 400 km orbits drifting across 2 km at 17 µm/s take about 1.08 million evaluations (0.6 s), just over the default limit: `crossings` ends with `WORK_LIMIT` and resumes, and the schedule delivers one `SEARCH_LIMIT` and continues.
-- Apsides cap at one million instants per hop (periods below about 2.6 s) and the Kepler coast at about 10⁶ hops (about 86,000 years); beyond either, `at` fails or the extra apsides are not reported.
+- `apsides` returns every apsis of the span, so its time and memory grow with the span over the period: a path 20 to 60 km from the Earth's centre has about two million in 30 days. The Kepler coast may stop at about 10⁶ hops (about 86,000 years), beyond which `at` fails.
 - An apsis within a microsecond of a hop boundary may be reported twice or not at all (R7); each hop computes its own conic.
 - An extremum search that reaches its work limit returns the extremum over a finished prefix, not the full span.
 - The schedule delivers `SEARCH_LIMIT` for a pair that sits on its threshold for longer than the limit allows; IMPACT-01 decides what to do with such a pair.
@@ -85,8 +85,12 @@ Measured by `ScheduleCostTest` (`./gradlew :core:slowTest`), Apple M5 Pro, 15 co
 
 | Case | Result |
 | --- | --- |
-| CORE-04 S1, crossing orbits, 2 km over a day | 6 instants, 2,754 evaluations, 16 ms |
-| S2, closest approach, 20 s window, tolerance 1 mm | 166 evaluations, 2 ms |
-| S3, atmosphere top over a day | 31 instants, 8,356 evaluations, 7 ms |
-| S10, 50 craft, 300 to 2,000 km, all pairs watched at 100 km, one-day horizon | initial prediction 97,144 trajectory calls, 0.10 s, 34 events known |
-| The same schedule advanced at 50 ms ticks for a day (1,728,000 ticks) | 0.022 ms per tick amortised, worst tick 11.9 ms, 0.1 trajectory calls per tick, 32 events delivered |
+| CORE-04 S1, crossing orbits, 2 km over a day | 6 instants, 2,768 evaluations, 22 ms |
+| S1, closest approach, 20 s window, tolerance 1 mm | 300.000 m, 168 evaluations, 3 ms |
+| S2, co-orbiting craft, 2 km over a day | 31 instants, 16,656 evaluations, 32 ms |
+| S2, closest approach, 6,000 s window, tolerance 1 mm | 990.960 m, 1,192 evaluations, 2 ms |
+| S3, atmosphere top over a day | 31 instants, 8,419 evaluations, 3 ms |
+| S3, surface (not reached) and apsides, a day | 0 instants, 6 evaluations; 31 apsides, 6 ms |
+| S10, 50 craft, 300 to 2,000 km, 1,225 pairs searched at 2 km over a day | 0 instants, 205,794 evaluations, 0.14 s |
+| Schedule of 50 craft, 300 to 2,000 km, all pairs watched at 100 km, one-day horizon | initial prediction 97,578 trajectory calls, 0.08 s, 34 events known |
+| The same schedule advanced at 50 ms ticks for a day (1,728,000 ticks) | 0.017 ms per tick amortised, worst tick 13.8 ms, 0.1 trajectory calls per tick, 32 events delivered |

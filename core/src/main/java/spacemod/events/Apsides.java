@@ -24,15 +24,17 @@ import spacemod.trajectory.TrajectoryResult;
 final class Apsides {
     /** Below this eccentricity a segment has no apsis events. */
     static final BigDecimal MIN_ECCENTRICITY = new BigDecimal("0.001");
-    /** At most this many apsides of one kind in one hop; a smaller orbit is not searched further. */
-    private static final long MAX_PER_HOP = 1_000_000L;
     private static final MathContext MC = new MathContext(50);
 
     record Apsis(EventKind kind, long instant, double distance) {}
 
     private Apsides() {}
 
-    /** The apsides of {@code coast} at instants in {@code (from, to]}, in time order. */
+    /**
+     * The apsides of {@code coast} at instants in {@code (from, to]}, in time order. All of them are
+     * returned: the list grows with the span over the period, and a span too long for memory fails
+     * with an {@link OutOfMemoryError} rather than with a shortened list.
+     */
     static List<Apsis> in(KeplerCoast coast, long from, long to) {
         List<Apsis> out = new ArrayList<>();
         if (from == Long.MAX_VALUE || from >= to) {
@@ -145,9 +147,6 @@ final class Apsides {
         double to = (hi - segment.start()) + 0.5;
         double kLow = Math.ceil((from - firstMicros) / periodMicros);
         double kHigh = Math.floor((to - firstMicros) / periodMicros);
-        if (kHigh - kLow > MAX_PER_HOP) {
-            kHigh = kLow + MAX_PER_HOP;
-        }
         for (double k = kLow; k <= kHigh; k++) {
             long instant = segment.start() + Math.round(firstMicros + k * periodMicros);
             if (instant >= lo && instant <= hi) {

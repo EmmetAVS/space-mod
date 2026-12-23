@@ -223,6 +223,28 @@ class ExtremumApsidesTest {
     }
 
     @Test
+    void everyApsisIsReturnedHoweverManyAHopHolds() {
+        // R002 F1: an orbit 20 to 60 km from the centre has a period of 2.5 s, so one hop holds
+        // over a million apsides of each kind. R7 asks for all of them.
+        double rp = 20_000;
+        double ra = 60_000;
+        long span = spacemod.trajectory.KeplerCoast.HOP_MICROS;
+        List<Apsides.Apsis> apsides = Apsides.in(periapsisStart(rp, ra), 0, span);
+        BigDecimal half = periodMicros(rp, ra).divide(BigDecimal.TWO);
+        int expected = new BigDecimal(span).divide(half, 0, java.math.RoundingMode.FLOOR)
+                .intValueExact();
+        assertTrue(expected > 2_000_000, "expected " + expected);
+        assertEquals(expected, apsides.size());
+        for (int k = 1; k <= expected; k++) {
+            Apsides.Apsis apsis = apsides.get(k - 1);
+            assertEquals(k % 2 == 1 ? EventKind.APOAPSIS : EventKind.PERIAPSIS, apsis.kind());
+            double error = Math.abs(new BigDecimal(apsis.instant())
+                    .subtract(half.multiply(BigDecimal.valueOf(k))).doubleValue());
+            assertTrue(error <= 10, "apsis " + k + " is off by " + error + " µs");
+        }
+    }
+
+    @Test
     void aHyperbolicOrbitHasOnlyItsPeriapsisAndOnlyIfAhead() {
         double rp = Orbits.R_EARTH + 400e3;
         double v = Math.sqrt(Orbits.MU / rp) * 1.5; // above escape speed 1.414

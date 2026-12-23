@@ -28,6 +28,7 @@ Nothing changes in the game, because wiring into the mod belongs to later nodes.
 - [x] (2026-12-22) CORE-11 done. Planner: rejected CR-2 and wrote CR-3, which reverses CR-1, into the spec, and milestone M7 below. Awaiting `space-agent CORE-07 approve`.
 - [x] (2026-12-22) CR-3 approved and published (`0c4d610`, contract revision `0c4d6108d6f6d4868fdad50b1e8bf44e5ccde293`).
 - [x] (2026-12-22) M7 done; candidate C4: `:core:check` (579 tests) and `:core:slowTest` (7) pass, `build` passes (core 579, mod 125), 0 failures, 0 skipped.
+- [x] (2026-12-23) R002 on C4: fail with all 475 suite cases passing. F1 (R7): a cap of one million apsides of each kind per hop dropped the rest without saying so; removed, with a regression test (2,059,036 apsides in one hop) that failed with 2,000,002. F2 (R12): the line labelled S2 was S1's closest approach; `ScheduleCostTest` now builds the prototype's S1, S2, S3 and S10. Candidate C5: `:core:check` (580 tests) and `:core:slowTest` (8), `build` (core 580, mod 125), 0 failures, 0 skipped.
 - [ ] Final evaluation on `verify/CORE-07` and requester acceptance.
 
 ## Surprises & Discoveries
