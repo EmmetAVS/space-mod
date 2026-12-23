@@ -546,20 +546,29 @@ public final class RegionManager implements CraftEntity.NativePositioner {
     }
 
     /**
-     * Written down, for finding out why a craft vanished from a player's view: the game stopped telling
-     * the player about it, and whether it had sent the chunk the craft was in, which is what it asks.
+     * Written down, for finding out why a craft or a player vanished from another player's view: the game
+     * stopped telling the watcher about it. The game's conditions are all here: how far apart they are
+     * across (it asks for at most the watcher's view distance in blocks), whether it has the chunk the
+     * entity is in (in the watcher's view and not still waiting to be sent), and the tick, to set beside
+     * the transfer's.
      */
     @SubscribeEvent
     static void onStopTracking(PlayerEvent.StopTracking event) {
-        if (current == null || !(event.getTarget() instanceof CraftEntity craft)
-                || !(event.getEntity() instanceof ServerPlayer player) || player.level() != current.space()) {
+        if (current == null || !(event.getEntity() instanceof ServerPlayer watcher)
+                || watcher.level() != current.space()
+                || !(event.getTarget() instanceof CraftEntity || event.getTarget() instanceof ServerPlayer)) {
             return;
         }
-        ChunkPos chunk = craft.chunkPosition();
-        current.event(null, "untracked", "player=" + player.getGameProfile().getName() + ";craft=" + craft.craftId()
-                + ";at=" + craft.getX() + " " + craft.getY() + " " + craft.getZ() + ";chunk_in_view="
-                + player.getChunkTrackingView().contains(chunk) + ";ticking=" + current.space().isPositionEntityTicking(craft.blockPosition()) + ";removed="
-                + craft.isRemoved());
+        net.minecraft.world.entity.Entity target = event.getTarget();
+        ChunkPos chunk = target.chunkPosition();
+        double across = Math.hypot(watcher.getX() - target.getX(), watcher.getZ() - target.getZ());
+        current.event(null, "untracked", "watcher=" + watcher.getGameProfile().getName() + ";target="
+                + (target instanceof CraftEntity craft ? "craft=" + craft.craftId()
+                        : "player=" + target.getScoreboardName())
+                + ";across_m=" + across + ";view_blocks=" + 16 * current.server.getPlayerList().getViewDistance()
+                + ";chunk_in_view=" + watcher.getChunkTrackingView().contains(chunk) + ";chunk_pending="
+                + watcher.connection.chunkSender.isPending(chunk.toLong()) + ";at=" + target.getX() + " "
+                + target.getY() + " " + target.getZ() + ";removed=" + target.isRemoved());
     }
 
     // Floating players.

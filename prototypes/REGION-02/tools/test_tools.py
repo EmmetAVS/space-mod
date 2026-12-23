@@ -67,6 +67,17 @@ class NotesTest(unittest.TestCase):
             self.assertEqual(analyze.client_events(path),
                              [(5, "removed", "craft=a"), (6, "shift", "coordinated=true;shift=1 2 3")])
 
+    def test_a_recording_cut_in_the_middle_of_a_line_is_read_up_to_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "client.csv")
+            header = ("wall_us,display_us,partial,first_person,cam_x,cam_y,cam_z,own,seat,eye_x,eye_y,eye_z,"
+                      "crafts,players,p_tick")
+            with open(path, "w") as file:
+                file.write(header + "\n")
+                file.write("1,2,0.5,0,1.0,2.0,3.0,,,,,,,,7\n")
+                file.write("3,4,0.5,0,1.0")  # cut here
+            self.assertEqual(len(analyze.client_frames(path)), 1)
+
     def test_chat_notes_are_listed_with_their_step_and_time(self):
         steps = [{"start_wall_us": str(START), "end_wall_us": str(START + 10_000_000)}]
         events = [{"type": "mark", "wall_us": str(START), "details": "player=a;step=1"},

@@ -53,7 +53,8 @@ def triples(text):
 def client_frames(path):
     frames = []
     for row in rows(path):
-        if not row["cam_x"]:
+        # A recording stopped with Ctrl+C can end in half a line: fields missing at its end.
+        if not row["cam_x"] or any(value is None for value in row.values()):
             continue
         frames.append({
             "wall": int(row["wall_us"]),
