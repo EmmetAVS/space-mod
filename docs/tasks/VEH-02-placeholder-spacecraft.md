@@ -1,5 +1,7 @@
 # VEH-02: Placeholder spacecraft
 
+> **Superseded in part by [PERSIST-01](PERSIST-01-persistent-universe-state.md), in force once that node is `done`:** R2, "`<craft>` is any prefix of the ID that matches exactly one loaded craft" and the `list` row "Lists the loaded craft"; R7, second bullet (a player who logs in again is not seated); requester checks 8 and 9 (not seated after reconnecting or restarting).
+
 Roadmap node: **VEH-02** in [the roadmap](../roadmap.md), which holds this node's status, dependencies and artifacts. Node type: `impl`.
 
 Verification level: V0
