@@ -2,6 +2,7 @@ package spacemod.trajectory;
 import java.util.*;
 import spacemod.bodies.BodyCatalog;
 import spacemod.frames.AstroState;
+import spacemod.motion.*;
 import spacemod.orbit.*;
 import spacemod.time.UniverseTime;
 public final class KeplerCoast implements Trajectory {
@@ -27,22 +28,24 @@ public final class KeplerCoast implements Trajectory {
         while (hops.size() <= k) {
             Object[] last = hops.get(hops.size() - 1);
             if (last[2] != null) { hops.add(last); continue; }
-            var r = new KeplerPropagator().propagate((StateVector) last[0], mu, HOP_MICROS / 1e6);
-            if (r instanceof PropagationResult.Success s) hops.add(new Object[] {s.state(), (Boolean) last[1] && s.diagnostics().accuracyGuaranteed(), null});
-            else hops.add(new Object[] {null, false, ((PropagationResult.Failure) r).reason().name()});
+            long base = anchor.t() + (hops.size() - 1) * HOP_MICROS;
+            var r = HopCoast.stateAt(new AstroState(anchor.body(), base, (StateVector) last[0]), mu, base + HOP_MICROS);
+            if (r instanceof CoastResult.Success s) hops.add(new Object[] {s.state().state(), (Boolean) last[1] && s.accuracyGuaranteed(), null});
+            else hops.add(new Object[] {null, false, ((CoastResult.Failure) r).reason().name()});
         }
         return hops.get(k);
     }
     @Override public TrajectoryResult at(long t) {
         Check.at(t, start());
-        long k = t == start() ? 0 : (t - start() - 1) / HOP_MICROS;
+        long elapsed = t - start();
+        long k = elapsed <= 0 ? 0 : (elapsed - 1) / HOP_MICROS;
+        if (elapsed < 0 || elapsed > (1L << 20) * HOP_MICROS) return new TrajectoryResult.Failure("too far from the anchor");
         Object[] h = hop((int) k);
         if (h[2] != null) return new TrajectoryResult.Failure((String) h[2]);
         long base = start() + k * HOP_MICROS;
-        if (t == base) return new TrajectoryResult.Success(new AstroState(anchor.body(), t, (StateVector) h[0]), OptionalDouble.empty(), (Boolean) h[1]);
-        var r = new KeplerPropagator().propagate((StateVector) h[0], mu, UniverseTime.secondsBetween(base, t));
-        if (r instanceof PropagationResult.Success s) return new TrajectoryResult.Success(new AstroState(anchor.body(), t, s.state()), OptionalDouble.empty(), (Boolean) h[1] && s.diagnostics().accuracyGuaranteed());
-        return new TrajectoryResult.Failure(((PropagationResult.Failure) r).reason().name());
+        var r = HopCoast.stateAt(new AstroState(anchor.body(), base, (StateVector) h[0]), mu, t);
+        if (r instanceof CoastResult.Success s) return new TrajectoryResult.Success(s.state(), OptionalDouble.empty(), (Boolean) h[1] && s.accuracyGuaranteed());
+        return new TrajectoryResult.Failure(((CoastResult.Failure) r).reason().name());
     }
     @Override public Optional<Bound> bound(long from, long to) {
         Check.at(from, start());
@@ -59,8 +62,7 @@ public final class KeplerCoast implements Trajectory {
         double alpha = 2 / r0 - v2 / mu;
         double max = Math.max(r0, b.state().state().position().norm());
         if (alpha > 0) {
-            Vector3 h = s.position().cross(s.velocity());
-            double e = Math.sqrt(Math.max(0, 1 - h.dot(h) * alpha / mu));
+            double e = s.position().scale(v2 - mu / r0).minus(s.velocity().scale(s.position().dot(s.velocity()))).norm() / mu;
             max = Math.max(max, (1 + e) / alpha);
         }
         min *= 1 - 1e-9; max *= 1 + 1e-9;
