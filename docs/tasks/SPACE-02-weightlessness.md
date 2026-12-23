@@ -67,11 +67,18 @@ R1 to R7 hold for entities and blocks that were saved in space and loaded again,
 
 Outside space, all behaviour is as without this node. Players' own movement and gravity are unchanged, in space too (SPACE-01 R7 still applies). The mod adds no mandatory dependency, `core` is not changed, and a dedicated server starts.
 
+### R10. Other mods and the compatibility list
+
+No other mod needs code, data or any other change that refers to this mod for R1 to R9 to apply to it, within the known limitations below.
+
+The mod's server configuration has a list of entity types to leave alone, empty by default. An entry is an entity type ID (`examplemod:drone`) or every type of one mod (`examplemod:*`). A listed entity behaves in space as it would without this node: R1, R3, R4, R6, R7 and the boat rule of R5 do not apply to it. An entry that matches nothing is ignored and does not stop the server. Clients use the server's list. A change takes effect no later than the next server start.
+
 ## Acceptance criteria
 
 The level is V0: the candidate's development tests and evidence, plus the requester's review. There is no independent suite.
 
 - R1 to R8 are covered by game tests in the mod's main source set that run in the space dimension, run by `./gradlew :mod:runGameTestServer`, which exits 0 with no failing test. R1 and R3 are tested for at least: an item, an experience orb, a pig, a chicken, a squid, an arrow, a snowball, primed TNT, a boat, a minecart and an armour stand. R2 is tested for at least sand, gravel, an anvil and scaffolding. R4 is tested for at least a pig, a bee and a phantom with their AI on.
+- For R10, game tests show that a listed type, by ID and by `modid:*`, falls and slows in space while an unlisted one does not.
 - For R9, game tests show that an item and a sand block in the overworld still fall, and all earlier game tests pass.
 - `./gradlew :core:check` and `./gradlew build` pass, and `./gradlew :mod:runServer -PsmokeStop` exits 0.
 - The requester checks with two players (`:mod:runClient` and `:mod:runClient2` on one local server) before accepting:
@@ -89,7 +96,7 @@ The level is V0: the candidate's development tests and evidence, plus the reques
 
 ## Known limitations accepted by this spec
 
-- Another mod's entity that computes its own gravity or drag, or a block that falls by its own code, is not covered.
+- Another mod's entity that computes its own gravity or drag, or a block that falls by its own code, is not covered. The list in R10 cannot fix this; it needs a change in this mod.
 - A falling-block entity that is already in space (for example summoned by command) floats, and vanilla turns it into an item after 30 seconds.
 - Dispensers and droppers keep their slight upward ejection.
 - Entities only move while their chunk is being simulated; one that drifts beyond that stops until a player comes near. Vanilla item and orb despawn times still apply.

@@ -2,7 +2,7 @@
 
 This ExecPlan is a living document. The sections `Progress`, `Surprises & Discoveries`, `Decision Log`, and `Outcomes & Retrospective` must be kept up to date as work proceeds. It is maintained in accordance with `PLANS.md` at the repository root.
 
-It implements roadmap node SPACE-02 (`docs/roadmap.md`). The binding requirements are in `docs/tasks/SPACE-02-weightlessness.md`, cited here as R1 to R9. That file wins over this one. The implementer never edits it; a requirement that proves wrong or infeasible is recorded here as `CR-<n> (proposed)` with evidence, and dependent work stops.
+It implements roadmap node SPACE-02 (`docs/roadmap.md`). The binding requirements are in `docs/tasks/SPACE-02-weightlessness.md`, cited here as R1 to R10. That file wins over this one. The implementer never edits it; a requirement that proves wrong or infeasible is recorded here as `CR-<n> (proposed)` with evidence, and dependent work stops.
 
 Contract revision: to be recorded by the implementer after approval (`git log -1 --format=%H main -- docs/tasks/SPACE-02-weightlessness.md`).
 
@@ -18,7 +18,7 @@ The mod has a dimension `spacemod:space` with no blocks, sky or weather, reached
 - [ ] Milestone 2: drag removal.
 - [ ] Milestone 3: mobs, boats, orb collection.
 - [ ] Milestone 4: throwing and releasing items.
-- [ ] Milestone 5: reload, overworld controls, validation, candidate C1.
+- [ ] Milestone 5: compatibility list, reload, overworld controls, validation, candidate C1.
 - [ ] Requester: two-player check and accept.
 
 ## Surprises & Discoveries
@@ -59,6 +59,10 @@ Found while planning, by reading Minecraft 1.21.1 with NeoForge 21.1.268 sources
   Rationale: the roadmap requires that a thrown item reach another player; the vanilla lift and pickup delay make that false. Slow release is a tightening proposed by the planner so that mining and death remain recoverable; the requester confirms it at approval.
   Date/Author: 2026-12-23, planning agent.
 
+- Decision: other mods are supported by hooking Minecraft's shared code, with a server configuration list as the only escape hatch. No entity tag and no API for other mods.
+  Rationale: the requester wants other mods not to have to consider this one. A list the server owner edits fixes a mod that should not be weightless without its author doing anything.
+  Date/Author: 2026-12-23, requester direction, recorded by the planning agent.
+
 ## Outcomes & Retrospective
 
 Not started.
@@ -83,7 +87,7 @@ Milestone 3: self-propulsion. For a free mob (not on the ground, not in a fluid)
 
 Milestone 4: items. For throws, listen to NeoForge's `ItemTossEvent`, which fires before the item enters the level, and in space set its velocity to the player's look vector times 0.3; confirm that order in the source. For pickup, listen to `ItemEntityPickupEvent.Pre` and set the result true when the item is in space, has a thrower, the toucher is someone else, the item is at least 10 ticks old and it has no other intended recipient; check that the never-pickup delay 32767 is still honoured. For R7, set a random velocity of length at most 0.02 in space in: the `ItemEntity` constructor without a velocity, `Containers.dropItemStack`, the random-spread branch of the death drop (`Player.drop`, and `LivingEntity.drop` if that is where 21.1.268 has it), and the `ExperienceOrb` constructor. Code that sets a velocity afterwards, such as dispensers and commands, then keeps its own.
 
-Milestone 5: reload and controls. Test R8 by saving entities with `saveWithoutId`, loading them into new ones and checking gravity, drag and velocity, and by checking that saved data carries no `NoGravity`. Move one entity to the overworld and check it falls. Add the overworld controls for R9. Add a short paragraph to `docs/architecture.md` recording the mixin decision. Run the validation and commit the candidate.
+Milestone 5: compatibility list, reload and controls. For R10, register a NeoForge configuration of type `SERVER` (built into NeoForge, and sent to clients on joining, which matters because clients predict motion) with one string list. Make `Weightlessness.applies` return false for a listed entity type, so every rule that asks it honours the list; check that the item and orb rules of Milestone 4 ask it too. `applies` runs every tick for every entity, so keep the parsed list cached and rebuild it when the configuration loads or reloads. Test by setting the value in the game test and restoring it afterwards. Test R8 by saving entities with `saveWithoutId`, loading them into new ones and checking gravity, drag and velocity, and by checking that saved data carries no `NoGravity`. Move one entity to the overworld and check it falls. Add the overworld controls for R9. Add a short paragraph to `docs/architecture.md` recording the mixin decision. Run the validation and commit the candidate.
 
 ## Concrete Steps
 
