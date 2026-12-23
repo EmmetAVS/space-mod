@@ -4,10 +4,11 @@ Freeze record and coverage: `docs/verification/PERSIST-01/suite.md`.
 
 ## Running
 
-On a detached candidate with this suite restored (`git restore --source=acceptance/PERSIST-01/v<n> --
-acceptance`):
+On a detached candidate with this suite's files restored. Restore only these two paths: the
+candidate carries the current copies of other nodes' suites.
 
 ```sh
+git restore --source=acceptance/PERSIST-01/v<n> -- acceptance/persist01 acceptance/PERSIST-01.MANIFEST.sha256
 (cd acceptance && shasum -a 256 -c PERSIST-01.MANIFEST.sha256)
 EARLIER=$(sh acceptance/persist01/build-earlier.sh | tail -1)
 ./gradlew -I acceptance/persist01/persist01.init.gradle :acceptance:persist01Test -Ppersist01.earlierJar="$EARLIER"
