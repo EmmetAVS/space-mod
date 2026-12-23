@@ -569,8 +569,8 @@ flowchart TD
     STAR_03 --> GATE_8
 
     class WORLD_01,CORE_09,CRAFT_05,WORLD_02,WORLD_04,WORLD_05,CORE_05,REND_09,ORB_01,ORB_03,ORB_04,SAT_01,SYS_01,SYS_02,SYS_03,SYS_04,CRAFT_07,IND_01,IND_02,IND_03,IND_04,PLAT_04,INT_01,INT_02,INT_03,INT_04,INT_05,INT_06,API_01,PLAT_05,DATA_01,SOL_01,SOL_02,SOL_03,SOL_04,SOL_05,SOL_06,STAR_01,STAR_02,STAR_03 coarse
-    class CORE_01,PLAT_01,PLAT_02,CORE_02,SPACE_01,VEH_01,VEH_02,REND_04,DEMO_1,PLAT_03,CORE_03,BODY_01,BODY_02,CORE_06,FLY_01,CTRL_01,CTRL_02,UI_02,REND_07,REND_10,DEMO_2,REGION_01,VEH_03,VEH_04,REGION_02,CORE_04,CORE_11,CORE_12,CORE_07,PLAT_06 done
-    class SPACE_02,PERSIST_01 inprogress
+    class CORE_01,PLAT_01,PLAT_02,CORE_02,SPACE_01,SPACE_02,VEH_01,VEH_02,REND_04,DEMO_1,PLAT_03,CORE_03,BODY_01,BODY_02,CORE_06,FLY_01,CTRL_01,CTRL_02,UI_02,REND_07,REND_10,DEMO_2,REGION_01,VEH_03,VEH_04,REGION_02,CORE_04,CORE_11,CORE_12,CORE_07,PLAT_06 done
+    class PERSIST_01 inprogress
 ```
 
 ## Nodes
@@ -591,7 +591,7 @@ Columns: **Type** and **Coarse** as above; **Depends on** lists every direct dep
 | ID | Node | Type | Coarse | Depends on | Status | Level | Tiers (plan / exec / verify) | Done when | Artifacts |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | SPACE-01 | Space dimension: one shared void dimension without terrain, weather or vanilla sky; debug command to move players there | impl | no | PLAT-02 | done | V0 | small / standard / — | Players enter and leave the dimension by command; no chunks are generated beyond those players occupy; it survives restart. | [task](tasks/SPACE-01-initial-space-dimension.md), [ExecPlan](exec-plans/completed/SPACE-01-initial-space-dimension.md) |
-| SPACE-02 | Weightlessness for everything but players: nothing in `spacemod:space` falls, and weightless things keep their velocity | impl | no | SPACE-01 | in-progress | V0 | standard / standard / — | Nothing in `spacemod:space` falls: items, experience orbs, mobs, projectiles, TNT, vehicles and other mods' ordinary entities have no gravity, and sand, gravel and anvils stay where placed. With nothing acting on them, weightless things keep their velocity (no air drag), and a mob with nothing to push against cannot walk or steer. This includes items from a player's death, and still holds after a save and reload. An item thrown towards another player nearby reaches them and can be picked up. Everything outside `spacemod:space` behaves as normal. Players' own movement is unchanged in this node. GameTests cover these, plus a check by the requester with two players. | [task](tasks/SPACE-02-weightlessness.md), [ExecPlan](exec-plans/active/SPACE-02-weightlessness.md) |
+| SPACE-02 | Weightlessness for everything but players: nothing in `spacemod:space` falls, and weightless things keep their velocity | impl | no | SPACE-01 | done | V0 | standard / standard / — | Nothing in `spacemod:space` falls: items, experience orbs, mobs, projectiles, TNT, vehicles and other mods' ordinary entities have no gravity, and sand, gravel and anvils stay where placed. With nothing acting on them, weightless things keep their velocity (no air drag), and a mob with nothing to push against cannot walk or steer. This includes items from a player's death, and still holds after a save and reload. An item thrown towards another player nearby reaches them and can be picked up. Everything outside `spacemod:space` behaves as normal. Players' own movement is unchanged in this node. GameTests cover these, plus a check by the requester with two players. | [task](tasks/SPACE-02-weightlessness.md), [ExecPlan](exec-plans/completed/SPACE-02-weightlessness.md) |
 | SPACE-03 | Spacesuit movement: a suited player in space moves with momentum, using thrusters, a stop control, a tether and block grabbing | impl | no | SPACE-02 | not-started | V0 | advanced / standard / — | A suited player in space keeps their velocity when not thrusting; thrusters accelerate gently and use limited fuel that can be refilled; a hold control stops the player relative to a nearby craft or structure, using fuel; a tether clips to a craft and lets the player pull back without fuel; players can push off and grab blocks; velocity, fuel and tether survive a save and reload; the requester checks it with two players. |  |
 | VEH-01 | Prototype: a full-size placeholder vehicle built from blocks, moved by debug command, with several seated players, first-person view through its windows and an exterior camera for a seated player; study Create contraptions and one aircraft mod first | research | no | PLAT-02 | done | review | advanced / advanced / — | Report in `docs/decisions/` answering: can players ride, look out and switch camera smoothly in multiplayer; what representation the flight configuration should use; what it costs (measured). Prototype code may seed VEH-02. | [task](tasks/VEH-01-vehicle-prototype.md), [ExecPlan](exec-plans/completed/VEH-01-vehicle-prototype.md) |
 | VEH-02 | Placeholder spacecraft: a fixed-design, full-size craft spawned by command, with pilot and passenger seats, cockpit view, exterior camera and debug movement, synchronized by the server | impl | no | VEH-01, SPACE-01 | done | V0 | standard / standard / — | Two players in two craft see each other through their windows in the space dimension; leaving and re-entering seats works; game tests cover spawning and seating. | [task](tasks/VEH-02-placeholder-spacecraft.md), [ExecPlan](exec-plans/completed/VEH-02-placeholder-spacecraft.md) |
@@ -779,10 +779,10 @@ These nodes were removed in the 2026-12-14 revision. They have no status and the
 Generated from the tables by the launcher; `check-invariants roadmap` (R8) checks it.
 
 <!-- ready:start -->
-- Ready to plan: REND-11, REND-05, CORE-13, ASSY-01, CORE-08.
+- Ready to plan: SPACE-03, REND-11, REND-05, CORE-13, ASSY-01, CORE-08.
 - Planning: none.
 - Planned (approved, awaiting execution): none.
-- In progress: SPACE-02, PERSIST-01.
+- In progress: PERSIST-01.
 - Blocked: none.
 - Gates ready to check: none.
 <!-- ready:end -->
