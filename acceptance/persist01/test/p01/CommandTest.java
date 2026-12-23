@@ -32,6 +32,7 @@ class CommandTest {
             assertFalse(plain.orbiting());
             assertEquals("none", plain.values().get("absent"));
             assertEquals(200.0, plain.fuel(), 0.0);
+            assertFalse(plain.infiniteFuel());
             assertArrayEquals(new double[] {8, 100, 8}, plain.position(), 0.0);
             g.orbit(c, "earth circular 400");
             Rec orbiting = g.record(Game.shortId(c));
@@ -48,7 +49,8 @@ class CommandTest {
             char shared = first.entrySet().stream().filter(e -> e.getValue() > 1).findFirst().orElseThrow().getKey();
             for (String command : List.of("record " + shared, "remove " + shared,
                     "orbit " + shared + " earth circular 500", "record 00000000-0000-0000-0000-000000000000",
-                    "record zzzz", "remove zzzz", "orbit zzzz clear")) {
+                    "record zzzz", "remove zzzz", "orbit zzzz clear", "set " + shared + " fuel 5",
+                    "set " + shared + " infinite-fuel on", "set zzzz fuel full")) {
                 Server.Result result = s.run("spacemod craft " + command);
                 assertFalse(result.success(), "should be refused: " + command);
                 assertFalse(result.text().isBlank(), "a refusal says why: " + command);
@@ -58,7 +60,8 @@ class CommandTest {
             // Level 2 is needed.
             List<String> before = g.list();
             for (String command : List.of("list", "record " + c, "remove " + c, "orbit " + c + " clear",
-                    "orbit " + c + " moon circular 100", "spawn", "move " + c + " 1 0 0")) {
+                    "orbit " + c + " moon circular 100", "spawn", "move " + c + " 1 0 0", "set " + c + " fuel 5",
+                    "set " + c + " infinite-fuel on")) {
                 Server.Result result = s.runAs("Alice", "spacemod craft " + command);
                 assertFalse(result.success(), "a player without permission: " + command);
                 assertFalse(result.text().contains(Game.shortId(c)) && result.text().contains("rotation="),
@@ -66,6 +69,10 @@ class CommandTest {
             }
             g.assertListed(crafts);
             assertEquals("spacemod:earth", g.record(c).body());
+            for (String id : crafts) {
+                assertEquals(200.0, g.record(id).fuel(), 0.0, "a refused set changes nothing");
+                assertFalse(g.record(id).infiniteFuel(), "a refused set changes nothing");
+            }
             s.ok("op Alice");
             assertTrue(s.runAs("Alice", "spacemod craft record " + c).success());
             assertTrue(s.runAs("Alice", "spacemod craft list").success());

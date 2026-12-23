@@ -14,7 +14,8 @@ import spacemod.orbit.Vector3;
 /** The output of {@code /spacemod craft record} (R6), with its form checked while parsing. */
 public record Rec(Map<String, String> values) {
     private static final List<String> ALWAYS = List.of("id", "representation", "dimension", "loaded",
-            "position", "rotation", "fuel_kg", "seat0", "seat1", "seat2", "seat3", "absent", "time",
+            "position", "rotation", "fuel_kg", "infinite_fuel",
+            "seat0", "seat1", "seat2", "seat3", "absent", "time",
             "trajectory");
     private static final List<String> TRAJECTORY = List.of("body", "anchor_time", "anchor_state",
             "accuracy_lost", "state", "state_guaranteed");
@@ -35,6 +36,8 @@ public record Rec(Map<String, String> values) {
         assertEquals("spacemod:placeholder", values.get("representation"));
         assertEquals("spacemod:space", values.get("dimension"));
         assertTrue(values.get("loaded").equals("true") || values.get("loaded").equals("false"));
+        String infinite = values.get("infinite_fuel");
+        assertTrue(infinite.equals("true") || infinite.equals("false"), "infinite_fuel=" + infinite);
         return new Rec(values);
     }
 
@@ -66,6 +69,10 @@ public record Rec(Map<String, String> values) {
 
     public double fuel() {
         return numbers(values.get("fuel_kg"), 1)[0];
+    }
+
+    public boolean infiniteFuel() {
+        return values.get("infinite_fuel").equals("true");
     }
 
     public String seat(int seat) {

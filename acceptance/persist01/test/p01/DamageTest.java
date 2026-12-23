@@ -65,13 +65,14 @@ class DamageTest {
     /** A valid universe: two craft, one with an absent player and a trajectory, and a retired ID. */
     static Compound universe(long clock, boolean main) {
         Compound first = Universe.record(FIRST, 8, 100, 8)
+                .with("InfiniteFuel", (byte) 1)
                 .with("Aboard", Nbt.compounds(Universe.aboard(Universe.offline("Alice"), 2)))
                 .with("Trajectory", Universe.trajectory("spacemod:earth", 1_000_000,
                         Coast.circular(Coast.mu("spacemod:earth"), 6_771_000)));
         Compound second = Universe.record(SECOND, 40, 90, 8).with("Fuel", 17.5);
         List<Compound> craft = new ArrayList<>(List.of(first, second));
         if (main) {
-            craft.add(Universe.record(ONLY_MAIN, 72, 80, 8));
+            craft.add(Universe.record(ONLY_MAIN, 72, 80, 8).with("InfiniteFuel", (byte) 0));
         }
         ListTag retired = new ListTag(11);
         retired.add(Nbt.uuid(GONE));
@@ -173,6 +174,17 @@ class DamageTest {
         m.put("velocityInfinite", mutate(r -> trajectory(r).put("VY", Double.POSITIVE_INFINITY)));
         m.put("timeInt", mutate(r -> trajectory(r).put("Time", 5)));
         m.put("accuracyTwo", mutate(r -> trajectory(r).put("AccuracyLost", (byte) 2)));
+        m.put("clockAboveLimit", mutate(r -> data(r).put("Clock", Universe.MAX_CLOCK + 1)));
+        m.put("clockHighest", mutate(r -> data(r).put("Clock", Long.MAX_VALUE)));
+        m.put("clockLowest", mutate(r -> data(r).put("Clock", Long.MIN_VALUE)));
+        m.put("timeNegative", mutate(r -> trajectory(r).put("Time", -1L)));
+        m.put("timeLowest", mutate(r -> trajectory(r).put("Time", Long.MIN_VALUE)));
+        m.put("timeAheadOfClock", mutate(r -> trajectory(r).put("Time", MAIN_CLOCK + Universe.TIME_AHEAD + 1)));
+        m.put("timeHighest", mutate(r -> trajectory(r).put("Time", Long.MAX_VALUE)));
+        m.put("infiniteFuelTwo", mutate(r -> craft(r, 0).put("InfiniteFuel", (byte) 2)));
+        m.put("infiniteFuelNegative", mutate(r -> craft(r, 1).put("InfiniteFuel", (byte) -1)));
+        m.put("infiniteFuelInt", mutate(r -> craft(r, 0).put("InfiniteFuel", 1)));
+        m.put("infiniteFuelString", mutate(r -> craft(r, 0).put("InfiniteFuel", "on")));
         m.put("duplicateCraft", mutate(r -> craft(r, 1).put("Id", Nbt.uuid(FIRST))));
         m.put("craftAlsoRetired", mutate(r -> data(r).list("Retired").add(Nbt.uuid(SECOND))));
         m.put("playerTwiceInOneCraft", mutate(r -> craft(r, 0).list("Aboard")
@@ -214,6 +226,8 @@ class DamageTest {
             assertEquals(Map.of(Universe.offline("Alice").toString(), 2), r.absent());
             assertEquals("spacemod:earth", r.body());
             assertEquals(17.5, g.record(SECOND.toString()).fuel(), 0.0);
+            assertTrue(r.infiniteFuel(), "InfiniteFuel 1");
+            assertFalse(g.record(SECOND.toString()).infiniteFuel(), "an absent InfiniteFuel means off");
             if (fallback) {
                 assertTrue(logged(s, "WARN", Universe.NAME, Universe.OLD, "123456789"),
                         "a warning naming both files and the clock restored\n" + s.tail(40));
@@ -319,7 +333,8 @@ class DamageTest {
     Stream<DynamicTest> bothInvalidTheServerDoesNotRun() {
         Map<String, byte[]> all = invalid();
         return Stream.of("empty", "notGzip", "truncated", "noCraftFuel", "noTrajectoryAccuracyLost",
-                        "positionNaN", "modelUnknown", "duplicateCraft", "craftAlsoRetired", "playerInTwoCraft")
+                        "positionNaN", "modelUnknown", "duplicateCraft", "craftAlsoRetired", "playerInTwoCraft",
+                        "clockAboveLimit", "timeNegative", "timeAheadOfClock", "infiniteFuelTwo")
                 .map(name -> DynamicTest.dynamicTest(name, () ->
                         assertRefuses(world("refuse-both-" + name, all.get(name), all.get("truncated")), true,
                                 true)));
@@ -328,7 +343,8 @@ class DamageTest {
     @TestFactory
     Stream<DynamicTest> invalidWithNoOtherCopyTheServerDoesNotRun() {
         Map<String, byte[]> all = invalid();
-        Stream<DynamicTest> noPrevious = Stream.of("empty", "truncated", "clockNegative", "seatFour")
+        Stream<DynamicTest> noPrevious = Stream.of("empty", "truncated", "clockNegative", "seatFour",
+                        "clockHighest", "timeHighest", "infiniteFuelInt")
                 .map(name -> DynamicTest.dynamicTest("noPrevious-" + name, () ->
                         assertRefuses(world("refuse-main-" + name, all.get(name), null), true, false)));
         Stream<DynamicTest> noMain = Stream.of("truncated", "noClock")
@@ -362,10 +378,59 @@ class DamageTest {
                 .with("DataVersion", dataVersion)));
         clocks.put("string", Nbt.bytes(new Compound().with("data", new Compound().with("micros", "soon"))
                 .with("DataVersion", dataVersion)));
+        Map<String, Long> outOfRange = Map.of("aboveLimit", Universe.MAX_CLOCK + 1, "highest", Long.MAX_VALUE,
+                "lowest", Long.MIN_VALUE);
+        outOfRange.forEach((name, micros) -> clocks.put(name, Nbt.bytes(new Compound()
+                .with("data", new Compound().with("micros", micros.longValue())).with("DataVersion", dataVersion))));
         return clocks.entrySet().stream().map(e -> DynamicTest.dynamicTest(e.getKey(), () -> {
             Path dir = world("clock-" + e.getKey(), null, null);
             Files.write(Universe.data(dir).resolve(Universe.CLOCK), e.getValue());
             assertRefuses(dir, false, false);
+        }));
+    }
+
+    /** A clock and a trajectory time at the edges of R9's ranges. */
+    record Limit(String name, long clock, long time) {}
+
+    static List<Limit> limits() {
+        long max = Universe.MAX_CLOCK;
+        return List.of(new Limit("clockZeroTimeZero", 0, 0), new Limit("clockZeroTimeAhead", 0, Universe.TIME_AHEAD),
+                new Limit("timeAheadOfClock", MAIN_CLOCK, MAIN_CLOCK + Universe.TIME_AHEAD),
+                new Limit("clockHighestTimeZero", max, 0),
+                new Limit("clockHighestTimeAhead", max, max + Universe.TIME_AHEAD));
+    }
+
+    static Compound atLimit(Limit limit) {
+        Compound root = universe(MAIN_CLOCK, true);
+        data(root).put("Clock", limit.clock());
+        trajectory(root).put("Time", limit.time());
+        return root;
+    }
+
+    /** R9: values just inside the ranges make a valid file, which loads as written. */
+    @TestFactory
+    Stream<DynamicTest> valuesJustInsideTheRangesLoad() {
+        return limits().stream().map(limit -> DynamicTest.dynamicTest(limit.name(), () -> {
+            Path dir = world("limit-" + limit.name(), Nbt.bytes(atLimit(limit)), previous());
+            double[] written = Coast.circular(Coast.mu("spacemod:earth"), 6_771_000);
+            try (Server s = Server.start(dir, Server.options().freeze())) {
+                Game g = new Game(s);
+                g.assertListed(Stream.of(FIRST, SECOND, ONLY_MAIN).map(UUID::toString).toList());
+                Rec r = g.record(FIRST.toString());
+                assertEquals(limit.clock(), r.time(), "clock");
+                if (limit.time() >= limit.clock()) {
+                    assertFalse(r.accuracyLost());
+                    assertEquals(limit.time(), r.anchorTime());
+                    assertArrayEquals(written, r.anchorState(), 0.0);
+                } else {
+                    Coast.assertCoasting(Coast.state("spacemod:earth", limit.time(), written), r);
+                }
+                s.stop();
+            }
+            try (Stream<Path> files = Files.list(Universe.data(dir))) {
+                assertTrue(files.noneMatch(p -> p.getFileName().toString().startsWith(Universe.CORRUPTED)),
+                        "the file was taken to be invalid");
+            }
         }));
     }
 

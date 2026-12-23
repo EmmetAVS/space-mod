@@ -155,6 +155,18 @@ public final class Game {
         s.ok("spacemod craft orbit " + craft + " " + arguments);
     }
 
+    /** The universe time, from {@code /spacemod clock}. */
+    public long clock() {
+        Matcher m = Pattern.compile("Universe time: (\\d+) ").matcher(s.ok("spacemod clock").text());
+        assertTrue(m.find());
+        return Long.parseLong(m.group(1));
+    }
+
+    /** CTRL-02 R1, which R6 extends to craft that are not loaded. */
+    public void set(String craft, String arguments) {
+        s.ok("spacemod craft set " + craft + " " + arguments);
+    }
+
     private static Player player(JsonObject o) {
         if (!o.get("connected").getAsBoolean()) {
             return new Player(false, null, null, null, 0, false, false, null, -1, List.of());

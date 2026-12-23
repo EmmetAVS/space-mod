@@ -45,6 +45,13 @@ class RestartTest {
         g.orbit(c.get(2), "sun circular 150000000 7");
         g.orbit(c.get(4), "earth state 7000000 0 0 0 8200 1000");
         g.burn("Alice", c.get(0), 16);
+        // Infinite fuel on with a partly used, a set and a full tank; off; and on then off again.
+        g.set(c.get(0), "infinite-fuel on");
+        g.set(c.get(2), "fuel 37.5");
+        g.set(c.get(2), "infinite-fuel on");
+        g.set(c.get(3), "fuel 12.25");
+        g.set(c.get(4), "infinite-fuel on");
+        g.set(c.get(4), "infinite-fuel off");
         return c;
     }
 
@@ -55,6 +62,7 @@ class RestartTest {
         assertArrayEquals(before.position(), after.position(), 0.0, "position of " + id);
         Game.assertSameAttitude(before.rotation(), after.rotation(), 1e-12);
         assertEquals(before.fuel(), after.fuel(), 0.0, "fuel of " + id);
+        assertEquals(before.infiniteFuel(), after.infiniteFuel(), "infinite fuel of " + id);
         assertEquals(before.orbiting(), after.orbiting(), "trajectory of " + id);
         if (before.orbiting()) {
             assertEquals(before.body(), after.body());
@@ -89,6 +97,7 @@ class RestartTest {
         Game.assertSameAttitude(r.rotation(),
                 new double[] {(Double) q.get(0), (Double) q.get(1), (Double) q.get(2), (Double) q.get(3)}, 1e-12);
         assertEquals(r.fuel(), (Double) c.get("Fuel"), 0.0);
+        assertEquals(r.infiniteFuel(), Universe.infiniteFuel(c), "InfiniteFuel of " + r.id());
         Map<String, Integer> players = new LinkedHashMap<>();
         for (Object o : c.list("Aboard")) {
             players.put(Nbt.uuid(((Compound) o).get("Player")).toString(), (Integer) ((Compound) o).get("Seat"));
@@ -138,6 +147,10 @@ class RestartTest {
             before = records(g, crafts);
             assertEquals(5, before.values().stream().map(Rec::time).distinct().count() == 1 ? 5 : 0, "frozen clock");
             assertTrue(before.get(crafts.get(0)).fuel() < 200, "the burn used fuel");
+            assertEquals(List.of(true, false, true, false, false),
+                    crafts.stream().map(x -> before.get(x).infiniteFuel()).toList(), "infinite fuel");
+            assertEquals(37.5, before.get(crafts.get(2)).fuel(), 0.0);
+            assertEquals(12.25, before.get(crafts.get(3)).fuel(), 0.0);
             assertEquals(Map.of(Universe.offline("Alice").toString(), 0, Universe.offline("Bob").toString(), 2),
                     aboard(before.get(crafts.get(0))));
             assertEquals(Map.of(Universe.offline("Carol").toString(), 3), aboard(before.get(crafts.get(1))));
@@ -208,6 +221,14 @@ class RestartTest {
                 }
             }
             g.assertListed(crafts);
+            // R2: the craft that reappeared has the record's infinite fuel: a burn moves it and uses none.
+            g.seat("Alice", crafts.get(0), 0);
+            Rec unburnt = g.record(crafts.get(0));
+            g.burn("Alice", crafts.get(0), 10);
+            Rec burnt = g.record(crafts.get(0));
+            assertTrue(burnt.anchorTime() > unburnt.anchorTime(), "the engine ran");
+            assertEquals(unburnt.fuel(), burnt.fuel(), 0.0, "infinite fuel");
+            g.getUp("Alice");
             s.stop();
         }
         // A second stop and start, with the clock running up to the stop.

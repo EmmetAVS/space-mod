@@ -49,6 +49,7 @@ class UnloadTest {
         assertArrayEquals(a.position(), b.position(), 0.0);
         Game.assertSameAttitude(a.rotation(), b.rotation(), 1e-12);
         assertEquals(a.fuel(), b.fuel(), 0.0);
+        assertEquals(a.infiniteFuel(), b.infiniteFuel(), "infinite fuel");
         assertEquals(a.orbiting(), b.orbiting());
         if (a.orbiting()) {
             assertEquals(a.anchorTime(), b.anchorTime());
@@ -199,6 +200,88 @@ class UnloadTest {
         });
     }
 
+    /** R6: the set commands of CTRL-02 work the same on a craft that is not loaded, and load no chunk. */
+    @Test
+    void setCommandsOnUnloadedCraft() {
+        with("unloaded-set", (g, dir) -> {
+            List<String> crafts = three(g);
+            awaitAllUnloaded(g, crafts);
+            g.s.ticks(100);
+            g.s.request("chunksReset");
+            String c = crafts.get(0);
+            Rec start = g.record(c);
+            assertFalse(start.infiniteFuel(), "off by default");
+
+            assertSet(g, c, "fuel 55.5", 55.5, false, start);
+            assertSet(g, c, "fuel full", 200, false, start);
+            assertSet(g, c, "fuel 0", 0, false, start);
+            assertSet(g, c, "infinite-fuel on", 200, true, start); // fills an empty tank
+            assertSet(g, c, "fuel 80", 80, true, start);
+            assertSet(g, c, "infinite-fuel off", 80, false, start); // keeps the amount
+            assertSet(g, c, "infinite-fuel on", 80, true, start); // and so does switching it on
+            assertSet(g, c, "fuel 0", 0, true, start); // does not refill
+            assertSet(g, c, "fuel 200", 200, true, start);
+            assertSet(g, Game.shortId(c), "fuel 40", 40, true, start);
+
+            for (String amount : List.of("-1", "200.5", "NaN", "Infinity")) {
+                Server.Result result = g.s.run("spacemod craft set " + c + " fuel " + amount);
+                assertFalse(result.success(), "refused: " + amount);
+                if (amount.matches("-?[0-9.]+")) {
+                    assertTrue(result.text().contains("from 0 to 200"), "names the range: " + result.text());
+                }
+                assertEquals(40, g.record(c).fuel(), 0.0, "a refused command changes nothing");
+                assertTrue(g.record(c).infiniteFuel());
+            }
+            for (String other : crafts.subList(1, 3)) {
+                assertEquals(200, g.record(other).fuel(), 0.0, "other craft are untouched");
+                assertFalse(g.record(other).infiniteFuel());
+            }
+            g.s.ticks(40);
+            assertEquals("", String.join(";", g.s.request("chunks").getAsJsonArray("loads").asList().stream()
+                    .map(x -> x.getAsString()).filter(UnloadTest::nearACraft).toList()),
+                    "no chunk loaded because of a craft");
+            assertEquals(0, g.entities().size());
+
+            // R2: the entity that appears has the record's fuel and infinite fuel.
+            g.forceload(8, 8);
+            g.s.ticks(24);
+            g.entity(c);
+            g.join("Alice");
+            g.seat("Alice", c, 0);
+            Rec before = g.record(c);
+            g.burn("Alice", c, 10);
+            Rec after = g.record(c);
+            assertTrue(after.anchorTime() > before.anchorTime(), "the engine ran");
+            assertEquals(40, after.fuel(), 0.0, "infinite fuel: none used");
+
+            // Off again while not loaded: the next burn drains the tank.
+            g.getUp("Alice");
+            g.tp("Alice", 2000, 100, 2000);
+            g.unforceAll();
+            g.awaitUnloaded(c);
+            g.set(c, "infinite-fuel off");
+            g.forceload(8, 8);
+            g.s.ticks(24);
+            g.seat("Alice", c, 0);
+            g.burn("Alice", c, 10);
+            Rec drained = g.record(c);
+            assertFalse(drained.infiniteFuel());
+            assertTrue(drained.fuel() < 40, "fuel " + drained.fuel());
+        });
+    }
+
+    private static void assertSet(Game g, String craft, String arguments, double fuel, boolean infinite,
+            Rec start) {
+        g.set(craft, arguments);
+        Rec r = g.record(craft);
+        assertEquals(fuel, r.fuel(), 0.0, "set " + arguments);
+        assertEquals(infinite, r.infiniteFuel(), "set " + arguments);
+        assertFalse(r.loaded());
+        assertArrayEquals(start.position(), r.position(), 0.0);
+        assertArrayEquals(start.anchorState(), r.anchorState(), 0.0, "the orbit is not changed");
+        assertEquals(start.anchorTime(), r.anchorTime());
+    }
+
     private static boolean nearACraft(String chunk) {
         String[] p = chunk.split(",");
         double x = Integer.parseInt(p[0]) * 16 + 8;
@@ -235,8 +318,11 @@ class UnloadTest {
             String c = g.spawn(8, 100, 8, 30);
             g.orbit(c, "earth circular 400");
             g.s.ticks(5);
-            Rec before = g.record(c);
             g.s.request("snapshot", c, "copy");
+            // The copy has a full tank and infinite fuel off; the record no longer does.
+            g.set(c, "fuel 150");
+            g.set(c, "infinite-fuel on");
+            Rec before = g.record(c);
             for (String uuid : List.of("new", "same")) {
                 g.s.request("spawnSnapshot", "copy", Game.SPACE, 48, 101, 8, uuid);
                 g.s.ticks(3);

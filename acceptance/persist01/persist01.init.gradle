@@ -3,7 +3,7 @@
 //
 //   ./gradlew -I acceptance/persist01/persist01.init.gradle :acceptance:persist01Test
 //
-// Options: -Ppersist01.earlierJar=<mod.jar built from the revision of main at approval>
+// Options: -Ppersist01.earlierJar=<mod.jar built from the revision of main at CR-1's approval>
 //          (required by the earlier-world cases; see README.md), --tests '<pattern>'.
 
 gradle.projectsEvaluated {

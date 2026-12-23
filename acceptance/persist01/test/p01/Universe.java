@@ -27,6 +27,12 @@ public final class Universe {
     public static final String CLOCK = "spacemod_clock.dat";
     public static final String MIGRATED = "spacemod_clock.dat.migrated";
 
+    /** R9: the highest clock value, at which the clock stops. */
+    public static final long MAX_CLOCK = 1L << 53;
+
+    /** R9: a trajectory's time may be this much later than the clock. */
+    public static final long TIME_AHEAD = 50_000L;
+
     public static Path data(Path serverDir) {
         return serverDir.resolve("world/data");
     }
@@ -102,7 +108,8 @@ public final class Universe {
         typed(root, "DataVersion", Integer.class, "root");
         Compound data = typed(root, "data", Compound.class, "root");
         assertEquals(1, typed(data, "Format", Integer.class, "data").intValue(), "Format");
-        assertTrue(typed(data, "Clock", Long.class, "data") >= 0, "Clock");
+        long clock = typed(data, "Clock", Long.class, "data");
+        assertTrue(clock >= 0 && clock <= MAX_CLOCK, "Clock " + clock);
         for (Object r : list(data, "Retired", int[].class, "data")) {
             uuidTag(r, "Retired");
         }
@@ -126,6 +133,10 @@ public final class Universe {
             assertEquals(1, Math.sqrt(norm), 1e-6, "Rotation length");
             double fuel = typed(c, "Fuel", Double.class, "craft");
             assertTrue(fuel >= 0 && fuel <= 200, "Fuel " + fuel);
+            if (c.containsKey("InfiniteFuel")) {
+                byte infinite = typed(c, "InfiniteFuel", Byte.class, "craft");
+                assertTrue(infinite == 0 || infinite == 1, "InfiniteFuel " + infinite);
+            }
             for (Object a : list(c, "Aboard", Compound.class, "craft")) {
                 Compound p = (Compound) a;
                 uuidTag(p.get("Player"), "Player");
@@ -139,7 +150,8 @@ public final class Universe {
                 assertEquals("spacemod:kepler-coast", typed(t, "Model", String.class, "trajectory"));
                 assertTrue(List.of("spacemod:sun", "spacemod:earth", "spacemod:moon")
                         .contains(typed(t, "Body", String.class, "trajectory")));
-                typed(t, "Time", Long.class, "trajectory");
+                long time = typed(t, "Time", Long.class, "trajectory");
+                assertTrue(time >= 0 && time <= clock + TIME_AHEAD, "Time " + time + " with Clock " + clock);
                 for (String key : List.of("X", "Y", "Z", "VX", "VY", "VZ")) {
                     assertTrue(Double.isFinite(typed(t, key, Double.class, "trajectory")), key);
                 }
@@ -150,6 +162,12 @@ public final class Universe {
         for (Object r : data.list("Retired")) {
             assertTrue(!ids.contains(Nbt.uuid(r)), "an ID both in Craft and in Retired");
         }
+    }
+
+    /** R9: the optional key, absent meaning off. */
+    public static boolean infiniteFuel(Compound craft) {
+        Object v = craft.get("InfiniteFuel");
+        return v != null && (Byte) v == 1;
     }
 
     public static UUID offline(String player) {

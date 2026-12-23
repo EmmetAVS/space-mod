@@ -25,7 +25,7 @@ public final class Env {
         return property("p01.modDir").resolve("libs/mod.jar");
     }
 
-    /** The mod built from the revision of main at which the PERSIST-01 spec was approved. */
+    /** The mod built from the revision of main at which CR-1 of PERSIST-01 was approved. */
     public static Path earlierJar() {
         Path jar = property("p01.earlierJar");
         if (!Files.isRegularFile(jar)) {

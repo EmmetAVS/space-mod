@@ -15,6 +15,12 @@ class SelfCheckTest {
     void theWorldsTheSuiteWritesAreValid() throws Exception {
         Universe.check(DamageTest.universe(5, true));
         Universe.check(DamageTest.universe(5, false));
+        for (DamageTest.Limit limit : DamageTest.limits()) {
+            Universe.check(DamageTest.atLimit(limit));
+        }
+        // The furthest coast a case asks for has a state.
+        Coast.stateAt(Coast.state("spacemod:earth", 0, Coast.circular(Coast.mu("spacemod:earth"), 6_771_000)),
+                Universe.MAX_CLOCK);
         byte[] bytes = Nbt.bytes(DamageTest.universe(5, true));
         assertArrayEquals(bytes, Nbt.bytes(Nbt.parse(bytes)), "NBT round trip");
     }

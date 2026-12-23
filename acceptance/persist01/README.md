@@ -46,5 +46,7 @@ full run is a result.
   packets sent to them are checked. The requester checks of the spec remain.
 - A single-player world with damaged data (R8, "does not open").
 - R10's unreadable fuel value: CTRL-01 states a rule only for a missing field and for zero.
+- The infinite fuel of a craft newly created by `/summon`: the spec does not say what it starts with.
+- A burn with the clock stopped at 2^53.
 - A missing `DataVersion` in the universe file, and a gzip stream missing only its trailer: R9 does
   not clearly make either invalid.
