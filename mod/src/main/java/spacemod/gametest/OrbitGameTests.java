@@ -223,8 +223,8 @@ public final class OrbitGameTests {
                             "the anchor is not two hops on");
                     check(helper, OrbitTag.decode(craft.orbitTag()).anchor().t() == anchor, "a hop was not published");
 
-                    CompoundTag tag = new CompoundTag();
-                    check(helper, craft.save(tag), "the craft was not saved");
+                    check(helper, !craft.save(new CompoundTag()), "a craft with a record was written to its chunk");
+                    CompoundTag tag = TestSupport.entityData(craft);
                     CraftEntity again = (CraftEntity) EntityType.create(tag, s.level).orElseThrow();
                     check(helper, again.craftId().equals(craft.craftId()), "the craft ID changed");
                     check(helper, again.position().equals(craft.position()), "the position changed");
@@ -338,7 +338,7 @@ public final class OrbitGameTests {
                         s.refused(low, o + command, "permission level 2");
                     }
 
-                    s.refused(op, "orbit zzzz earth circular 400", "no loaded craft");
+                    s.refused(op, "orbit zzzz earth circular 400", "no craft has an ID");
                     s.refused(op, o + "earth circular " + huge, "finite");
                     s.refused(op, o + "earth circular 400 " + huge, "finite");
                     s.refused(op, o + "earth circular 400 -1", "from 0 to 180");

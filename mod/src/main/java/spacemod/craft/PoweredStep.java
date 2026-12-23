@@ -9,10 +9,11 @@ import spacemod.flight.FlightState;
 import spacemod.flight.Propulsion;
 import spacemod.frames.AstroState;
 import spacemod.orbit.Vector3;
+import spacemod.universe.CraftRecord;
 
 /** Adapts a single committed craft interval to CORE-06. */
 final class PoweredStep {
-    static final double TANK_KG = 200;
+    static final double TANK_KG = CraftRecord.FULL_TANK_KG;
     private static final Propulsion ENGINE = new Propulsion(1000, 20_000, 3000);
 
     static FlightResult advance(AstroState start, long end, double fuel, double throttle,
