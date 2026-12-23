@@ -4,7 +4,7 @@ This ExecPlan is a living document. The sections `Progress`, `Surprises & Discov
 
 It implements roadmap node REND-05 (`docs/roadmap.md`), a `research` node at verification level `review`. The binding requirements are in `docs/tasks/REND-05-distant-spacecraft-rendering.md`, cited here as R1 to R8. That file, with its contract document `docs/decisions/CORE-02-coordinate-time-identity.md`, wins over this one. The implementer never edits either; a requirement that proves wrong, ambiguous or infeasible is recorded here as `CR-<n> (proposed)` with evidence, and the work that depends on it stops until the requester decides.
 
-Contract revision: to be recorded at the first implementer start (the last commit on `main` that changed the task spec or CORE-02). Name it in every candidate message.
+Contract revision: `f343c47` ("roadmap: approve REND-05 (planned)", the last commit on `main` that changed the task spec or CORE-02, recorded at the first implementer start). Name it in every candidate message.
 
 
 ## Purpose / Big Picture
@@ -19,8 +19,8 @@ After this work a developer can run one script, sit in a craft, and watch others
 - [x] (2026-12-23) Planning: task spec and this ExecPlan drafted; CORE-02, the reports of VEH-01, REGION-01 and REGION-02, the product's drawing, clock and craft code, and the relevant Minecraft 1.21.1 sources read.
 - [x] (2026-12-23) Planning: hand-over model written and run (`prototypes/REND-05/planning/handover_model.py`); its steady lag agrees with REGION-01's measurement.
 - [x] (2026-12-23) Planning: REGION-02's prototype sources shown to compile against today's product once its `CraftEntity.java` copy is brought up to date.
-- [ ] Contract revision recorded (implementer, first start).
-- [ ] Milestone 1: prototype build with the product's and REGION-02's sources; GameTests pass; root build unchanged.
+- [x] (2026-12-23) Contract revision recorded: `f343c47`.
+- [x] (2026-12-23) Milestone 1: prototype build with the product's and REGION-02's sources; all 98 GameTests of both pass in it. (Root build checked again before the candidate.)
 - [ ] Milestone 2: placement and choice code without Minecraft, its tests, and the hand-over simulation.
 - [ ] Milestone 3: the server's table and messages, with GameTests.
 - [ ] Milestone 4: client drawing under both policies, recorder and picture check.
