@@ -31,6 +31,12 @@ After this change, an operator with permission level 2 can change a loaded craft
 - Observation: the navigation fuel text is produced by `NavigationText.fuelText` from a `Fuel(kilograms, capacityKilograms)` record. Its unit test constructs `new Fuel(1240, 2000)`, so adding a component must keep the two-argument constructor.
   Evidence: `mod/src/test/java/spacemod/instruments/NavigationTextTest.java`.
 
+- Observation: CORE-06 cannot hold the mass constant while consuming nothing. Its mass is dry mass plus propellant (`core/src/main/java/spacemod/flight/FlightPath.java`, `MassFlow` built from `Propulsion`), and `Propulsion` requires a positive exhaust velocity, so the only zero-flow case is throttle zero. Infinite fuel therefore has to control the propellant basis passed in, as decided below.
+  Evidence: `core/src/main/java/spacemod/flight/Propulsion.java` (`requirePositive` on all three fields) and `FlightPath.java` lines near 207 and 223 (`dry + propellant`).
+
+- Observation: the CORE-06 reference used by the existing flight tests is `FlightControlsGameTests.coreStep`, which builds `new FlightPath(mu, new Propulsion(1000, 20_000, 3000), …)`. The new tests should reuse that construction, and the spawn and orbit setup used by `OrbitGameTests`, which issues `spawn` and `orbit` commands through `s.ok(s.operator(), …)`.
+  Evidence: `mod/src/main/java/spacemod/gametest/FlightControlsGameTests.java` line 428 and `OrbitGameTests.java` lines 53 to 64.
+
 - Observation: synchronized flight readings are a `FlightTelemetry` record written into the orbit tag under the `Flight` key, and `CraftEntity.publishOrbit` only resets the entity data when the readings change. A new flag must be added to that record so that changes reach clients, and `publishOrbit` must run after each setter.
   Evidence: `mod/src/main/java/spacemod/craft/FlightTelemetry.java`, `CraftEntity.publishOrbit`.
 
@@ -53,7 +59,7 @@ After this change, an operator with permission level 2 can change a loaded craft
   Date/Author: 2026-12-23 / planner.
 
 - Decision: in infinite-fuel mode, `CraftEntity.burn` still calls `PoweredStep.advance` with the tank amount as the propellant basis, but it does not write `state.propellant()` back to `fuelKg` and does not clear the engine on a zero result. The basis is `max(fuelKg, TICK_PROPELLANT_KG)` where `TICK_PROPELLANT_KG` is the full-throttle propellant of one tick (about 0.333 kg), so that CORE-06 never cuts a whole tick on a tiny amount. The stored amount never changes.
-  Rationale: the spec requires burns to go through CORE-06, the tank not to drain, and the mass and acceleration to stay constant. CORE-06 does not expose a zero-flow mode and this node must not change it. Using the stored amount as the basis makes the mass the same as the tank reading at every tick. The `max` raises the basis only for amounts below one tick's consumption, which is the case the requester must decide on (spec R3). This default is marked provisional until the requester approves the spec.
+  Rationale: the spec requires burns to go through CORE-06, the tank not to drain, and the mass and acceleration to stay constant. CORE-06 does not expose a zero-flow mode and this node must not change it. Using the stored amount as the basis makes the mass the same as the tank reading at every tick. The `max` raises the basis only for amounts below one tick's consumption (spec R3 states this rule and the alternatives rejected). CORE-06 has no zero-flow mode, so this is the smallest deviation available without changing a finished node.
   Date/Author: 2026-12-23 / planner.
 
 - Decision: `PoweredStep` gets one new constant, `TICK_PROPELLANT_KG`, derived from its existing `ENGINE` values and the 50 ms tick, rather than a second copy of the engine numbers.
