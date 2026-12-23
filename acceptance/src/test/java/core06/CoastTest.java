@@ -20,6 +20,7 @@ import spacemod.flight.FlightFailure;
 import spacemod.flight.FlightPath;
 import spacemod.flight.FlightResult;
 import spacemod.flight.FlightState;
+import spacemod.motion.ExactPropagation;
 import spacemod.orbit.KeplerPropagator;
 import spacemod.orbit.PropagationResult;
 
@@ -31,7 +32,8 @@ class CoastTest {
 
     private static void assertIsCore01(FlightPath path, double mu, long b, long t) {
         FlightState from = C.ok(path, b).state();
-        PropagationResult k = kepler(from, mu, t);
+        // CORE-11 R5.2: the exact duration in integer microseconds from the boundary.
+        PropagationResult k = ExactPropagation.propagate(from.state(), mu, t - b);
         if (k instanceof PropagationResult.Success ks) {
             FlightResult.Success got = C.ok(path, t);
             C.assertSameVector(ks.state().position(), got.state().state().position(), "R4 position, b=" + b + " t=" + t);
