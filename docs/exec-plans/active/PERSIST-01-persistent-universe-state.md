@@ -23,12 +23,13 @@ After this change every craft has a saved record next to the clock. An operator 
 - [x] (2026-12-23) M3: players aboard and reconnection.
 - [x] (2026-12-23) M4: restart, kill and old-world checks on a dedicated server; candidate C1.
 - [x] (2026-12-23) Verification of C1: pass (R001 on `verify/PERSIST-01`, suite v2, against 2f80b0f). It does not count for the new contract revision.
-- [ ] Requester checks with two clients.
+- [x] (2026-12-23) Requester checks with two clients, on C2: all passed.
 - [x] (2026-12-23) Merged `main` with CTRL-02: the infinite-fuel flag is in `CraftRecord`, written as `InfiniteFuel` only when on, and adopted from `CraftInfiniteFuel`; the `set` commands act on loaded craft only, with CTRL-02's refusal messages. Its game tests moved to sites 501–507 (401–407 were PERSIST-01's). `build`, `runGameTestServer` (66 required pass; the 2 optional CR-1 tests fail as before) and `runServer -PsmokeStop` pass. CR-1 is not implemented; `restart-check.sh` was not rerun.
 - [x] (2026-12-23) CR-1 written into the task spec (planning session).
 - [x] (2026-12-23) Requester approved the revised spec (1970011).
 - [x] (2026-12-23) M5: CR-1 implemented and tested; the autosave defect does not exist (see Surprises), and a test now shows that. `build`, 69 game tests, `runServer -PsmokeStop` and `restart-check.sh` (`restart`, `old-make` with `main`'s build, `old-open`) pass.
 - [x] (2026-12-23) The requester merged `main` at 8fa9e6d; `build`, game tests and smoke start rerun on it; candidate C2.
+- [x] (2026-12-23) C2 passed verification (R002). SPACE-02 reached `main` meanwhile, so it was merged and candidate C3 made.
 
 ## Surprises & Discoveries
 
@@ -70,6 +71,8 @@ These come from reading the decompiled 1.21.1 sources with NeoForge 21.1.268 dur
 - Observation (M5): a craft that an earlier build let out of space has no record, so nothing checks its saved time, and its `tick` advanced its anchor: a time near `Long.MIN_VALUE` would stall the server.
 - Observation (M5): in game tests, `LockSupport.parkNanos` in a test step does not pace ticks, because chunk workers keep unparking the server thread; and a level with no players and no forced chunks stops ticking entities after 300 ticks. Both made tests fail now and then. With real 50 ms ticks (`managedBlock`), 30 runs in a row passed, and a returning player had been seated after 34 to 55 ticks in ten measured runs.
 - Observation (M5): an agent session cannot merge or check out a commit that adds a file under `docs/tasks/`: `error: unable to create file docs/tasks/SPACE-02-weightlessness.md: Operation not permitted`.
+
+- Observation (C3): two orbit game tests create times before the test world's clock began, which makes the universe file invalid while their craft exist; a test that saves and strictly reads the file at that moment crashed the server, about one run in eight after SPACE-02 added tests. They now run in their own batch. No game path gives such a time.
 
 ## Decision Log
 
