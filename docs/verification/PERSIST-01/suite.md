@@ -6,7 +6,7 @@ Contract revision: 2f80b0f878cc277f7d2a18718397c0dfc4c35943
 - Node: PERSIST-01 (persistent universe state). Spec: `docs/tasks/PERSIST-01-persistent-universe-state.md`,
   with the contract documents it lists. Verification level V1.
 - Tag `acceptance/PERSIST-01/v1` on commit `2407ddc5e448d60cfd0577f7ddec58e54ab24031`.
-- Sources: `acceptance/persist01/` (21 files). The shared `acceptance/build.gradle.kts` is unchanged;
+- Sources: `acceptance/persist01/` (22 files). The shared `acceptance/build.gradle.kts` is unchanged;
   the suite adds its tasks by init script.
 - Manifest: `acceptance/PERSIST-01.MANIFEST.sha256`, SHA-256 of the manifest file
   `6a2208642f67334e884bad71abfa7be7a49a0cc7531a0970da695ce9d4e22c61`.
