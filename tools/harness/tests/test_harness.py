@@ -389,6 +389,17 @@ class LauncherTest(unittest.TestCase):
         self.assertEqual(self.repo.git("log", "-1", "--format=%s", cwd=wt), "A-08: merge main")
         self.assertEqual(self.status_on_main("A-08"), "in-progress")
 
+    def test_planner_start_merges_main_into_a_started_node(self):
+        r = self.repo
+        r.git("branch", "node/A-03-x", "main")
+        r.write("docs/tasks/A-01-x.md", "newer contract\n")
+        r.commit("A-01: contract")
+        proc, launched = r.agent("A-03", "planner")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIsNotNone(launched)
+        self.assertIn("Merged main into node/A-03-x", proc.stdout)
+        self.assertEqual(r.git("show", "node/A-03-x:docs/tasks/A-01-x.md"), "newer contract")
+
     def test_merge_conflict_refuses_and_changes_nothing(self):
         wt = self.behind_branch(branch_file="docs/verification/A-08/R001.md")
         head = self.repo.git("rev-parse", "node/A-08-x")
@@ -922,6 +933,23 @@ class WorkflowTest(unittest.TestCase):
         self.refused(["W-01", "approve"], "CR-1 does not state: Cause, Fix at the source")
         self.propose(wt, self.spec("Looser.", self.cr("CR-1", "R3.4")))
         self.run_ok("W-01", "approve")
+
+    def test_approve_refuses_to_publish_an_outdated_contract_document(self):
+        r, shared = self.repo, "docs/tasks/B-01-base.md"
+        r.write(shared, "# B-01 base\n")
+        r.commit("B-01 spec")
+        wt = self.started()
+        text = self.spec("Looser.", self.cr("CR-1", "R3.4")).replace("None.", f"- `{shared}`: R1")
+        self.propose(wt, text)
+        r.write(shared, "# B-01 base\n\nSuperseded in part.\n")
+        r.commit("B-01 spec: notice")
+        self.refused(["W-01", "approve"], f"has never held main's version of {shared}")
+        self.run_ok("W-01", "planner")  # merges main
+        # A deliberate revision of the version on main is still published.
+        self.commit_in(wt, {shared: "# B-01 base\n\nSuperseded in part. Revised.\n"}, "W-01: revise B-01")
+        self.run_ok("W-01", "approve")
+        self.assertIn("Superseded in part. Revised.", r.git("show", f"main:{shared}"))
+        self.assertIn("Looser.", r.git("show", "main:docs/tasks/W-01-x.md"))
 
     def test_second_change_to_a_requirement_needs_a_cause_review(self):
         wt = self.started()

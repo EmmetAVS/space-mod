@@ -44,7 +44,7 @@ Put the folder on your `PATH`, or alias it, e.g. `alias space-agent=~/dev/space-
 
 Verifier branches live outside `node/`, so they are never mistaken for a node's development branch.
 
-**At each start** the launcher merges `main` into the session's branch (node or `verify/`), because the sandboxed session cannot. If the worktree has uncommitted changes, or the merge conflicts, it merges nothing and says so. The implementer is also shown any contract problem and the latest verification report.
+**At each start** of a planner, implementer or verifier the launcher merges `main` into the session's branch (node or `verify/`), because the sandboxed session cannot. If the worktree has uncommitted changes, or the merge conflicts, it merges nothing and says so. The implementer is also shown any contract problem and the latest verification report.
 
 **Changes to `main`** are made only by these short commands:
 
@@ -62,7 +62,7 @@ Each builds its commits without touching any working tree, then fast-forwards `m
   - publishes the spec and any new contract documents from the node branch to `main` (refusing if `main` already holds a different version);
   - links the artifacts;
   - sets `planned`.
-- For an `in-progress` or `blocked` node, it approves a requirement change: it publishes the revised spec from the node branch and sets `in-progress`. It first checks the change request's record (below).
+- For an `in-progress` or `blocked` node, it approves a requirement change: it publishes the revised spec from the node branch and sets `in-progress`. It first checks the change request's record (below), and refuses if the branch has never held `main`'s version of a document it would publish: the older copy would undo a change on `main`.
 - For either, it marks each document the spec lists under `## Supersedes`.
 
 **Change requests.** Each new change request needs a record in the task spec. `approve` refuses if a field is missing or empty:

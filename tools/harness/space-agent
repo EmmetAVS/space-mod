@@ -590,6 +590,13 @@ def find_artifact(repo: Path, rev: str, node: Node, prefix: str, directory: str)
     return f"{directory}/{named[0]}" if named else None
 
 
+def held(repo: Path, branch: str, path: str, text: str) -> bool:
+    """Whether some commit of the branch's history has this version of the file. If not, the branch's own
+    version cannot be a revision of it."""
+    commits = git(repo, "rev-list", "--full-history", branch, "--", path).splitlines()
+    return any(show(repo, c, path) == text for c in commits)
+
+
 def approve(repo: Path, node: Node, rm, args) -> int:
     """Record the requester's approval of a node's planning: publish its contract to main and set it planned."""
     if os.environ.get("SPACE_AGENT_ROLE"):
@@ -626,6 +633,10 @@ def approve(repo: Path, node: Node, rm, args) -> int:
                 problems.append(f"{path} on {branch} differs from {MAIN}; an approved contract changes only "
                                 "by approving a requirement change of the started node (docs/verification/README.md §2)")
             elif on_branch is not None and on_branch != on_main:
+                if on_main is not None and not held(repo, branch, path, on_main):
+                    problems.append(f"{branch} has never held {MAIN}'s version of {path}; publishing the branch's copy "
+                                    f"would undo a change on {MAIN}. Start a planner or implementer session of "
+                                    f"{node.id}, which merges {MAIN}, then approve again")
                 publish[path] = on_branch
         if change and publish:
             problems += change_request_problems(repo, node.id, spec_text, show(repo, MAIN, spec))
@@ -1141,7 +1152,7 @@ def main(argv: list[str]) -> int:
             publish_roadmap(repo, plan)
             if git(repo, "-C", str(plan.cwd), "rev-parse", "HEAD") != resolve(repo, MAIN):
                 git(repo, "-C", str(plan.cwd), "merge", "--ff-only", MAIN)
-        if plan.role in ("implementer", "verifier"):
+        if plan.role in ("planner", "implementer", "verifier"):
             seen = len(plan.notes)
             if not launch and plan.role == "verifier" and plan.new_worktree:
                 adopt_main_changes(repo, plan)
