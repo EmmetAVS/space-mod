@@ -56,7 +56,7 @@ public final class CraftRecord {
     }
 
     public void setFuelKg(double kg) {
-        fuelKg = kg;
+        fuelKg = kg + 0.0; // As for the pose.
     }
 
     /** Null when not orbiting. */

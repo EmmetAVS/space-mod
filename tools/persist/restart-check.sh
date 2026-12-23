@@ -191,7 +191,16 @@ old_open() {
 }
 
 case "${1:-}" in
-    restart | old-make | old-open) prepare || { echo "could not build the server: $WORK/info.log"; exit 1; } ;;
+    restart | old-make | old-open)
+        mkdir -p mod/run
+        # Put the developer's server settings back afterwards.
+        if [ -f mod/run/server.properties ]; then
+            cp mod/run/server.properties "$WORK/server.properties.orig"
+            trap 'cp "$WORK/server.properties.orig" mod/run/server.properties' EXIT
+        else
+            trap 'rm -f mod/run/server.properties' EXIT
+        fi
+        prepare || { echo "could not build the server: $WORK/info.log"; exit 1; } ;;
 esac
 case "${1:-}" in
     restart) restart_check ;;

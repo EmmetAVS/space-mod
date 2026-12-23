@@ -79,9 +79,13 @@ public final class CraftPresence {
         List<CraftEntity> unsaved = new ArrayList<>();
         for (CraftRecord record : List.copyOf(universe.crafts())) {
             Entity entity = record.entity();
+            boolean keep = false;
             if (entity instanceof CraftEntity old && old.needsDiskCopy()) {
-                unsaved.add(old); // Left alone until the file holds it: discarding would unsave it.
-            } else if (loaded(record) == null) {
+                unsaved.add(old);
+                // Left alone until the file holds it: discarding would take it out of its chunk.
+                keep = !old.isRemoved();
+            }
+            if (!keep && loaded(record) == null) {
                 // One that has moved into a chunk that is not loaded stays in memory, hidden.
                 if (entity != null && !entity.isRemoved()) {
                     entity.discard();
