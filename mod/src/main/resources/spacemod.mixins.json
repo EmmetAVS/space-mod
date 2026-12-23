@@ -1,0 +1,33 @@
+{
+  "required": true,
+  "package": "spacemod.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "AbstractArrowMixin",
+    "AbstractMinecartMixin",
+    "BatMixin",
+    "BlazeMixin",
+    "BoatMixin",
+    "ChickenMixin",
+    "ContainersMixin",
+    "EntityMixin",
+    "ExperienceOrbMixin",
+    "FallingBlockEntityMixin",
+    "FishingHookMixin",
+    "FlyingMobMixin",
+    "ItemEntityAccessor",
+    "ItemEntityMixin",
+    "LivingEntityMixin",
+    "LlamaSpitMixin",
+    "MobMixin",
+    "ParrotMixin",
+    "PlayerMixin",
+    "PrimedTntMixin",
+    "ScaffoldingBlockMixin",
+    "SquidMixin",
+    "ThrowableProjectileMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
