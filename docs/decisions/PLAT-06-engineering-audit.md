@@ -2,7 +2,7 @@
 
 This report covers what [DR-003](DR-003-engineering-audit.md) listed as not reviewed and agents may read: the thirteen mod nodes that shipped code (their specs against their code), the internal thresholds of `KeplerPropagator`, and CORE-01's verification reports R001 to R004. It changes no code, spec or roadmap row.
 
-Line references are to commit `8069775`. `main` has since moved to `6e6a024` (CTRL-02 integrated, CORE-12 added); each finding was checked against that and still holds. "Confirmed" means shown by a probe or by code that allows no other reading. "Read" means taken from a document or from code that was not run. Probes are listed under [Reproducing](#reproducing).
+Line references are to commit `8069775`. `main` has since moved to `6e6a024` (CTRL-02 integrated, CORE-12 added); each finding was checked against that and still holds. By `f3da9cc` the roadmap and specs had taken up findings 1 to 5, 8 and part of 7 (PERSIST-01's CR-1, CORE-13, SPACE-02, REND-08); `core` and `mod` were unchanged, so those defects remain until implemented. "Confirmed" means shown by a probe or by code that allows no other reading. "Read" means taken from a document or from code that was not run. Probes are listed under [Reproducing](#reproducing).
 
 **Actions.** *Fix now*: before the named work is accepted or built on. *Schedule*: give it to a named later node. *Leave*: no change unless the stated condition arises. "New core node" is a proposed small `impl` node on CORE-01's propagator; it would hold findings 2, 4 and 5 and needs the requester's change requests.
 

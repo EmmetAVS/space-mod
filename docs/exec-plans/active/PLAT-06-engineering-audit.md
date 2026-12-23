@@ -88,9 +88,9 @@ These come from planning, on `main` at `faf83e6`. They are starting points for t
 
 ## Outcomes & Retrospective
 
-Candidate C1. Nine findings: one to fix now (PERSIST-01, before its acceptance), five to schedule (a new node on CORE-01's propagator for two of them, PERSIST-01, DEPLOY-01, REND-08), two to leave, and one that needs the requester to measure speed again. All thirteen specs, every threshold and every item in CORE-01's reports have a row in the report's appendices. No product code, spec or roadmap row changed.
+Nine findings: one to fix now (PERSIST-01, before its acceptance), five to schedule (a new node on CORE-01's propagator for two of them, PERSIST-01, DEPLOY-01, REND-08), two to leave, and one that needs the requester to measure speed again. All thirteen specs, every threshold and every item in CORE-01's reports have a row in the report's appendices. No product code, spec or roadmap row changed.
 
-Planning and implementation both ran at the advanced tier, with one candidate and no requester intervention during implementation.
+Planning and implementation both ran at the advanced tier, with no requester intervention before candidate C1. C2 corrects finding 4's recommendation, which the implementer found wrong while explaining it to the requester: checking a proposed remedy against the data belongs before the candidate. C3 records what `main` had taken up by then.
 
 The mod specs gave little that was new: most leads had already been answered by a spec sentence or a later node. The two correctness findings in `core` came from the thresholds, one from asking why a constant was 9.8 and one from scoring random states against the reference rather than against another variant of the engine. A later audit of numerical code should start there. Checking `main` again before submitting mattered: CTRL-02 landed during the work and produced finding 1.
 
