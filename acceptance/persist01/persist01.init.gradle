@@ -1,0 +1,87 @@
+// PERSIST-01 acceptance suite wiring. Applied as an init script so that no shared build file
+// changes:
+//
+//   ./gradlew -I acceptance/persist01/persist01.init.gradle :acceptance:persist01Test
+//
+// Options: -Ppersist01.earlierJar=<mod.jar built from the revision of main at approval>
+//          (required by the earlier-world cases; see README.md), --tests '<pattern>'.
+
+gradle.projectsEvaluated {
+    def p = gradle.rootProject.findProject(':acceptance')
+    if (p == null) return
+    def mod = gradle.rootProject.project(':mod')
+    def root = gradle.rootProject.projectDir
+    def base = new File(root, 'acceptance/persist01')
+    def build = p.layout.buildDirectory.get().asFile
+    def out = new File(build, 'persist01')
+    def classpathFile = new File(out, 'launch/classpath.txt')
+    def moddev = new File(mod.layout.buildDirectory.get().asFile, 'moddev')
+
+    // How the development dedicated server is launched, read from :mod:runServer.
+    def launch = mod.tasks.register('persist01Launch') {
+        dependsOn('prepareServerRun', 'jar', 'classes')
+        outputs.upToDateWhen { false }
+        doLast {
+            classpathFile.parentFile.mkdirs()
+            def server = mod.tasks.getByName('runServer')
+            classpathFile.text = server.classpathProvider.files.join('\n') + '\n'
+        }
+    }
+
+    def modDir = mod.layout.buildDirectory.get().asFile.absolutePath
+    def harnessClasses = new File(out, 'harness/classes')
+    def compileHarness = p.tasks.register('persist01HarnessCompile', JavaCompile) {
+        dependsOn(launch)
+        source = p.fileTree(new File(base, 'harness/src'))
+        destinationDirectory = harnessClasses
+        classpath = p.files({
+            // Also asked while the task graph is built, before persist01Launch has written it.
+            classpathFile.isFile()
+                ? (classpathFile.readLines() + new File(moddev, 'serverLegacyClasspath.txt').readLines())
+                    .findAll { it && !it.endsWith('.txt') }
+                : []
+        })
+        outputs.upToDateWhen { false }
+    }
+    // The CORE-01 build script turns every warning into an error; the harness uses game code.
+    p.tasks.named('persist01HarnessCompile') { options.compilerArgs = [] }
+    def harnessJar = p.tasks.register('persist01HarnessJar', Jar) {
+        dependsOn(compileHarness)
+        archiveFileName = 'p01harness.jar'
+        destinationDirectory = new File(out, 'harness')
+        from(harnessClasses)
+        from(new File(base, 'harness/resources'))
+    }
+
+    def tests = p.sourceSets.create('persist01')
+    tests.java.srcDirs = [new File(base, 'test')]
+    p.dependencies.add('persist01Implementation', 'org.junit.jupiter:junit-jupiter:6.1.3')
+    // The game's own Gson, from the launch classpath.
+    p.dependencies.add('persist01Implementation', p.files({
+        classpathFile.isFile()
+            ? classpathFile.readLines().findAll { it ==~ /.*\/gson-[0-9.]+\.jar/ }
+            : []
+    }).builtBy(launch))
+    p.dependencies.add('persist01Implementation', p.dependencies.project(path: ':core'))
+    p.dependencies.add('persist01RuntimeOnly', 'org.junit.platform:junit-platform-launcher:6.1.3')
+    p.tasks.named('compilePersist01Java') { options.compilerArgs = [] }
+
+    p.tasks.register('persist01Test', org.gradle.api.tasks.testing.Test) {
+        dependsOn(launch, harnessJar)
+        testClassesDirs = tests.output.classesDirs
+        classpath = tests.runtimeClasspath
+        useJUnitPlatform()
+        outputs.upToDateWhen { false }
+        maxHeapSize = '1g'
+        systemProperty('p01.root', root.absolutePath)
+        systemProperty('p01.modDir', modDir)
+        systemProperty('p01.classpath', classpathFile.absolutePath)
+        systemProperty('p01.harnessJar', new File(out, 'harness/p01harness.jar').absolutePath)
+        systemProperty('p01.runs', new File(out, 'runs').absolutePath)
+        systemProperty('p01.earlierJar', p.findProperty('persist01.earlierJar') ?: '')
+        testLogging {
+            events('passed', 'failed', 'skipped')
+            exceptionFormat = 'full'
+        }
+    }
+}
