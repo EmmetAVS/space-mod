@@ -1,5 +1,7 @@
 # CTRL-02: Creative fuel commands
 
+> **Superseded in part by [PERSIST-01](PERSIST-01-persistent-universe-state.md), in force once that node is `done`:** R1, "a prefix of a loaded craft's ID".
+
 Roadmap node: **CTRL-02** in [the roadmap](../roadmap.md), which holds this node's status, dependencies and artifacts. Node type: `impl`.
 
 Verification level: V0

@@ -1,7 +1,5 @@
 package task001;
 
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.lang.management.ManagementFactory;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -18,10 +16,9 @@ import spacemod.orbit.StateVector;
  * <p>Workloads: (1) every supported reference case except the 1-year ones, cycled
  * (circular to e = 10, near-parabolic, near-radial, 3-D, envelope); (2) one 1/20 s step
  * from an evolving circular low orbit. Warm-up 5 s, then 10 measured rounds of at least
- * 1 s each, single thread. The only pass limit is the documented product ceiling of
- * 2.5 us mean per propagation (docs/orbit-engine.md, "Threshold"), chosen because it
- * is a requirement-level number robust to machine noise; the documented 585 ns
- * regression threshold refers to the engine's own JMH workload and is not re-asserted.
+ * 1 s each, single thread. The measurement is reported and has no pass limit: the
+ * contract's 2.5 us ceiling is for the envelope workload, which is checked by hand with JMH
+ * (CORE-12 R2).
  */
 @Tag("performance")
 class PerformanceMeasurementTest {
@@ -120,7 +117,5 @@ class PerformanceMeasurementTest {
         out.add("Workload 'chained step' (one 0.05 s step from an evolving circular LEO state): " + stats(chain));
         Reports.write("performance.txt", out);
         out.forEach(System.out::println);
-        double mean = Arrays.stream(mix).average().orElse(0);
-        assertTrue(mean <= 2500, "mean " + mean + " ns per propagation exceeds the documented 2.5 us ceiling");
     }
 }

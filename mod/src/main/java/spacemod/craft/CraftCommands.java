@@ -96,6 +96,20 @@ public final class CraftCommands {
                                                         .executes(c -> execute(c, CraftCommands::move)))))))
                 .then(spin)
                 .then(OrbitCommands.build())
+                .then(Commands.literal("set")
+                        .then(craftArgument()
+                                .then(Commands.literal("fuel")
+                                        .then(Commands.literal("full")
+                                                .executes(c -> execute(c, context ->
+                                                        setFuel(context, FlightTelemetry.CAPACITY_KG))))
+                                        .then(Commands.argument("kg", number())
+                                                .executes(c -> execute(c, context ->
+                                                        setFuel(context, DoubleArgumentType.getDouble(context, "kg"))))))
+                                .then(Commands.literal("infinite-fuel")
+                                        .then(Commands.literal("on")
+                                                .executes(c -> execute(c, context -> setInfiniteFuel(context, true))))
+                                        .then(Commands.literal("off")
+                                                .executes(c -> execute(c, context -> setInfiniteFuel(context, false)))))))
                 .then(Commands.literal("stop")
                         .then(craftArgument().executes(c -> execute(c, CraftCommands::stop))))));
     }
@@ -255,6 +269,22 @@ public final class CraftCommands {
         craft.setSpin(axis, rate);
         return "Craft " + craft.shortId() + " spins in " + axis.name().toLowerCase(Locale.ROOT)
                 + " at " + rate + " deg/s";
+    }
+
+    private static String setFuel(CommandContext<CommandSourceStack> context, double kg) throws Refused {
+        if (!(kg >= 0 && kg <= FlightTelemetry.CAPACITY_KG)) {
+            throw new Refused(String.format(Locale.ROOT, "the fuel must be a finite number from 0 to %.0f kg",
+                    FlightTelemetry.CAPACITY_KG));
+        }
+        CraftEntity craft = find(context);
+        craft.setFuelKg(kg);
+        return "Set fuel of craft " + craft.shortId() + " to " + (kg + 0.0) + " kg";
+    }
+
+    private static String setInfiniteFuel(CommandContext<CommandSourceStack> context, boolean on) throws Refused {
+        CraftEntity craft = find(context);
+        craft.setInfiniteFuel(on);
+        return "Craft " + craft.shortId() + " infinite fuel " + (on ? "on" : "off");
     }
 
     private static String stop(CommandContext<CommandSourceStack> context) throws Refused {

@@ -11,7 +11,7 @@ import org.junit.jupiter.api.TestFactory;
 import spacemod.flight.FlightPath;
 import spacemod.flight.FlightResult;
 import spacemod.flight.FlightState;
-import spacemod.orbit.KeplerPropagator;
+import spacemod.motion.ExactPropagation;
 import spacemod.orbit.PropagationResult;
 
 /**
@@ -50,7 +50,7 @@ class MultiIntervalTest {
         }
         assertTrue(C.bits(from.propellant()) == C.bits(got.state().propellant()), "R3: propellant changed in a coast");
         if (s.mu() > 0) {
-            PropagationResult kepler = new KeplerPropagator().propagate(from.state(), s.mu(), (t - b) / 1e6);
+            PropagationResult kepler = ExactPropagation.propagate(from.state(), s.mu(), t - b);
             PropagationResult.Success k = (PropagationResult.Success) kepler;
             C.assertSameVector(k.state().position(), got.state().state().position(), "R4 position at " + t);
             C.assertSameVector(k.state().velocity(), got.state().state().velocity(), "R4 velocity at " + t);
