@@ -35,6 +35,15 @@ sub(r'> 2\.0 \* Math\.ulp\(chi\)', '> ' + tunable('REFINE_ULPS', '2.0') + ' * Ma
 sub(r'\* 8\.0 \* Math\.ulp\(tp\)', '* ' + tunable('TIMING_ULPS', '8.0') + ' * Math.ulp(tp)')
 open(sys.argv[2], 'w').write(s)
 P
-"$JAVA_HOME/bin/javac" -nowarn -cp "$cp" -d "$out" "$out/KeplerPropagator.java" "$here/${main##*.}.java"
+# NearRadialClassifier with its refusal bound for a bracket near half a period made tunable.
+python3 -I - core/src/main/java/spacemod/orbit/NearRadialClassifier.java "$out/NearRadialClassifier.java" <<'N'
+import sys
+s = open(sys.argv[1]).read()
+assert s.count('zb.magnitude() >= 9.8)') == 1
+s = s.replace('zb.magnitude() >= 9.8)',
+              'zb.magnitude() >= Double.parseDouble(System.getProperty("HALF_PERIOD_BOUND", "9.8")))')
+open(sys.argv[2], 'w').write(s)
+N
+"$JAVA_HOME/bin/javac" -nowarn -cp "$cp" -d "$out" "$out/KeplerPropagator.java" "$out/NearRadialClassifier.java" "$here/${main##*.}.java"
 cd "$out" # so that nothing a probe logs lands in the repository
 "$JAVA_HOME/bin/java" "$@" -cp "$out:$cp" "$main"
