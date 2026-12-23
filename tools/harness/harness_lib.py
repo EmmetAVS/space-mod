@@ -290,3 +290,122 @@ def contract_documents(spec_text: str) -> list[str]:
     # Only list items count; prose such as "None. Documentation such as `x.md` ..." does not.
     items = [line for line in m.group(1).splitlines() if re.match(r"\s*[-*]\s", line)]
     return [p for line in items for p in re.findall(r"`([^`]+\.[A-Za-z0-9]+)`", line)[:1]]
+
+
+# ------------------------------------------------------------------ change requests and superseded contracts
+
+CR_FIELDS = ("Requirement", "Cause", "Where the cause is", "Fix at the source", "Inherited by")
+_PLACEHOLDER = re.compile(r"(tbd|todo|unknown|n/?a|\?+|-|—|\.\.\.|…)?[.\s]*", re.I)
+
+
+def _section(text: str | None, heading: str) -> str:
+    m = re.search(rf"^##\s+{re.escape(heading)}\s*$(.*?)(?=^##\s|\Z)", text or "", re.M | re.S)
+    return m.group(1) if m else ""
+
+
+def change_requests(spec_text: str | None) -> dict[str, dict[str, str]]:
+    """The records '### CR-n: title' under '## Change requests', each a map of its '- Field: value' items."""
+    records: dict[str, dict[str, str]] = {}
+    for m in re.finditer(r"^###\s+(CR-\d+)\b[^\n]*$(.*?)(?=^###\s|\Z)", _section(spec_text, "Change requests"), re.M | re.S):
+        fields: dict[str, str] = {}
+        for item in re.split(r"^[-*]\s+", m.group(2), flags=re.M)[1:]:
+            name, sep, value = item.partition(":")
+            if sep:
+                fields[name.strip(" *`").lower()] = " ".join(value.strip(" *").split())
+        records[m.group(1)] = fields
+    return records
+
+
+def _requirement_ids(text: str) -> set[str]:
+    # V0-V2 are verification levels and C1, C2 are candidates.
+    return set(re.findall(r"\b[ABD-UW-Z]\d+(?:\.\d+)*\b", text)) or {text.strip().lower()} - {""}
+
+
+def _overlap(a: set[str], b: set[str]) -> set[str]:
+    return {x for x in a for y in b if x == y or x.startswith(y + ".") or y.startswith(x + ".")}
+
+
+def change_request_problems(repo: Path, node_id: str, branch_spec: str, main_spec: str | None) -> list[str]:
+    """Why the change requests that `branch_spec` adds to `main_spec` are not ready for the requester.
+
+    It can only check that the reasoning is present, not that it is right."""
+    records, published = change_requests(branch_spec), change_requests(main_spec)
+    known = set(re.findall(r"\bCR-\d+\b", main_spec or ""))
+    history = "\n".join(line for line in _section(branch_spec, "Change history").splitlines()
+                        if not re.search(r"\b(rejected|withdrawn)\b", line, re.I))
+    new = sorted((set(records) | set(re.findall(r"\bCR-\d+\b", history))) - known,
+                 key=lambda cr: int(cr[3:]))
+    if not new:
+        return ["the revised spec has no new change request: add '### CR-n: title' under '## Change requests' "
+                f"with {', '.join(CR_FIELDS)} (tools/harness/README.md, 'Change requests')"]
+    # What earlier change requests touched: their records, or the Change history rows of older specs.
+    touched: dict[str, set[str]] = {cr: _requirement_ids(f.get("requirement", "")) for cr, f in published.items()}
+    for row in _section(main_spec, "Change history").splitlines():
+        for cr in re.findall(r"\bCR-\d+\b", row)[:1] if row.lstrip().startswith("|") else []:
+            touched.setdefault(cr, _requirement_ids(row))
+    problems = []
+    for cr in new:
+        fields = records.get(cr)
+        if fields is None:
+            problems.append(f"{cr} has no record '### {cr}: title' under '## Change requests'")
+            continue
+        missing = [f for f in CR_FIELDS if _PLACEHOLDER.fullmatch(fields.get(f.lower(), ""))]
+        if missing:
+            problems.append(f"{cr} does not state: {', '.join(missing)}")
+        ids = _requirement_ids(fields.get("requirement", ""))
+        earlier = sorted(old for old, others in touched.items() if _overlap(ids, others))
+        touched[cr] = ids
+        if not earlier:
+            continue
+        paths = re.findall(r"docs/decisions/[\w./-]+\.md", fields.get("cause review", ""))
+        review = show(repo, MAIN, paths[0]) if paths else None
+        if not review or any(not re.search(rf"\b{re.escape(x)}\b", review) for x in (node_id, *earlier)):
+            problems.append(f"{cr} changes a requirement that {', '.join(earlier)} already changed. A roadmap session must "
+                            f"review the cause first: '- Cause review:' names a record in docs/decisions/ on {MAIN} "
+                            f"that discusses {node_id} and {', '.join(earlier)}")
+    return problems
+
+
+def superseded_documents(spec_text: str) -> dict[str, list[str]]:
+    """Path -> statements replaced, from the list items '- `path`: statement' under '## Supersedes'."""
+    out: dict[str, list[str]] = {}
+    for item in re.split(r"^[-*]\s+", _section(spec_text, "Supersedes"), flags=re.M)[1:]:
+        m = re.match(r"`([^`]+)`\s*:?\s*(.*)", item, re.S)
+        if m:
+            out.setdefault(m.group(1), []).append(" ".join(m.group(2).split()))
+        else:
+            out.setdefault(" ".join(item.split()), []).append("")
+    return out
+
+
+def supersede_problems(repo: Path, rm: Roadmap, node: Node, spec_text: str) -> list[str]:
+    problems = []
+    for path, statements in superseded_documents(spec_text).items():
+        if not re.fullmatch(r"docs/(tasks|decisions)/[\w.-]+\.md", path) or show(repo, MAIN, path) is None:
+            problems.append(f"Supersedes: '{path}' is not a task spec or decision record on {MAIN}")
+            continue
+        if not all(statements):
+            problems.append(f"Supersedes: say which statement of {path} is replaced")
+        owner = next((n for n in rm.nodes.values() if n.artifact("tasks/") == path
+                      or re.match(rf"{re.escape(n.id)}(?!\d)", Path(path).name)), None)
+        if owner and owner.id == node.id:
+            problems.append(f"Supersedes: {path} is {node.id}'s own document; change it directly")
+        elif owner and owner.status != "done":
+            problems.append(f"Supersedes: {owner.id} is '{owner.status}'; raise a change request there instead of "
+                            f"superseding {path}")
+    return problems
+
+
+def add_superseded_notice(text: str, path: str, node_id: str, spec: str, statements: list[str]) -> str:
+    """`text` with one line under its title pointing at the spec that replaces part of it."""
+    link = os.path.relpath(spec, os.path.dirname(path))
+    start = f"> **Superseded in part by [{node_id}]("
+    notice = f"{start}{link}), in force once that node is `done`:** " + "; ".join(s.rstrip(".") for s in statements) + "."
+    lines = text.split("\n")
+    for i, line in enumerate(lines):
+        if line.startswith(start):
+            lines[i] = notice
+            return "\n".join(lines)
+    title = next((i for i, line in enumerate(lines) if line.startswith("# ")), -1)
+    lines[title + 1:title + 1] = ["", notice]
+    return "\n".join(lines)

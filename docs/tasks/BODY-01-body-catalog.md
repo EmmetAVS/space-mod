@@ -1,5 +1,7 @@
 # BODY-01: Gameplay body catalog
 
+> **Superseded in part by [CORE-11](CORE-11-exact-time-propagation.md), in force once that node is `done`:** "Contract documents", the `docs/orbit-engine.md` line (`KeplerPropagator` as the only propagation method); R6, first bullet (one `KeplerPropagator` call over a `double` duration).
+
 Roadmap node: **BODY-01** in [the roadmap](../roadmap.md), which holds this node's status, dependencies and artifacts. Node type: `impl`.
 
 Verification level: V0

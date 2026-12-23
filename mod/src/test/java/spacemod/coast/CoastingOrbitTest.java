@@ -10,6 +10,8 @@ import spacemod.bodies.BodyCatalog;
 import spacemod.coast.CoastingOrbit.At;
 import spacemod.coast.CoastingOrbit.Failed;
 import spacemod.frames.AstroState;
+import spacemod.motion.CoastResult;
+import spacemod.motion.HopCoast;
 import spacemod.orbit.StateVector;
 import spacemod.orbit.Vector3;
 
@@ -106,5 +108,17 @@ class CoastingOrbitTest {
         assertInstanceOf(Failed.class, orbit.stateAt(1_000_000));
         assertFalse(orbit.advanceTo(3 * CoastingOrbit.HOP_MICROS));
         assertEquals(radial, orbit.anchor());
+    }
+
+    @Test
+    void theStateAndTheAnchorAreHopCoasts() {
+        CoastingOrbit orbit = circular(5, 63.4);
+        AstroState anchor = orbit.anchor();
+        for (long t : new long[] {5, 6, CoastingOrbit.HOP_MICROS + 5, 75 * DAY + 1}) {
+            assertEquals(((CoastResult.Success) HopCoast.stateAt(anchor, MU, t)).state(), at(orbit, t));
+        }
+        assertTrue(orbit.advanceTo(75 * DAY + 1));
+        assertEquals(((CoastResult.Success) HopCoast.reanchor(anchor, MU, 75 * DAY + 1)).state(),
+                orbit.anchor());
     }
 }

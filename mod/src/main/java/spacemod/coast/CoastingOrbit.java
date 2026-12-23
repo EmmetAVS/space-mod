@@ -2,29 +2,24 @@ package spacemod.coast;
 
 import spacemod.bodies.BodyCatalog;
 import spacemod.frames.AstroState;
+import spacemod.motion.CoastResult;
+import spacemod.motion.HopCoast;
 import spacemod.orbit.FailureReason;
-import spacemod.orbit.KeplerPropagator;
-import spacemod.orbit.PropagationResult;
-import spacemod.orbit.StateVector;
-import spacemod.time.UniverseTime;
 
 /**
  * Unpowered two-body motion about one catalog body (FLY-01 R2), held as an anchor: a state at one
  * universe time, from which the state at any other time is computed.
  *
- * <p>The anchor only ever moves by whole hops of {@link #HOP_MICROS}, so it always lies on the grid
- * {@code t0 + k * HOP_MICROS} and the state at a later time is the same, bit for bit, whenever the
- * anchor was advanced and however often it was asked for (CORE-02 section 3). Do not add another
- * way for the anchor to move. {@link #stateAt} does not move it, so asking about a future time
- * cannot change what is answered for an earlier one.
+ * <p>The motion and the rule for moving the anchor are {@link HopCoast}'s: the state at a later
+ * time is the same, bit for bit, whenever the anchor was advanced and however often it was asked
+ * for (CORE-02 section 3). Do not add another way for the anchor to move. {@link #stateAt} does
+ * not move it, so asking about a future time cannot change what is answered for an earlier one.
  *
  * <p>Any anchor is accepted; the limits on orbits an operator may place are in {@link Placement}.
  * Not thread-safe.
  */
 public final class CoastingOrbit {
-    public static final long HOP_MICROS = 30L * 86_400 * 1_000_000;
-
-    private static final KeplerPropagator PROPAGATOR = new KeplerPropagator();
+    public static final long HOP_MICROS = HopCoast.HOP_MICROS;
 
     /** The state at a time, or why there is none. */
     public sealed interface Result {}
@@ -48,11 +43,7 @@ public final class CoastingOrbit {
 
     /** The state at universe time {@code t}. Changes nothing. */
     public Result stateAt(long t) {
-        Result base = hopTowards(t);
-        if (!(base instanceof At at) || at.state().t() == t) {
-            return base;
-        }
-        return propagate(at.state(), t);
+        return result(HopCoast.stateAt(anchor, mu, t));
     }
 
     /**
@@ -62,33 +53,19 @@ public final class CoastingOrbit {
      * @return whether the anchor moved
      */
     public boolean advanceTo(long now) {
-        if (hopTowards(now) instanceof At at && at.state().t() != anchor.t()) {
-            anchor = at.state();
+        if (HopCoast.reanchor(anchor, mu, now) instanceof CoastResult.Success success
+                && success.state().t() != anchor.t()) {
+            anchor = success.state();
             return true;
         }
         return false;
     }
 
-    private Result hopTowards(long t) {
-        AstroState from = anchor;
-        while (t - from.t() > HOP_MICROS) {
-            Result hopped = propagate(from, from.t() + HOP_MICROS);
-            if (!(hopped instanceof At at)) {
-                return hopped;
-            }
-            from = at.state();
+    private static Result result(CoastResult coast) {
+        if (coast instanceof CoastResult.Success success) {
+            return new At(success.state());
         }
-        return new At(from);
-    }
-
-    private Result propagate(AstroState from, long to) {
-        PropagationResult result = PROPAGATOR.propagate(
-                from.state(), mu, UniverseTime.secondsBetween(from.t(), to));
-        if (result instanceof PropagationResult.Success success) {
-            StateVector state = success.state();
-            return new At(new AstroState(from.body(), to, state));
-        }
-        PropagationResult.Failure failure = (PropagationResult.Failure) result;
+        CoastResult.Failure failure = (CoastResult.Failure) coast;
         return new Failed(failure.reason(), failure.message());
     }
 }

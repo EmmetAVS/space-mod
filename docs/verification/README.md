@@ -32,6 +32,26 @@ In short:
 5. **Resuming.** The launcher merges `main` into each session's branch at its start, so the implementer and verifier see the new contract. A candidate counts only if it contains the current contract revision, and a report only if it names it.
 6. **Frozen suites.** The verification agent may correct its own suite when a test contradicts the contract, or when an independent check shows a reference value is wrong, never by reference to the candidate's behaviour. It freezes a new version and records the reason in `suite.md`. The final report names the suite version it used, so the requester sees the change at acceptance. Changing what the contract requires is a requirement change (item 3).
 
+**Cause before exception.** A change request records, in the task spec under
+`## Change requests`: the requirement, the cause, where the cause is (even in a
+`done` node), what fixing it at the source would take and why that is or is not
+proposed, and which later nodes inherit the exception. "Existing code requires it"
+is not a cause.
+
+**Second exception.** A second change request on the same requirement stops the
+node until a roadmap session has reviewed the cause in a record in
+`docs/decisions/` on `main`.
+
+**Changing a done contract.** A new node's approved spec may replace statements of
+a `done` node by quoting them under `## Supersedes`. They apply once the new node
+is `done`.
+
+**What specs state.** Requirements state results and tolerances, not formulas.
+Bit-for-bit equality is required only between callers of one shared function. A
+constant taken from samples states its derivation or the range tested.
+
+Formats: `tools/harness/README.md`, "Change requests".
+
 ## 3. Acceptance evidence
 
 Acceptance is the requester's decision, taken on evidence proportionate to the level (§5). `space-agent <ID> accept` checks the mechanical part and refuses stale, failed or incomplete evidence. It runs the same checks as `tools/harness/check-invariants <ID>`:

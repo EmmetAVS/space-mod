@@ -6,7 +6,7 @@ import java.util.Map;
 import java.util.Objects;
 import spacemod.frames.BodyAxes;
 import spacemod.frames.BodyFixedFrame;
-import spacemod.orbit.KeplerPropagator;
+import spacemod.orbit.MicrosecondPropagation;
 import spacemod.orbit.PropagationResult;
 import spacemod.orbit.StateVector;
 import spacemod.orbit.Vector3;
@@ -16,12 +16,14 @@ import spacemod.orbit.Vector3;
  *
  * <p>States are in the body-centred inertial frames of CORE-02 §3 and are a pure function of
  * universe time {@code t} (microseconds): each is computed from the body's anchor at
- * {@link #EPOCH_UT} in one {@link KeplerPropagator} call. Nothing perturbs anything else.
+ * {@link #EPOCH_UT} in one span, keeping every microsecond of it (CORE-11 R5.3). Nothing perturbs
+ * anything else.
  *
  * <p>Accuracy: CORE-01 guarantees its tolerances only for {@code |t − EPOCH_UT|} up to 30 days.
- * Further out this catalog claims no general tolerance; the development tests check that each
- * orbit still closes on its anchor to within 1e-6 of {@code a} after up to 1000 periods. None of
- * this is agreement with the real bodies' positions.
+ * Further out this catalog claims no general tolerance, though the states stay smooth from one
+ * microsecond to the next at every representable time (CORE-11 R3); the development tests check
+ * that each orbit still closes on its anchor to within 1e-6 of {@code a} after up to 1000
+ * periods. None of this is agreement with the real bodies' positions.
  *
  * <p>Instances are immutable and thread-safe.
  */
@@ -106,7 +108,6 @@ public final class BodyCatalog {
 
     private final Map<String, Body> byId = new HashMap<>();
     private final Map<String, StateVector> anchors = new HashMap<>();
-    private final KeplerPropagator propagator = new KeplerPropagator();
 
     public BodyCatalog() {
         for (Body body : BODIES) {
@@ -149,9 +150,8 @@ public final class BodyCatalog {
         if (body.parentId() == null) {
             return new StateVector(Vector3.ZERO, Vector3.ZERO);
         }
-        double seconds = Math.subtractExact(t, EPOCH_UT) / 1e6;
-        PropagationResult result =
-                propagator.propagate(anchors.get(id), body(body.parentId()).mu(), seconds);
+        PropagationResult result = MicrosecondPropagation.propagate(anchors.get(id),
+                body(body.parentId()).mu(), Math.subtractExact(t, EPOCH_UT));
         if (result instanceof PropagationResult.Failure failure) {
             throw new IllegalStateException("cannot propagate " + id + " to t = " + t + ": "
                     + failure.reason() + ", " + failure.message());

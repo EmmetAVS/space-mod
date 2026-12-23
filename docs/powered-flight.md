@@ -31,7 +31,7 @@ This is the rule that is easy to get wrong, for FLY-01, CTRL-01 and PERSIST-01: 
 
 The path is cut at every burn's start and end, and each interval is computed from the rounded doubles returned for its starting boundary.
 
-- **Coasting** about a body is one `KeplerPropagator` call from the boundary, whatever the duration. Without gravity (`mu = 0`) it is `r + v t`.
+- **Coasting** about a body is one `ExactPropagation.propagate` call from the boundary, whatever the duration (see "Exact-time propagation" in `orbit-engine.md`). Without gravity (`mu = 0`) it is `r + v t`. Burns, coasts and the coast after the tank runs dry are all evaluated at the exact number of microseconds, not at its nearest `double` of seconds.
 - **Propellant** during a burn is linear in time and computed in closed form. `propellantExhaustedAt()` searches that same function, so it agrees with `at` to the microsecond and never integrates.
 - **Thrust** is integrated with classical fourth-order Runge-Kutta. Each step is sized from the state at its own start: at most 1/1024 of the orbital time scale, 1/256 of the time to cross the distance to the body at the current speed, the time for thrust alone to carry the craft 1/256 of that distance, 1/64 rad of thrust rotation, and 1/512 of the time the mass would take to reach zero. State and elapsed time use compensated summation.
 - **Running dry** part-way through a burn stops the integration at that instant; the rest of the interval is a coast.
