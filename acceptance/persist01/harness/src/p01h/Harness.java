@@ -151,12 +151,18 @@ public final class Harness {
     }
 
     /**
-     * What a client does by itself: answer keep-alives, acknowledge teleports and, while riding, report
-     * where it looks.
+     * What a client does by itself: answer keep-alives, acknowledge teleports and report the position
+     * arrived at, and, while riding, report where it looks.
      */
     private void act(Bot bot) {
         for (int id : bot.teleports) {
             bot.player.connection.handleAcceptTeleportPacket(new ServerboundAcceptTeleportationPacket(id));
+            // Then where it now is: this is what moves the player's chunk loading to the new place.
+            if (!bot.player.isPassenger() && !bot.player.isRemoved()) {
+                bot.player.connection.handleMovePlayer(new ServerboundMovePlayerPacket.PosRot(bot.player.getX(),
+                        bot.player.getY(), bot.player.getZ(), bot.player.getYRot(), bot.player.getXRot(),
+                        bot.player.onGround()));
+            }
         }
         bot.teleports.clear();
         for (long id : bot.keepAlives) {
