@@ -169,9 +169,10 @@ public final class NavigationGameTests {
         return NavigationReadout.of(Bodies.CATALOG, at.state());
     }
 
-    private static NavigationPanel panel(CraftEntity craft, Optional<CoastingOrbit> orbit, long t) {
+    static NavigationPanel panel(CraftEntity craft, Optional<CoastingOrbit> orbit, long t) {
         Optional<Fuel> fuel = FlightTelemetry.fromOrbitTag(craft.orbitTag())
-                .map(reading -> new Fuel(reading.fuelKg(), FlightTelemetry.CAPACITY_KG));
+                .map(reading -> new Fuel(
+                        reading.fuelKg(), FlightTelemetry.CAPACITY_KG, reading.infiniteFuel()));
         return NavigationPanel.at(orbit, craft.shortId(), t, fuel);
     }
 

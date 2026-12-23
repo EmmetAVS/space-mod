@@ -12,10 +12,10 @@ After this change, an operator with permission level 2 can change a loaded craft
 
 - [x] (2026-12-23) Planning: read the roadmap row, `PLANS.md`, `CLAUDE.md`, the verification policy headings and section 5, and the CTRL-01 and UI-02 specs and code paths.
 - [x] (2026-12-23) Planning: drafted the task spec `docs/tasks/CTRL-02-creative-fuel-commands.md` and this ExecPlan.
-- [ ] Requester approves the spec with `space-agent CTRL-02 approve`, which is the only thing that sets the node to `planned`. Implementation does not start before that.
-- [ ] Milestone 1: `craft set … fuel` commands and the tank setter, with refusals and the zero-amount engine rule, covered by GameTests.
-- [ ] Milestone 2: infinite-fuel flag, burn basis change in `CraftEntity.burn`, persistence and the synchronized flag, covered by GameTests for long burns, switching off, and reload.
-- [ ] Milestone 3: navigation panel fuel text with the infinite marker, tests for the formatter and the panel, full validation commands, and a candidate commit `CTRL-02: candidate C1`.
+- [x] (2026-12-23) Requester approved the spec (`roadmap: approve CTRL-02 (planned)` on `main`).
+- [x] (2026-12-23) Milestones 1 to 3 implemented together: commands, tank setters, infinite-fuel burn basis, persistence, synchronized flag, fuel-row marker, and tests in `FuelCommandGameTests` and `NavigationTextTest`.
+- [x] (2026-12-23) `build`, `:mod:runGameTestServer` (55 of 55) and `:mod:runServer -PsmokeStop` passed; candidate C1 committed.
+- [ ] Requester check in a creative world (`:mod:runClient`, spec "Acceptance criteria") and acceptance.
 
 ## Surprises & Discoveries
 
@@ -39,6 +39,15 @@ After this change, an operator with permission level 2 can change a loaded craft
 
 - Observation: synchronized flight readings are a `FlightTelemetry` record written into the orbit tag under the `Flight` key, and `CraftEntity.publishOrbit` only resets the entity data when the readings change. A new flag must be added to that record so that changes reach clients, and `publishOrbit` must run after each setter.
   Evidence: `mod/src/main/java/spacemod/craft/FlightTelemetry.java`, `CraftEntity.publishOrbit`.
+
+- Observation: besides `publishOrbit`, two client-side places construct the changed records: `NavigationHud` builds `Fuel` from the readings, and `EffectCapture` builds a `FlightTelemetry`. The first must pass the flag or the panel would never show it; no GameTest covers the HUD itself, so only the requester's client check does.
+  Evidence: `mod/src/main/java/spacemod/client/NavigationHud.java`, method `update`.
+
+- Observation: a command cannot carry NaN, because Brigadier's number reader accepts only digits, signs and points. The non-finite cases tested are positive and negative infinity (a 400-digit number); the range check `!(kg >= 0 && kg <= capacity)` also refuses NaN.
+
+- Observation: pilot input lapses after 500 ms, so a test that burns longer must keep sending input. The first run of `fuelInfiniteSwitchedOffDrainsToCutoff` failed for this reason with 0.667 kg left and the engine off.
+
+- Observation: in the agent sandbox Gradle needs the workaround in `docs/exec-plans/completed/PLAT-02-mod-skeleton.md` (explicit `JAVA_HOME`, a worktree-local `.gradle-home`, proxy settings, pre-seeded Minecraft files, and `-x downloadAssets`).
 
 ## Decision Log
 
@@ -82,9 +91,12 @@ After this change, an operator with permission level 2 can change a loaded craft
   Rationale: the roadmap says they are derived from the build by CRAFT-02 and CRAFT-03.
   Date/Author: 2026-12-23 / planner.
 
+- Decision: the two tank setters are package-private rather than public as first planned, because only `CraftCommands`, in the same package, calls them and the tests go through the commands. `setFuelKg` also turns -0.0 into 0.0 so the fuel row never reads "-0".
+  Date/Author: 2026-12-23 / implementer.
+
 ## Outcomes & Retrospective
 
-Not started. This section will record the candidate's outcome at completion.
+Candidate C1 implements the spec's R1 to R5 as far as development tests show. Model tier: standard. The planned design held without change. The creative-world client check is still to be done by the requester.
 
 ## Context and Orientation
 
@@ -110,7 +122,7 @@ Vocabulary. A GameTest is a test that runs inside a Minecraft test world under `
 
 Milestone 1 adds the commands and the tank setter. In `CraftCommands.register`, add a `set` literal next to the existing `spin` and `orbit` branches. Under it, attach `craftArgument()` with two children: a `fuel` literal with a `full` literal child and a `kg` argument child built from `number()`, and an `infinite-fuel` literal with `on` and `off` children. Each leaf calls `execute` with a static method in `CraftCommands`. Implement `setFuel(context, Double)` and `setInfiniteFuel(context, boolean)` as private static methods in `CraftCommands` in the same style as `stop` and `spin`: call `find`, validate, call one setter on the craft, return the report string. Validation for `fuel` rejects non-finite values and values outside `[0, FlightTelemetry.CAPACITY_KG]` with the message in the spec. The `full` case passes the capacity. The `infinite-fuel` case passes a boolean and never refuses.
 
-In `CraftEntity`, add `public void setFuelKg(double kg)`. It stores the value, and if the value is zero it clears `engineEnabled` and `thrusting`, then calls `publishOrbit()`. It does not touch the orbit, the pilot, the throttle or the steering. Add a `public void setInfiniteFuel(boolean on)` in the same file. When switching on, if `fuelKg` is zero it sets `fuelKg` to `PoweredStep.TANK_KG`. It stores the flag and calls `publishOrbit()`. Milestone 1 does not yet change `burn`, so the flag has no effect on burns in this milestone; a GameTest may only check the setting, not the burn. Add GameTests in a new class `mod/src/main/java/spacemod/gametest/FuelCommandGameTests.java` that spawn a craft in orbit as `OrbitGameTests` does, run the setting commands through `Commands` or directly through the public setters, and check the refusal messages through the same `refused` helper `CraftGameTests` uses. Register the class the same way the existing game test classes are registered (follow `CraftGameTests`).
+In `CraftEntity`, add `void setFuelKg(double kg)`. It stores the value, and if the value is zero it clears `engineEnabled` and `thrusting`, then calls `publishOrbit()`. It does not touch the orbit, the pilot, the throttle or the steering. Add a `void setInfiniteFuel(boolean on)` in the same file. When switching on, if `fuelKg` is zero it sets `fuelKg` to `PoweredStep.TANK_KG`. It stores the flag and calls `publishOrbit()`. Milestone 1 does not yet change `burn`, so the flag has no effect on burns in this milestone; a GameTest may only check the setting, not the burn. Add GameTests in a new class `mod/src/main/java/spacemod/gametest/FuelCommandGameTests.java` that spawn a craft in orbit as `OrbitGameTests` does, run the setting commands through `Commands` or directly through the public setters, and check the refusal messages through the same `refused` helper `CraftGameTests` uses. Register the class the same way the existing game test classes are registered (follow `CraftGameTests`).
 
 Milestone 2 makes infinite fuel real. In `PoweredStep`, add a package-private constant `TICK_PROPELLANT_KG` equal to the engine's maximum thrust divided by its exhaust velocity times the tick length in seconds, that is `20_000 / 3_000.0 * 0.05`, and document it as one tick at full throttle. In `CraftEntity.burn`, when `infiniteFuel` is true, compute the basis as `Math.max(fuelKg, PoweredStep.TICK_PROPELLANT_KG)`, pass that to `PoweredStep.advance` in place of `fuelKg`, and on success update the orbit and keep `thrusting` as now, but do not assign `fuelKg` and do not clear `engineEnabled` on a zero result. When the flag is false, keep the existing code path exactly. Keep the failure branches the same. In `addAdditionalSaveData`, write `CraftInfiniteFuel` as a boolean; in `readAdditionalSaveData`, read it with `tag.getBoolean` and a missing key gives false. In `FlightTelemetry`, add the `infiniteFuel` record component, write it as the boolean `Infinite` under the `Flight` compound, read it with `getBoolean`, and update every construction site. In `CraftEntity.publishOrbit`, pass `infiniteFuel` when building the readings, and make sure the comparison with `publishedFlight` includes it, which the record's equality already does. Add GameTests for: a full-throttle burn longer than 30 seconds with infinite fuel on leaves `fuelKg` at the same value and the orbit advances in the expected direction; switching infinite fuel off during a burn keeps the amount and later burns drain it until the engine cuts off at zero; switching on with an empty tank fills it to 200; and a save-and-reload round trip keeps the flag and amount, while a saved compound without `CraftInfiniteFuel` loads with the flag off. To check mass and acceleration remain constant during the long burn, compare the orbit with a reference computed through `PoweredStep.advance` with the same basis for the same interval, as `FlightControlsGameTests` compares with CORE-06.
 
@@ -155,10 +167,12 @@ The exact success wording is the implementer's choice, as long as it names the c
 
 No new libraries. The work uses the existing Brigadier command builders already imported in `CraftCommands`, NeoForge's entity data and NBT APIs already used by `CraftEntity`, and the `core` module's CORE-06 `FlightPath`, `Burn` and `Propulsion` classes through `PoweredStep`.
 
-At the end of Milestone 1, these must exist: `CraftCommands` gains a private static method for each `set` form, and `CraftEntity` gains `public void setFuelKg(double kg)` and `public void setInfiniteFuel(boolean on)`.
+At the end of Milestone 1, these must exist: `CraftCommands` gains a private static method for each `set` form, and `CraftEntity` gains package-private `setFuelKg(double kg)` and `setInfiniteFuel(boolean on)`.
 
 At the end of Milestone 2, `PoweredStep` gains `static final double TICK_PROPELLANT_KG`. `CraftEntity` gains a `private boolean infiniteFuel` field, and `FlightTelemetry` gains the record component `boolean infiniteFuel`, read and written under the NBT key `Infinite`. The save key for the flag on the craft is `CraftInfiniteFuel`.
 
 At the end of Milestone 3, `mod/src/main/java/spacemod/instruments/Fuel.java` has the record `Fuel(double kilograms, double capacityKilograms, boolean infinite)` and the two-argument constructor, and `NavigationText.fuelText` appends the marker.
 
 Dependencies: CTRL-01 (done) provides the tank, engine, pilot and reading structures this node extends. UI-02 (done) provides the fuel row and its formatter. CORE-06 (done) provides the burn; this node does not change it.
+
+Revision 2026-12-23 (implementer): recorded progress, discoveries and the setter visibility decision for candidate C1.

@@ -29,6 +29,8 @@ class NavigationTextTest {
     void printsFuelAmountAndOptionalCapacity() {
         assertEquals("1,240 / 2,000 kg (62%)", NavigationText.of(EARTH, Optional.of(new Fuel(1240, 2000))).fuel());
         assertEquals("1,240 kg", NavigationText.of(EARTH, Optional.of(new Fuel(1240, 0))).fuel());
+        assertEquals("200 / 200 kg (100%), infinite fuel",
+                NavigationText.of(EARTH, Optional.of(new Fuel(200, 200, true))).fuel());
     }
 
     @Test

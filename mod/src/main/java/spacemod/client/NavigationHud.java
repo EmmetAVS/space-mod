@@ -43,7 +43,8 @@ public final class NavigationHud {
         if (vehicle instanceof CraftEntity craft && !craft.isRemoved()) {
             seatedCraft = craft;
             flight = craft.flightTelemetry();
-            Optional<Fuel> fuel = flight.map(reading -> new Fuel(reading.fuelKg(), FlightTelemetry.CAPACITY_KG));
+            Optional<Fuel> fuel = flight.map(reading -> new Fuel(
+                    reading.fuelKg(), FlightTelemetry.CAPACITY_KG, reading.infiniteFuel()));
             panel = NavigationPanel.at(craft.orbit(), craft.shortId(), displayTime, fuel);
         } else {
             clear();

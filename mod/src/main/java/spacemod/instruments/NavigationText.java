@@ -57,6 +57,10 @@ public record NavigationText(String altitude, String speed, String apoapsis, Str
     }
 
     private static String fuelText(Fuel fuel) {
+        return amountText(fuel) + (fuel.infinite() ? ", infinite fuel" : "");
+    }
+
+    private static String amountText(Fuel fuel) {
         if (fuel.capacityKilograms() <= 0) {
             return String.format(Locale.ROOT, "%,.0f kg", fuel.kilograms());
         }

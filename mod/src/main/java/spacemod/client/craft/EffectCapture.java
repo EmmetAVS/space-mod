@@ -140,7 +140,7 @@ final class EffectCapture {
 
     private static void show(Shot shot) {
         boolean firing = shot.throttle() != null;
-        FlightTelemetry state = new FlightTelemetry(100, firing ? shot.throttle() : 0, firing, firing,
+        FlightTelemetry state = new FlightTelemetry(100, false, firing ? shot.throttle() : 0, firing, firing,
                 shot.steering());
         CraftDrawing.readings = craft -> Optional.of(state);
     }
