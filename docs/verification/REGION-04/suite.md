@@ -1,18 +1,36 @@
 # REGION-04 acceptance suite — freeze record
 
-Suite revision: acceptance/REGION-04/v1
+Suite revision: acceptance/REGION-04/v2
 Contract revision: 07acada5c678b8cdfa0a07256f04f420ddab2e1d
 
 - Node: REGION-04 (local-region manager). Spec: `docs/tasks/REGION-04-local-region-manager.md`,
   with the contract documents it lists. Verification level V1.
-- Tag `acceptance/REGION-04/v1` on commit `1db4a692fb848bf1772aaa9a6f1d1714bd5eed01`.
+- Tag `acceptance/REGION-04/v2` on commit `470ae94b22202410b347e77cf63a3af86ea037ef`.
+  v1 is tag `acceptance/REGION-04/v1` on `1db4a692fb848bf1772aaa9a6f1d1714bd5eed01`.
 - Sources: `acceptance/region04/` (27 files). The shared `acceptance/build.gradle.kts` is unchanged;
   the suite adds its tasks by init script.
 - Manifest: `acceptance/REGION-04.MANIFEST.sha256`, SHA-256 of the manifest file
-  `0477d54c8cd6cb6937f763c403a8e756978ccf75ab5546fc160ef15217916111`.
-- Frozen by the verification agent (session verify-REGION-04) before any candidate existed.
+  `5f6756e75bff7df59703e82be4d69a382a1a585cc18864a655c58150aedf344c`.
+- v1 was frozen by the verification agent (session verify-REGION-04) before any candidate existed;
+  v2 after v1 had run on candidate C1 (below).
 
 How to run it, and how it observes the mod: `acceptance/region04/README.md`.
+
+## Changes in v2
+
+The first run of v1 on C1 (`e696a1c`) failed 13 of 199 cases. Four failed because the machine slept
+during the run (`pmset -g log`), which is not a fault of the suite. The other nine led to the
+corrections below (policy §2 item 6). Each rests on the contract or on a check that does not use the
+candidate; the control build is the one the suite makes from the contract revision, before REGION-04.
+
+| Fault in v1 | Evidence | Correction |
+| --- | --- | --- |
+| Mock players sent no position while standing still, so one was never sent a stationary craft whose chunk reached it after its last teleport (4 `PreservationTest` cases). | Control build: a mock player 10 m from a parked craft was told of no entity with the v1 harness and of the craft with the v2 harness. | The harness reports a still player's position every 20 ticks, as a client does. |
+| `CommandTest` waited for every chunk to unload with the game frozen. | Control build: 625 chunks stayed loaded 400 frozen ticks after the last player left, and none 400 unfrozen ticks later. | The case unfreezes before it waits. |
+| `KillTest` merge and join placed the added craft from the state the first craft had before a restart. A tick runs before the clock stops, about 377 m of orbit (3 cases). | Arithmetic: 7546 m/s for 0.05 s; the merge distance there is 96 m. | The added craft is placed from the present states. |
+| `membersAboutDifferentBodiesShareARegion` asked a craft about the Sun to join one in low Earth orbit. It does not feel the Earth's gravity, so it does not stay within the merge distance for 20 s (R2). | Arithmetic: 8.1 m/s² for 20 s is about 1.6 km. | The same case 100,000 km out, where the drift is 8 m. |
+
+The README also says to keep the machine awake during a run.
 
 ## Coverage
 
