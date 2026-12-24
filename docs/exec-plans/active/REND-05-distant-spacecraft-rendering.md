@@ -26,8 +26,9 @@ After this work a developer can run one script, sit in a craft, and watch others
 - [x] (2026-12-23) Milestone 4: the client layer (`rend05.client`, the copies of `CraftDrawing` and `ClientSetup`, `FramePlan`). It compiles and the server GameTests run without loading client classes. No client has been run yet: nothing about what it draws is verified.
 - [x] (2026-12-23) Milestone 5: scenario player, session of 27 steps (at most 24 minutes), launch script, delay proxy, analysis with 9 tests, `TEST-SESSION.md`. Headless rehearsal at `c23f5c9`: 27 of 27 steps done with the expected merges and splits and closest distances. 107 GameTests, the unit tests and the root `./gradlew build` pass.
 - [x] (2026-12-23) `main` with PERSIST-01 merged by the launcher and the prototype ported (`cff47d7`). 123 GameTests (two new: a saved craft with no entity, a discarded entity), unit tests, 9 analysis tests and the root `./gradlew build` pass. Headless rehearsal: 27 of 27 steps, with the same distances, merges, splits, record counts and traffic as at `c23f5c9`.
-- [ ] Requester: session (R6).
-- [ ] Milestone 6: analysis, report, candidate C1.
+- [x] (2026-12-23) Requester's session (R6): all 27 steps, at `ae763dd`.
+- [x] (2026-12-23) Analysis (two faults of it fixed, with tests), nozzle depth fix, report.
+- [ ] Requester looks at the engine once more (`session.sh --step 3`), then candidate C1.
 
 
 ## Surprises & Discoveries
@@ -50,9 +51,9 @@ After this work a developer can run one script, sit in a craft, and watch others
 - Observation: when two groups of a split have the same seats and members, REGION-02 keeps the one with the smallest craft ID, which is random. A test that expected a particular side to move failed about one run in two until a third craft fixed the choice.
 - Observation: `main` gained PERSIST-01 during implementation. The implementer's role may not write `docs/verification/`, so `git merge main` fails part-way ("cannot create directory at 'docs/verification/PERSIST-01': Operation not permitted"). The two files it had written were restored. The launcher merges `main` when a session starts. A three-way `git merge-file` of `CraftEntity.java` with `main`'s gives one conflict hunk.
 - Observation: PERSIST-01 makes an entity only the representation of a saved craft record. The product now discards the entity of a craft it keeps (one that has moved into a chunk that is not loaded), and brings back a craft whose entity is merely discarded. The prototype's clean-up, destroy action and tests all used `discard()`, and its table took every discard for a destruction. It compiled unchanged apart from the craft file, so only reading the new code showed this.
-
-
-## Decision Log
+- Observation: the session found no missing or double craft under either policy and no step under `single`; `switch` steps by about 0.1 s of motion, as predicted. The requester did not notice those steps.
+- Observation: the product's engine throat disc, 3 cm behind the hull, z-fights with it from about 150 m, which only drawing at a distance shows.
+- Observation: a floating player is left behind by their craft after a merge (creative flight brakes), so no craft is within the 128 m that gives their sky and the default scene shows. A new region frame also reaches them before their own movement does, 5 frames at a split, 2.3 m.
 
 - Decision: compare two policies, `switch` and `single`, and expect to recommend `single` (every craft drawn once from its state; the entity only adds interaction).
   Rationale: with `single` there is one drawing per craft ID, so two copies or none cannot arise from the order in which messages arrive, and there is no step because nothing changes at the hand-over. `switch` is the obvious method and is almost free to build, and it gives the evidence for rejecting it. A cross-fade between the two drawings was not chosen: they are metres apart at speed, so it would show two craft.
@@ -109,7 +110,7 @@ After this work a developer can run one script, sit in a craft, and watch others
 
 ## Outcomes & Retrospective
 
-Nothing yet.
+Both parts of "Done when" hold for a seated viewer under `single`; see the report, `docs/decisions/REND-05-distant-craft-rendering.md`, for the figures, the floating-player exceptions and what was not tested.
 
 
 ## Context and Orientation
