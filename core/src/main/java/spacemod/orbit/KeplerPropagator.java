@@ -86,6 +86,7 @@ public final class KeplerPropagator {
     private static final double U = 0x1p-53;
     /** Margin of the runtime success checks over the approved limits (D32, decision P7). */
     static final double CHECK_FACTOR = 16.0;
+
     /** Supported operating range (task spec, P1 row I). */
     private static final double MU_MIN = 1e-2;
     private static final double MU_MAX = 2e20;

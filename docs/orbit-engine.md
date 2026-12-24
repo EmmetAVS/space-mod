@@ -71,9 +71,12 @@ Numerical care, each choice justified in the ExecPlan:
 - D5: `StrictMath` for every transcendental function.
 - D18: z = αχ² and √|z| are carried with their rounding errors.
 - D20: a sub-ulp final correction.
-- D21: an anomaly form of g and r for hyperbolic spans that swing through periapsis.
+- D21: an anomaly form of g and r for hyperbolic spans that swing through periapsis, used when the universal form cancels more than 4 times as much. χ is corrected once in that form.
 - D23: an increment form of the final state for short spans.
-- D24, D31: a restart from periapsis when the span ends at less than a quarter of its starting distance, or when it passes a periapsis and the Lagrange sums cancel by more than 64. The quarter is CORE-11's (it was 1/1000): the cancelling sums made positions at neighbouring microseconds scatter. Results that end at 0.3 of the starting distance or more have the bits they had before. The time and direction of periapsis are formed without cancellation.
+- D24, D31: a restart from periapsis when the span ends at less than a quarter of its starting distance, or when it passes a periapsis and the Lagrange sums cancel by more than 64. The quarter is CORE-11's (it was 1/1000): the cancelling sums made positions at neighbouring microseconds scatter. The time and direction of periapsis are formed without cancellation.
+- CORE-13: a finish in double-double arithmetic (`PreciseLeg`; an unevaluated sum of two doubles, about 31 digits) for the few spans whose rounding in double could exceed the accuracy target. It starts from the χ found in double, corrects it, and forms the final state. It is used, only when `accuracyGuaranteed` would be reported, in two cases:
+  - the estimated loss exceeds the target. The loss is the cancellation in Kepler's equation times the final distance or speed, plus the time by which χ, being one double, misses the root, times the final speed. This happens far out or at very high speed;
+  - an ellipse's period is so short, or the orbit so barely bound, that the rounding of the period matters over 30 days. This depends on the orbit alone, never on the duration. Whole periods are then removed in double-double too.
 - D36: when a span ends so close to a deep periapsis that a few ulps of the periapsis time would move the velocity by more than 1e-6 m/s, the time from periapsis is computed with 40-digit interval arithmetic.
 - D30: exact near-radial classification before the solve (below).
 - D34: the final state is formed in polar coordinates in the orbital plane, with transverse speed |h|/r, so angular momentum is conserved to rounding; and ġ is formed as (r₀U0 + σ₀U1)/r when 1 − U2/r would cancel.
@@ -101,18 +104,44 @@ The accuracy targets are promised (`accuracyGuaranteed`) for:
 - |Δt| up to 30 days, in both directions;
 - `minimumDistanceFraction` = 1e-6 or more, and the default tolerance.
 
-The evidence is the fixtures below. Every row meets its limits; that is verified on these fixtures, not proven for the whole range:
+The evidence is samples, not a proof. Every row of these fixtures meets its limits:
 
 - `envelope.csv`: 2000 seeded random cases over the range, 20% within 1e-3 of e = 1;
 - every task reference case and its 3-D rotations;
 - e ∈ {0.97, 1 ± 1e-3, 1 ± 1e-6, 1} and 30-day spans;
 - `near_radial_flyby.csv`: 360 hyperbolic, near-parabolic and elliptic spans with periapsis from 1.0001e-6 to 1e-2 of |r₀|, before, through and well past periapsis;
 - `near_parabolic_long.csv`: 120 spans with |e − 1| down to 1e-12 that grow from 10–10⁴ m by up to 1e9;
-- `near_radial_boundary.csv`: 2500 spans placed at the near-radial boundary, for classification.
+- `near_radial_boundary.csv`: 2500 spans placed at the near-radial boundary, for classification;
+- `near_radial_fraction.csv`: 1000 spans with a minimum-distance fraction close to 1, for classification;
+- `threshold_guards.csv`: 38 spans that lose the most precision when a threshold below is degraded.
 
-Earlier versions of this document said accuracy was verified for the whole range; the requirements audit (finding C4) showed that near-radial flybys inside the range failed the drift limits. Those spans, and long near-parabolic spans found later by the success checks, are now fixed and covered by the last fixtures above (ExecPlan D31, D34). Random probes of 500,000 further in-range spans trip no success check, but they are not compared with a reference.
+Earlier versions of this document said accuracy was verified for the whole range; the requirements audit (finding C4) showed that near-radial flybys inside the range failed the drift limits. Those spans, and long near-parabolic spans found later by the success checks, were fixed and are covered by fixtures above (ExecPlan D31, D34). The PLAT-06 audit (finding 4) then found spans over the limit about heavy bodies from small starting distances, and CORE-13 found more: up to 4.3 times the limit, in hyperbolas that fly past periapsis or start near it and end very far out or very fast, and in ellipses that are barely bound or complete very many revolutions. The double-double finish corrects them.
+
+CORE-13 tested the whole range, and separately μ ≥ 1e18 with |r₀| ≤ 1 km, against a 31-digit reference (`prototypes/CORE-13/`). There are seven kinds of orbit in each: arbitrary, near-radial, hyperbolas of every shape, hyperbolas past periapsis for up to 30 days, hyperbolas outbound for as long, ellipses of every shape, and near-parabolic orbits.
+
+- 13 million random spans: none above 0.5 of the position or velocity limit.
+- 1260 targeted searches, each starting from the worst of 1000 random spans and keeping every small change that made it worse: at most 0.55 of the limit. Random sampling alone misses such peaks.
+- The same kind of search on the drifts: at most 0.36 of the energy limit and 0.03 of the angular-momentum limit.
+
+Ellipses about the Sun, the Earth and the Moon that start and end at least half a mean radius from the centre, for up to 30 days, have the bits they had before CORE-13. `UnchangedSpansTest` repeats a sample of them.
 
 Inputs outside the range are still propagated when they are mathematically valid, with `accuracyGuaranteed` false. Durations longer than 30 days are never rejected; errors at ±1 year are reported by `./gradlew :core:slowTest`.
+
+### Thresholds and their guards
+
+These numbers in `KeplerPropagator` decide which form is used, and accuracy rests on them. `ThresholdGuardTest` compares the spans of `threshold_guards.csv` with 80-digit references. Its tolerance is 32 roundings (2⁻⁵³) of the final distance or speed plus 8κ, or the accuracy limit if that is less. The engine loses at most about 5 roundings beyond 8κ on them. Most of the changes below would stay inside the accuracy limits on every sampled span, which is why the tolerance is tighter.
+
+| Name | Value | Basis | Change its guard cases detect |
+| --- | --- | --- | --- |
+| `ANOMALY_FORM_GAIN` | 4 | Range tested: hyperbolas about the Sun, Earth and Moon | Doubled: at least 340 roundings lost |
+| `RESTART_CANCELLATION` | 64 | Range tested, and 64 roundings are 0.7 of the relative target 1e-14 | Doubled: at least 220 roundings lost |
+| `LEG_LOSS` | 32 | Range tested: the whole supported range. Roundings per unit of cancellation, compared with the accuracy target | Set to 0: at least 200 roundings lost. Switching off only the velocity comparison: at least 290 |
+| `LATE_LOSS` | 4 | Derived: χ's error in time, times the speed, is a position error, so 4 keeps it below a quarter of the target. Upper bound from the range tested: at 8, orbits about the Sun came within 3 % of changing their bits | Set to 0: at least 70 roundings lost |
+| `PHASE_LOSS` | 1e4 | Lower bound derived: at most 8194 for orbits from half a radius out about the Sun, Earth and Moon, which must keep their bits. Upper bound from the range tested: at 1e6 searches reached 4.95 times the limit | Switched off: 2.8 times the accuracy limit |
+
+The number that ended the refinement of the anomaly form (2 ulp) no longer exists: one correction does the same work. `RESTART_RATIO` (a quarter) serves smoothness, and `SmoothnessTest` guards it.
+
+### Reference values
 
 Expected values come from `tools/reference/generate_reference.py`. It runs at 80 significant digits with a different formulation from the engine (classical anomalies, with Barker's equation for parabolas). It is self-checked against the task's published tables and against direct high-precision numerical integration (`mpmath.odefun`).
 
@@ -123,9 +152,9 @@ A span fails with `UNSUPPORTED_MIN_DISTANCE` if, endpoints included, it brings t
 The decision is exact for the represented double inputs, with no tolerance band (P3, ExecPlan D30), and is made before the solve:
 
 1. Whether the periapsis is inside c: a sign test of a polynomial in the inputs, filtered in double interval arithmetic and decided exactly in `BigDecimal` when the filter cannot.
-2. If so, whether a periapsis passage window (t_k − τ_c, t_k + τ_c) meets the span, with the anomalies measured from the nearer apse. This is done in double interval arithmetic, escalating to `BigDecimal` intervals of 50 to 3200 digits.
+2. If so, whether a periapsis passage window (t_k − τ_c, t_k + τ_c) meets the span, with the anomalies of the start and of radius c both measured from the nearer apse. Measured from periapsis, a c just inside apoapsis lies so close to half a period that no precision can enclose it; before CORE-13 such spans, which need a fraction close to 1, were wrongly accepted after about 11 seconds. This is done in double interval arithmetic, escalating to `BigDecimal` intervals of 50 to 3200 digits.
 
-Typical calls never leave the double filter. The slowest call measured, on spans placed within a few ulps of the boundary, took 17 ms; the independent verification measured up to 24 ms on calls at or near the boundary (report R003).
+Typical calls never leave the double filter. On spans placed within a few ulps of the boundary the slowest call measured took 17 ms with small fractions (24 ms in CORE-01's independent verification, report R003) and 88 ms with fractions close to 1, among 14,000 spans that include nearly circular and nearly parabolic orbits. `NearRadialFractionTest` fails above 500 ms.
 
 ## Determinism
 
@@ -135,11 +164,13 @@ Identical inputs on the same build and runtime give bit-identical results. All t
 
 Universe time is an integer number of microseconds, and a long duration does not fit a `double`. `spacemod.motion.ExactPropagation.propagate(state, mu, micros)` splits it into the nearest seconds `hi` and a remainder `lo`, runs `KeplerPropagator` over `hi`, and carries the state over `lo` to first order (`r + v·lo`, `v + a·lo`). The split and correction live in `spacemod.orbit.MicrosecondPropagation`, so that `spacemod.flight` and `spacemod.bodies` can use them. `spacemod.motion.HopCoast` holds the one 30-day hop rule; the mod's `CoastingOrbit`, and the body catalog and flight paths through the same split, use these.
 
-With that and the earlier restart, computed positions about the Sun, Earth and Moon, at least half the body's mean radius from its centre, have a second difference over three neighbouring microseconds of at most 2048 ε × distance (ε = 2⁻⁵³). The CORE-11 task spec states the claim and its limits. The constant comes from samples, not a proof; `SmoothnessTest` in `core` repeats them.
+With that and the earlier restart, computed positions about the Sun, Earth and Moon, at least half the body's mean radius from its centre, have a second difference over three neighbouring microseconds of at most 2048 ε × distance (ε = 2⁻⁵³). The CORE-11 task spec states the claim and its limits. The constant comes from samples, not a proof; `SmoothnessTest` in `core` repeats them. **Known exception:** an ellipse that starts near apoapsis and ends near the next periapsis can exceed this, by up to 10 times in the cases found (0.4 mm about the Sun, 7 µm about the Earth). The engine had this before CORE-13, whose spec keeps the bits of those ellipses; its ExecPlan proposes a change request with the cause and a cure.
 
 ## Performance
 
 **Threshold (P9).** The baseline is B = 345.9 ns and the regression limit is 1.5 × B = 518.8 ns on the `envelope` workload. The requester measured B on 2026-12-21 as two runs of `-f 5 -wi 5 -i 10 -prof gc`: `envelope` means of 345.857 ± 1.950 and 341.194 ± 0.601 ns, with the propagator code last changed in `a4b01cd`. The machine's load and the time between the runs were not recorded. B is the larger mean (DR-003, finding 10).
+
+**CORE-13.** The double-double finish runs on 100 of the 2000 `envelope` spans. Two redundant evaluations were removed at the same time, and the cost stayed what it was. In short interleaved runs, the fastest iterations read 470 ns before and 473 ns after; on a busier machine they read 511 and 513 ns. The machine was shared, so these compare the two engines and are not a P9 measurement.
 
 **The table below predates ExecPlan Milestones 7–11 and is superseded.**
 
@@ -177,7 +208,7 @@ Accuracy on the same workloads:
 | `referenceMix` | 1.8e-6 m / 8.5e-9 m | 1.5e-9 / 2.2e-12 m/s | 1.6e-16 | 2.4e-16 | 2.9 |
 | `envelope` | 12.7 m / 0 m | 1.9e5 / 0 m/s | 9.4e-14 | 6.8e-2 | 5.0 |
 
-The envelope maxima are its ill-conditioned cases. The 12.7 m is on a hyperbola with κ = 55 m, and the 1.9e5 m/s is on an ellipse that completes 2e11 revolutions in the span. Every case of the envelope fixture is within its limits (`EnvelopeSweepTest`); after Milestone 10 the worst uses 20% of its state limit and 1% of its drift limit.
+The envelope maxima are its ill-conditioned cases. The 12.7 m is on a hyperbola with κ = 55 m, and the 1.9e5 m/s is on an ellipse that completes 2e11 revolutions in the span. Every case of the envelope fixture is within its limits (`EnvelopeSweepTest`); since CORE-13 the worst uses 10% of its state limit and 1% of its drift limit.
 
 **Threshold (ExecPlan D14, P9).** The product ceiling is a mean of 2.5 µs per propagation: 5% of a 50 ms tick spent on 1000 craft. The regression limit is the 518.8 ns stated above (1.5 × B). The 390 ns in the table was measured while another job ran and is not B.
 

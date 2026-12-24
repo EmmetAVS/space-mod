@@ -22,3 +22,5 @@ Build once with `./gradlew :core:testClasses`, then from the repository root:
 `guard_cases.csv` holds the chosen guard cases: the threshold each one guards, the inputs, and the loss with the shipped and the degraded threshold.
 
 `Ref.java` is the reference: 31-digit arithmetic with the same universal-variable equation as the engine, but its own code. It agreed with the project's 80-digit classical-anomaly reference (`tools/reference/generate_reference.py`) within 1e-14 on 204 ratios, and on all the cases quoted in the task spec. Position and velocity errors are divided by CORE-01's limits, including the allowance of 8 kappa.
+
+The engine in `core/src` differs from `core.patch` in a few points (`LATE_LOSS` is 4, the loss estimate has fewer terms, two redundant evaluations are gone); the Decision Log of the ExecPlan gives the reasons. `core.patch` stays as the planning evidence.

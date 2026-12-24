@@ -17,11 +17,13 @@ Today it prints a success after about 11 seconds. After the change it prints a f
 ## Progress
 
 - [x] (2026-12-23) Planning: defects reproduced, causes found, prototype built and measured (`prototypes/CORE-13/`), task spec and this plan drafted.
-- [ ] Milestone 1: bits that must not change recorded from the engine as it is.
-- [ ] Milestone 2: near-radial rule.
-- [ ] Milestone 3: accuracy.
-- [ ] Milestone 4: guard cases.
-- [ ] Milestone 5: benchmark, documentation, final probes, candidate C1.
+- [x] (2026-12-23) Milestone 1: bits that must not change recorded from the engine at `f8611f6` (`UnchangedSpansTest`, two hashes: ellipses, and the reasons of failures).
+- [x] (2026-12-23) Milestone 2: near-radial rule. 1,000 fixture rows including exact parabolas; 14,000 further spans, none wrong, slowest call 88 ms.
+- [x] (2026-12-23) Milestone 3: accuracy, with three changes to the prototype (Decision Log).
+- [x] (2026-12-23) Milestone 4: 38 guard cases; every degradation fails `ThresholdGuardTest` (Artifacts and Notes).
+- [x] (2026-12-23) Milestone 5: documentation, final probes, full build, candidate C1.
+- [ ] R5's absolute limit on an idle machine. The load average stayed near 20 during this session. The old and new engines are equal within noise (fastest iterations 470 and 473 ns), but a P9 run could not be made.
+- [ ] CR-2 (proposed) awaits the requester.
 
 ## Surprises & Discoveries
 
@@ -57,7 +59,52 @@ Today it prints a success after about 11 seconds. After the change it prints a f
 - Observation: the cost is close to its limit.
   Evidence: alternating runs of the benchmark on the same machine read 464 to 475 ns for `main` and 496 to 503 ns for the prototype. The limit is 518.8 ns. Earlier the same day both engines read about 1.5 times as much, so compare only runs taken in turn.
 
+- Observation (implementation): random sampling also misses the ellipses that come closest to changing their bits. A search for the largest loss estimate over ellipses about the Sun, the Earth and the Moon reached 0.97 of the trigger with the prototype's `LATE_LOSS` of 8, on orbits that plunge past the Sun from about 1e11 m in 30 days, and was still rising. Past 1 such an orbit changes its bits, which spec R3 forbids.
+  Evidence: the estimate has a smooth part, at most 0.43 there, and a part proportional to the Kepler residual, which is rounding luck. With `LATE_LOSS` at 4 the same search (84 million tries) reaches 0.65, and the two parts' separate maxima add up to 0.84. The accuracy searches do not change (0.56).
+
+- Observation (implementation): three terms of the prototype's loss estimate never decide anything: the cancellation of the two Lagrange sums, and the velocity error from χ's miss.
+  Evidence: searches with each switched off reach the same maxima. On 14 populations of 300,000 spans, where only those terms fire the error is at most 0.27 of the limit. The sums can cancel more than Kepler's equation (3 times on hyperbolas), but the restart keeps them below 64, and 64 roundings are 0.7 of the relative target.
+
+- Observation (implementation): the planned guard cases did not notice when only the velocity half of the loss estimate was switched off. A search found spans that lose 290 to 730 roundings then; four are now guard cases.
+
+- Observation (implementation): the engine did two pieces of work for nothing. The solver evaluated Kepler's equation twice at its first iterate, and the anomaly form's condition number was computed even when the universal form's was below 4, although no condition number is below 1. Removing both changes no bit and pays for the double-double finish.
+
+- Observation (implementation): the full run of `generate_reference.py` leaves every other fixture byte-identical. Its `odefun` self-check, which reads none of the new rows, had not finished after 25 minutes in this session and was stopped; with the argument `threshold_guards` it writes only the guard file, in about a second.
+
+- Observation (implementation): the earlier propagator, and so this one, breaks CORE-11 R3 for ellipses that start near apoapsis and end near periapsis. See CR-2 below.
+
+- Observation (implementation): hyperbolas come close to CORE-11 R3's constant of 2048, in the old and the new engine alike. Over searches of the three bodies the worst were 1972 for `t ≥ 0` and once 2055 for a negative duration (Moon, ending at 0.259 of the starting distance), just above the restart at a quarter. The spec puts that restart out of scope. Other ellipses stay at or below 492.
+
+- Observation (implementation): ellipses that finish with changed bits are rare enough that `UnchangedSpansTest` can miss them. The cure tried for CR-2 changes 99 of 1.14 million sampled ellipses and passes that test. `Bits` notices it.
+
+## Change requests
+
+### CR-2 (proposed): ellipses that start near apoapsis are not smooth, and R3 freezes their bits
+
+- Requirement: CORE-13 R3. Its first bullet (bit-identical ellipses about a catalog body) and its last sentence (CORE-11 R3 continues to hold) cannot both be met. The engine at `f8611f6` already breaks CORE-11 R3 on some of those ellipses.
+- Evidence: Earth, `r₀ = (4.7104952181961095E8, 0, 0)`, `v₀ = (0, 106.63523979016021, 0)`, `t = 574549709531` µs through `ExactPropagation.propagate`: every distance is above half a radius, `accuracyGuaranteed` is true, and S1 reads 20,751 ε·distance where 2048 is allowed (7 µm). Sun, `r₀ = (4.362810256459337E10, 0, 0)`, `v₀ = (0, 6973.910425279687, 0)`, `t = 889256938529`: 10,324 (0.4 mm). Old and new engine give the same numbers. Of 20,000 orbits per body that start at apoapsis, 20 to 80 radii out, with periapsis between half a radius and one radius, at least 16 to 30 % break the limit within 3 µs of periapsis.
+- Cause: for a start at apoapsis the engine takes the periapsis passage before the start, `tp ≈ −P/2`. The time from periapsis, `dt − tp ≈ P`, then lies in a higher power of two than `dt`, so its rounding alternates from one microsecond to the next.
+- Where the cause is: `KeplerPropagator.propagate` in `core` (CORE-01, `done`). CORE-11's samples did not start at apoapsis.
+- Fix at the source: two lines. When `|dt − tp|` exceeds half a period, compute it relative to the passage on the other side, `(dt − H) + (−tp − H)` with `H = ±P/2`, which is exact there. Tried on a copy: S1 falls from 20,751 to 4, and all 583 `core` tests pass. It changes the bits of 99 of 1.14 million sampled ellipses about the catalog bodies, so R3 forbids it today. Proposed: allow it, because the present results are the wrong ones.
+- Proposed wording, added to R3's first bullet: "Except: a result may differ where the span ends more than half a period from the periapsis passage nearest its start. Such results meet R2 and CORE-11 R3."
+- Alternative: leave the bits as they are and have a later node make this correction. R3's last sentence would then read "CORE-11 R3 holds wherever it held before this node".
+- Inherited by: none if the fix is allowed. Otherwise every node that relies on CORE-11 R3.
+
+Nothing in candidate C1 depends on the answer. If the fix is allowed it goes into the next candidate, with cases for it in `SmoothnessTest`, and new hashes in `UnchangedSpansTest` only if its sample contains such an ellipse.
+
 ## Decision Log
+
+- Decision: `LATE_LOSS` = 4, not 8; the loss estimate uses only the cancellation in Kepler's equation and, for position, χ's miss.
+  Rationale: the first two observations above. A term that decides nothing cannot be guarded, and spec R4 asks that every test of this kind is.
+  Date/Author: 2026-12-23, implementer.
+
+- Decision: `recordChecks`, `LAST_CHECKS` and `faultInjection` became final constructor arguments of a package-private constructor.
+  Rationale: spec R4 allows no field of the propagator's classes to be reassigned, and the audit named these with `restartCancellation`. The spec is read as covering state that outlives a call: every static field, and every field of `KeplerPropagator`. The scratch objects that live inside one call (`Leg`, `Kepler`, `StumpffFunctions`, `PreciseLeg`) are still filled in step by step.
+  Date/Author: 2026-12-23, implementer.
+
+- Decision: new envelope fingerprint `e10ba59a…` in `DeterminismTest`.
+  Rationale: Milestone 3 changes hyperbolas and heavy-body ellipses on purpose. The worst share of the limit on the envelope is 0.10 (it was 0.25). `UnchangedSpansTest` passes unedited.
+  Date/Author: 2026-12-23, implementer.
 
 - Decision: finish doubtful spans in double-double arithmetic, instead of loosening the limit or adding more special forms.
   Rationale: a double-double number is an unevaluated sum of two `double`s and carries about 31 digits. One short finish in it removes all three losses at once. The requester ruled out a looser limit. Changing the restart alone, or the period reduction alone, was tried and left cases over the limit.
@@ -80,6 +127,8 @@ Today it prints a success after about 11 seconds. After the change it prints a f
   Date/Author: 2026-12-23, planner.
 
 ## Outcomes & Retrospective
+
+Implementation (2026-12-23): the prototype's design held. Targeted searches paid off twice more: they showed that a tuned factor would have let rare orbits about the Sun change their bits, and that one half of a new test was unguarded. Checking a claim before writing it into a comment showed that it was false and replaced it by a derivation.
 
 Planning (2026-12-23): all three findings can be fixed at their source. No limit is loosened, and nothing in the game's elliptical orbits changes. The main risk left is the cost, which has about 4 % of room.
 
@@ -209,7 +258,30 @@ The final search of the prototype, 90 searches in each population (error as a sh
     near1          0.433      near1-corner   0.489
     general-corner 0.508      radial-corner  0.398
 
-What each added check prevents, from searches with that check switched off: `LEG_LOSS` 4.9, `PHASE_LOSS` 18.9, `LATE_LOSS` 0.86. The last stays under the limit, but only just, so the check is kept as margin and guarded at 32 u.
+Final evidence for candidate C1, with seeds not used before. Random spans (`Sweep`, seed 60013, 13.1 million): none above 0.5. Searches (`Climb`, seed 60017, 90 in each population), as a share of the limit:
+
+    hyp            0.507      hyp-corner     0.485
+    flyout         0.438      flyout-corner  0.545
+    away           0.229      away-corner    0.218
+    ell            0.358      ell-corner     0.231
+    near1          0.460      near1-corner   0.466
+    general        0.514      general-corner 0.468
+    radial         0.338      radial-corner  0.392
+
+The same kind of search on the drifts: energy at most 0.36 of its limit, angular momentum at most 0.03. `Bits` prints the ellipse and failure hashes listed above; with seeds 3001 and 3002, the old and the new engine agree on 6.8 million more ellipses and 169,000 failures.
+
+What fails `ThresholdGuardTest`, as the worst multiple of its tolerance:
+
+    ANOMALY_FORM_GAIN 4 -> 8         6.3
+    RESTART_CANCELLATION 64 -> 128   4.2
+    LEG_LOSS -> 0                    10.0
+    LATE_LOSS -> 0                   2.0
+    PHASE_LOSS -> 1e300              4.3
+    position comparison off          4.9
+    velocity comparison off          8.4
+    shipped                          0.77
+
+In the prototype, what each added check prevents, from searches with that check switched off: `LEG_LOSS` 4.9, `PHASE_LOSS` 18.9, `LATE_LOSS` 0.86. The last stays under the limit, but only just, so the check is kept as margin and guarded at 32 u.
 
 ## Interfaces and Dependencies
 
