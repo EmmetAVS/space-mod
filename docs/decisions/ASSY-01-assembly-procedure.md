@@ -16,11 +16,20 @@ It holds under these conditions:
 - Blocks are taken out and put back without their own removal and placing behaviour (two mixins in
   `LevelChunk.setBlockState`), as a chunk unloads and loads.
 - A craft has its own files, and the chunks an operation changes are written at once, not at the next save.
+- What a mod keeps outside its blocks is written with those chunks: the game's saved data, after copying a
+  live Mekanism multi-block's content into it.
+- Turned blocks need handling for two mods: Create's tanks and vaults, and blocks without a rotation of their
+  own (Immersive Engineering's multi-blocks).
 - A wire that leaves the structure is cut: its coil drops, and it is not reconnected.
 - Laid on its side, some blocks cannot exist and become items (R12); some are not as built after being stood up.
 - The machine loses no power. Power loss was not tested.
 - Minecraft 1.21.1, NeoForge 21.1.268, and the mod versions below. Nothing is claimed for others.
 - Things outside the structure behave as vanilla makes them behave; see "Outside the structure".
+
+**One hazard is outside that answer and is not solved.** An Immersive Engineering multi-block laid on its
+side keeps its blocks and contents, but cannot face the way it now lies. Breaking a part of it then puts its
+original blocks back beside the structure, over whatever is there (6 blocks outside, in the fermenter's case).
+ASSY-02 has to decide this; see the recommendations.
 
 What was not tested is listed at the end.
 
@@ -35,10 +44,10 @@ inside each chunk it has changed: one write holds a chunk's blocks and its stamp
 | Step | Does | Written | Why here |
 | --- | --- | --- | --- |
 | CHECK | Refusals: empty, over 50,000 blocks or 256 along an axis, not fully loaded, unbreakable, part of a two-part or multi-block object. Closes open containers. Captures blocks, block entity data, pending ticks, block events and what a mod keeps outside blocks. Every block entity is loaded once from its captured data. | nothing | Everything that can refuse does so before anything is written. |
-| SAVE | Saves all players; writes the structure's chunks | players, chunks | An unstamped chunk on disk is now exactly the state before. Recovery relies on it. |
+| SAVE | Saves all players; writes the structure's chunks and the saved data | players, chunks, saved data | An unstamped chunk on disk is now exactly the state before. Recovery relies on it. |
 | RECORD | Writes the contents file, then the state file with `ASSEMBLING`, the stamp and the chunks | craft files | **The commit point.** Without the state file, nothing happened. |
 | CHANGE | Takes the blocks out; stamps the chunks | memory | |
-| STORE | Writes the chunks and waits | chunks | From here the blocks are gone on disk. |
+| STORE | Writes the chunks and saved data and waits | chunks, saved data | From here the blocks are gone on disk. |
 | DROP | Only for cut wires: makes each coil item and writes those entities | entities | Each item carries the stamp and a number, so recovery makes only missing ones. |
 | CLOSE | State becomes `HELD`; stamps removed in memory | state file | |
 
@@ -49,7 +58,7 @@ Then the blocks around are told, as when a player removes blocks.
 | Step | Does | Written | Why here |
 | --- | --- | --- | --- |
 | CHECK | Finishes an assembly that could not write its chunks. Chooses upright or lying, finds the place, refuses if anything is in the way. Trial-loads the block entities as turned. | nothing | |
-| SAVE | Writes the chunks to be changed | chunks | As above. |
+| SAVE | Writes the chunks to be changed and the saved data | chunks, saved data | As above. |
 | RECORD | Writes the placing file (turned contents, plants to clear, items to drop), then the state with `PLACING` | craft files | **The commit point.** The turned contents are recorded, so recovery does not decide the place again. |
 | CHANGE | Clears plants, puts the blocks in, then their block entities, ticks, events and the mod's extras; stamps | memory | |
 | STORE | Writes the chunks | chunks | |
@@ -75,17 +84,18 @@ point leaves the record open; recovery or the next disassembly finishes it.
 
 ## Restart results
 
-`tools/restarts.py` (`results/restarts.md`): **40 of 40 cases pass**, each with real dedicated servers in turn on
+`tools/restarts.py` (`results/restarts.md`): **42 of 42 cases pass**, each with real dedicated servers in turn on
 one world and a structure across four chunks. They cover both operations halted after every step, with one, two
 and three of the four chunks stored; recovery itself halted after its change and after its store; a craft laid
 down; a working setup of each of the four mods for both operations; a cut wire's coil; held and just
-disassembled craft restarted orderly and abruptly; and a player's item moved just before assembly. In every
-case the structure is wholly blocks or wholly a craft, identical and counted equal, and nothing else differs.
+disassembled craft restarted orderly and abruptly; a player's item moved just before assembly; and water poured
+into a Mekanism multi-block tank after the game's last save. In every case the structure is wholly blocks or
+wholly a craft, identical and counted equal, and nothing else differs.
 
 The baseline, the same stops with the craft kept only in the game's saved data: of 12, the two that stop before
-anything changes are intact; an assembly stopped after its change **loses** the structure in every case, as does
-a disassembly stopped before chunks are written; a disassembly with one to three chunks written **loses part
-and duplicates part** of it.
+anything changes are intact. A stop with no chunk written **loses** the structure or the craft. A stop with the
+saved data and one to three of four chunks written, the order the game itself writes in, **duplicates** part of
+it (assembly) or **loses and duplicates** (disassembly).
 
 Two things the cases show that are not faults: a chunk may keep a finished operation's stamp on disk, which
 nothing reads; and a pending tick that had run can come back after a restart, as in any vanilla world, because
@@ -103,6 +113,7 @@ running it does not mark the chunk to be saved.
 | Block entity filled first and then added, without `onChunkUnloaded` before removal | 953 Create states differ. |
 | **As a chunk unloads and loads** (chosen) | No difference in vanilla or the four mods that a real reload does not also show. |
 | Ordinary world save for the craft, nothing written at once | Loses or duplicates the structure after abrupt stops; see the baseline above. |
+| Chunks written at once, but not what mods keep beside them | A Mekanism tank loses what it took in since the last save. |
 
 Other projects (Create contraptions, Valkyrien Skies with Eureka, Sable with Create Aeronautics) were read in
 `prototypes/ASSY-01/planning/other-mods.md`. None checks for blocks in the way; only Create can put a
@@ -118,12 +129,16 @@ Block sweeps (up to 200 states of every block, taken out and put back elsewhere)
 Mekanism 2,480, AE2 3,882, Immersive Engineering 8,500, all together 39,008; no block left behind, changed or
 dropped that the control does not show too.
 
-| Mod | Setup tested | Kept | Goes wrong, and why |
+| Mod | Setup tested | Kept | Went wrong, why, and what was done |
 | --- | --- | --- | --- |
-| Create | water wheels, shaft, press, belt with items, depot, fluid tank of several blocks, redstone link | states, data, contents (32 wheat, 40,000 water, belt items), the drive train goes on running | Nothing. A kinetic network is saved under a block position, which is moved along. Links load others of their frequency, as in normal play. |
-| Mekanism | energy cube feeding an enrichment chamber by cable, formed dynamic tank with water, side settings | states, data, contents (energy 987,080, 48 raw iron, 20,000 water) | Nothing. Cables and pipes are tagged `c:relocation_not_supported` but come through; the tag is not a reason to refuse. |
-| AE2 | powered network, drive with a cell holding items, spatial anchor in the sweep | states, data, contents (64 diamonds) | Nothing. `ae2:spatial_anchor` keeps its chunk loaded by design, so it cannot be given a reload control. |
-| Immersive Engineering | formed fermenter at work, connectors with wires | states, data, contents (64 sugar cane), wires with both ends on the structure | Wires live in the mod's own saved data, not in blocks. The prototype reads them through reflection, carries, removes and restores them. A wire that leaves the structure is cut and its coil dropped. |
+| Create | creative motor driving a millstone by a cogwheel; belt carrying iron ingots; fluid tank of 2x3x2 | states, data, contents (32 wheat, ingots, 40,000 mB water); the drive train goes on running | Block entities left behind in the air (a tank's neighbours looked up during removal): cleared after removal. After a turn, a tank lost the fluid it no longer found when a part was broken: handled, see "Upright and lying". |
+| Mekanism | energy cube feeding an enrichment chamber by cable; 3x3x3 dynamic tank with water | states, data, contents (energy, 48 raw iron, 20,000 mB water) | The tank's content is in the mod's saved data, not in blocks, and a change since the last tick was not there yet: lost at an abrupt stop. SAVE now copies it and writes the saved data. Cables are tagged `c:relocation_not_supported` but come through; the tag is no reason to refuse. |
+| AE2 | powered network: creative energy cell, controller, drive with a storage cell holding 64 diamonds, interface, glass cable, export bus | states, data, contents | Nothing. `ae2:spatial_anchor` (sweep) keeps its chunk loaded by design, so it has no reload control. |
+| Immersive Engineering | formed fermenter at work on sugar cane; two connectors on iron blocks joined by a copper wire | states, data, contents, the wire | Wires live in the mod's saved data: read, carried, removed and restored by reflection. A wire that leaves the structure is cut and its coil dropped. Its multi-block parts ignore the game's rotation, so a turned fermenter's parts faced the old way: their facing is now turned directly. |
+
+Nothing is left wrong in the R11 comparisons. Reading a mod's content through its blocks' data alone would
+have missed Mekanism's tank entirely: the census of blocks shows no water for it. The tests of that tank ask it
+through its valve.
 
 Where a reloaded copy differs from a never-moved one (a tick or so in all four), the moved copy differs in the
 same way.
@@ -137,6 +152,16 @@ as mining part of it. **No block is refused under R11, so there is no failing co
 ## Upright and lying
 
 After a quarter turn about the vertical, and four of them in a row, every vanilla state comes back identical.
+The four setups put back upright a quarter turn round keep every item and fluid; a part of each multi-block
+can be broken with no fluid lost, no more items lost than from a copy that was only moved, and nothing changed
+outside the structure. The powered machines go on working (Create's belt is empty by then, having carried its
+ingots off its end). Two things made this true and ASSY-02 needs both:
+
+- A Create tank or vault of several blocks has one controller, at the lowest corner, which holds its size and a
+  tank's fluid. A turn moves it to another corner. Left there, breaking a part of a 2x3x2 tank holding 80,000 mB
+  lost 32,000 mB. The controller's part now passes to the new lowest corner.
+- Immersive Engineering's multi-block parts have a facing but do not implement rotation. Left alone, breaking a
+  turned fermenter wrote four blocks outside it. Their direction properties are now turned directly.
 
 Laid on its side (placing code, all 26,570 states of blocks that may be assembled, four ways): about 21,500
 states are kept, level or turned, about 5,300 to 5,600 drop as their item, and four kinds vanish with no item
@@ -149,8 +174,24 @@ the crafter and the grindstone among them. Eleven could not be judged (vines, li
 support the test did not give them). The fixture laid down keeps 240 of 249 blocks; the ladder, redstone,
 redstone torch, rail, door, tripwire hook, sign and comparator become items.
 
-The four mods' setups laid on their side keep every item and fluid. Their machines' working is not claimed
-lying: many mod blocks have no sideways form.
+The four mods' setups laid on their side keep every item and fluid, and no block of them becomes an item:
+
+| Setup | Turn exactly | Take the nearest state they can have |
+| --- | --- | --- |
+| Mekanism | cable, dynamic tank and valve, enrichment chamber | energy cube |
+| Create | creative motor, fluid tank | belt, cogwheel, millstone |
+| AE2 | cable with export bus, controller, energy cell, drive, interface | none |
+| Immersive Engineering | connectors, fermenter (by its block states only) | none |
+
+Their working is not claimed lying. A Create tank or vault of several blocks has no shape on its side: it is
+parted into single blocks that share the fluid, which Create joins into what shapes it can (the 2x3x2 tank
+became a 2x2x2 and two columns of two, holding the 80,000 mB between them). A part of such a column then holds
+more than the other has room for, as in any tank. Mekanism's tank formed again with its water. The Immersive
+Engineering multi-block is the hazard described under "Answer".
+
+Assembled again and stood up, the Mekanism, AE2 and Immersive Engineering setups are as built. The Create
+setup differs in 12 states: its parted tank was joined into other shapes, so it stands up with other windows
+and divisions.
 
 ## Outside the structure
 
@@ -194,6 +235,12 @@ was 40 to 67 ms in an almost empty world and grows with the world.
   Without the box, a hull on natural ground takes the ground with it (1,398 blocks for a hull of 75), and even
   on a platform it takes the platform (244). Show what is chosen before assembling.
 - **Refusals:** those of the CHECK step. Refuse nothing by tag. Keep the multi-block rules in one place per mod.
+- **Turning:** every mod that keeps orientation or positions of its own needs a test that breaks a part after a
+  turn; comparing states and contents did not find either fault. For a multi-block that cannot lie (Immersive
+  Engineering's), either take it apart into its component blocks as it is laid, or refuse to lay a craft that
+  holds one. Both change R12's rule, so ASSY-02 has to decide it.
+- **Content outside blocks:** ask each mod where it keeps what it holds, and test by asking the block, not by
+  reading its data.
 - **Size limit:** 50,000 blocks, with the figures above; see "Measurements" for what does not meet the targets.
 - **Storage:** keep a craft's contents in a file of its own beside PERSIST-01's craft records, written once at
   assembly, not inside the record that is rewritten as the craft flies; the state file here (phase, stamp,
@@ -212,13 +259,17 @@ taking its water with its item, and captured campfire data that went on changing
 its unloading looked its neighbours up and so made their block entities anew, which stayed. A later assembly of
 a stone block placed there was refused. The session's rehearsal found it; the restart cases and the mod tests
 had not looked. Assembly now clears them once all blocks are out, and the mod tests check that none is left.
+Also found late, and fixed: a turned Create tank losing fluid; a turned Immersive Engineering multi-block
+writing outside itself; a Mekanism tank's latest content lost at an abrupt stop. The last three passed every
+comparison of states and contents made at the time of the move.
 
-No restart case fails, and no R11 comparison fails.
+No restart case fails, and no R11 comparison fails. No open failure is known besides the laid multi-block above.
 
 Not tested: power loss and a failing disk (only process death and injected write failures); other mods and
 versions; a dimension other than the overworld for restarts; real players holding containers through a network;
 two players operating at once; chunk unloading during an operation (operations are within one tick);
-performance on other machines; the client drawing except by the requester.
+performance on other machines; the client drawing, which no one has seen; multi-blocks other than the
+setups' and Create's vault (Mekanism's boiler and turbine, say) broken after a turn; a laid craft's machines at work.
 
 ASSY-02 and DEPLOY-01 may reuse the procedure and its order, `Mover`'s way of taking out and putting back, the
 mixins, the census as a test tool and the restart cases. They must rewrite the storage (to go with PERSIST-01's
