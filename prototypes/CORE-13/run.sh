@@ -26,12 +26,17 @@ for name in ('RESTART_RATIO', 'restartCancellation', 'RESTART_CANCELLATION', 'LE
 for name, old, new, value in (
         ('ANOMALY_FORM_GAIN', '> 4.0 * kep.anomalyCancellation', '> ANOMALY_FORM_GAIN * kep.anomalyCancellation', '4.0'),
         ('REFINE_ULPS', '> 2.0 * Math.ulp(chi)', '> REFINE_ULPS * Math.ulp(chi)', '2.0')):
+    if name == 'REFINE_ULPS' and old not in s:
+        field(name, value)  # the change removes this threshold; the probes still name it
+        continue
     assert s.count(old) == 1, old
     s = s.replace(old, new)
     field(name, value)
 anchor = 'public final class KeplerPropagator {\n'
 open(sys.argv[1], 'w').write(s.replace(anchor, anchor + ''.join(fields)))
 P
+probes=$(ls "$here"/*.java)
+[ -z "${OLD:-}" ] || probes=$(grep -L "LEG_LOSS\|Guard\." $probes)
 tests="$root/core/build/classes/java/test:$root/core/build/resources/test"
-"$JAVA_HOME/bin/javac" -nowarn -cp "$tests" -d "$out/classes" "$out"/src/*.java "$here"/*.java 2>&1 | grep -v '^Picked up' || true
+"$JAVA_HOME/bin/javac" -nowarn -cp "$tests" -d "$out/classes" "$out"/src/*.java $probes 2>&1 | grep -v '^Picked up' || true
 "$JAVA_HOME/bin/java" -cp "$out/classes:$tests" "$@"

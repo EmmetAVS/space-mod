@@ -22,7 +22,7 @@
 +     * Likewise for an ellipse whose period's rounding, repeated over the revolutions that fit in
 +     * 30 days, may exceed this many roundings of one revolution. Ordinary orbits stay below 10^4.
 +     */
-+    private static final double PHASE_LOSS = 1e6;
++    private static final double PHASE_LOSS = 1e4;
 +    /** Accuracy targets without the allowances that need a reference (task spec). */
 +    private static final double POSITION_TARGET = 0.01;
 +    private static final double VELOCITY_TARGET = 1e-5;
@@ -93,13 +93,10 @@
          // D9 diagnostic: estimated minimum distance over the closed span. The rule itself was
          // decided exactly above (D30); the estimate is clamped so it never contradicts it (D32).
          double minDistance = Math.min(r0, rfNorm);
-@@ -297,6 +341,24 @@
-                 conic, keplerResidual, lagrange, init, finalInv, energyDrift, hDrift,
-                 minDistance, guaranteed);
-         return new PropagationResult.Success(fin, duration, d);
-+    }
-+
-+    /**
+@@ -300,6 +344,24 @@
+     }
+ 
+     /**
 +     * Whether rounding in the first leg may exceed the accuracy target: its sums cancel, or χ,
 +     * which is a double, cannot come close enough to the root. The target grows with distance and
 +     * speed more slowly than the loss, so this happens only far out or very fast.
@@ -115,9 +112,41 @@
 +                + LATE_LOSS * late * mu / (rf * rf);
 +        return position > POSITION_TARGET + RELATIVE_TARGET * Math.max(r0, rf)
 +                || velocity > VELOCITY_TARGET + RELATIVE_TARGET * Math.max(v0, vf);
-     }
- 
-     /**
++    }
++
++    /**
+      * The D32 success checks. Each ratio must be at most 1; returns the name of the first that
+      * is not, or null. The energy and angular-momentum ratios are the drifts over
+      * {@link #CHECK_FACTOR} times the approved limits (with |r_f|, |v_f| in the rounding terms).
+@@ -482,22 +544,16 @@
+                 chi = next;
+             }
+             // D21: far-out hyperbolic spans through periapsis cancel in the universal G1 and r.
+-            // If the anomaly form is much better conditioned at the solution, refine χ with
+-            // Newton steps in that form, so F, g and r stay mutually consistent.
++            // If the anomaly form is much better conditioned at the solution, correct χ once
++            // in that form, so F, g and r stay mutually consistent.
+             if (alpha < 0.0 && !Double.isNaN(kep.f)
+                     && kep.universalCancellation() > 4.0 * kep.anomalyCancellation(ecc, chi)) {
+                 kep.useAnomalyForm(ecc);
+                 kep.evaluate(chi);
+-                for (int k = 0; k < 4; k++) {
+-                    out.iterations++;
+-                    double delta = kep.f / kep.fp;
+-                    if (!(Math.abs(delta) > 2.0 * Math.ulp(chi))) {
+-                        kep.nudge(-delta);
+-                        break;
+-                    }
+-                    chi -= delta;
+-                    kep.evaluate(chi);
+-                }
++                double delta = kep.f / kep.fp;
++                out.iterations++;
++                kep.nudge(-delta);
++                chi -= delta;
+             }
+             if (Double.isNaN(kep.f)) {
+                 return out.fail(FailureReason.NUMERICAL_FAILURE,
 --- a/NearRadialClassifier.java
 +++ b/NearRadialClassifier.java
 @@ -197,23 +197,24 @@
@@ -230,7 +259,7 @@
      private static Num timeFromApse(Ctx k, Num alpha, Num rp, Num delta) {
 --- a/PreciseLeg.java
 +++ b/PreciseLeg.java
-@@ -0,0 +1,178 @@
+@@ -0,0 +1,191 @@
 +package spacemod.orbit;
 +
 +/**
@@ -270,8 +299,7 @@
 +        DD u1;
 +        DD u2;
 +        DD radius;
-+        int steps = 0;
-+        while (true) {
++        for (int steps = 1; ; steps++) {
 +            DD chi2 = chi.times(chi);
 +            DD[] c = stumpff(alpha.times(chi2));
 +            u0 = c[0];
@@ -280,10 +308,18 @@
 +            DD u3 = chi2.times(chi).times(c[3]);
 +            radius = r0.times(u0).plus(sigma0.times(u1)).plus(u2);
 +            DD step = r0.times(u1).plus(sigma0.times(u2)).plus(u3).minus(target).over(radius);
-+            if (!(Math.abs(step.hi) > 0x1p-90 * Math.abs(chi.hi)) || ++steps > 8) {
++            chi = chi.minus(step);
++            double small = Math.abs(step.hi)
++                    * Math.max(1.0 / Math.abs(chi.hi), Math.sqrt(Math.abs(alpha.hi)));
++            if (!(small > 0x1p-44) || steps == 8) {
++                // The functions at the new χ, to first order: Uₙ' = Uₙ₋₁ and U0' = −α·U1.
++                DD v1 = u1.minus(step.times(u0));
++                u2 = u2.minus(step.times(u1));
++                u0 = u0.plus(step.times(alpha).times(u1));
++                u1 = v1;
++                radius = r0.times(u0).plus(sigma0.times(u1)).plus(u2);
 +                break;
 +            }
-+            chi = chi.minus(step);
 +        }
 +        DD f = DD.of(1.0).minus(u2.over(r0));
 +        DD g = r0.times(u1).plus(sigma0.times(u2)).over(sqrtMu);
@@ -334,10 +370,16 @@
 +        }
 +        DD x = new DD(z.hi * scale, z.lo * scale);
 +        DD minus = new DD(-x.hi, -x.lo);
-+        int top = INVERSE_FACTORIAL.length - 1;
-+        DD c3 = INVERSE_FACTORIAL[top];
-+        DD c2 = INVERSE_FACTORIAL[top - 1];
-+        for (int i = top - 2; i >= 3; i -= 2) {
++        // Terms from 1/18! on are below 2^-53 of the sum, so doubles carry them.
++        double t3 = 0.0;
++        double t2 = 0.0;
++        for (int i = INVERSE_FACTORIAL.length - 1; i > 18; i -= 2) {
++            t3 = Math.fma(t3, minus.hi, INVERSE_FACTORIAL[i].hi);
++            t2 = Math.fma(t2, minus.hi, INVERSE_FACTORIAL[i - 1].hi);
++        }
++        DD c3 = DD.of(t3);
++        DD c2 = DD.of(t2);
++        for (int i = 17; i >= 3; i -= 2) {
 +            c3 = c3.times(minus).plus(INVERSE_FACTORIAL[i]);
 +            c2 = c2.times(minus).plus(INVERSE_FACTORIAL[i - 1]);
 +        }

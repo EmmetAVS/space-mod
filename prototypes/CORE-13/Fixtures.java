@@ -1,6 +1,6 @@
 package spacemod.orbit;
 
-/** Per committed fixture: worst error/limit, how many results the change alters, and cost. */
+/** Per committed fixture: worst error/limit, how many results the change alters, and (envelope) cost. */
 public final class Fixtures {
     static void old(boolean on, double leg, double phase) {
         KeplerPropagator.LEG_LOSS = on ? 0 : leg;
@@ -35,7 +35,7 @@ public final class Fixtures {
                 changed += r[0].equals(r[1]) ? 0 : 1;
             }
             double[] ns = new double[2];
-            for (int round = 0; round < 60; round++) {
+            for (int round = 0; round < (file.equals("envelope.csv") ? 60 : 0); round++) {
                 for (int i = 0; i < 2; i++) {
                     old(i == 0, leg, phase);
                     long t = System.nanoTime();

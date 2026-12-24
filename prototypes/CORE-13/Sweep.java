@@ -89,6 +89,12 @@ public final class Sweep {
                 double off = Math.min(1, 3 * mu / r0 / sp / sp) * logU(r, 1e-6, 1);
                 return new Case(mu, state(r, r0, Math.signum(d) * sp * Math.cos(off), sp * Math.sin(off)), d);
             }
+            case "ellout": { // inbound ellipses through periapsis, for days
+                double d = sign(r) * logU(r, 86400, 30 * DAY);
+                double q = logU(r, 1e-6, 0.5);
+                StateVector s = fromShape(r, mu, r0, q, -logU(r, 1e-12, 2 * q), -Math.signum(d));
+                return s == null ? null : new Case(mu, s, d);
+            }
             case "ell": {
                 double q = logU(r, 1e-6, 1);
                 StateVector s = fromShape(r, mu, r0, q, -logU(r, 1e-12, 2 * q), sign(r));
