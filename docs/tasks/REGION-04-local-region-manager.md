@@ -16,6 +16,7 @@ Requirements in this document are binding. They tighten the roadmap's "Done when
 - `docs/tasks/CTRL-01-basic-flight-controls.md`
 - `docs/tasks/SPACE-01-initial-space-dimension.md`
 - `docs/tasks/SPACE-02-weightlessness.md`
+- `docs/decisions/RMAP-5-planetary-missions.md`: §8, the row for REGION-04. §1 and §2 are background.
 
 ## Objective
 
@@ -65,7 +66,7 @@ A test should not depend on cases within 1 m of a distance or 1 s of the 20 s.
 
 - A loaded craft in a region is at the position that its state corresponds to, within 1 mm, at a clock value no more than one tick old. Its attitude does not change because of the region.
 - A craft in a region has its craft entity within 20 ticks of the chunk at that position running entities. In all else PERSIST-01 R2 holds.
-- **Recentring.** When the mean position of the craft and floating players of a region without a structure is more than 64 blocks horizontally or 32 blocks vertically from its anchor, the origin is replaced by the mean of their states, at most once every 2 s. A region with a structure is never recentred.
+- **Recentring.** When the mean position of the craft and floating players of a region without a structure is more than 64 blocks horizontally or 32 blocks vertically from its anchor, the origin is replaced by the mean of their states, at most once in the **recentring interval**: 2 s, unless R13's switch sets another. The interval is a value of the region and not a constant of the procedure, so that a later node can shorten it for a craft entering an atmosphere. A region with a structure is never recentred.
 - The space dimension has blocks from y −384 to y 639.
 - In the space dimension height harms nobody and removes nothing: players, craft and things below or above the blocks' limits stay as they are anywhere else in it.
 
@@ -76,6 +77,7 @@ A test should not depend on cases within 1 m of a distance or 1 s of the 20 s.
 - **The server thread does not wait for chunks.** A transfer is put off until the chunks where players and entities arrive are loaded and run entities, and is decided anew each tick. Until then everything stays usable where it is.
 - With eight craft and eight players in one region at view distance 10, no server tick is longer than 100 ms because of a transfer, on the requester's machine (Apple M5 Pro).
 - Transfers also work while the game is frozen.
+- **The destination names its dimension.** The transfer procedure takes the destination's dimension as an input, together with the place in it, and uses it for every chunk and entity it handles there. Here that is always `spacemod:space`, the only dimension a craft can be in (PERSIST-01 R1, R2). A destination in another dimension is refused before anything has changed. WORLD-04 adds what a change of dimension needs.
 
 ### R5. Floating players
 
@@ -140,7 +142,14 @@ Permission and refusal rules are PERSIST-01's. These commands change nothing and
 
 PERSIST-01 R4, R8 and R9 hold with these changes. `Format` is `2`. A valid file with `Format` `1` is read as before, with the lists below empty and the `Position` of each orbiting craft ignored; the next write is `Format` 2. A `Format` greater than `2` was written by a later build. The file may also be written at other times than Minecraft's saves, and is always from one moment.
 
-A craft's record has exactly one of `Position` and `Trajectory`. `data` also holds:
+**Where a craft is.** A craft's record says one of two things, and never both:
+
+- it is in a dimension: `Dimension` (string) and `Position` (list of 3 finite doubles), both present, and no `Trajectory`;
+- it is in space, on an orbit: `Trajectory`, and neither `Dimension` nor `Position`.
+
+This node writes no `Dimension` but `spacemod:space`, for craft in the parking area. In a `Format` 2 file, a `Dimension` that is a well-formed dimension ID (`namespace:path`) other than `spacemod:space` was written by a later build, and is treated as a later `Format` is: the server does not run and changes neither file, whatever the previous copy holds. A later node can thus let craft be in more dimensions without a new `Format`. Any other value is invalid. In a `Format` 1 file PERSIST-01's rules for `Dimension` stay.
+
+`data` also holds:
 
 | Key | Type | Meaning |
 | --- | --- | --- |
@@ -154,7 +163,7 @@ A craft's record has exactly one of `Position` and `Trajectory`. `data` also hol
 - `Things` is a list of at least one compound with `Offset` (list of 3 doubles, from the point of the place, in the axes above, or Minecraft's axes for a trajectory) and `Entity` (compound, as Minecraft saves the entity, with a string `id`; its velocity is relative to the place, in Minecraft's axes, and its position is not used).
 - `Trajectory` is as in PERSIST-01 R9.
 
-Besides PERSIST-01's conditions, a file is invalid if a structure has the ID of another structure or of a craft, retired or not; if two structures' anchors are in one cell, or one is in the parking area; if `Min` exceeds `Max` or a box is not within one chunk; if a player is in `Players` twice or also aboard a craft; or if a number is not finite. What `Entity` holds besides `id` is not checked.
+Besides PERSIST-01's conditions, a file is invalid if a craft's record has another combination of `Dimension`, `Position` and `Trajectory` than the two above; if a structure has the ID of another structure or of a craft, retired or not; if two structures' anchors are in one cell, or one is in the parking area; if `Min` exceeds `Max` or a box is not within one chunk; if a player is in `Players` twice or also aboard a craft; or if a number is not finite. What `Entity` holds besides `id` is not checked.
 
 ### R11. Stops and kills
 
@@ -176,9 +185,10 @@ Nothing is deleted for lack of a state. A path that passes through a body has a 
 - No third-party gameplay mod is needed. `core` is not changed. A dedicated server starts and runs without client classes.
 - No mod code keeps chunks loaded except those a transfer or a returning player is waiting for, and for at most 200 ticks after they are used.
 - Requirements of the contract documents not changed here still hold.
-- Two Java system properties, off by default, exist for tests of the server:
+- Three Java system properties, off by default, exist for tests of the server:
   - `spacemod.region.haltAt=<kind>:<step>` ends the process at once, saving nothing, at the first time a transfer of that kind reaches that step. Kinds: `merge`, `split`, `join`, `leave`, `recentre`, `return`, `command`, and `anchor` for the start and `end` for the end of a structure. Steps: `asked` (chunks asked for; only where chunks are needed), `moving` (some but not all of the work done, where there is more than one thing to do), `done` (all done, in the same tick).
   - `spacemod.region.holdChunks=<ticks>` treats every destination as not loaded until that many ticks after it was asked for.
+  - `spacemod.region.recentreTicks=<ticks>`, a whole number from 1 up, replaces the 2 s (40 ticks) of R3 as every region's recentring interval.
 
 ## Acceptance criteria
 
@@ -190,8 +200,11 @@ The level is V1: a passing final report from an independent suite, authored from
 4. **Players (R5):** disconnecting and restarting in a craft's hull, at a structure (inside its box, and just inside and outside the 5 m) and in the open; the companion moved, destroyed or ended meanwhile.
 5. **Structures (R7):** first and last block by command, visitors, two structures near each other, the box, a week without anyone.
 6. **Waiting (R4, R13):** `holdChunks` with players moving, sitting and disconnecting meanwhile.
-7. **The file (R10):** each new way to be invalid; a `Format` 1 world written by the build on `main` at approval.
+7. **The file (R10):** each new way to be invalid; a craft in the parking area and one in orbit, each saved in its own way; a `Dimension` of a later build, with a valid previous copy; a `Format` 1 world written by the build on `main` at approval.
 8. **No state (R12)** and height (R3).
+9. **Recentring interval (R3, R13):** under steady thrust, recentrings are never closer than the interval, at the default and at a shorter and a longer one.
+
+That the transfer procedure takes the destination's dimension and refuses another one (R4) cannot be reached from outside. A development test and the requester's or verifier's reading of the candidate are the evidence for it.
 
 Also on the candidate: `./gradlew build`, `./gradlew :mod:runGameTestServer` (exit 0, no failing test) and `./gradlew :mod:runServer -PsmokeStop` (exit 0) pass. Keeping pace and the sky are computed on the client: development tests of their arithmetic, and the checks below, are the evidence for them.
 
@@ -211,6 +224,7 @@ Requester checks before accepting, with a dedicated server and two clients (A an
 - Drawing craft in other regions, or craft in the same region from their states (REND-06); drawing structures from afar and storing the picture of their blocks (REND-13, DEPLOY-01).
 - Contacts and collisions between craft, structures and bodies (IMPACT-01), including craft passing through blocks.
 - Deploying a craft into blocks, a hand-held way to place a first block, machinery and whether a deployed station works (DEPLOY-01, DEPLOY-02); docking and joining structures (ORB-03).
+- Craft in any dimension but `spacemod:space`, crossing between dimensions, surfaces, landing, atmosphere and drag, and choosing a shorter recentring interval for an entry (WORLD-04, WORLD-05, CRAFT-05). What a craft flying in a surface dimension needs saved besides its place, such as its velocity, is theirs to add.
 - Predicting encounters and preparing regions ahead (TIME-03); movement of unsuited and suited players (SPACE-04, SPACE-03); keeping a dead player's body (SPACE-05).
 - Origins that are not coasts, turning axes, a limit on members.
 
@@ -236,7 +250,7 @@ Requester checks before accepting, with a dedicated server and two clients (A an
 - `docs/tasks/PERSIST-01-persistent-universe-state.md`: R4, "position (same doubles)", for orbiting craft
 - `docs/tasks/PERSIST-01-persistent-universe-state.md`: R5, the last two bullets, for a craft that was orbiting and for a player who was floating in a region
 - `docs/tasks/PERSIST-01-persistent-universe-state.md`: R6, the refusal of `seat` for an orbiting craft that is not loaded, and `position` in `record`
-- `docs/tasks/PERSIST-01-persistent-universe-state.md`: R8, "greater than `1`", and R9, `Format` and `Position`
+- `docs/tasks/PERSIST-01-persistent-universe-state.md`: R8, "greater than `1`", and R9, `Format`, `Dimension` and `Position`
 - `docs/tasks/PERSIST-01-persistent-universe-state.md`: R10, second bullet, "position", for a craft that was orbiting
 - `docs/tasks/SPACE-01-initial-space-dimension.md`: R4, "No mod code forces, pre-generates or keeps chunks in the space dimension"
 - `docs/tasks/SPACE-01-initial-space-dimension.md`: R8, "The mod stores no extra world data for this; vanilla player data is enough"
@@ -252,4 +266,5 @@ Requester checks before accepting, with a dedicated server and two clients (A an
 | Date | Change | Reason |
 | --- | --- | --- |
 | 2026-12-23 | Before approval: only what is at a structure (5 m) keeps its place there, instead of everything within 32 m of its box. | The requester's review: things apart from a structure orbit separately. |
+| 2026-12-23 | Before approval: a craft's record says either a dimension and position or an orbit; transfers take the destination's dimension; the recentring interval is adjustable. | Three criteria that RMAP-5 added to this node's row in the roadmap. |
 | 2026-12-23 | First version. | Planning. Departures from REGION-03's record rest on `prototypes/REGION-04/`; the ExecPlan gives the reasons. |
