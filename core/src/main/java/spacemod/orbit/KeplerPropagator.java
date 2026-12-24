@@ -2,6 +2,7 @@ package spacemod.orbit;
 
 import java.math.BigDecimal;
 import java.util.Objects;
+import java.util.function.Consumer;
 
 /**
  * Analytical two-body propagator: universal-variable Kepler equation solved by a bracketed
@@ -32,16 +33,45 @@ public final class KeplerPropagator {
     /**
      * Restart from periapsis when |r_f| is below this fraction of |r₀| (D24). The sums
      * f·r₀ + g·v₀ cancel by about |r₀|/|r_f|, which coarsens the computed position from one
-     * microsecond to the next; CORE-11 R3 allows that only down to about a quarter. CORE-11 R4
-     * requires bit-identical results for spans ending at 0.3 |r₀| or more, so this stays below.
+     * microsecond to the next; CORE-11 R3 allows that only down to about a quarter. Ellipses
+     * about the catalog bodies must keep their bits (CORE-13 R3), so this value is fixed.
      */
     private static final double RESTART_RATIO = 0.25;
     /**
-     * Restart from periapsis when the Lagrange sums r = f·r₀ + g·v₀ or v = ḟ·r₀ + ġ·v₀ cancel by
-     * more than this factor and the span passes periapsis (D31). Package-private and mutable only
-     * for tuning probes; never changed by the engine.
+     * Use the anomaly form of a hyperbola's Kepler equation when the universal form cancels more
+     * than this many times as much (D21).
      */
-    static double restartCancellation = 64.0;
+    private static final double ANOMALY_FORM_GAIN = 4.0;
+    /**
+     * Restart from periapsis when the Lagrange sums r = f·r₀ + g·v₀ or v = ḟ·r₀ + ġ·v₀ cancel by
+     * more than this factor and the span passes periapsis (D31).
+     */
+    private static final double RESTART_CANCELLATION = 64.0;
+    /**
+     * Roundings that the first leg may lose per unit of cancellation in Kepler's equation
+     * (measured, with room). A span that may lose more than the accuracy target that way is
+     * finished in double-double arithmetic ({@link PreciseLeg}).
+     */
+    private static final double LEG_LOSS = 32.0;
+    /**
+     * Room given to the time by which χ, being a double, misses the root; times the speed, that is
+     * a position error, so 4 keeps it below a quarter of the target. With 8, a few orbits about
+     * the Sun, whose bits must not change (CORE-13 R3), came within 3 % of being finished in
+     * double-double; with 4 the largest estimate found on any catalog body is about 0.7.
+     */
+    private static final double LATE_LOSS = 4.0;
+    /**
+     * Likewise for an ellipse whose period's rounding, repeated over the revolutions that fit in
+     * 30 days, may exceed this many roundings of one revolution. It depends on the orbit alone,
+     * so neighbouring instants of one orbit are treated alike. From half a radius out about the
+     * Sun, the Earth or the Moon the quantity is at most 8194 (the Earth, apoapsis at half a
+     * radius), so those orbits keep their bits (CORE-13 R3).
+     */
+    private static final double PHASE_LOSS = 1e4;
+    /** Accuracy targets without the allowances that need a reference (task spec). */
+    private static final double POSITION_TARGET = 0.01;
+    private static final double VELOCITY_TARGET = 1e-5;
+    private static final double RELATIVE_TARGET = 1e-14;
     /**
      * Velocity error (m/s) from a few ulps of t_p above which the time from periapsis is
      * recomputed at high precision: a tenth of the smallest velocity target.
@@ -56,15 +86,6 @@ public final class KeplerPropagator {
     private static final double U = 0x1p-53;
     /** Margin of the runtime success checks over the approved limits (D32, decision P7). */
     static final double CHECK_FACTOR = 16.0;
-    /**
-     * When set, each call records its success-check ratios (each must be ≤ 1) in
-     * {@link #LAST_CHECKS}; for measurement probes and tests only.
-     */
-    static boolean recordChecks;
-    static final ThreadLocal<double[]> LAST_CHECKS = new ThreadLocal<>();
-    /** Test hook: relative corruption applied to the final position before the checks. */
-    static double faultInjection;
-
     /** Supported operating range (task spec, P1 row I). */
     private static final double MU_MIN = 1e-2;
     private static final double MU_MAX = 2e20;
@@ -76,13 +97,25 @@ public final class KeplerPropagator {
     private static final double RANGE_MARGIN = 1e-12;
 
     private final SolverSettings settings;
+    /** Test hook: relative corruption applied to the final position before the checks. */
+    private final double positionFault;
+    /** Test hook: receives the success-check ratios of each call (each must be ≤ 1), or null. */
+    private final Consumer<double[]> checkListener;
 
     public KeplerPropagator() {
         this(SolverSettings.DEFAULT);
     }
 
     public KeplerPropagator(SolverSettings settings) {
+        this(settings, 0.0, null);
+    }
+
+    /** For tests of the success checks. */
+    KeplerPropagator(SolverSettings settings, double positionFault,
+            Consumer<double[]> checkListener) {
         this.settings = Objects.requireNonNull(settings, "settings");
+        this.positionFault = positionFault;
+        this.checkListener = checkListener;
     }
 
     public SolverSettings settings() {
@@ -177,6 +210,9 @@ public final class KeplerPropagator {
 
         // D4: for ellipses, remove whole periods so χ and z stay small.
         double dt = duration;
+        double[] preciseDt = {duration, 0.0};
+        boolean precise = guaranteed && alpha > 0.0
+                && DT_MAX / period * (1.0 + 2.0 / (alpha * r0)) > PHASE_LOSS;
         long revolutions = 0L;
         if (alpha > 0.0 && Math.abs(dt) > 0.5 * period) {
             double k = Math.rint(dt / period);
@@ -184,7 +220,12 @@ public final class KeplerPropagator {
                 return failure(FailureReason.NUMERICAL_FAILURE, "period reduction overflowed",
                         conic, init, 0, 0, 0L);
             }
-            dt = Math.fma(-k, period, dt);
+            if (precise) {
+                preciseDt = PreciseLeg.withoutPeriods(r0v, v0v, mu, duration, k);
+                dt = preciseDt[0];
+            } else {
+                dt = Math.fma(-k, period, dt);
+            }
             revolutions = (long) Math.abs(k);
         }
 
@@ -213,8 +254,8 @@ public final class KeplerPropagator {
         // the periapsis passage, which moves the state along the orbit.
         boolean deepEnd = rfNorm < RESTART_RATIO * r0;
         boolean cancels = Math.max(leg.positionCancellation, leg.velocityCancellation)
-                > restartCancellation;
-        if (deepEnd || cancels) {
+                > RESTART_CANCELLATION;
+        if (!precise && (deepEnd || cancels)) {
             tp = timeToPeriapsis(r0, sigma0, alpha, p, ecc, sqrtMu);
             double spanLo = Math.min(0.0, duration);
             double spanHi = Math.max(0.0, duration);
@@ -248,6 +289,26 @@ public final class KeplerPropagator {
             }
         }
 
+        if (!precise && guaranteed && last == leg
+                && losesTarget(leg, Math.abs(dt), r0, vNorm)) {
+            precise = true;
+            if (revolutions != 0L) {
+                preciseDt = PreciseLeg.withoutPeriods(r0v, v0v, mu, duration,
+                        Math.rint(duration / period));
+            }
+        }
+        if (precise) {
+            PreciseLeg end = PreciseLeg.solve(r0v, v0v, mu, preciseDt, leg.chi);
+            if (end.position.isFinite() && end.velocity.isFinite()) {
+                rf = end.position;
+                vf = end.velocity;
+                rfNorm = rf.norm();
+                leg.chi = end.chi;
+                leg.radius = end.radius;
+                leg.sigma = end.sigma;
+            }
+        }
+
         // D9 diagnostic: estimated minimum distance over the closed span. The rule itself was
         // decided exactly above (D30); the estimate is clamped so it never contradicts it (D32).
         double minDistance = Math.min(r0, rfNorm);
@@ -273,8 +334,8 @@ public final class KeplerPropagator {
         }
         minDistance = Math.max(minDistance, fraction * r0);
 
-        if (faultInjection != 0.0) {
-            rf = rf.scale(1.0 + faultInjection);
+        if (positionFault != 0.0) {
+            rf = rf.scale(1.0 + positionFault);
             rfNorm = rf.norm();
         }
         StateVector fin = new StateVector(rf, vf);
@@ -297,6 +358,24 @@ public final class KeplerPropagator {
                 conic, keplerResidual, lagrange, init, finalInv, energyDrift, hDrift,
                 minDistance, guaranteed);
         return new PropagationResult.Success(fin, duration, d);
+    }
+
+    /**
+     * CORE-13: whether rounding in the first leg may exceed the accuracy target, because Kepler's
+     * equation cancels or because χ, being a double, misses the root by a time that matters at
+     * the final speed. The target grows with distance and speed more slowly than the loss, so
+     * this happens only far out or very fast. The Lagrange sums need no term of their own: the
+     * restart keeps their cancellation below 64, and 64 roundings are 0.7 of the relative target.
+     * On hyperbolas they were measured to cancel at most 3 times as much as the equation.
+     */
+    private static boolean losesTarget(Leg leg, double dt, double r0, double v0) {
+        double rf = leg.position.norm();
+        double vf = leg.velocity.norm();
+        double cancellation = dt == 0.0 ? 1.0 : leg.keplerScale / dt - 1.0;
+        double loss = LEG_LOSS * U * cancellation;
+        return loss * rf + LATE_LOSS * Math.abs(leg.keplerResidual) * vf
+                        > POSITION_TARGET + RELATIVE_TARGET * Math.max(r0, rf)
+                || loss * vf > VELOCITY_TARGET + RELATIVE_TARGET * Math.max(v0, vf);
     }
 
     /**
@@ -345,8 +424,8 @@ public final class KeplerPropagator {
                 : Math.abs(leg.keplerResidual) / (ANOMALY_MARGIN * U * leg.keplerScale
                 + 4.0 * settings.relativeTolerance() * Math.abs(leg.chi) * rMax / sqrtMu
                 + 4.0 * (rMax * Math.ulp(leg.chi) + Double.MIN_VALUE) / sqrtMu);
-        if (recordChecks) {
-            LAST_CHECKS.set(new double[] {energy, momentum, radius, radial, kepler});
+        if (checkListener != null) {
+            checkListener.accept(new double[] {energy, momentum, radius, radial, kepler});
         }
         if (!(energy <= 1.0)) {
             return "energy conservation";
@@ -425,6 +504,8 @@ public final class KeplerPropagator {
             double prevStep = Double.POSITIVE_INFINITY;
             double prevPrevStep = Double.POSITIVE_INFINITY;
             boolean converged = false;
+            // The bracketing loop ends with an evaluation at χ, the first iterate.
+            boolean evaluated = true;
             while (!converged) {
                 if (out.iterations >= settings.maxIterations()) {
                     return out.fail(FailureReason.SOLVER_NOT_CONVERGED,
@@ -432,7 +513,10 @@ public final class KeplerPropagator {
                                     + " iterations");
                 }
                 out.iterations++;
-                kep.evaluate(chi);
+                if (!evaluated) {
+                    kep.evaluate(chi);
+                }
+                evaluated = false;
                 double f = kep.f;
                 if (Double.isNaN(f)) {
                     // Only reachable beyond the root, where cosh overflows.
@@ -482,22 +566,18 @@ public final class KeplerPropagator {
                 chi = next;
             }
             // D21: far-out hyperbolic spans through periapsis cancel in the universal G1 and r.
-            // If the anomaly form is much better conditioned at the solution, refine χ with
-            // Newton steps in that form, so F, g and r stay mutually consistent.
-            if (alpha < 0.0 && !Double.isNaN(kep.f)
-                    && kep.universalCancellation() > 4.0 * kep.anomalyCancellation(ecc, chi)) {
+            // If the anomaly form is much better conditioned at the solution, correct χ once
+            // in that form, so F, g and r stay mutually consistent. No condition number is below
+            // 1, so the first test only saves computing the second one.
+            double universal = alpha < 0.0 ? kep.universalCancellation() : 0.0;
+            if (universal > ANOMALY_FORM_GAIN && !Double.isNaN(kep.f)
+                    && universal > ANOMALY_FORM_GAIN * kep.anomalyCancellation(ecc, chi)) {
                 kep.useAnomalyForm(ecc);
                 kep.evaluate(chi);
-                for (int k = 0; k < 4; k++) {
-                    out.iterations++;
-                    double delta = kep.f / kep.fp;
-                    if (!(Math.abs(delta) > 2.0 * Math.ulp(chi))) {
-                        kep.nudge(-delta);
-                        break;
-                    }
-                    chi -= delta;
-                    kep.evaluate(chi);
-                }
+                double delta = kep.f / kep.fp;
+                out.iterations++;
+                kep.nudge(-delta);
+                chi -= delta;
             }
             if (Double.isNaN(kep.f)) {
                 return out.fail(FailureReason.NUMERICAL_FAILURE,

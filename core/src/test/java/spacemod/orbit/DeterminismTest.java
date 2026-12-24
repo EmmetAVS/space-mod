@@ -20,7 +20,7 @@ import org.junit.jupiter.api.Test;
 class DeterminismTest {
 
     static final String FINGERPRINT =
-            "cf7d824bbb8cbf83f49d0b7a730baf8475f7b3d0a1d63b9707b63540cb71d8b9";
+            "e10ba59ac0ebfbebb27f3cc519de4952fbf84c34be7bfcb0b3c08d16bd7610b8";
 
     private static long[] bits(List<ReferenceFixtures.Case> cases, boolean parallel) {
         KeplerPropagator p = new KeplerPropagator();
