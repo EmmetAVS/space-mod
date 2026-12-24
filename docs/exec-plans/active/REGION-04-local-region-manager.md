@@ -26,7 +26,9 @@ To see it: start a dedicated server with two clients, put two craft in the same 
 - [x] (2026-12-23) Milestones 2 to 6, the server's side in one step (`7895567`): file, regions, transfers, commands, floating players' places, things, structures. The tests of earlier nodes that rested on superseded behaviour were adapted; the commit names them.
 - [x] (2026-12-23) Milestone 4, the client's side: keeping pace and the sky (`2def899`).
 - [x] (2026-12-24) Game tests of regions with simulated clients, and the harness that kills real servers, `tools/region/restarts.py` (`4e52237`).
-- [ ] Milestone 7: every kill case, waiting, view distances, load, write cost; review; candidate.
+- [x] (2026-12-24) Milestone 7: every kill case, waiting, view distances, load, write cost, a world of the earlier build, review.
+- [x] (2026-12-24) Candidate C1.
+- [ ] The verifier's reports and the requester's checks in the game.
 
 
 ## Surprises & Discoveries
@@ -70,6 +72,15 @@ To see it: start a dedicated server with two clients, put two craft in the same 
 
 - Observation: a dedicated server with `spawn-animals=false` removes every animal at its first tick, wherever it came from.
   Evidence: the harness's first runs lost all cows, and what rode them, in every case; without that setting none.
+
+- Observation: a write with 100,000 left things took 22 ms on the server thread, more than this plan allows, because every thing was encoded again at every write. Encoded once, when it is left, it is 6.6 ms.
+  Evidence: `tools/region/restarts.py cost`, worst of four writes, things unlike each other. 10,000 things: 1.4 ms and 0.1 s in all, 0.8 MB. 100,000: 6.6 ms and 0.5 s, 7.9 MB. A tick costs no more with them than without. The limits of 10 ms and 2 s hold, so no split of the file is proposed.
+
+- Observation: game tests can pass for the wrong reason here. Minecraft's default client settings ask for a view distance of 2 whatever the server's is, and a rider's client sends a packet every tick, on which Minecraft looks again at what they see.
+  Evidence: with simulated clients that did neither, the tests at view distances 5, 10 and 32 all looked at 2. They pass with both put right.
+
+- Observation: on the game test server chunks seem to load slowly, because ticks take about 1 ms there. Craft fly past each other before the chunks are there, and a test then waits for ever.
+  Evidence: waits of 200 ticks within one second. On real servers in the harness everything arrives in time, also with chunks held back 60 ticks.
 
 - Observation: costs are small. `Universe.flush` with 1,000 craft took 12 to 36 ms, mostly 12 to 17; a place never loaded before was ready 1 to 17 ticks after being asked for, without the server thread waiting.
 
@@ -170,7 +181,11 @@ To see it: start a dedicated server with two clients, put two craft in the same 
 ## Outcomes & Retrospective
 
 
-Nothing is implemented yet.
+The purpose is met as far as can be shown without a game window. Craft that meet share a region at their true distance and speed and part again, with riders, floating players and things; blocks placed in orbit stay there; and a server killed at every kind and step of a transfer, and at other moments, came back with everything there once.
+
+What was not looked at is how it appears on a screen: smoothness, keeping pace as it feels, the sky, frame rate and memory. The arithmetic behind keeping pace is tested, and the server tells no client to forget what it moves with it; the rest is for the requester's checks.
+
+Lessons. Saving every loose entity in one file removed a whole class of faults that the first design had to repair one by one, and cost little. A spike with real kills before the design was worth more than any review of it. Most of the time in milestone 7 went into tests that raced each other or the chunk loader; the next node that tests movement should start from `TestClient` and `Orbiters` and give chunks real time from the beginning.
 
 
 ## Context and Orientation
