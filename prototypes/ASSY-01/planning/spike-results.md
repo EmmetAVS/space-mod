@@ -1,0 +1,78 @@
+# Planning spike results (2026-12-23)
+
+Apple M5 Pro, macOS, Temurin 21, Minecraft 1.21.1, NeoForge 21.1.268, headless. Written by hand from the
+`ASSY01` lines of `runGameTestServer` (last three runs, which agreed) and `spike.sh` (two runs, which agreed).
+
+The fixture is a 14 × 14 platform of 248 blocks: chests (single and double), furnace burning, hopper, lectern,
+jukebox playing, campfire cooking, bookshelf, pot, brewing stand, shulker box, crafter, barrel, two extended
+pistons, door, bed, torch, ladder, pressed button, repeater, wire, lamp, rail, sign, waterlogged stairs,
+tripwire, observer, cauldron, sand, TNT, comparator, beehive, head, and a machine of our own with item, fluid
+and energy capabilities. A torch that is not part of the structure hangs on its edge.
+
+## Taking the blocks out
+
+| Way | Items dropped | Why |
+| --- | --- | --- |
+| `Level.setBlock(AIR)`, flags 2, 16, 32 | every inventory, and a piston | each block's `onRemove` |
+| Block entities removed first, then `setBlock` with flag 64 too | one piston | `PistonHeadBlock.onRemove` destroys the base with drops |
+| Block entities removed through the chunk, then `setBlock` with `onRemove` skipped by a mixin ("silent") | none | |
+
+A dropped item whose block was also captured is a duplicate.
+
+## Putting them back, 40 ticks later, elsewhere
+
+| Way | Differences at once | Differences after 60 ticks from a copy that never moved |
+| --- | --- | --- |
+| `setBlock`, flag 3 | 3 pending ticks added, a tripwire hook detached | 0 |
+| `setBlock`, flags 2 and 16 | 2 pending ticks added, a tripwire hook detached | 0 |
+| flags 2 and 16 with `onPlace` skipped ("silent") | none | 0 |
+
+The copy includes the furnace, campfire, jukebox and machine part-way through their work and the button's
+pending release, so the time spent out of the world was a pause for all of them.
+
+## Every block state
+
+All 26,682 non-air states of all registered blocks, taken out and put back silently: none left behind, none
+changed, nothing dropped. Two hidden sources of updates had to be avoided first. Each makes neighbouring
+comparators update, which then spreads to blocks that cannot stand:
+
+- `BlockEntity.setChanged()` after loading data: 3,607 items dropped and blocks changed. Mark the chunk unsaved instead.
+- `Level.removeBlockEntity()` (NeoForge adds a neighbour update): 1,804 items dropped. Use `LevelChunk.removeBlockEntity`.
+
+Blocks that cannot be broken by hand: bedrock, moving_piston, nether_portal, end_portal, end_portal_frame,
+end_gateway, the three command blocks, barrier, light, structure_block, jigsaw. NeoForge's tag
+`c:relocation_not_supported` is empty in vanilla.
+
+## An open chest
+
+With a player's chest screen open while the chest is taken out: `stillValid` turns false, so vanilla refuses
+the player's next click. A click processed without that check still gave the player 64 diamonds that the
+captured data also held.
+
+## Abrupt stop
+
+A list saved as a chunk attachment ("stamp") was set in the same tick as the removal, on a structure across
+two chunks. The process was then ended with `Runtime.halt`.
+
+| Chunks written before the halt | Chunk 0 after restart | Chunk 1 after restart |
+| --- | --- | --- |
+| both | 0 blocks, stamped | 0 blocks, stamped |
+| only chunk 0 | 0 blocks, stamped | 100 blocks, not stamped |
+| none | 148 blocks, not stamped | 100 blocks, not stamped |
+
+The stamp always agreed with the blocks. The middle row is half a craft: without a record it is a loss.
+
+## Time on the server thread (ms), three runs, one block in 50 a full barrel
+
+| Blocks | Capture | Store touched chunks | Encode and compress | Remove | Store again | Place | `saveEverything` |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 2,000 (2–4 chunks) | 0.8–3.2 | 28–37 | 4–5 (5 KB) | 1–2 | 6–9 | 2–3 | 53–67 |
+| 10,000 (4–6 chunks) | 4–9 | 11–14 | 11–17 (24 KB) | 4–7 | 7–31 | 6–15 | 31–66 |
+| 50,000 (12–18 chunks) | 11–34 | 25–41 | 47–67 (124 KB) | 14–20 | 7–8 | 23–32 | 40–59 |
+
+A nearly empty test world: `saveEverything` will cost more in one with many loaded chunks. Earlier runs on a
+busier machine were up to five times slower. Contents are repetitive, so the compressed sizes are optimistic.
+
+## Not tried
+
+Real players and clients, drawing, unloading, recovery itself, other mods' machines, power loss.

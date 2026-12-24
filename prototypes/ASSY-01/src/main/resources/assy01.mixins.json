@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "assy01.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": ["ChunkMapInvoker", "LevelChunkMixin"],
+  "injectors": { "defaultRequire": 1 }
+}
