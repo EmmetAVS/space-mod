@@ -16,6 +16,9 @@ public final class NozzleGeometry {
     public static final double BELL_THROAT_RADIUS = 0.42;
     public static final double JET_EXIT_RADIUS = 0.17;
 
+    /** How far down the bell from the hull's rear face the flat disc closing the throat sits. */
+    private static final double THROAT_DISC_OFFSET = 0.03;
+
     private static final int BELL_SEGMENTS = 32;
     private static final int BELL_RINGS = 6;
     private static final int JET_SEGMENTS = 12;
@@ -49,7 +52,9 @@ public final class NozzleGeometry {
         Vec axis = CraftEffects.MAIN_EXHAUST.direction();
         Vec mount = exit.sub(axis.scale(-CraftEffects.MAIN_EXHAUST.origin().z()));
         bellSurface(quads, mount, exit, axis, 0.95, true);
-        disc(quads, mount.add(axis.scale(0.03)), axis, BELL_THROAT_RADIUS * 0.95, BELL_SEGMENTS, 1.0);
+        // The bell has already widened at the disc's position; the rim has to reach the lining there.
+        double radius = bellRadius(THROAT_DISC_OFFSET / exit.sub(mount).length()) * 0.95;
+        disc(quads, mount.add(axis.scale(THROAT_DISC_OFFSET)), axis, radius, BELL_SEGMENTS, 1.0);
         return quads;
     }
 
