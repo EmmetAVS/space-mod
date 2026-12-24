@@ -50,10 +50,10 @@ Every success that reports `accuracyGuaranteed` meets every CORE-01 accuracy tar
 
 With the default settings, about a catalog body, for durations up to 30 days:
 
-- For an ellipse whose span starts and ends at least `R / 2` from the centre, the result is bit-identical to the earlier propagator's in every field.
+- For an ellipse, the result meets R2 and CORE-11 R3. Equality with the results of an earlier version is not required. Equality between callers of the same function (CORE-11 R5.1 to R5.3) is.
 - Every failure of the earlier propagator is still a failure with the same reason.
 
-Other successful results may differ. They meet R2.
+Successful results may differ from the earlier propagator's. They meet R2.
 
 CORE-11 R3 (smoothness, with its constant) continues to hold.
 
@@ -120,7 +120,7 @@ The level is V1: a passing final report from an independent suite, authored from
 
 1. **R1:** cases A to C; and spans classified independently at 80 or more digits, just inside and just outside the boundary, with `1 − f` from 2⁻⁵³ to 0.5 as well as small fractions, for every conic type, both signs of duration, and boundaries close to periapsis and to apoapsis. The time limit is checked on the same spans. As CORE-01 provides, only spans that 80 digits cannot decide are excluded.
 2. **R2:** cases D to G; and random and targeted sampling against an independent high-precision reference, over the whole supported range and separately for `μ ≥ 1e18` with `|r₀| ≤ 1 km`. Random sampling alone misses the worst inputs, so the suite also searches from bad cases for worse ones.
-3. **R3:** bit equality with the earlier propagator where required, including inbound ellipses that pass periapsis and travel for days; the failures; and CORE-11 R3.
+3. **R3:** the failures; and CORE-11 R3, including ellipses that start near apoapsis and end near periapsis, and inbound ellipses that pass periapsis and travel for days. No successful result is compared bit for bit with the earlier propagator's.
 4. **R4:** the listed changes, each made to the candidate's source in the evaluation worktree, and what `:core:test` then reports. A failure of a bit fingerprint alone does not count.
 5. **R5:** as CORE-01 P9 prescribes.
 6. **CORE-01's accepted verification, rerun on the candidate,** because this node changes a V2 component:
@@ -159,7 +159,7 @@ Replaced by R3. The second bullet stands.
 
 > The state a hop coast computes at a whole hop is bit-identical to what the earlier propagator and the earlier hop rule gave, whenever each hop up to it ends at a distance of at least `0.3` times its starting distance.
 
-It now reads: the state a hop coast computes at a whole hop is bit-identical to what `HopCoast` gave before this node, whenever each hop up to it is an ellipse about a catalog body that starts and ends at least `R / 2` from the centre. Stored anchors are still not rewritten.
+It now reads: the state a hop coast computes at a whole hop may differ from an earlier version's. Each hop meets R2. Stored anchors are still not rewritten.
 
 ## Change requests
 
@@ -170,6 +170,15 @@ It now reads: the state a hop coast computes at a whole hop is bit-identical to 
 - Where the cause is: `NearRadialClassifier` and `KeplerPropagator` in `core`, from CORE-01 (`done`). CORE-11 (`done`) only preserved their results.
 - Fix at the source: proposed, and it is this node. A prototype corrects both classes; the only exception to CORE-11 is that wrong or imprecise results change. Loosening the limit, as the audit suggested for finding 4, was rejected by the requester and proved unnecessary. Ellipses about the catalog bodies keep their bits, so bodies and orbiting craft do not move.
 - Inherited by: none. No later node has to accept a looser limit or a special case.
+
+### CR-2: require accuracy and smoothness of catalog ellipses, not the bits of an earlier version
+
+- Requirement: R3, first bullet, and this spec's replacement for the second sentence of CORE-11 R5.5. Both fixed ellipses about a catalog body bit for bit to an earlier version.
+- Cause: that bullet and R3's last sentence (CORE-11 R3 continues to hold) cannot both be met. The engine at `f8611f6` already breaks CORE-11 R3 for some ellipses that start near apoapsis and end near periapsis. About the Earth, `r₀ = (4.7104952181961095e8, 0, 0)`, `v₀ = (0, 106.63523979016021, 0)` and `t = 574549709531` µs through `ExactPropagation.propagate` give a second difference of 20,751 ε·distance where 2048 is allowed. It times the end of the span from the periapsis passage nearest the start, and the rounding of that time then alternates from one microsecond to the next. The requirement did not allow the correction, because it fixed the bits of an earlier version, as CORE-11 R4 did before CR-1.
+- Where the cause is: `KeplerPropagator.propagate` in `core`, from CORE-01 (`done`), and the bit equality in R3 of this spec, which CR-1 carried over from CORE-11 R4.
+- Fix at the source: proposed, in both places. The engine times the end from the passage nearest the end. The spec states what results must satisfy instead of which bits they have. Tried on a copy, the second difference in the case above falls to single figures and the accuracy searches do not change; some ellipses change, by at most 0.18 mm among 189,543 spans chosen near apoapsis, so bodies and orbiting craft may move by amounts of that order. How far the catalog's Earth and Moon move is not measured. An exception for these ellipses alone was not proposed: CORE-14 removes whole periods more precisely, which changes the bits of nearly every span longer than half a period, and would need another request.
+- Inherited by: none.
+- Cause review: docs/decisions/CORE-13-cause-review.md
 
 ## Out of scope
 
@@ -184,3 +193,4 @@ It now reads: the state a hop coast computes at a whole hop is bit-identical to 
 | Date | Change | Reason |
 | --- | --- | --- |
 | 2026-12-23 | First version, with CR-1 against CORE-11 R4 and R5.5. | Planning. The prototype showed that finding 4 can be fixed in precision, that it reaches further than the audit found, and that the audit's cure for finding 2 is not enough. |
+| 2026-12-23 | CR-2. R3 and the replacement for CORE-11 R5.5 require accuracy and smoothness of ellipses, not the bits of an earlier version. Acceptance criterion 3 follows. | Implementation found that the earlier propagator, whose bits R3 fixed, breaks CORE-11 R3 on some ellipses. |

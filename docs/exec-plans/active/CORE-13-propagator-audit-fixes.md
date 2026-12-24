@@ -23,7 +23,9 @@ Today it prints a success after about 11 seconds. After the change it prints a f
 - [x] (2026-12-23) Milestone 4: 38 guard cases; every degradation fails `ThresholdGuardTest` (Artifacts and Notes).
 - [x] (2026-12-23) Milestone 5: documentation, final probes, full build, candidate C1.
 - [ ] R5's absolute limit on an idle machine. The load average stayed near 20 during this session. The old and new engines are equal within noise (fastest iterations 470 and 473 ns), but a P9 run could not be made.
-- [ ] CR-2 (proposed) awaits the requester.
+- [x] (2026-12-23) Planner: CR-2 written into the spec at the requester's instruction.
+- [ ] CR-2 (proposed) is not yet in force. It needs a cause review on `main` (`docs/decisions/CORE-13-cause-review.md`, from a roadmap session, because CR-1 already changed CORE-11 R5.5), then `space-agent CORE-13 approve`.
+- [ ] Milestone 6: candidate C2, after approval.
 
 ## Surprises & Discoveries
 
@@ -97,7 +99,7 @@ Today it prints a success after about 11 seconds. After the change it prints a f
 - Tried on a copy: S1 falls from 20,751 to 4 on the orbits above, and the wider search over ellipses reads at most 1,566. The accuracy searches do not change. It changes 109 of 1.14 million sampled ellipses. Among 189,543 spans chosen near apoapsis it moved 7,469, by at most 0.18 mm, and the worst error fell from 0.43 to 0.37 mm. 582 of 583 `core` tests pass; the one failure is the bit hash of `UnchangedSpansTest`.
 - Inherited by: none.
 
-**Proposed wording.** R3's first bullet becomes:
+**Proposed wording.** The task spec on this branch now carries it, with the record of CR-2; where the two differ, the spec governs. R3's first bullet becomes:
 
 > For an ellipse, the result meets R2 and CORE-11 R3. Equality with the results of an earlier version is not required. Equality between callers of the same function (CORE-11 R5.1 to R5.3) is.
 
@@ -115,13 +117,15 @@ The replacement for CORE-11 R5.5, second sentence, becomes: "The state a hop coa
 
 No extension point is added now: none of these nodes has a design that would use it.
 
-**If approved, candidate C2:** the correction above; `SmoothnessTest` cases that start near apoapsis; `UnchangedSpansTest` keeps its hash of failures and replaces the hash of ellipses with checks of accuracy and smoothness; the reasons given in the source for `RESTART_RATIO`, `LATE_LOSS` and `PHASE_LOSS` no longer cite frozen bits. Their values stay. C2 also reports how far the Earth's and the Moon's catalog positions move, if at all; that is not measured yet.
-
 ## Decision Log
 
 - Decision: CR-2 proposes choosing the passage nearest the end, not splitting the subtraction around half a period, which was the first form tried.
   Rationale: both give the same smoothness and accuracy in every search. This one states the cause directly and has no special arithmetic to explain.
   Date/Author: 2026-12-23, implementer, after the requester's review.
+
+- Decision: CR-2 names CORE-11 R5.5 as a requirement it changes, although rewording could avoid the overlap with CR-1 that calls for a cause review.
+  Rationale: it does change that replacement again, and both requests come from the same freeze of earlier bits. That is what the review is for.
+  Date/Author: 2026-12-23, planner.
 
 - Decision: `LATE_LOSS` = 4, not 8; the loss estimate uses only the cancellation in Kepler's equation and, for position, χ's miss.
   Rationale: the first two observations above. A term that decides nothing cannot be guarded, and spec R4 asks that every test of this kind is.
@@ -227,6 +231,14 @@ If you changed the design in Milestone 3, the cases may no longer guard. The pro
 Run the probes in "Validation and Acceptance" with seeds not used here. Run the benchmark in turn with the old engine. Update `docs/orbit-engine.md`: the notes D21, D24 and D31; the double-double finish; the evidence for the whole range; the near-radial section, with the new slowest time; the sentence that results ending at 0.3 of the start keep their bits; the performance table; and a table of thresholds with name, value, basis and the change that is detected (spec R4). `DocumentationTest` reads this page.
 
 Then run `./gradlew build` and commit `CORE-13: candidate C1` as `CLAUDE.md` describes.
+
+### Milestone 6: CR-2, candidate C2
+
+Start this only once the spec on `main` contains CR-2. Then the requirement that ellipses keep the bits of `f8611f6` is gone: the statements about it in Purpose, Milestone 1, Milestone 3 and "Validation and Acceptance" describe candidate C1 only. Failures still keep their reasons.
+
+In `KeplerPropagator.propagate`, move to the periapsis passage nearest the end before subtracting it from the duration, with the three lines shown under CR-2. In `SmoothnessTest`, add ellipses that start near apoapsis and end near periapsis, including the Earth and Sun cases given under CR-2; they must read at most 2048 ε·distance, and they fail without the correction. In `UnchangedSpansTest`, keep the hash of failures and replace the hash of ellipses with checks of accuracy and smoothness. In the source, rewrite the reasons given for `RESTART_RATIO`, `LATE_LOSS` and `PHASE_LOSS` so that they no longer cite frozen bits; their values stay. Update `docs/orbit-engine.md` where it promises earlier bits.
+
+If `DeterminismTest` fails with a new fingerprint, confirm the accuracy on the envelope and record the new one in the Decision Log. Measure how far the catalog's Earth and Moon move between C1 and C2, and state it in the candidate's message. Rerun the sweeps and searches of Milestone 5, then `./gradlew build`, and commit `CORE-13: candidate C2`.
 
 ## Concrete Steps
 
