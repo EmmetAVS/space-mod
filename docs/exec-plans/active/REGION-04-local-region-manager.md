@@ -1,0 +1,196 @@
+# REGION-04: build the local-region manager
+
+
+This ExecPlan is a living document. The sections `Progress`, `Surprises & Discoveries`, `Decision Log`, and `Outcomes & Retrospective` must be kept up to date as work proceeds. It is maintained in accordance with `PLANS.md` at the repository root.
+
+It implements roadmap node REGION-04 (`docs/roadmap.md` holds its status). The binding requirements are in `docs/tasks/REGION-04-local-region-manager.md`, called "the spec" here; R1 to R13 are its requirements. If this plan and the spec differ, the spec wins. If a requirement proves wrong, record `CR-1 (proposed)` with evidence and stop the work that depends on it.
+
+
+## Purpose / Big Picture
+
+
+Today a craft in orbit stays at one Minecraft position whatever its orbit does. Two craft standing side by side in Minecraft can be on opposite sides of the Earth, and two that meet in orbit do not meet in Minecraft. After this work, craft that meet are side by side at their true distance and speed, a player can get up from one and board the other, and craft that part go their own ways. Nobody sees the moves behind this. A block placed in orbit stays in orbit and others can fly to it. A server killed at any moment comes back with every craft, player, item and block there once.
+
+To see it: start a dedicated server with two clients, put two craft in the same orbit 150 m apart and closing at 2 m/s, and watch them meet. `/spacemod region list` shows two regions become one.
+
+
+## Progress
+
+
+- [x] (2026-12-23) Read the governing decision, contracts, product code and Minecraft's saving code.
+- [x] (2026-12-23) Prototypes in `prototypes/REGION-04/`: kills, costs, keeping pace, drift beside a station.
+- [x] (2026-12-23) Task spec drafted.
+- [x] (2026-12-23) This plan drafted.
+- [ ] Milestone 1: the rule and the mapping, without Minecraft.
+- [ ] Milestone 2: universe file `Format` 2.
+- [ ] Milestone 3: regions, transfers and commands for craft and riders.
+- [ ] Milestone 4: floating players, keeping pace and the sky.
+- [ ] Milestone 5: things.
+- [ ] Milestone 6: structures.
+- [ ] Milestone 7: kills, waiting, view distances, load; candidate.
+
+
+## Surprises & Discoveries
+
+
+- Observation: moving an entity between two places that Minecraft saves in chunk files can lose it for good.
+  Evidence: `prototypes/REGION-04`, case `chunks`: an item, a cow and the chicken riding it moved from one cell to another, the source unloaded, the server was killed 13 s later; after the restart there were none at either end. The source chunk had been written without them and the destination not at all.
+
+- Observation: keeping such things out of the chunk files and in the universe file never lost or doubled one.
+  Evidence: cases `held`, `held-saved`, `held-both-unload`, `held-both-unload-saved`: exactly one of each after every kill, at the place of the last completed write.
+
+- Observation: Minecraft writes blocks to disk long before it writes the universe file.
+  Evidence: case `block`: a block placed after the last universe write was on disk after a kill, with nothing in the universe file about it. In `ChunkMap`, chunks are written a few at a time all the while, but entities only at a level save or unload, and the universe file only when the overworld is saved.
+
+- Observation: braking a player towards the velocity of a craft fails at low speed.
+  Evidence: `keep_pace.py`: 3.0 m of drift in 60 s beside a craft moving at 0.05 m/s. `LivingEntity.aiStep` zeroes velocity components under 0.003 blocks a tick (0.06 m/s). Holding the player's velocity relative to the craft gave no drift from 0.01 to 50 m/s.
+
+- Observation: a thing left at rest beside a station drifts far on its own orbit.
+  Evidence: `study/LeftBeside.java`, 400 km orbit: 10 m above the station, 150 m away after 1 h and 2,952 m after 24 h.
+
+- Observation: costs are small. `Universe.flush` with 1,000 craft took 12 to 36 ms, mostly 12 to 17; a place never loaded before was ready 1 to 17 ticks after being asked for, without the server thread waiting.
+
+
+## Decision Log
+
+
+- Decision: things in flight are saved in the universe file and kept out of the chunk files. This replaces REGION-03 §3, "Contents are the exception".
+  Rationale: the prototype lost them otherwise. Writing both ends in order, as REGION-03 proposed, needs two forced chunk writes per jump and a duplicate filter, and a thrusting craft can jump every 2.6 s. One file is one moment, so no journal is needed.
+  Date/Author: 2026-12-23, planner.
+
+- Decision: only things within 32 m of a structure's box, or in the parking area, are saved in chunks. A thing passing from chunks to the universe file has its UUID listed under `Taken` until its old chunk has been written; one passing the other way is dropped from the file only after its new chunk has been written.
+  Rationale: at every moment at least one copy is on disk, and a second copy is recognised by its UUID.
+  Date/Author: 2026-12-23, planner.
+
+- Decision: a region is never saved; a structure has the lasting ID. A region has at most one structure.
+  Rationale: with things in the universe file, blocks are the only reason for a region to outlast its players. REGION-03 §5 saved the region because its contents lived in its chunks.
+  Date/Author: 2026-12-23, planner.
+
+- Decision: the universe file is written on the server thread in the tick in which a structure begins.
+  Rationale: case `block`. It costs about 15 ms, once per structure, and closes the window in which a block could be on disk without an orbit.
+  Date/Author: 2026-12-23, planner.
+
+- Decision: players and things inside a craft's hull or within 32 m of a structure are saved by their place in or beside it, not by an orbit of their own.
+  Rationale: `LeftBeside.java`. A builder who logs out on their platform would otherwise return kilometres from it. In the open, their real motion applies.
+  Date/Author: 2026-12-23, planner.
+
+- Decision: keep a floating player's own velocity relative to what they keep pace with, instead of braking towards its velocity.
+  Rationale: `keep_pace.py`.
+  Date/Author: 2026-12-23, planner.
+
+- Decision: `/spacemod craft seat` works for an orbiting craft that is not loaded.
+  Rationale: an orbiting craft without a player has no Minecraft position any more, so without this an operator could never reach one again.
+  Date/Author: 2026-12-23, planner.
+
+- Decision: when a state cannot be computed, players go unharmed to the entry point and nothing is deleted.
+  Rationale: REGION-03 §4 leaves it to this node and forbids deletion.
+  Date/Author: 2026-12-23, planner.
+
+- Decision: storing a picture of a structure's blocks for REND-13 is left to DEPLOY-01.
+  Rationale: REGION-03 §11 allows either node. Nothing here would use or test it.
+  Date/Author: 2026-12-23, planner.
+
+- Decision: alternatives rejected. A saved registry with a journal: nothing is left to journal. Never moving contents (REGION-03's fallback): one dropped item would pin a region and stop recentring. Waiting for chunks on the server thread: freezes everyone. An origin that follows a member, or turning axes: rejected by REGION-03, and no new evidence for them.
+  Rationale: as stated.
+  Date/Author: 2026-12-23, planner.
+
+
+## Outcomes & Retrospective
+
+
+Nothing is implemented yet.
+
+
+## Context and Orientation
+
+
+The repository has two Gradle projects. `core` holds orbital mathematics and knows nothing of Minecraft; it is not changed here. `mod` is the NeoForge mod (Minecraft 1.21.1, NeoForge 21.1.268, Java 21), under `mod/src/main/java/spacemod/`, abbreviated `spacemod/` below.
+
+A region is a patch of the dimension `spacemod:space` standing for a moving patch of real space. It has an anchor, a Minecraft position, and an origin, a coasting orbit. Something at astronomical position `r` appears at the anchor plus `r` minus the origin's position, with axes renamed by a fixed rule. `core`'s `spacemod/frames/RegionFrame.java` does this mapping for one instant and `BodyFrames.convert` changes the central body. A cell is a 100,000-block square of the dimension; each region has its own, and the centre cell is the parking area, where coordinates are plain Minecraft. A floating player is one not in a craft seat. A thing is any entity but a craft or player. A transfer is any change of region, anchor or origin.
+
+`spacemod/universe/Universe.java` holds the clock and one `CraftRecord` per craft, and `UniverseFile.java` reads and writes them as `<world>/data/spacemod_universe.dat`. `Universe.flush(server)` writes the file at once. `spacemod/coast/CoastingOrbit.java` is a craft's orbit. `spacemod/craft/CraftEntity.java` is the Minecraft entity of a craft; `CraftPresence.java` creates it when the chunk at the record's position is ready and seats returning players. `CraftEvents.java` decides what ends a player's being aboard. `OrbitCommands.java` and `CraftCommands.java` hold the commands. `spacemod/clock/ClockTicks.java` runs after each server tick: anchors, clock, `CraftPresence.tick`, then `ClockSync.send`. On the client, `spacemod/client/SkyState.java` picks the craft the sky is drawn from, through `spacemod/sky/CraftAssociation.java`.
+
+`prototypes/REGION-02/src/main/java/region02/` contains a working coordinated jump to take over: `Transfer.java` and `Chunks.java` (server), `client/ClientShift.java` (client), `net/Payloads.java`, `math/Slots.java`, and `restart/FakePlayers.java` for tests with players that answer chunk packets. It waits for chunks on the server thread; the product must not. `prototypes/REGION-04/` shows how to keep entities out of chunk files.
+
+Facts about Minecraft that the design rests on: an entity is tracked for a player by horizontal distance only; a removal packet is sent when the tracker looks at a player whose view has not caught up, so views must be updated before any tracker looks; `EntityStorage.storeEntities` is the one place where entities are written to chunks; `LevelChunk.setBlockState` is the one place where a block changes; `Entity.checkBelowWorld` harms what is 64 blocks below the world; a vehicle with a player on it is saved with the player's data, not the chunk's.
+
+
+## Plan of Work
+
+
+Milestone 1 puts the rule into plain Java. Create the package `spacemod/region/` with `Members` (a member's ID, state, bounding radius or box, and whether it is a connected player or structure), `RegionRule` (gap, merge and split distances from the view distance, the 20 s look-ahead, linked groups, who stays, the nearer structure by 16 m) and `Cells` (rings of cells, from `Slots.java`). None of these imports a Minecraft class. For the look-ahead, coast both states and use `EventSearch.crossings`. Unit tests cover the spec's R2 cases, including pairs at constant distance on a polar orbit, which must never change region, and members about different bodies. At the end `./gradlew :mod:test` passes with them and nothing in the game has changed.
+
+Milestone 2 extends the file. Add `StructureRecord`, `Place` (an orbit, or a craft or structure and an offset) and `LeftGroup` to `spacemod/universe/`, hold them in `Universe`, and write `Format` 2 as R10 lays down. Read `Format` 1 by the present code path, then drop the position of each orbiting craft. Keep the strict validation and add each new invalid case to a table-driven test. An entity compound is copied, never interpreted. The game test `universeFileIsReadStrictly` uses 2 as the later format and must use 3.
+
+Milestone 3 makes regions live. `RegionManager.tick` replaces the position part of `CraftPresence.tick`, called at the same point, after the clock. Each tick it computes the states of all members, then does in order: splits, merges and joins, reclaiming, allocation, recentring, taking regions by ID. A decided transfer first asks for its destination's chunks with a ticket and is dropped and decided again next tick until they run entities; this also covers a member that logs out meanwhile. When they are ready, `Transfer` does everything in one tick: send each affected client the shift; move craft, riders and the rest; bring all affected views up to date and send the chunks around each arrival; only then let the tracker look; then change the membership in memory. The private calls (`ChunkMap.updateChunkTracking`, the player's `chunkSender`) are opened in `META-INF/accesstransformer.cfg` and used only in `RegionChunks`. A craft in a region gets its position from its state each tick; `CraftRecord.position` is then kept only for craft that are not orbiting. `ClientShift` moves everything on the client in one frame, including previous-tick positions. Change the orbit, clear, spawn, seat and record commands (R8, R9) and add `RegionCommands`. Set the dimension type to `min_y` -384 and `height` 1024 and add a mixin that cancels `checkBelowWorld` in space, checking minecarts and hanging entities too. Tests that assert the old behaviour (`anOrbitingCraftStaysPut`, `flightRegionMapping`, `savingAndReloadingAnOrbit`, `anUnloadedCraftKeepsItsRecordAndComesBack`) are rewritten to the superseding requirements, each named in the commit message. At the end two craft with riders merge, split and recentre in game tests with bit-identical states and no removal packet to a rider.
+
+Milestone 4 adds floating players. Their state is computed on the server from their position and `ServerPlayer.getKnownMovement()`. Their place is recorded in the universe file at each write and at logout, choosing hull, structure or orbit as R5 says, and `CraftPresence.bring` is generalised to bring a player to a place. A message to each player gives the region's ID, anchor and origin. The client uses it for the sky, replacing `CraftAssociation`, and for keeping pace: a mixin on player movement subtracts the velocity of the nearest craft or structure within 32 m before Minecraft's braking and its cut-off of small values, and adds it back afterwards. The arithmetic goes in a plain class with unit tests repeating `keep_pace.py`. When the paced object changes, the player's total velocity must not jump.
+
+Milestone 5 adds things. A mixin on `EntityStorage.storeEntities`, modelled on the prototype's `EntityStorageMixin`, removes from a chunk's list each entity that the universe file holds. `Things` decides which those are, writes them at each universe write with velocities relative to their place, makes left groups when chunks unload, and puts them back once a region's chunk is ready. On load, an entity whose UUID is in `Taken` or already in the world is refused. A passenger stack moves and is saved as one.
+
+Milestone 6 adds structures. A mixin at the end of `LevelChunk.setBlockState` reports changes in space. The first block in a region without a structure creates the record, re-anchors the region on the block's centre with the origin set so that no position changes, and flushes the universe file in the same tick. A box is kept per chunk and recomputed when a chunk loads. When the last block goes, the record is dropped only after the chunks have been written. The region then stays where it is until its last player leaves, so that nothing there has to move at that moment.
+
+Milestone 7 proves the hard parts. Add the two system properties of R13. Write a restart harness from `prototypes/REGION-02/.../restart/` that starts a real server, kills it at each kind and step, starts it again and counts everything. Run the jump tests at view distances 2, 5, 10 and 32, the waiting tests with `holdChunks`, and eight craft with eight players against the 100 ms limit. Then review the whole change, update `docs/architecture.md` §5 and §9 where they describe the old behaviour, and commit the candidate.
+
+If a milestone shows a design choice above to be unworkable, prefer REGION-03's stated fallback (`docs/decisions/REGION-03-local-regions.md` §9) and log it here.
+
+
+## Concrete Steps
+
+
+Run everything from the root of the node's worktree. After each milestone:
+
+    ./gradlew build
+    ./gradlew :mod:runGameTestServer
+    ./gradlew :mod:runServer -PsmokeStop
+
+Each must exit 0. Before this work the game test run reported 80 tests complete in about 30 s. The prototypes, which are not part of the build, run with:
+
+    ./gradlew -p prototypes/REGION-04 writeServerLaunch
+    python3 prototypes/REGION-04/tools/probe.py --jobs 7 block chunks chunks-both-unload held held-saved held-both-unload held-both-unload-saved
+    python3 prototypes/REGION-04/tools/probe.py costs
+    python3 prototypes/REGION-04/keep_pace.py
+
+Commit at each milestone with a message that starts `REGION-04:`, and the candidate as `REGION-04: candidate C1`.
+
+
+## Validation and Acceptance
+
+
+The spec's acceptance criteria apply; an independent verifier writes its own suite from the spec. The development tests must show at least this. Two craft closing at 2 m/s share a region once the gap is within the merge distance, and `craft record` prints the same state doubles before and after. After a kill at every kind and step of R13, with an item, a cow with a rider and blocks present, the restarted server has each exactly once. A player beside a craft moving at 0.05 m/s who presses nothing is within 0.1 m of their place after 60 s. A block placed by `/setblock` just before a kill has a structure after the restart. A world written by the build on `main` opens with every orbit intact.
+
+An agent session cannot open a game window. The candidate's message therefore lists the six requester checks of the spec with exact commands, and says that they were not run.
+
+
+## Idempotence and Recovery
+
+
+All steps can be repeated. Tests write only below `build/` and `mod/run/`, which Git ignores. A world opened by the new build is written as `Format` 2 and older builds then refuse it, so copy a world before trying it. Milestones 1 and 2 change nothing a player sees; from milestone 3 on, revert whole milestones rather than parts, because the old tests and the new behaviour exclude each other.
+
+
+## Artifacts and Notes
+
+
+The kill cases, from `prototypes/REGION-04/README.md` (things found after the restart):
+
+    chunks                    0 at A, 0 at B     lost
+    chunks-both-unload        1 each at B
+    held                      1 each at A        place of the last write
+    held-saved                1 each at B
+
+
+## Interfaces and Dependencies
+
+
+No new dependency. At the end these exist in `spacemod/region/`:
+
+    RegionRule.mergeDistance(int viewDistance), splitDistance(int viewDistance)   // metres
+    RegionManager.tick(MinecraftServer server)          // once a tick, after the clock
+    Region: id(), anchor(), origin(), frame(long micros), structure()
+    Transfer.run(...)                                   // the only code that moves members
+    RegionChunks                                        // the only user of Minecraft's private chunk calls
+
+Later nodes use these seams, and nothing more is built for them now. `Transfer` moves members between any two frames, which docking (ORB-03) needs. Starting a structure takes a position and a velocity, so deployment (DEPLOY-02) can call it without a player placing a block. A region reads only the position and velocity of its origin, so an origin that is not a coast, such as a reboosted station, can be added. Collisions (IMPACT-01) must not ask which region something is in.
+
+
+Revision note, 2026-12-23: first version, written with the spec and the prototypes.
