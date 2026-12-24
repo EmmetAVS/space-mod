@@ -33,8 +33,9 @@ Today it prints a success after about 11 seconds. After the change it prints a f
 - [x] (2026-12-24) Report R002 on C3: failed on one point, R4's sentence about fields read literally. It proposed CR-3 and withdrew CR-4. Not run: the held-out set, and the development tests, guard changes and engine benchmark that the requester runs.
 - [x] (2026-12-24) Planner: the requester approved CR-3; written into the spec.
 - [x] (2026-12-24) Planner: at the requester's instruction, CR-3 revised to the stronger wording in the cause review; C3 checked against it (Surprises & Discoveries). Awaiting approval of the revision. Once published, the next session marks CR-3 (approved).
-- [ ] CR-3 published with `space-agent CORE-13 approve`.
-- [ ] A candidate that contains the new contract revision (no source change is expected: R002 says C3 meets the new wording), then the final evaluation.
+- [x] (2026-12-24) CR-3 published with `space-agent CORE-13 approve` (`a324d3f`).
+- [x] (2026-12-24) Candidate C4 on the revised contract: C3's source meets the new wording; `ImmutableStateTest` added.
+- [ ] Final evaluation of C4.
 
 ## Surprises & Discoveries
 
@@ -107,9 +108,9 @@ Today it prints a success after about 11 seconds. After the change it prints a f
 
 ## Change requests
 
-### CR-3 (proposed): R4's sentence about fields
+### CR-3 (approved): R4's sentence about fields
 
-Proposed by the verifier in report R002 and approved by the requester on 2026-12-24, then revised at their instruction to the stronger wording in `docs/decisions/CORE-13-cause-review.md`. The revision awaits `space-agent CORE-13 approve`. The task spec carries the record and the wording.
+Proposed by the verifier in report R002 and approved by the requester on 2026-12-24, then revised at their instruction to the stronger wording in `docs/decisions/CORE-13-cause-review.md`. The revision was published with `space-agent CORE-13 approve` (`a324d3f`, 2026-12-24). The task spec carries the record and the wording and governs.
 
 ### CR-2 (approved): keep earlier bits only where a correction has no reason to change them
 
@@ -216,6 +217,10 @@ No extension point is added now: none of these nodes has a design that would use
 
 - Decision: R001's second failure (fields of per-call working objects) is left as it is.
   Rationale: the verifier proposes CR-3 in its report, and the requester decides it. Making 43 fields `final` means restructuring the solver for nothing a caller can observe. If the requester rejects CR-3, that is the work of the next candidate.
+  Date/Author: 2026-12-24, implementer.
+
+- Decision: C4 changes no production source. `ImmutableStateTest` guards what reflection can see of R4's last paragraph.
+  Rationale: the revised wording is what C3 was checked against. Every static field and every field of `KeplerPropagator` is `final`; the static arrays (`PRECISIONS`, `INVERSE_FACTORIAL`, `SERIES`) are private and no method hands one out; the three `NearRadialClassifier` counters can be changed but no production code reads them. The test fails when `RESTART_CANCELLATION` loses its `final`.
   Date/Author: 2026-12-24, implementer.
 
 ## Outcomes & Retrospective
