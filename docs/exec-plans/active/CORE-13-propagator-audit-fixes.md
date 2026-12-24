@@ -32,6 +32,7 @@ Today it prints a success after about 11 seconds. After the change it prints a f
 - [x] (2026-12-24) C3 evidence: clean build (`core` 650, `mod` 130) and slow tests (8) pass; the nine guard degradations still fail; accuracy search with 1,200 climbers in each population at most 0.553; R5 on a quiet machine (load 3 to 4) 479, 480, 483 ns against 464, 465, 465 ns for `f8611f6`, limit 518.8. Candidate C3.
 - [x] (2026-12-24) Report R002 on C3: failed on one point, R4's sentence about fields read literally. It proposed CR-3 and withdrew CR-4. Not run: the held-out set, and the development tests, guard changes and engine benchmark that the requester runs.
 - [x] (2026-12-24) Planner: the requester approved CR-3; written into the spec.
+- [x] (2026-12-24) Planner: at the requester's instruction, CR-3 revised to the stronger wording in the cause review; C3 checked against it (Surprises & Discoveries). Awaiting approval of the revision. Once published, the next session marks CR-3 (approved).
 - [ ] CR-3 published with `space-agent CORE-13 approve`.
 - [ ] A candidate that contains the new contract revision (no source change is expected: R002 says C3 meets the new wording), then the final evaluation.
 
@@ -101,11 +102,14 @@ Today it prints a success after about 11 seconds. After the change it prints a f
 
 - Observation (C3): without the second solve, the precise finish diverges on spans of very many revolutions, because its Newton steps have no bracket.
 
+- Observation (CR-3): C3 meets the stronger wording without a source change.
+  Evidence: a reflection scan of the compiled `core` found no non-`final` static field, and the three fields of `KeplerPropagator` are `final`. Of what outlives a call, the arrays `PRECISIONS`, `INVERSE_FACTORIAL` and `SERIES` are private, written only during class initialisation and never handed out. The counters `EXACT_STAGE1`, `BIG_STAGE2` and `STAGE2` can be changed, but nothing in `core`'s main sources reads them. The check listener is `null` from both public constructors and is given a new array that the checks do not read. This reads "can be changed" as ordinary access: reflection can write into the private arrays.
+
 ## Change requests
 
-### CR-3 (approved): R4's sentence about fields
+### CR-3 (proposed): R4's sentence about fields
 
-Proposed by the verifier in report R002; approved by the requester on 2026-12-24. The task spec carries the record and the wording. It takes effect when `space-agent CORE-13 approve` publishes it.
+Proposed by the verifier in report R002 and approved by the requester on 2026-12-24, then revised at their instruction to the stronger wording in `docs/decisions/CORE-13-cause-review.md`. The revision awaits `space-agent CORE-13 approve`. The task spec carries the record and the wording.
 
 ### CR-2 (approved): keep earlier bits only where a correction has no reason to change them
 
