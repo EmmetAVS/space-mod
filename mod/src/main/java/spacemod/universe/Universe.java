@@ -67,6 +67,7 @@ public final class Universe extends SavedData {
     /** Things taken over from chunk files that may still hold a copy. */
     private final Set<UUID> taken = new LinkedHashSet<>();
     private Live live;
+    private CompletableFuture<Boolean> writing = CompletableFuture.completedFuture(true);
 
     Universe(UniverseClock clock) {
         this.clock = clock;
@@ -243,23 +244,29 @@ public final class Universe extends SavedData {
         write(file.toPath());
     }
 
-    /** Writes the file as things are now, in the background. @return completes when it is done, written or not */
-    public CompletableFuture<Void> write(MinecraftServer server) {
+    /** Writes the file as things are now, in the background. @return completes with whether it is on disk */
+    public CompletableFuture<Boolean> write(MinecraftServer server) {
         return write(file(server));
     }
 
-    private CompletableFuture<Void> write(Path file) {
+    /** Waits for the last write that was started. @return whether it is on disk */
+    public boolean awaitWrite() {
+        return writing.join();
+    }
+
+    private CompletableFuture<Boolean> write(Path file) {
         CompoundTag root = UniverseFile.root(this);
-        CompletableFuture<Void> done = new CompletableFuture<>();
+        CompletableFuture<Boolean> done = new CompletableFuture<>();
+        writing = done;
         IOUtilities.withIOWorker(() -> {
             // Nothing may escape: a failed task would silently stop every later save.
             try {
                 Files.createDirectories(file.getParent());
                 UniverseFile.replace(file, root);
+                done.complete(true);
             } catch (Throwable failure) {
                 LOG.error("Could not save {}", file, failure);
-            } finally {
-                done.complete(null);
+                done.complete(false);
             }
         });
         return done;

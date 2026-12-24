@@ -480,7 +480,9 @@ public final class Things {
             return chunk;
         }
         Things things = manager.things();
-        if (things.unwritten && !things.universe.flush(level.getServer())) {
+        // One that has started may not have finished, and must come first.
+        boolean behind = things.unwritten || !things.takenFrom.isEmpty() && !things.universe.awaitWrite();
+        if (behind && !things.universe.flush(level.getServer())) {
             things.unwritten = true;
             return chunk; // Better twice than not at all.
         }

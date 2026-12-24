@@ -3,6 +3,8 @@ package spacemod.gametest;
 import com.mojang.authlib.GameProfile;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import io.netty.channel.embedded.EmbeddedChannel;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -27,13 +29,19 @@ final class TestSupport {
                 UUID.randomUUID(), "test" + Integer.toHexString(++players));
     }
 
+    /** By player, for {@link TestClient}. */
+    static final Map<UUID, EmbeddedChannel> CHANNELS = new HashMap<>();
+
     /** Logs a player in as a connecting client would, loading any data saved for the profile. */
     static ServerPlayer join(GameTestHelper helper, GameProfile profile) {
-        MinecraftServer server = server(helper);
+        return join(server(helper), helper.getLevel(), profile);
+    }
+
+    static ServerPlayer join(MinecraftServer server, ServerLevel level, GameProfile profile) {
         ServerPlayer player = new ServerPlayer(
-                server, helper.getLevel(), profile, ClientInformation.createDefault());
+                server, level, profile, ClientInformation.createDefault());
         Connection connection = new Connection(PacketFlow.SERVERBOUND);
-        new EmbeddedChannel(connection);
+        CHANNELS.put(profile.getId(), new EmbeddedChannel(connection));
         server.getPlayerList().placeNewPlayer(
                 connection, player, CommonListenerCookie.createInitial(profile, false));
         return player;

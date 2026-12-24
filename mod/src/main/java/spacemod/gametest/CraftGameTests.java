@@ -27,6 +27,7 @@ import net.minecraft.gametest.framework.GameTestSequence;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.TicketType;
@@ -697,12 +698,16 @@ public final class CraftGameTests {
             this.altitude = 400 + 10 * (number / 100) + number % 100;
         }
 
-        GameTestSequence start() {
-            // The test server has none, so that a player would load only the chunk they are in.
-            if (server(helper).getPlayerList().getViewDistance() < VIEW_DISTANCE) {
-                server(helper).getPlayerList().setViewDistance(VIEW_DISTANCE);
-                server(helper).getPlayerList().setSimulationDistance(VIEW_DISTANCE);
+        /** The test server has no view distance, so that a player would load only the chunk they are in. */
+        static void widenView(MinecraftServer server) {
+            if (server.getPlayerList().getViewDistance() < VIEW_DISTANCE) {
+                server.getPlayerList().setViewDistance(VIEW_DISTANCE);
+                server.getPlayerList().setSimulationDistance(VIEW_DISTANCE);
             }
+        }
+
+        GameTestSequence start() {
+            widenView(server(helper));
             player = another();
             chunks().forEach(chunk -> level.getChunkSource().addRegionTicket(TICKET, chunk, 2, chunk));
             // Chunks load off the server thread, so how many ticks that takes is not fixed.
@@ -799,6 +804,14 @@ public final class CraftGameTests {
                     BlockPos.containing(at(-8, -8, -8)), BlockPos.containing(at(8, 8, 88)))) {
                 check(helper, level.getBlockState(pos).isAir(), "block at " + pos);
             }
+        }
+
+        /** Runs one of the mod's commands that must succeed, and returns what it said. */
+        String say(String command) {
+            Said said = new Said();
+            int result = run(helper, operator().withSource(said), "spacemod " + command);
+            check(helper, result == 1, command + " was refused: " + said);
+            return said.toString();
         }
 
         /** Runs a craft command that must succeed, and returns what it said. */
