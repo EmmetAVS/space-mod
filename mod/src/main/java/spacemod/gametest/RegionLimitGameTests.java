@@ -47,9 +47,29 @@ public final class RegionLimitGameTests {
     private static final Logger LOG = LogUtils.getLogger();
 
     // R3: under steady thrust the origin follows, but not more often than every 40 ticks.
-    @GameTest(template = "empty", timeoutTicks = 8000)
+    @GameTest(template = "empty", batch = "regionInterval40", timeoutTicks = 3000)
     public static void recentringKeepsItsInterval(GameTestHelper helper) {
-        Orbiters o = new Orbiters(helper, 20);
+        recentre(helper, 20, 40, 40, 330);
+    }
+
+    // R13: 64 blocks take about 30 ticks, so a shorter interval than that does not show itself.
+    @GameTest(template = "empty", batch = "regionInterval10", timeoutTicks = 3000)
+    public static void recentringKeepsAShorterInterval(GameTestHelper helper) {
+        System.setProperty(INTERVAL, "10");
+        recentre(helper, 25, 10, 25, 200);
+    }
+
+    @GameTest(template = "empty", batch = "regionInterval90", timeoutTicks = 3000)
+    public static void recentringKeepsALongerInterval(GameTestHelper helper) {
+        System.setProperty(INTERVAL, "90");
+        recentre(helper, 26, 90, 90, 480);
+    }
+
+    private static final String INTERVAL = "spacemod.region.recentreTicks";
+
+    /** @param usual about how many ticks there are between two if the chunks are there */
+    private static void recentre(GameTestHelper helper, int number, int interval, int usual, int ticks) {
+        Orbiters o = new Orbiters(helper, number);
         UUID a = o.craft(Vector3.ZERO, Vector3.ZERO);
         ServerPlayer[] pilot = new ServerPlayer[1];
         List<Long> times = new ArrayList<>();
@@ -57,6 +77,7 @@ public final class RegionLimitGameTests {
                 .thenExecute(o.step(() -> pilot[0] = o.pilot(a)))
                 .thenWaitUntil(o.until(() -> check(helper, o.seated(pilot[0], a), "not seated")))
                 .thenExecute(o.step(() -> {
+                    System.clearProperty(INTERVAL); // The region has it now.
                     AstroState[] origin = {o.regions.regionOf(o.record(a)).origin().anchor()};
                     o.watch(() -> {
                         Region region = o.regions.regionOf(o.record(a));
@@ -68,14 +89,16 @@ public final class RegionLimitGameTests {
                         o.push(a, 0, 0, -3);
                     });
                 }))
-                .thenIdle(330)
+                .thenIdle(ticks)
                 .thenExecute(o.step(() -> {
                     // The first one waits for the distance, the others for the interval, and at 480 m/s
                     // chunks may come late.
                     check(helper, times.size() >= 4, "recentred only at " + times);
                     for (int i = 1; i < times.size(); i++) {
-                        check(helper, times.get(i) - times.get(i - 1) >= 40 * 50_000, "recentred at " + times);
+                        check(helper, times.get(i) - times.get(i - 1) >= interval * 50_000L, "recentred at " + times);
                     }
+                    long mean = (times.getLast() - times.getFirst()) / (times.size() - 1) / 50_000;
+                    check(helper, mean >= usual && mean < usual + 30, "recentred every " + mean + " ticks");
                     check(helper, o.seated(pilot[0], a), "the pilot fell out");
                 }))
                 .thenExecute(o.step(o::close))

@@ -490,6 +490,11 @@ public final class RestartCases {
             return;
         }
         BlockPos at = Coordinates.block(region.structure().anchor());
+        // Where "make" left them, above the block that has never moved.
+        Vec3 stood = new Vec3(at.getX() + 0.5, at.getY() + 3, at.getZ() + 0.5);
+        if (players.get("four").position().distanceTo(stood) > 0.01) {
+            wrong.add("the builder is at " + players.get("four").position() + " instead of " + stood);
+        }
         if (!(space.getBlockEntity(at.above()) instanceof Container chest)
                 || chest.getItem(3).getCount() != 11) {
             if (!WHAT.contains("end")) {
