@@ -75,24 +75,53 @@ Today it prints a success after about 11 seconds. After the change it prints a f
 
 - Observation (implementation): hyperbolas come close to CORE-11 R3's constant of 2048, in the old and the new engine alike. Over searches of the three bodies the worst were 1972 for `t ≥ 0` and once 2055 for a negative duration (Moon, ending at 0.259 of the starting distance), just above the restart at a quarter. The spec puts that restart out of scope. Other ellipses stay at or below 492.
 
-- Observation (implementation): ellipses that finish with changed bits are rare enough that `UnchangedSpansTest` can miss them. The cure tried for CR-2 changes 99 of 1.14 million sampled ellipses and passes that test. `Bits` notices it.
+- Observation (implementation): results whose bits change are rare enough that `UnchangedSpansTest` can miss them. A first form of the cure for CR-2 changed 99 of 1.14 million sampled ellipses and passed that test. `Bits` noticed it.
 
 ## Change requests
 
-### CR-2 (proposed): ellipses that start near apoapsis are not smooth, and R3 freezes their bits
+### CR-2 (proposed): require accuracy and smoothness of catalog ellipses, not the bits of an earlier version
 
-- Requirement: CORE-13 R3. Its first bullet (bit-identical ellipses about a catalog body) and its last sentence (CORE-11 R3 continues to hold) cannot both be met. The engine at `f8611f6` already breaks CORE-11 R3 on some of those ellipses.
+- Requirement: CORE-13 R3, first bullet (ellipses about a catalog body are bit-identical to the earlier propagator's), and this spec's replacement for the second sentence of CORE-11 R5.5 (the same for hop coasts). The first bullet and R3's last sentence (CORE-11 R3 continues to hold) cannot both be met: the engine at `f8611f6` already breaks CORE-11 R3 on some of those ellipses.
 - Evidence: Earth, `r₀ = (4.7104952181961095E8, 0, 0)`, `v₀ = (0, 106.63523979016021, 0)`, `t = 574549709531` µs through `ExactPropagation.propagate`: every distance is above half a radius, `accuracyGuaranteed` is true, and S1 reads 20,751 ε·distance where 2048 is allowed (7 µm). Sun, `r₀ = (4.362810256459337E10, 0, 0)`, `v₀ = (0, 6973.910425279687, 0)`, `t = 889256938529`: 10,324 (0.4 mm). Old and new engine give the same numbers. Of 20,000 orbits per body that start at apoapsis, 20 to 80 radii out, with periapsis between half a radius and one radius, at least 16 to 30 % break the limit within 3 µs of periapsis.
-- Cause: for a start at apoapsis the engine takes the periapsis passage before the start, `tp ≈ −P/2`. The time from periapsis, `dt − tp ≈ P`, then lies in a higher power of two than `dt`, so its rounding alternates from one microsecond to the next.
-- Where the cause is: `KeplerPropagator.propagate` in `core` (CORE-01, `done`). CORE-11's samples did not start at apoapsis.
-- Fix at the source: two lines. When `|dt − tp|` exceeds half a period, compute it relative to the passage on the other side, `(dt − H) + (−tp − H)` with `H = ±P/2`, which is exact there. Tried on a copy: S1 falls from 20,751 to 4, and all 583 `core` tests pass. It changes the bits of 99 of 1.14 million sampled ellipses about the catalog bodies, so R3 forbids it today. Proposed: allow it, because the present results are the wrong ones.
-- Proposed wording, added to R3's first bullet: "Except: a result may differ where the span ends more than half a period from the periapsis passage nearest its start. Such results meet R2 and CORE-11 R3."
-- Alternative: leave the bits as they are and have a later node make this correction. R3's last sentence would then read "CORE-11 R3 holds wherever it held before this node".
-- Inherited by: none if the fix is allowed. Otherwise every node that relies on CORE-11 R3.
+- Cause: two causes, one in the code and one in the contract.
+  - Code: the engine times the end of the span from the periapsis passage nearest the start. For a start near apoapsis that can be the passage before it, `tp ≈ −P/2`. Then `dt − tp ≈ P` lies in a higher power of two than `dt`, and its rounding alternates from one microsecond to the next.
+  - Contract: R3 fixes the bits of an earlier version, so any correction to an ellipse needs a change request. CR-1 had the same origin (CORE-11 R4). Verification policy section 2 already says that bit-for-bit equality is required only between callers of one shared function.
+- Where the cause is: `KeplerPropagator.propagate` in `core` (CORE-01, `done`), and R3 of this spec. CORE-11's samples did not start at apoapsis.
+- Fix at the source: proposed, in both places. In the code, move to the passage nearest the end before subtracting:
 
-Nothing in candidate C1 depends on the answer. If the fix is allowed it goes into the next candidate, with cases for it in `SmoothnessTest`, and new hashes in `UnchangedSpansTest` only if its sample contains such an ellipse.
+      if (alpha > 0.0 && Math.abs(dt - tp) > 0.5 * period) {
+          tp += Math.copySign(period, dt - tp);
+      }
+
+  In the contract, state what the results must satisfy instead of which bits they have (wording below).
+- Tried on a copy: S1 falls from 20,751 to 4 on the orbits above, and the wider search over ellipses reads at most 1,566. The accuracy searches do not change. It changes 109 of 1.14 million sampled ellipses. Among 189,543 spans chosen near apoapsis it moved 7,469, by at most 0.18 mm, and the worst error fell from 0.43 to 0.37 mm. 582 of 583 `core` tests pass; the one failure is the bit hash of `UnchangedSpansTest`.
+- Inherited by: none.
+
+**Proposed wording.** R3's first bullet becomes:
+
+> For an ellipse, the result meets R2 and CORE-11 R3. Equality with the results of an earlier version is not required. Equality between callers of the same function (CORE-11 R5.1 to R5.3) is.
+
+The replacement for CORE-11 R5.5, second sentence, becomes: "The state a hop coast computes at a whole hop may differ from an earlier version's. Each hop meets R2. Stored anchors are still not rewritten." Acceptance criterion 3 drops the bit comparison and adds ellipses that start near apoapsis. The rule on failures (R3, second bullet) stays.
+
+**Why not a narrower exception.** An exception for these ellipses alone would be enough for this defect. But CORE-14 (after this node) removes whole periods from elapsed time at higher than double precision, which changes the bits of nearly every span longer than half a period. With the bits frozen it would need the next change request on the same rule.
+
+**What later CORE nodes need**, checked against their roadmap rows:
+
+| Node | Needs | After C1 and this change |
+| --- | --- | --- |
+| CORE-14, long coasting | Durations beyond a double, and periods removed at more than double precision | `PreciseLeg` already takes the duration in two parts and removes periods in double-double. CORE-14 still has to choose its method, remove the 30-day limit and set tolerances for centuries |
+| CORE-08, manoeuvre planning | Accurate, smooth coasts through the public functions | No API change |
+| CORE-05, Earth–Moon; CORE-09, drag (both coarse) | A change of body or model, and providers that are not Keplerian | CORE-04 puts these behind the trajectory providers, above the propagator. Not designed yet, so nothing is prepared for them here |
+
+No extension point is added now: none of these nodes has a design that would use it.
+
+**If approved, candidate C2:** the correction above; `SmoothnessTest` cases that start near apoapsis; `UnchangedSpansTest` keeps its hash of failures and replaces the hash of ellipses with checks of accuracy and smoothness; the reasons given in the source for `RESTART_RATIO`, `LATE_LOSS` and `PHASE_LOSS` no longer cite frozen bits. Their values stay. C2 also reports how far the Earth's and the Moon's catalog positions move, if at all; that is not measured yet.
 
 ## Decision Log
+
+- Decision: CR-2 proposes choosing the passage nearest the end, not splitting the subtraction around half a period, which was the first form tried.
+  Rationale: both give the same smoothness and accuracy in every search. This one states the cause directly and has no special arithmetic to explain.
+  Date/Author: 2026-12-23, implementer, after the requester's review.
 
 - Decision: `LATE_LOSS` = 4, not 8; the loss estimate uses only the cancellation in Kepler's equation and, for position, χ's miss.
   Rationale: the first two observations above. A term that decides nothing cannot be guarded, and spec R4 asks that every test of this kind is.
