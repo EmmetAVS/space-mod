@@ -52,7 +52,7 @@ The dependency direction points towards the core. The core never imports game ty
 - **Units.** SI units internally and double precision for local calculations. Never represent block-scale detail in one global double-precision position across astronomical distances (§5). Units and conversions at the Minecraft boundary: [CORE-02](decisions/CORE-02-coordinate-time-identity.md) §1.
 - **Coasting and powered flight.** Coasting craft propagate analytically (CORE-01; [method decision](decisions/CORE-01-orbital-propagation-method.md)). Powered flight (CORE-06) integrates thrust and mass flow; actual flight and prediction use the same model, so a planned burn does what the plan showed.
 - **Several physics models, without replacing the efficient one.** Keep CORE-01's analytical two-body propagator as the fast path wherever its assumptions suffice. Consumers should depend on trajectory predictions (state at a requested instant, support/validity and predictability), not on Keplerian elements being available for every path. CORE-04 defines this boundary and CORE-07 the interval event searches. Patched conics can compose two-body arcs while preserving position and velocity at a transition instant (CORE-05). A restricted three-body model is a candidate for Lagrange-point gameplay; numerical multi-body propagation is considered only when gameplay evidence warrants its cost. This is a compatibility direction, not a requirement for a general propagator framework now.
-- **Bodies.** Bodies start with documented constants and simple on-rails motion (BODY-01). Patched conics for Earth–Moon travel come with planetary missions (CORE-05); higher fidelity only where gameplay justifies it (SOL-06).
+- **Bodies.** Bodies start with documented constants and simple on-rails motion (BODY-01). A body's orbit is to use the sum of its own and its parent's gravity parameters (BODY-03, [RMAP-5](decisions/RMAP-5-planetary-missions.md) §4). Patched conics for Earth–Moon travel come with planetary missions (CORE-05); higher fidelity only where gameplay justifies it (SOL-06).
 - **Body rotation.** A body's orientation is a pure function of universe time and catalog data (spin axis, constant rate, reference direction, angle at epoch) in the body-fixed frames of [CORE-02](decisions/CORE-02-coordinate-time-identity.md) §4 (BODY-02). It is not integrated, saved or synchronized separately, so server, clients, restarts and time warp agree as long as they agree on the clock and the data. Synchronous rotation is a constant rate equal to the mean orbital rate; the resulting optical libration on an eccentric orbit is intended. Celestial rendering consumes a body's orientation at a given universe time and does not evaluate the constant-rate formula, so another rotational model can be added without rewriting rendering. There is no precession, no coupling back into orbital propagation, and Minecraft terrain does not rotate.
 - **Attitude.** Attitude starts as commanded rotation, without rigid-body dynamics (CTRL-01).
 - **Atmosphere and heat.** Atmosphere, drag and heat are simplified and arrive with planetary missions.
@@ -98,6 +98,7 @@ What is still to be shown, and what to do if it fails, is listed in the record's
 
 - **Assembly and disassembly** preserve blocks, block-entity data and inventories, with no duplication, loss or overwriting of existing structures, including across interruptions and restarts (ASSY-02, V1).
 - **Leaving a safe orbit.** A deployed structure that leaves its safe orbit stops its ordinary machinery and has its trajectory resolved: reassembly if manageable, otherwise a simpler emergency or destruction outcome. This edge case does not justify general moving-block simulation.
+- **Stages.** A decoupler splits an assembled craft in flight into two craft (CRAFT-08). With realistic engines a lunar mission needs it ([RMAP-5](decisions/RMAP-5-planetary-missions.md) §6).
 - **Physical properties.** Mass, centre of mass, thrust, propellant and collision bounds are derived from the blocks, using data-driven material defaults and fallbacks for unknown blocks.
 - **Implementation references.** Study Create's contraptions (its code is MIT-licensed; its assets are not) and existing aircraft mods as references; do not adopt their code or depend on them.
 
@@ -128,7 +129,7 @@ Constraints for visual polish (REND-07 to REND-09). Techniques are decided by th
 - **One prediction and event mechanism** (CORE-04 design, CORE-07 implementation) serves navigation displays, manoeuvre planning, autopilot, warp, collision detection, rendezvous and region preparation, using the same physics as actual flight. Consumers ask for trajectory state and events rather than requiring orbital elements. Event searches work over intervals; apsides are model-specific where they exist, while closest approach, encounter, atmosphere and surface entry, impacts, and manoeuvre events are defined from the relevant trajectory and body conditions. No supported event may be skipped by a large step. The trajectory contract, the detection method and the predictability rules are in [CORE-04](decisions/CORE-04-trajectory-events-prediction.md). The implementation, its usage and its limitations are in [event-detection](event-detection.md).
 - **Predictability.** A coasting craft is predictable under its selected model. A craft following a validated, previously planned sequence of burns becomes predictable later (TIME-04); the simulation actually executes those burns, consuming fuel and processing events, and never teleports a craft to its planned destination. Warp is limited to intervals the provider can safely predict; adding a model does not make it warp-eligible automatically.
 - **Warp stages.** Coasting warp comes first (TIME-02), then warp to events with encounter preparation (TIME-03), then planned powered-flight warp (TIME-04). New launches and changed trajectories invalidate the predictions they affect, and interrupt warp only when intervention is needed or prediction is no longer safe.
-- **Outside warp, initially:** landing, proximity operations, EVA and manual flight. Bounded physics acceleration or assisted ascent for launches is an open question for phase 6.
+- **Outside warp, initially:** landing, proximity operations, EVA and manual flight. Launches run at normal speed, 8 to 9 minutes to orbit in most cases studied ([RMAP-5](decisions/RMAP-5-planetary-missions.md) §9); `/tick` speeds up testing, and acceleration can be added later because `core` runs on universe time.
 - **Multiplayer warp** uses the sleeping model and one authoritative clock (DR-001 decision 10). Astronomical time is separate from Minecraft ticks and, where practical, the day/night cycle; Minecraft systems are not accelerated. The authoritative clock is defined in [CORE-02](decisions/CORE-02-coordinate-time-identity.md) §2.
 
 ## 9. Persistence and multiplayer
@@ -141,10 +142,14 @@ Constraints for visual polish (REND-07 to REND-09). Techniques are decided by th
 
 ## 10. Planetary surfaces, launch and landing
 
-- **Surfaces** are ordinary Minecraft terrain, in a small number of surface dimensions. Vehicles flying near a surface use normal chunks and are visible to nearby players.
-- **Space and orbit.** Space starts at a physical flight threshold, never the build limit; an elytra with fireworks does not reach orbit. Reaching space is not orbit: a craft without enough horizontal speed falls back.
-- **Simplified transition.** Surfaces and space use separate representations with a deliberately simplified transition. A physically valid descent within the craft's propulsion and fuel limits is required. The player then chooses the surface region to approach, and must actually land; terrain, occupancy, orientation and impact speed are checked, and failure or destruction is possible. Mapping the entry point to global geography is not required.
-- **Phase 6.** The details (WORLD-01 onward) are coarse and are detailed by RMAP-5.
+Decided by [RMAP-5](decisions/RMAP-5-planetary-missions.md), from studies outside the game; WORLD-01 tests it with a prototype.
+
+- **Surfaces** are ordinary Minecraft terrain, in a small number of surface dimensions. Near a surface a craft's true state is its Minecraft position and velocity, it uses normal chunks, and nearby players see it.
+- **Three separate heights.** The handover between a surface dimension and the space dimension is at about 3 km, because terrain cannot load at the speeds a launch reaches higher up. The atmosphere, and drag, end at 100 km. Orbit is a property of the path, not a height: a craft without enough horizontal speed falls back, and an elytra does not reach orbit. The build limit has no meaning here.
+- **Handover.** Height, velocity, attitude, identity, fuel, contents, occupants and seats are kept. Each surface dimension has one site on its body, and blocks from its origin are metres from the site, so craft launched side by side stay so.
+- **Landing.** The player picks the place in the surface dimension; where the craft came down on the globe is not kept. It must be slow enough by the handover, then actually land: speed and tilt at touchdown decide between landed, lying on its side and destroyed.
+- **Failure on entry** follows from drag and a load limit. Heat and shields stay in SYS-03.
+- **Working on a surface** needs no deployment mechanism: the landed craft becomes ordinary blocks, and any part of it can be assembled again.
 
 ## 11. Interoperability and standalone gameplay
 
@@ -185,7 +190,7 @@ Release claims rest on tests of the claimed feature, version and integration; te
 - Event-location tolerances, the search margin and its work limit (CORE-07). The prediction interface, detection method and predictability rules for warp are settled by [CORE-04](decisions/CORE-04-trajectory-events-prediction.md), which lists what else remains open.
 - The safe-orbit margin and what happens to deployed structures that leave a safe orbit (DEPLOY-02).
 - How a deployed structure's attitude is reconciled with the block grid (DEPLOY-01; [CORE-02](decisions/CORE-02-coordinate-time-identity.md), open questions).
-- Surface/space transition, landing-region selection and launch duration (RMAP-5, WORLD-01).
+- How visible the change between surface and space is, and its exact height and speed limits (WORLD-01).
 - Gameplay questions listed in DR-001.
 
 Resolve these with small prototypes, measurements and explicit trade-offs.
