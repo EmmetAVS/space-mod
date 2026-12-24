@@ -1,5 +1,7 @@
 # CORE-02: Coordinate, time and identity conventions
 
+> **Superseded in part by [REGION-03](../tasks/REGION-03-local-regions.md), in force once that node is `done`:** §8, "Regions have an identity only if H7 holds"; §9, hypotheses H1 to H7, each confirmed or replaced in REGION-03's decision record.
+
 > **Superseded in part by [CORE-11](../tasks/CORE-11-exact-time-propagation.md), in force once that node is `done`:** §2, the bullet on a duration for CORE-01.
 
 Roadmap node CORE-02 (status in [the roadmap](../roadmap.md)); requirements in [its task spec](../tasks/CORE-02-coordinate-time-identity.md).
