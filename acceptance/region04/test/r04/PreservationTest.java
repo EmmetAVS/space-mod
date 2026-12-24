@@ -34,6 +34,15 @@ class PreservationTest {
     static Map<String, double[]> things(Game g, List<String> tags, String region) {
         Map<String, double[]> out = new LinkedHashMap<>();
         tags.forEach(t -> out.put(t, g.stateOfThing(t, region)));
+        // A rider is part of the thing it rides (spec, terms) and moves as that does. Minecraft keeps the
+        // rider's own velocity at zero, whatever the vehicle's is.
+        for (String rider : tags) {
+            for (String vehicle : tags) {
+                if (g.thing(rider).vehicle().equals(g.thing(vehicle).uuid())) {
+                    out.put(rider, Space.state(Space.pos(out.get(rider)), Space.vel(out.get(vehicle))));
+                }
+            }
+        }
         return out;
     }
 
