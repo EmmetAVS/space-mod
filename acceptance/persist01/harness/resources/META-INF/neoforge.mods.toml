@@ -1,0 +1,14 @@
+modLoader="javafml"
+loaderVersion="[1,)"
+license="test only"
+
+[[mods]]
+modId="p01harness"
+version="1.0"
+displayName="PERSIST-01 acceptance harness"
+
+[[dependencies.p01harness]]
+modId="spacemod"
+type="required"
+ordering="AFTER"
+side="BOTH"

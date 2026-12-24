@@ -29,6 +29,9 @@ import spacemod.flight.FlightState;
 import spacemod.frames.AstroState;
 import spacemod.gametest.CraftGameTests.Scene;
 import spacemod.instruments.NavigationPanel;
+import spacemod.universe.CraftRecord;
+import spacemod.universe.Universe;
+import spacemod.universe.UniverseFile;
 
 /** CTRL-02 development tests through the operator commands and the production flight path. */
 @GameTestHolder(SpaceMod.MOD_ID)
@@ -40,7 +43,7 @@ public final class FuelCommandGameTests {
 
     @GameTest(template = "empty", timeoutTicks = 20000)
     public static void fuelCommandsChangeOnlyWhatTheySet(GameTestHelper helper) {
-        Scene s = new Scene(helper, 401);
+        Scene s = new Scene(helper, 501);
         s.start()
                 .thenExecute(s.step(() -> s.ok(s.operator(), "spawn " + s.coords(0, 0, 0))))
                 .thenIdle(2)
@@ -102,7 +105,7 @@ public final class FuelCommandGameTests {
 
     @GameTest(template = "empty", timeoutTicks = 20000)
     public static void fuelCommandRefusalsChangeNothing(GameTestHelper helper) {
-        Scene s = new Scene(helper, 402);
+        Scene s = new Scene(helper, 502);
         s.start()
                 .thenExecute(s.step(() -> s.ok(s.operator(), "spawn " + s.coords(0, 0, 0))))
                 .thenIdle(2)
@@ -113,7 +116,7 @@ public final class FuelCommandGameTests {
                     String start = "set " + craft.craftId() + " ";
                     for (String end : new String[] {"fuel 1", "fuel full", "infinite-fuel on", "infinite-fuel off"}) {
                         s.refused(s.operator().withPermission(1), start + end, "craft commands need permission level 2");
-                        s.refused(s.operator(), "set zzzz " + end, "no loaded craft has an ID starting with zzzz");
+                        s.refused(s.operator(), "set zzzz " + end, "no craft has an ID starting with zzzz");
                     }
                     String huge = "9".repeat(400);
                     CommandSourceStack op = s.operator().withPermission(2);
@@ -136,9 +139,9 @@ public final class FuelCommandGameTests {
                         }
                     }
                     double[] before = s.craft().stream().mapToDouble(c -> tank(helper, c)).toArray();
-                    s.refused(s.operator(), "set " + shared + " fuel 5", "loaded craft have an ID starting with");
+                    s.refused(s.operator(), "set " + shared + " fuel 5", "craft have an ID starting with");
                     s.refused(s.operator(), "set " + shared + " infinite-fuel on",
-                            "loaded craft have an ID starting with");
+                            "craft have an ID starting with");
                     check(helper, java.util.Arrays.equals(before,
                             s.craft().stream().mapToDouble(c -> tank(helper, c)).toArray())
                             && s.craft().stream().noneMatch(c -> save(helper, c).getBoolean("CraftInfiniteFuel")),
@@ -151,7 +154,7 @@ public final class FuelCommandGameTests {
     /** 35 s at full throttle, longer than the 30 s a full tank lasts. */
     @GameTest(template = "empty", timeoutTicks = 20000)
     public static void fuelInfiniteLongBurnDoesNotDrain(GameTestHelper helper) {
-        Scene s = new Scene(helper, 403);
+        Scene s = new Scene(helper, 503);
         AstroState[] start = new AstroState[1];
         GameTestSequence sequence = ignite(s, "fuel 150", "infinite-fuel on", start);
         // Input lapses after half a second, so the pilot keeps sending.
@@ -180,7 +183,7 @@ public final class FuelCommandGameTests {
 
     @GameTest(template = "empty", timeoutTicks = 20000)
     public static void fuelInfiniteSwitchedOffDrainsToCutoff(GameTestHelper helper) {
-        Scene s = new Scene(helper, 404);
+        Scene s = new Scene(helper, 504);
         AstroState[] start = new AstroState[1];
         ignite(s, "fuel 1", "infinite-fuel on", start)
                 .thenExecuteAfter(8, s.step(() -> {
@@ -209,7 +212,7 @@ public final class FuelCommandGameTests {
     /** Less than one tick's propellant: a whole tick still burns, and the amount stays. */
     @GameTest(template = "empty", timeoutTicks = 20000)
     public static void fuelInfiniteTinyAmountBurnsWholeTicks(GameTestHelper helper) {
-        Scene s = new Scene(helper, 405);
+        Scene s = new Scene(helper, 505);
         AstroState[] start = new AstroState[1];
         FlightState[] expected = new FlightState[1];
         ignite(s, "fuel 0.1", "infinite-fuel on", start)
@@ -235,7 +238,7 @@ public final class FuelCommandGameTests {
 
     @GameTest(template = "empty", timeoutTicks = 20000)
     public static void fuelSettingsSurviveReload(GameTestHelper helper) {
-        Scene s = new Scene(helper, 406);
+        Scene s = new Scene(helper, 506);
         s.start()
                 .thenExecute(s.step(() -> s.ok(s.operator(), "spawn " + s.coords(0, 0, 0))))
                 .thenIdle(2)
@@ -252,19 +255,33 @@ public final class FuelCommandGameTests {
                     checkTank(helper, restored, 42, true);
                     checkFlight(helper, restored, 0, false, false);
 
+                    checkUniverseFile(helper, craft, 42, true);
+
                     tag.remove("CraftInfiniteFuel");
                     checkTank(helper, load(tag, s.level), 42, false);
 
                     set(s, craft, "fuel 0");
                     checkTank(helper, load(save(helper, craft), s.level), 0, true);
+                    checkUniverseFile(helper, craft, 0, true);
+                    set(s, craft, "infinite-fuel off");
+                    checkUniverseFile(helper, craft, 0, false);
                 }))
                 .thenExecute(s::close)
                 .thenSucceed();
     }
 
+    /** What a restart reads: the universe file, which is where a craft is saved (PERSIST-01). */
+    private static void checkUniverseFile(GameTestHelper helper, CraftEntity craft, double kg, boolean infinite) {
+        Universe universe = Universe.of(TestSupport.server(helper));
+        CraftRecord read = UniverseFile.read(UniverseFile.write(universe, new CompoundTag()))
+                .craft(craft.craftId()).orElseThrow();
+        check(helper, read.fuelKg() == kg && read.infiniteFuel() == infinite,
+                "universe file holds " + read.fuelKg() + " kg, infinite " + read.infiniteFuel());
+    }
+
     @GameTest(template = "empty", timeoutTicks = 20000)
     public static void fuelRowShowsInfiniteFuel(GameTestHelper helper) {
-        Scene s = new Scene(helper, 407);
+        Scene s = new Scene(helper, 507);
         s.start()
                 .thenExecute(s.step(() -> s.ok(s.operator(), "spawn " + s.coords(0, 0, 0))))
                 .thenIdle(2)
@@ -281,7 +298,7 @@ public final class FuelCommandGameTests {
     }
 
     /** A craft in orbit with the tank set and its pilot just lit at full throttle. */
-    private static GameTestSequence ignite(Scene s, String fuel, String flag, AstroState[] start) {
+    static GameTestSequence ignite(Scene s, String fuel, String flag, AstroState[] start) {
         return s.start()
                 .thenExecute(s.step(() -> s.ok(s.operator(), "spawn " + s.coords(0, 0, 0))))
                 .thenIdle(2)

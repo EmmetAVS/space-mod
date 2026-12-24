@@ -121,4 +121,48 @@ class CoastingOrbitTest {
         assertEquals(((CoastResult.Success) HopCoast.reanchor(anchor, MU, 75 * DAY + 1)).state(),
                 orbit.anchor());
     }
+
+    // PERSIST-01 R7. Eccentricity 15 is outside core's guaranteed range.
+    @Test
+    void accuracyLostIsSetByAnUnguaranteedHopAndSticks() {
+        CoastingOrbit orbit = new CoastingOrbit(new AstroState(BodyCatalog.EARTH, 0, new StateVector(
+                new Vector3(R, 0, 0), new Vector3(0, 4 * Math.sqrt(MU / R), 0))), CATALOG);
+        assertFalse(((At) orbit.stateAt(DAY)).accuracyGuaranteed());
+        assertFalse(orbit.accuracyLost(), "asking does not move the anchor");
+        assertFalse(orbit.advanceTo(DAY));
+        assertFalse(orbit.accuracyLost());
+        assertTrue(orbit.advanceTo(31 * DAY));
+        assertTrue(orbit.accuracyLost());
+        orbit.advanceTo(200 * DAY);
+        assertTrue(orbit.accuracyLost());
+    }
+
+    @Test
+    void aGuaranteedHopKeepsAccuracy() {
+        CoastingOrbit orbit = circular(0, 10);
+        assertTrue(orbit.advanceTo(100 * DAY));
+        assertFalse(orbit.accuracyLost());
+        assertEquals(3 * CoastingOrbit.HOP_MICROS, orbit.anchor().t());
+    }
+
+    // A saved anchor time may be any long.
+    @Test
+    void aTimeTooFarFromTheAnchorIsAFailureNotAnException() {
+        CoastingOrbit orbit = circular(Long.MIN_VALUE, 0);
+        assertInstanceOf(Failed.class, orbit.stateAt(1_000_000));
+    }
+
+    // The universe file cannot hold -0.0, so the anchor in use must not hold it either.
+    @Test
+    void theAnchorHasNoNegativeZeros() {
+        CoastingOrbit orbit = new CoastingOrbit(new AstroState(BodyCatalog.EARTH, 0, new StateVector(
+                new Vector3(R, -0.0, -0.0), new Vector3(-0.0, Math.sqrt(MU / R), -0.0))), CATALOG);
+        assertEquals(new Vector3(R, 0.0, 0.0), orbit.anchor().state().position());
+        assertEquals(0.0, orbit.anchor().state().velocity().x());
+        orbit.advanceTo(100 * DAY);
+        StateVector hopped = orbit.anchor().state();
+        for (double value : new double[] {hopped.position().z(), hopped.velocity().z()}) {
+            assertEquals(Double.doubleToLongBits(value + 0.0), Double.doubleToLongBits(value));
+        }
+    }
 }

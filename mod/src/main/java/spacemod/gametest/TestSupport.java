@@ -6,6 +6,7 @@ import io.netty.channel.embedded.EmbeddedChannel;
 import java.util.UUID;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.server.MinecraftServer;
@@ -13,6 +14,8 @@ import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.world.entity.EntityType;
+import spacemod.craft.CraftEntity;
 import spacemod.space.SpaceDimension;
 
 /** Helpers shared by the mod's game tests. */
@@ -70,6 +73,14 @@ final class TestSupport {
             helper.fail(command + ": " + rejected.getMessage());
             return -1;
         }
+    }
+
+    /** What the craft would write into a chunk; the universe file holds the same data its own way. */
+    static CompoundTag entityData(CraftEntity craft) {
+        CompoundTag tag = new CompoundTag();
+        tag.putString("id", EntityType.getKey(craft.getType()).toString());
+        craft.saveWithoutId(tag);
+        return tag;
     }
 
     private TestSupport() {}

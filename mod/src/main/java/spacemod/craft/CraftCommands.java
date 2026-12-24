@@ -7,9 +7,11 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+import java.util.stream.Collectors;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
@@ -31,7 +33,13 @@ import spacemod.craft.math.CraftMotion.Axis;
 import spacemod.craft.math.CraftPose;
 import spacemod.craft.math.Quat;
 import spacemod.craft.math.Vec;
+import spacemod.coast.CoastingOrbit;
+import spacemod.frames.AstroState;
+import spacemod.orbit.StateVector;
+import spacemod.orbit.Vector3;
 import spacemod.space.SpaceDimension;
+import spacemod.universe.CraftRecord;
+import spacemod.universe.Universe;
 
 /**
  * Debug commands under {@code /spacemod craft}. The permission level is checked when a command runs
@@ -78,6 +86,8 @@ public final class CraftCommands {
                                                 DoubleArgumentType.getDouble(context, "yaw")))))))
                 .then(Commands.literal("list")
                         .executes(c -> execute(c, CraftCommands::list)))
+                .then(Commands.literal("record")
+                        .then(craftArgument().executes(c -> execute(c, CraftCommands::record))))
                 .then(Commands.literal("remove")
                         .then(craftArgument().executes(c -> execute(c, CraftCommands::remove))))
                 .then(Commands.literal("seat")
@@ -123,7 +133,7 @@ public final class CraftCommands {
         return Commands.argument("craft", StringArgumentType.word())
                 .suggests((context, builder) -> context.getSource().hasPermission(Commands.LEVEL_GAMEMASTERS)
                         ? SharedSuggestionProvider.suggest(
-                                loaded(context.getSource().getServer()).stream().map(CraftEntity::shortId), builder)
+                                universe(context).crafts().stream().map(CraftCommands::shortId), builder)
                         : builder.buildFuture());
     }
 
@@ -143,26 +153,36 @@ public final class CraftCommands {
         }
     }
 
-    private static List<CraftEntity> loaded(MinecraftServer server) {
-        List<CraftEntity> all = new ArrayList<>();
-        for (ServerLevel level : server.getAllLevels()) {
-            all.addAll(level.getEntities(CraftEntities.CRAFT.get(), craft -> !craft.isRemoved()));
-        }
-        return all;
+    private static Universe universe(CommandContext<CommandSourceStack> context) {
+        return Universe.of(context.getSource().getServer());
     }
 
-    static CraftEntity find(CommandContext<CommandSourceStack> context) throws Refused {
+    static String shortId(CraftRecord record) {
+        return record.id().toString().substring(0, 8);
+    }
+
+    /** The one craft, loaded or not, that the argument names. */
+    static CraftRecord find(CommandContext<CommandSourceStack> context) throws Refused {
         String prefix = StringArgumentType.getString(context, "craft").toLowerCase(Locale.ROOT);
-        List<CraftEntity> matches = loaded(context.getSource().getServer()).stream()
-                .filter(craft -> craft.craftId().toString().startsWith(prefix))
+        List<CraftRecord> matches = universe(context).crafts().stream()
+                .filter(craft -> craft.id().toString().startsWith(prefix))
                 .toList();
         if (matches.isEmpty()) {
-            throw new Refused("no loaded craft has an ID starting with " + prefix);
+            throw new Refused("no craft has an ID starting with " + prefix);
         }
         if (matches.size() > 1) {
-            throw new Refused(matches.size() + " loaded craft have an ID starting with " + prefix);
+            throw new Refused(matches.size() + " craft have an ID starting with " + prefix);
         }
         return matches.get(0);
+    }
+
+    private static CraftEntity findLoaded(CommandContext<CommandSourceStack> context) throws Refused {
+        CraftRecord record = find(context);
+        CraftEntity craft = CraftPresence.loaded(record);
+        if (craft == null) {
+            throw new Refused("craft " + shortId(record) + " is unloaded");
+        }
+        return craft;
     }
 
     private static String spawn(CommandSourceStack source, Vec3 at, double yaw) throws Refused {
@@ -186,47 +206,127 @@ public final class CraftCommands {
     }
 
     private static String list(CommandContext<CommandSourceStack> context) {
-        List<CraftEntity> all = loaded(context.getSource().getServer());
-        if (all.isEmpty()) {
-            return "No craft are loaded";
+        Universe universe = universe(context);
+        if (universe.crafts().isEmpty()) {
+            return "There are no craft";
         }
         StringBuilder out = new StringBuilder();
-        for (CraftEntity craft : all) {
+        for (CraftRecord record : universe.crafts()) {
             if (!out.isEmpty()) {
                 out.append('\n');
             }
-            CraftMotion motion = craft.motion();
-            Vec v = motion.velocity();
-            out.append(String.format(Locale.ROOT,
-                    "%s in %s at %.2f %.2f %.2f, velocity %.2f %.2f %.2f m/s, spin ",
-                    craft.shortId(), craft.level().dimension().location(),
-                    craft.getX(), craft.getY(), craft.getZ(), v.x(), v.y(), v.z()));
-            out.append(motion.degreesPerSecond() == 0 ? "none" : String.format(Locale.ROOT, "%s %.2f deg/s",
-                    motion.axis().name().toLowerCase(Locale.ROOT), motion.degreesPerSecond()));
-            craft.orbit().ifPresent(orbit ->
-                    out.append(", orbiting ").append(OrbitCommands.name(orbit.anchor().body())));
+            CraftEntity craft = CraftPresence.loaded(record);
+            Vec p = record.position();
+            out.append(shortId(record)).append(craft == null ? " unloaded," : "").append(String.format(Locale.ROOT,
+                    " in %s at %.2f %.2f %.2f", SpaceDimension.KEY.location(), p.x(), p.y(), p.z()));
+            if (craft != null) {
+                CraftMotion motion = craft.motion();
+                Vec v = motion.velocity();
+                out.append(String.format(Locale.ROOT, ", velocity %.2f %.2f %.2f m/s, spin ", v.x(), v.y(), v.z()));
+                out.append(motion.degreesPerSecond() == 0 ? "none" : String.format(Locale.ROOT, "%s %.2f deg/s",
+                        motion.axis().name().toLowerCase(Locale.ROOT), motion.degreesPerSecond()));
+            }
+            if (record.orbit() != null) {
+                out.append(", orbiting ").append(OrbitCommands.name(record.orbit().anchor().body()));
+            }
             out.append(", seats");
-            for (int seat = 0; seat < CraftDesign.SEATS.size(); seat++) {
-                out.append(' ').append(seat).append('=');
-                ServerPlayer player = craft.occupant(seat) == null ? null
-                        : context.getSource().getServer().getPlayerList().getPlayer(craft.occupant(seat));
-                out.append(player != null ? player.getScoreboardName()
-                        : craft.occupant(seat) != null ? craft.occupant(seat).toString() : "free");
+            for (int seat = 0; seat < CraftRecord.SEATS; seat++) {
+                ServerPlayer player = inSeat(context.getSource().getServer(), record, seat);
+                out.append(' ').append(seat).append('=')
+                        .append(player == null ? "free" : player.getScoreboardName());
             }
         }
         return out.toString();
     }
 
+    /** The connected player aboard in a seat: the one sitting there, or one still on their way. */
+    private static ServerPlayer inSeat(MinecraftServer server, CraftRecord record, int seat) {
+        CraftEntity craft = CraftPresence.loaded(record);
+        if (craft != null && craft.occupant(seat) != null) {
+            return server.getPlayerList().getPlayer(craft.occupant(seat));
+        }
+        for (Map.Entry<UUID, Integer> entry : record.aboard().entrySet()) {
+            ServerPlayer player = server.getPlayerList().getPlayer(entry.getKey());
+            boolean seatedElsewhere = craft != null && player != null && player.getVehicle() == craft;
+            if (entry.getValue() == seat && player != null && !CraftEvents.isLeaving(player) && !seatedElsewhere) {
+                return player;
+            }
+        }
+        return null;
+    }
+
+    private static String record(CommandContext<CommandSourceStack> context) throws Refused {
+        CraftRecord record = find(context);
+        MinecraftServer server = context.getSource().getServer();
+        long now = universe(context).micros();
+        Vec p = record.position();
+        Quat q = record.rotation();
+        StringBuilder out = new StringBuilder();
+        line(out, "id", record.id());
+        line(out, "representation", "spacemod:placeholder");
+        line(out, "dimension", SpaceDimension.KEY.location());
+        line(out, "loaded", CraftPresence.loaded(record) != null);
+        line(out, "position", p.x() + " " + p.y() + " " + p.z());
+        line(out, "rotation", q.x() + " " + q.y() + " " + q.z() + " " + q.w());
+        line(out, "fuel_kg", record.fuelKg());
+        line(out, "infinite_fuel", record.infiniteFuel());
+        for (int seat = 0; seat < CraftRecord.SEATS; seat++) {
+            ServerPlayer player = inSeat(server, record, seat);
+            line(out, "seat" + seat, player == null ? "free" : player.getUUID());
+        }
+        String absent = record.aboard().entrySet().stream()
+                .filter(entry -> {
+                    ServerPlayer player = server.getPlayerList().getPlayer(entry.getKey());
+                    return player == null || CraftEvents.isLeaving(player);
+                })
+                .map(entry -> entry.getKey() + ":" + entry.getValue())
+                .collect(Collectors.joining(" "));
+        line(out, "absent", absent.isEmpty() ? "none" : absent);
+        line(out, "time", now);
+        CoastingOrbit orbit = record.orbit();
+        line(out, "trajectory", orbit == null ? "none" : "spacemod:kepler-coast");
+        if (orbit != null) {
+            AstroState anchor = orbit.anchor();
+            line(out, "body", anchor.body());
+            line(out, "anchor_time", anchor.t());
+            line(out, "anchor_state", numbers(anchor.state()));
+            line(out, "accuracy_lost", orbit.accuracyLost());
+            boolean guaranteed = false;
+            if (orbit.stateAt(now) instanceof CoastingOrbit.At at) {
+                line(out, "state", numbers(at.state().state()));
+                guaranteed = !orbit.accuracyLost() && at.accuracyGuaranteed();
+            } else {
+                CoastingOrbit.Failed failed = (CoastingOrbit.Failed) orbit.stateAt(now);
+                line(out, "state", "unavailable " + failed.reason() + ", " + failed.message());
+            }
+            line(out, "state_guaranteed", guaranteed);
+        }
+        return out.substring(0, out.length() - 1);
+    }
+
+    private static void line(StringBuilder out, String name, Object value) {
+        out.append(name).append('=').append(value).append('\n');
+    }
+
+    private static String numbers(StateVector state) {
+        Vector3 r = state.position();
+        Vector3 v = state.velocity();
+        return r.x() + " " + r.y() + " " + r.z() + " " + v.x() + " " + v.y() + " " + v.z();
+    }
+
     private static String remove(CommandContext<CommandSourceStack> context) throws Refused {
-        CraftEntity craft = find(context);
-        craft.discard();
-        return "Removed craft " + craft.shortId();
+        CraftRecord record = find(context);
+        universe(context).destroy(record.id());
+        if (record.entity() != null && !record.entity().isRemoved()) {
+            record.entity().discard();
+        }
+        return "Removed craft " + shortId(record);
     }
 
     private static String seat(CommandContext<CommandSourceStack> context)
             throws Refused, CommandSyntaxException {
         ServerPlayer player = EntityArgument.getPlayer(context, "player");
-        CraftEntity craft = find(context);
+        CraftEntity craft = findLoaded(context);
         int seat = IntegerArgumentType.getInteger(context, "seat");
         String refusal = craft.board(player, seat);
         if (refusal != null) {
@@ -238,7 +338,7 @@ public final class CraftCommands {
     private static String unseat(CommandContext<CommandSourceStack> context)
             throws Refused, CommandSyntaxException {
         ServerPlayer player = EntityArgument.getPlayer(context, "player");
-        if (!CraftEvents.unseat(player)) {
+        if (!CraftEvents.release(player)) {
             throw new Refused(player.getScoreboardName() + " is not seated in a craft");
         }
         return "Unseated " + player.getScoreboardName();
@@ -252,7 +352,7 @@ public final class CraftCommands {
         if (!velocity.isFinite() || velocity.length() > MAX_SPEED) {
             throw new Refused("the speed must be a finite number of at most 40 m/s");
         }
-        CraftEntity craft = find(context);
+        CraftEntity craft = findLoaded(context);
         if (craft.orbit().isPresent()) {
             throw new Refused("craft " + craft.shortId() + " is orbiting; clear its orbit first");
         }
@@ -265,7 +365,7 @@ public final class CraftCommands {
         if (!Double.isFinite(rate) || Math.abs(rate) > MAX_SPIN) {
             throw new Refused("the spin rate must be a finite number from -45 to 45 degrees per second");
         }
-        CraftEntity craft = find(context);
+        CraftEntity craft = findLoaded(context);
         craft.setSpin(axis, rate);
         return "Craft " + craft.shortId() + " spins in " + axis.name().toLowerCase(Locale.ROOT)
                 + " at " + rate + " deg/s";
@@ -276,19 +376,29 @@ public final class CraftCommands {
             throw new Refused(String.format(Locale.ROOT, "the fuel must be a finite number from 0 to %.0f kg",
                     FlightTelemetry.CAPACITY_KG));
         }
-        CraftEntity craft = find(context);
-        craft.setFuelKg(kg);
-        return "Set fuel of craft " + craft.shortId() + " to " + (kg + 0.0) + " kg";
+        CraftRecord record = find(context);
+        CraftEntity craft = CraftPresence.loaded(record);
+        if (craft != null) {
+            craft.setFuelKg(kg); // Also stops an emptied engine and tells the clients.
+        } else {
+            record.setFuelKg(kg);
+        }
+        return "Set fuel of craft " + shortId(record) + " to " + (kg + 0.0) + " kg";
     }
 
     private static String setInfiniteFuel(CommandContext<CommandSourceStack> context, boolean on) throws Refused {
-        CraftEntity craft = find(context);
-        craft.setInfiniteFuel(on);
-        return "Craft " + craft.shortId() + " infinite fuel " + (on ? "on" : "off");
+        CraftRecord record = find(context);
+        CraftEntity craft = CraftPresence.loaded(record);
+        if (craft != null) {
+            craft.setInfiniteFuel(on);
+        } else {
+            record.switchInfiniteFuel(on);
+        }
+        return "Craft " + shortId(record) + " infinite fuel " + (on ? "on" : "off");
     }
 
     private static String stop(CommandContext<CommandSourceStack> context) throws Refused {
-        CraftEntity craft = find(context);
+        CraftEntity craft = findLoaded(context);
         craft.stopMoving();
         return "Craft " + craft.shortId() + " stopped";
     }

@@ -1,0 +1,454 @@
+package p01h;
+
+import com.google.gson.Gson;
+import com.mojang.authlib.GameProfile;
+import com.mojang.brigadier.arguments.StringArgumentType;
+import io.netty.channel.embedded.EmbeddedChannel;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import net.minecraft.commands.CommandSource;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.core.UUIDUtil;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.Connection;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.TextColor;
+import net.minecraft.ChatFormatting;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.common.ClientboundKeepAlivePacket;
+import net.minecraft.network.protocol.common.ServerboundKeepAlivePacket;
+import net.minecraft.network.protocol.game.ClientboundBundlePacket;
+import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
+import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
+import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
+import net.minecraft.network.protocol.game.ServerboundClientCommandPacket;
+import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerInputPacket;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ClientInformation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.portal.DimensionTransition;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.fml.common.Mod;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
+import net.neoforged.neoforge.event.level.ChunkEvent;
+import net.neoforged.neoforge.event.server.ServerStartedEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.neoforged.neoforge.network.registration.NetworkRegistry;
+import spacemod.craft.CraftEntity;
+import spacemod.craft.PilotInput;
+import spacemod.craft.SeatRequest;
+
+/**
+ * Test-only mod of the PERSIST-01 acceptance suite. It adds the console command {@code p01}, which
+ * the JUnit driver uses to run commands with captured output, to connect mock players that the
+ * server ticks and disconnects like real ones, and to observe craft entities. It never changes the
+ * mod under test except through what a player, an operator or another mod could do.
+ */
+@Mod("p01harness")
+public final class Harness {
+    private static final Gson GSON = new Gson();
+    private static final ResourceKey<Level> SPACE = ResourceKey.create(Registries.DIMENSION,
+            ResourceLocation.fromNamespaceAndPath("spacemod", "space"));
+
+    private final Map<String, Bot> bots = new LinkedHashMap<>();
+    private final Map<String, CompoundTag> snapshots = new HashMap<>();
+    private final Set<String> spaceChunkLoads = new LinkedHashSet<>();
+    private final List<Waiting> waiting = new ArrayList<>();
+    private final List<String[]> requests = new ArrayList<>();
+    private long ticks;
+
+    private record Waiting(String id, long until) {}
+
+    private static final class Bot {
+        ServerPlayer player;
+        EmbeddedChannel channel;
+        Connection connection;
+        final List<double[]> motion = new ArrayList<>();
+        boolean disconnectSeen;
+        final List<Integer> teleports = new ArrayList<>();
+        final List<Long> keepAlives = new ArrayList<>();
+    }
+
+    public Harness() {
+        NeoForge.EVENT_BUS.addListener(this::register);
+        NeoForge.EVENT_BUS.addListener(this::started);
+        NeoForge.EVENT_BUS.addListener(this::preTick);
+        NeoForge.EVENT_BUS.addListener(this::postTick);
+        NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, this::chunkLoad);
+    }
+
+    private static void emit(Map<String, Object> message) {
+        System.out.println("@@P01 " + GSON.toJson(message));
+    }
+
+    private static Map<String, Object> map(Object... pairs) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        for (int i = 0; i < pairs.length; i += 2) {
+            m.put((String) pairs[i], pairs[i + 1]);
+        }
+        return m;
+    }
+
+    private void started(ServerStartedEvent event) {
+        if (Boolean.getBoolean("p01.freeze")) {
+            event.getServer().tickRateManager().setFrozen(true);
+        }
+        emit(map("event", "ready"));
+    }
+
+    private void preTick(ServerTickEvent.Pre event) {
+        ticks++;
+        if (ticks == 1) {
+            emit(map("event", "firstTick"));
+        }
+    }
+
+    private void chunkLoad(ChunkEvent.Load event) {
+        if (event.getLevel() instanceof ServerLevel level && level.dimension() == SPACE) {
+            spaceChunkLoads.add(event.getChunk().getPos().x + "," + event.getChunk().getPos().z);
+        }
+    }
+
+    private void postTick(ServerTickEvent.Post event) {
+        // Handled here, outside any command execution, so that a command run for the driver
+        // completes, with its output, before the reply is sent.
+        List<String[]> due = new ArrayList<>(requests);
+        requests.clear();
+        for (String[] request : due) {
+            handle(event.getServer(), request[0]);
+        }
+        for (Bot bot : bots.values()) {
+            drain(bot);
+            act(bot);
+        }
+        waiting.removeIf(w -> {
+            if (ticks < w.until()) {
+                return false;
+            }
+            emit(map("id", w.id(), "ok", true, "tick", ticks));
+            return true;
+        });
+    }
+
+    /**
+     * What a client does by itself: answer keep-alives, acknowledge teleports and report the position
+     * arrived at, and, while riding, report where it looks.
+     */
+    private void act(Bot bot) {
+        for (int id : bot.teleports) {
+            bot.player.connection.handleAcceptTeleportPacket(new ServerboundAcceptTeleportationPacket(id));
+            // Then where it now is: this is what moves the player's chunk loading to the new place.
+            if (!bot.player.isPassenger() && !bot.player.isRemoved()) {
+                bot.player.connection.handleMovePlayer(new ServerboundMovePlayerPacket.PosRot(bot.player.getX(),
+                        bot.player.getY(), bot.player.getZ(), bot.player.getYRot(), bot.player.getXRot(),
+                        bot.player.onGround()));
+            }
+        }
+        bot.teleports.clear();
+        for (long id : bot.keepAlives) {
+            bot.player.connection.handleKeepAlive(new ServerboundKeepAlivePacket(id));
+        }
+        bot.keepAlives.clear();
+        if (bot.player.isPassenger() && !bot.player.isRemoved()) {
+            bot.player.connection.handleMovePlayer(new ServerboundMovePlayerPacket.Rot(
+                    bot.player.getYRot(), bot.player.getXRot(), bot.player.onGround()));
+        }
+    }
+
+    private void drain(Bot bot) {
+        Object out;
+        while ((out = bot.channel.readOutbound()) != null) {
+            inspect(bot, out);
+        }
+    }
+
+    private void inspect(Bot bot, Object out) {
+        if (out instanceof ClientboundBundlePacket bundle) {
+            for (Packet<?> p : bundle.subPackets()) {
+                inspect(bot, p);
+            }
+        } else if (out instanceof ClientboundKeepAlivePacket keepAlive) {
+            bot.keepAlives.add(keepAlive.getId());
+        } else if (out instanceof ClientboundPlayerPositionPacket position) {
+            bot.teleports.add(position.getId());
+        } else if (out instanceof ClientboundSetEntityMotionPacket motion
+                && motion.getId() == bot.player.getId()) {
+            bot.motion.add(new double[] {motion.getXa(), motion.getYa(), motion.getZa()});
+        } else if (out.getClass().getSimpleName().contains("Disconnect")) {
+            bot.disconnectSeen = true;
+        }
+    }
+
+    private void register(RegisterCommandsEvent event) {
+        event.getDispatcher().register(Commands.literal("p01")
+                .requires(source -> source.getEntity() == null)
+                .then(Commands.argument("rest", StringArgumentType.greedyString())
+                        .executes(context -> {
+                            requests.add(new String[] {StringArgumentType.getString(context, "rest")});
+                            return 1;
+                        })));
+    }
+
+    private void handle(MinecraftServer server, String line) {
+        String[] head = line.split(" ", 3);
+        String id = head[0];
+        String op = head[1];
+        String rest = head.length > 2 ? head[2] : "";
+        try {
+            if (op.equals("wait")) {
+                waiting.add(new Waiting(id, ticks + Long.parseLong(rest)));
+                return;
+            }
+            Map<String, Object> result = dispatch(server, op, rest);
+            result.put("id", id);
+            result.putIfAbsent("ok", true);
+            result.put("tick", ticks);
+            emit(result);
+        } catch (Throwable t) {
+            t.printStackTrace();
+            emit(map("id", id, "ok", false, "error", t.toString(), "tick", ticks));
+        }
+    }
+
+    private Map<String, Object> dispatch(MinecraftServer server, String op, String rest) {
+        String[] a = rest.split(" ");
+        return switch (op) {
+            case "run" -> run(server, server.createCommandSourceStack(), rest);
+            case "runas" -> {
+                String[] p = rest.split(" ", 2);
+                yield run(server, bot(p[0]).player.createCommandSourceStack(), p[1]);
+            }
+            case "join" -> join(server, a[0]);
+            case "leave" -> {
+                Bot bot = bot(a[0]);
+                drain(bot);
+                bots.remove(a[0]);
+                bot.channel.close();
+                yield map();
+            }
+            case "player" -> describe(server, a[0]);
+            case "sneak" -> {
+                Bot bot = bot(a[0]);
+                boolean down = Boolean.parseBoolean(a[1]);
+                bot.player.connection.handlePlayerInput(new ServerboundPlayerInputPacket(0, 0, false, down));
+                yield map();
+            }
+            case "stopRiding" -> {
+                bot(a[0]).player.stopRiding();
+                yield map();
+            }
+            case "respawn" -> {
+                Bot bot = bot(a[0]);
+                bot.player.connection.handleClientCommand(new ServerboundClientCommandPacket(
+                        ServerboundClientCommandPacket.Action.PERFORM_RESPAWN));
+                bot.player = bot.player.connection.player;
+                yield map();
+            }
+            // A right-click on a seat: what the client sends for it.
+            case "click" -> map("accepted",
+                    new SeatRequest(craft(server, UUID.fromString(a[1])).getId(), Integer.parseInt(a[2]))
+                            .handle(bot(a[0]).player));
+            // One pilot control message.
+            case "pilot" -> map("accepted",
+                    new PilotInput(craft(server, UUID.fromString(a[1])).getId(), Integer.parseInt(a[2]),
+                            Integer.parseInt(a[3]), Boolean.parseBoolean(a[4])).handle(bot(a[0]).player));
+            case "entities" -> map("entities", entities(server));
+            case "discard" -> {
+                craft(server, UUID.fromString(a[0])).discard();
+                yield map();
+            }
+            case "changeDim" -> {
+                CraftEntity craft = craft(server, UUID.fromString(a[0]));
+                ServerLevel target = level(server, a[1]);
+                Entity moved = craft.changeDimension(new DimensionTransition(target, craft.position(), Vec3.ZERO,
+                        craft.getYRot(), craft.getXRot(), DimensionTransition.DO_NOTHING));
+                yield map("moved", moved != null);
+            }
+            case "snapshot" -> {
+                CraftEntity craft = craft(server, UUID.fromString(a[0]));
+                CompoundTag tag = new CompoundTag();
+                craft.saveWithoutId(tag);
+                tag.putString("id", EntityType.getKey(craft.getType()).toString());
+                snapshots.put(a[1], tag);
+                yield map();
+            }
+            // Adds a copy of a saved craft entity, as a clone tool or another mod would.
+            case "spawnSnapshot" -> {
+                ServerLevel level = level(server, a[1]);
+                CompoundTag tag = snapshots.get(a[0]).copy();
+                Entity copy = EntityType.loadEntityRecursive(tag, level, e -> e);
+                if (!a[5].equals("same")) {
+                    copy.setUUID(UUID.randomUUID());
+                }
+                copy.moveTo(Double.parseDouble(a[2]), Double.parseDouble(a[3]), Double.parseDouble(a[4]),
+                        copy.getYRot(), copy.getXRot());
+                boolean added = level.addFreshEntity(copy);
+                yield map("added", added, "uuid", copy.getUUID().toString());
+            }
+            case "chunks" -> map("loads", new ArrayList<>(spaceChunkLoads));
+            case "chunksReset" -> {
+                spaceChunkLoads.clear();
+                yield map();
+            }
+            case "ping" -> map("frozen", server.tickRateManager().isFrozen());
+            default -> throw new IllegalArgumentException("unknown op " + op);
+        };
+    }
+
+    private Map<String, Object> run(MinecraftServer server, CommandSourceStack base, String command) {
+        List<String> messages = new ArrayList<>();
+        boolean[] success = {false};
+        int[] value = {0};
+        boolean[] failed = {false};
+        CommandSource sink = new CommandSource() {
+            @Override public void sendSystemMessage(Component message) {
+                messages.add(message.getString());
+                // CommandSourceStack.sendFailure is what sends a message in red.
+                if (TextColor.fromLegacyFormat(ChatFormatting.RED).equals(message.getStyle().getColor())) {
+                    failed[0] = true;
+                }
+            }
+            @Override public boolean acceptsSuccess() {
+                return true;
+            }
+            @Override public boolean acceptsFailure() {
+                return true;
+            }
+            @Override public boolean shouldInformAdmins() {
+                return false;
+            }
+        };
+        CommandSourceStack source = base.withSource(sink).withCallback((ok, result) -> {
+            success[0] = ok;
+            value[0] = result;
+        });
+        server.getCommands().performPrefixedCommand(source, command);
+        return map("success", success[0], "value", value[0], "failed", failed[0], "messages", messages);
+    }
+
+    private Bot bot(String name) {
+        Bot bot = bots.get(name);
+        if (bot == null) {
+            throw new IllegalStateException("no connected player " + name);
+        }
+        return bot;
+    }
+
+    private Map<String, Object> join(MinecraftServer server, String name) {
+        if (bots.containsKey(name)) {
+            throw new IllegalStateException("already connected " + name);
+        }
+        GameProfile profile = UUIDUtil.createOfflineProfile(name);
+        CommonListenerCookie cookie = CommonListenerCookie.createInitial(profile, false);
+        Bot bot = new Bot();
+        bot.player = new ServerPlayer(server, server.overworld(), profile, ClientInformation.createDefault());
+        bot.connection = new Connection(PacketFlow.SERVERBOUND);
+        bot.channel = new EmbeddedChannel(bot.connection);
+        NetworkRegistry.configureMockConnection(bot.connection);
+        // In the server's own list, so that it is ticked and, once closed, disconnected as usual.
+        server.getConnection().getConnections().add(bot.connection);
+        bots.put(name, bot);
+        server.getPlayerList().placeNewPlayer(bot.connection, bot.player, cookie);
+        drain(bot);
+        return describe(server, name);
+    }
+
+    private Map<String, Object> describe(MinecraftServer server, String name) {
+        Bot bot = bot(name);
+        ServerPlayer p = server.getPlayerList().getPlayer(UUIDUtil.createOfflinePlayerUUID(name));
+        if (p == null) {
+            return map("connected", false, "disconnectSeen", bot.disconnectSeen);
+        }
+        bot.player = p;
+        drain(bot);
+        Vec3 v = p.getDeltaMovement();
+        Map<String, Object> m = map("connected", true, "uuid", p.getUUID().toString(),
+                "dimension", p.level().dimension().location().toString(),
+                "pos", new double[] {p.getX(), p.getY(), p.getZ()},
+                "velocity", new double[] {v.x, v.y, v.z},
+                "health", p.getHealth(), "alive", p.isAlive(),
+                "gameMode", p.gameMode.getGameModeForPlayer().getName(),
+                "motion", new ArrayList<>(bot.motion),
+                "disconnectSeen", bot.disconnectSeen,
+                "passenger", p.isPassenger());
+        if (p.getVehicle() instanceof CraftEntity craft) {
+            m.put("craft", craft.craftId().toString());
+            m.put("seat", craft.seatOf(p));
+        }
+        bot.motion.clear();
+        return m;
+    }
+
+    private static ServerLevel level(MinecraftServer server, String id) {
+        ServerLevel level = server.getLevel(ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(id)));
+        if (level == null) {
+            throw new IllegalArgumentException("no level " + id);
+        }
+        return level;
+    }
+
+    private static List<CraftEntity> craftEntities(MinecraftServer server) {
+        List<CraftEntity> list = new ArrayList<>();
+        for (ServerLevel level : server.getAllLevels()) {
+            for (Entity e : level.getAllEntities()) {
+                if (e instanceof CraftEntity craft && !craft.isRemoved()) {
+                    list.add(craft);
+                }
+            }
+        }
+        return list;
+    }
+
+    private static CraftEntity craft(MinecraftServer server, UUID craftId) {
+        return craftEntities(server).stream().filter(c -> craftId.equals(c.craftId())).findFirst()
+                .orElseThrow(() -> new IllegalStateException("no loaded craft " + craftId));
+    }
+
+    private static List<Map<String, Object>> entities(MinecraftServer server) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (CraftEntity c : craftEntities(server)) {
+            Map<String, Object> riders = new LinkedHashMap<>();
+            for (Entity rider : c.getPassengers()) {
+                riders.put(rider.getScoreboardName(), c.seatOf(rider));
+            }
+            // What clients are told about the seats.
+            List<String> occupants = new ArrayList<>();
+            for (int seat = 0; seat < 4; seat++) {
+                UUID occupant = c.occupant(seat);
+                occupants.add(occupant == null ? "free" : occupant.toString());
+            }
+            var q = c.pose().rotation();
+            CompoundTag nbt = new CompoundTag();
+            c.saveWithoutId(nbt);
+            out.add(map("craft", String.valueOf(c.craftId()), "uuid", c.getUUID().toString(),
+                    "type", EntityType.getKey(c.getType()).toString(),
+                    "rotation", new double[] {q.x(), q.y(), q.z(), q.w()},
+                    "fuel", c.flightTelemetry().map(t -> (Double) t.fuelKg()).orElse(null),
+                    "nbt", nbt.toString(),
+                    "dimension", c.level().dimension().location().toString(),
+                    "pos", new double[] {c.getX(), c.getY(), c.getZ()},
+                    "riders", riders, "occupants", occupants));
+        }
+        return out;
+    }
+}

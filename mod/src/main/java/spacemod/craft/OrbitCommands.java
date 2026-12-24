@@ -4,6 +4,7 @@ import static spacemod.craft.CraftCommands.craftArgument;
 import static spacemod.craft.CraftCommands.execute;
 import static spacemod.craft.CraftCommands.find;
 import static spacemod.craft.CraftCommands.number;
+import static spacemod.craft.CraftCommands.shortId;
 
 import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
@@ -22,6 +23,7 @@ import spacemod.craft.CraftCommands.Refused;
 import spacemod.frames.AstroState;
 import spacemod.orbit.StateVector;
 import spacemod.orbit.Vector3;
+import spacemod.universe.CraftRecord;
 
 /** The {@code /spacemod craft orbit} commands (FLY-01 R1). */
 final class OrbitCommands {
@@ -53,7 +55,7 @@ final class OrbitCommands {
 
     private static String circular(CommandContext<CommandSourceStack> context, String id, double inclination)
             throws Refused {
-        CraftEntity craft = find(context);
+        CraftRecord craft = find(context);
         double altitude = DoubleArgumentType.getDouble(context, "altitude-km") * 1000;
         if (!Double.isFinite(altitude) || !Double.isFinite(inclination)) {
             throw new Refused("every number must be finite");
@@ -69,7 +71,7 @@ final class OrbitCommands {
     }
 
     private static String state(CommandContext<CommandSourceStack> context, String id) throws Refused {
-        CraftEntity craft = find(context);
+        CraftRecord craft = find(context);
         StateVector state = new StateVector(
                 new Vector3(get(context, "x"), get(context, "y"), get(context, "z")),
                 new Vector3(get(context, "vx"), get(context, "vy"), get(context, "vz")));
@@ -80,31 +82,46 @@ final class OrbitCommands {
         return DoubleArgumentType.getDouble(context, argument);
     }
 
-    private static String place(CommandContext<CommandSourceStack> context, CraftEntity craft, Body body,
+    private static String place(CommandContext<CommandSourceStack> context, CraftRecord craft, Body body,
             StateVector state) throws Refused {
         String refusal = Placement.refusal(body, state);
         if (refusal != null) {
             throw new Refused(refusal);
         }
-        craft.placeInOrbit(new AstroState(body.id(), now(context), state));
-        return "Craft " + craft.shortId() + " orbits " + name(body.id());
+        AstroState anchor = new AstroState(body.id(), now(context), state);
+        CraftEntity loaded = CraftPresence.loaded(craft);
+        if (loaded != null) {
+            loaded.placeInOrbit(anchor);
+        } else {
+            craft.setOrbit(new CoastingOrbit(anchor, Bodies.CATALOG));
+        }
+        return "Craft " + shortId(craft) + " orbits " + name(body.id());
     }
 
     private static String clear(CommandContext<CommandSourceStack> context) throws Refused {
-        CraftEntity craft = find(context);
-        if (!craft.clearOrbit()) {
+        CraftRecord craft = find(context);
+        if (craft.orbit() == null) {
             throw new Refused(notOrbiting(craft));
         }
-        return "Craft " + craft.shortId() + " is no longer orbiting";
+        CraftEntity loaded = CraftPresence.loaded(craft);
+        if (loaded != null) {
+            loaded.clearOrbit();
+        } else {
+            craft.setOrbit(null);
+        }
+        return "Craft " + shortId(craft) + " is no longer orbiting";
     }
 
     private static String info(CommandContext<CommandSourceStack> context) throws Refused {
-        CraftEntity craft = find(context);
-        CoastingOrbit orbit = craft.orbit().orElseThrow(() -> new Refused(notOrbiting(craft)));
+        CraftRecord craft = find(context);
+        CoastingOrbit orbit = craft.orbit();
+        if (orbit == null) {
+            throw new Refused(notOrbiting(craft));
+        }
         long t = now(context);
         Body body = Bodies.CATALOG.body(orbit.anchor().body());
         String head = String.format(Locale.ROOT, "Craft %s orbits %s; universe time %.6f s",
-                craft.shortId(), name(body.id()), t / 1e6);
+                shortId(craft), name(body.id()), t / 1e6);
         CoastingOrbit.Result result = orbit.stateAt(t);
         if (result instanceof CoastingOrbit.Failed failed) {
             return head + "\nIts state cannot be computed: " + failed.reason() + ", " + failed.message();
@@ -126,8 +143,8 @@ final class OrbitCommands {
         return String.format(Locale.ROOT, "%.3f", (distance - body.radius()) / 1000);
     }
 
-    private static String notOrbiting(CraftEntity craft) {
-        return "craft " + craft.shortId() + " is not orbiting";
+    private static String notOrbiting(CraftRecord craft) {
+        return "craft " + shortId(craft) + " is not orbiting";
     }
 
     private static long now(CommandContext<CommandSourceStack> context) {
