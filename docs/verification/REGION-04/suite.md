@@ -1,18 +1,19 @@
 # REGION-04 acceptance suite — freeze record
 
-Suite revision: acceptance/REGION-04/v2
+Suite revision: acceptance/REGION-04/v3
 Contract revision: 07acada5c678b8cdfa0a07256f04f420ddab2e1d
 
 - Node: REGION-04 (local-region manager). Spec: `docs/tasks/REGION-04-local-region-manager.md`,
   with the contract documents it lists. Verification level V1.
-- Tag `acceptance/REGION-04/v2` on commit `470ae94b22202410b347e77cf63a3af86ea037ef`.
+- Tag `acceptance/REGION-04/v3` on commit `e47c8a97d14eadb0d5f95113e95bcb8005c245cc`.
+  v2 is tag `acceptance/REGION-04/v2` on `470ae94b22202410b347e77cf63a3af86ea037ef`.
   v1 is tag `acceptance/REGION-04/v1` on `1db4a692fb848bf1772aaa9a6f1d1714bd5eed01`.
 - Sources: `acceptance/region04/` (27 files). The shared `acceptance/build.gradle.kts` is unchanged;
   the suite adds its tasks by init script.
 - Manifest: `acceptance/REGION-04.MANIFEST.sha256`, SHA-256 of the manifest file
-  `5f6756e75bff7df59703e82be4d69a382a1a585cc18864a655c58150aedf344c`.
+  `7086c4584b70b0a9d8c03644513d317256a163a36e068e471ebabc4b3e9ebf17`.
 - v1 was frozen by the verification agent (session verify-REGION-04) before any candidate existed;
-  v2 after v1 had run on candidate C1 (below).
+  v2 and v3 after earlier versions had run on candidate C1 (below).
 
 How to run it, and how it observes the mod: `acceptance/region04/README.md`.
 
@@ -32,16 +33,32 @@ candidate; the control build is the one the suite makes from the contract revisi
 
 The README also says to keep the machine awake during a run.
 
+## Changes in v3
+
+v2 failed 7 of 200 cases on C1. Five were faults of the suite:
+
+| Fault in v2 | Evidence | Correction |
+| --- | --- | --- |
+| `Space.convert` gave `fromAncestorFrame` its two bodies in the wrong order (`membersAboutDifferentBodiesShareARegion`). | The exception comes from `core`, which the candidate does not change. | The order; a self-check converts a state there and back. |
+| `PreservationTest` measured a rider summoned with the game frozen, which was still at its vehicle's feet (4 cases). | Control build: the rider was at the vehicle's height while frozen and 0.8687 m above it after a tick. | Two ticks run before the states are taken. |
+
+The other two failed now and then, so each got a case that repeats its sequence 20 times. **Both were
+added after seeing C1 fail that way.** They ask only for what the contract already says:
+
+- `KillTest.aStopFinishesAfterPlayersCameAndWent`: R11, a stop finishes. The control build finished 80
+  of 80 such stops.
+- `PlayerTest.joiningAgainWorksEveryTime`: R5, whoever joins again is at their place within 100 ticks.
+
 ## Coverage
 
-Numbers are the spec's acceptance criteria. 200 cases.
+Numbers are the spec's acceptance criteria. 203 cases.
 
 | Criterion | Requirements | Classes (cases) |
 | --- | --- | --- |
 | 1 preservation | R4, R5 | `PreservationTest` (5): merge and split at view distances 2, 5, 10, 32, recentring |
 | 2 rule | R1, R2 | `RuleTest` (17) |
-| 3 kills | R6, R7, R11, R13 | `KillTest` (28): every kind and step of `haltAt`, and kills between saves |
-| 4 players | R5, R8 (`seat`) | `PlayerTest` (9) |
+| 3 kills | R6, R7, R11, R13 | `KillTest` (29): every kind and step of `haltAt`, and kills between saves |
+| 4 players | R5, R8 (`seat`) | `PlayerTest` (10) |
 | 5 structures | R7 | `StructureTest` (6) |
 | 6 waiting | R4, R13 (`holdChunks`) | `WaitingTest` (4) |
 | 7 file | R6, R10 | `FileTest` (57), `Format1Test` (2), `ThingsTest` (6) |
@@ -49,7 +66,7 @@ Numbers are the spec's acceptance criteria. 200 cases.
 | 9 interval | R3, R13 (`recentreTicks`) | `RecentreTest` (4) |
 | performance | R4 | `PerformanceTest` (1) |
 | commands | R8, R9 | `CommandTest` (6) |
-| the suite itself | | `SelfCheckTest` (51), no server |
+| the suite itself | | `SelfCheckTest` (52), no server |
 
 Also required on a candidate: `./gradlew build`, `./gradlew :mod:runGameTestServer`,
 `./gradlew :mod:runServer -PsmokeStop`, and a reading of the candidate for R4 "the destination
@@ -94,5 +111,8 @@ The REGION-04 spec; the REGION-03 decision; the PERSIST-01, FLY-01, VEH-02, CTRL
 SPACE-02 specs; CORE-02 §3 (in part), §5, §6, §8; the RMAP-5 REGION-04 row;
 `docs/verification/README.md`; the `acceptance/` build files and the PERSIST-01 suite and reports;
 the Gradle settings and mod build file; names of source files; public signatures (`javap`) of the
-classes the suite calls; subjects of commits on `main`. No ExecPlan, development test or
-implementation source.
+classes the suite calls; subjects of commits on `main`. No ExecPlan or development test.
+
+No implementation source before v1 was frozen. Before v2 and v3: of C1, the message of the candidate
+commit and, for the reading that R4 asks for, `Transfer.java`, `Destination.java` and the lines of
+`RegionChunks.java` and `RegionManager.java` that use them.
