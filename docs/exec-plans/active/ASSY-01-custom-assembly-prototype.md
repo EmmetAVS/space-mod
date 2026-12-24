@@ -25,6 +25,7 @@ After this work, an operator on a test server can build a structure, type a comm
 - [x] (2026-12-23) `CraftStore`, `Recovery`, `CraftEntity`, `Fit`, `Turn`, `Turning` written ahead of Milestones 4 and 5 (not yet tested there).
 - [x] (2026-12-23) Milestone 3: existing mods. Block sweeps against a real reload, the four R11 setups in three copies, Immersive Engineering's wires, and refusal of part of a mod's multi-block object pass, each mod alone and all four together (`tools/mods.py`). The per-mod table goes into the report.
 - [x] (2026-12-23) Milestone 4: upright and lying. All vanilla states laid each way by the placing code, every block placed or an item; refusals at boulders report exactly those blocks; plants give way; fixture and mod setups laid down keep their items and fluids. 17 vanilla tests pass.
+- [ ] (2026-12-23) Stopped at the usage limit after Milestone 4; next is Milestone 5. `Recovery` is still untested, the new DROP step in assembly included. The all-four-together mod run was last made before the Milestone 4 changes (then 7 of 7); repeat it. The prototype README still describes the planning spike.
 - [ ] Milestone 5: the held craft, its files, the stepwise operations and recovery.
 - [ ] Milestone 6: the restart cases.
 - [ ] Milestone 7: drawing, commands and the scripted session.
