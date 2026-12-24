@@ -4,6 +4,7 @@ import static spacemod.gametest.TestSupport.check;
 
 import io.netty.buffer.Unpooled;
 import java.util.List;
+import java.util.UUID;
 import java.util.function.Consumer;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.gametest.framework.GameTest;
@@ -27,6 +28,7 @@ import spacemod.coast.Bodies;
 import spacemod.coast.CoastingOrbit;
 import spacemod.craft.CraftDesign;
 import spacemod.craft.CraftEntity;
+import spacemod.craft.CraftPresence;
 import spacemod.craft.FlightTelemetry;
 import spacemod.craft.OrbitTag;
 import spacemod.craft.PilotInput;
@@ -44,6 +46,9 @@ import spacemod.gametest.CraftGameTests.Scene;
 import spacemod.instruments.NavigationReadout;
 import spacemod.orbit.StateVector;
 import spacemod.orbit.Vector3;
+import spacemod.space.SpaceDimension;
+import spacemod.universe.CraftRecord;
+import spacemod.universe.Universe;
 
 /** CTRL-01 development tests through the production craft and input paths. */
 @GameTestHolder(SpaceMod.MOD_ID)
@@ -95,7 +100,6 @@ public final class FlightControlsGameTests {
                     checkEndpoint(helper, craft, expected[0]);
                     Quat turned = startPose[0].rotation().mul(Quat.about(axis, Math.PI / 80));
                     check(helper, craft.pose().rotation().angleTo(turned) < 1e-12, "wrong combined turn");
-                    check(helper, craft.pose().position().equals(startPose[0].position()), "craft centre moved");
                     check(helper, craft.motion().degreesPerSecond() == 0, "pilot turn did not cancel the debug spin");
                     FlightTelemetry flight = craft.flightTelemetry().orElseThrow();
                     check(helper, flight.appliedSteering().sub(axis.scale(Math.PI / 4)).length() < 1e-12,
@@ -109,7 +113,7 @@ public final class FlightControlsGameTests {
                 .thenExecuteAfter(3, s.step(() -> {
                     CraftEntity craft = s.craftAt(0);
                     checkEndpoint(helper, craft, expected[0]);
-                    check(helper, craft.pose().equals(startPose[0]), "craft turned after release");
+                    check(helper, craft.pose().rotation().equals(startPose[0].rotation()), "craft turned after release");
                 }))
                 .thenExecute(s::close)
                 .thenSucceed();
@@ -133,11 +137,14 @@ public final class FlightControlsGameTests {
                     low.putDouble("CraftFuel", 0.1);
                     retro[0] = load(low, s.level);
                     check(helper, s.level.addFreshEntity(retro[0]), "could not spawn low-fuel craft");
-                    place(s, retro[0]);
+                    place(s, s.craftAt(96));
                     retroPilot[0] = s.another();
                 }))
                 .thenIdle(3)
+                // The player goes with one of the two, and the other is made again beside it.
+                .thenWaitUntil(() -> check(helper, s.craft().size() == 2, "not both there yet"))
                 .thenExecute(s.step(() -> {
+                    retro[0] = s.craftAt(96);
                     CraftEntity prograde = s.craftAt(0);
                     check(helper, prograde.board(s.player, 0) == null, "could not board prograde craft");
                     check(helper, retro[0].board(retroPilot[0], 0) == null, "could not board retrograde craft");
@@ -257,7 +264,8 @@ public final class FlightControlsGameTests {
                 }))
                 .thenExecuteAfter(2, s.step(() -> {
                     CraftEntity craft = s.craftAt(0);
-                    check(helper, craft.orbitTag().equals(stopped[0]) && craft.pose().equals(stoppedPose[0]),
+                    check(helper, craft.orbitTag().equals(stopped[0])
+                                    && craft.pose().rotation().equals(stoppedPose[0].rotation()),
                             "handoff or exit left stale commands");
                     checkSeat(helper, craft, s.player, 1);
                 }))
@@ -301,7 +309,7 @@ public final class FlightControlsGameTests {
                     CraftEntity craft = s.craftAt(0);
                     checkFlight(helper, craft, 0, false, false);
                     check(helper, craft.orbit().orElseThrow().anchor().equals(anchor[0])
-                            && fuel(craft) == fuel[0] && craft.pose().equals(pose[0]), "missed tick was backfilled");
+                            && fuel(craft) == fuel[0] && craft.pose().rotation().equals(pose[0].rotation()), "missed tick was backfilled");
                     input(s, craft, 0, 1, true);
                 }))
                 .thenExecuteAfter(1, s.step(() -> {
@@ -318,11 +326,13 @@ public final class FlightControlsGameTests {
     public static void flightRefusalPreservesTheCommittedState(GameTestHelper helper) {
         Scene s = new Scene(helper, 306);
         AstroState[] anchor = new AstroState[1];
+        UUID[] id = new UUID[1];
         s.start()
                 .thenExecute(s.step(() -> s.ok(s.operator(), "spawn " + s.coords(0, 0, 0))))
                 .thenIdle(2)
                 .thenExecute(s.step(() -> {
                     CraftEntity craft = s.craftAt(0);
+                    id[0] = craft.craftId();
                     // Finite legacy data, but CORE-06 refuses a zero-radius anchor.
                     anchor[0] = new AstroState(BodyCatalog.EARTH, now(helper) + TICK,
                             new StateVector(Vector3.ZERO, Vector3.ZERO));
@@ -330,11 +340,15 @@ public final class FlightControlsGameTests {
                     check(helper, craft.board(s.player, 0) == null, "pilot could not board");
                     input(s, craft, 0, 1, true);
                 }))
-                .thenExecuteAfter(2, s.step(() -> {
-                    CraftEntity craft = s.craftAt(0);
-                    checkFlight(helper, craft, 0.25, false, false);
-                    check(helper, craft.orbit().orElseThrow().anchor().equals(anchor[0]) && fuel(craft) == 200,
+                .thenExecuteAfter(3, s.step(() -> {
+                    CraftRecord craft = Universe.of(TestSupport.server(helper)).craft(id[0]).orElseThrow();
+                    check(helper, craft.orbit().anchor().equals(anchor[0]) && craft.fuelKg() == 200,
                             "refused burn changed the saved anchor or fuel");
+                    // REGION-04 R12: no state, so no place in Minecraft for it or for those aboard.
+                    check(helper, CraftPresence.loaded(craft) == null, "a craft without a state is in the world");
+                    check(helper, craft.aboard().isEmpty() && !s.player.isPassenger() && s.player.isAlive()
+                            && s.player.position().distanceTo(SpaceDimension.ENTRY) < 1e-6
+                            && s.player.getHealth() == s.player.getMaxHealth(), "the pilot is not at the entry point");
                 }))
                 .thenExecute(s::close)
                 .thenSucceed();
@@ -373,7 +387,8 @@ public final class FlightControlsGameTests {
                             if (++ticks == 24) {
                                 NeoForge.EVENT_BUS.unregister(this);
                                 server.tickRateManager().setFrozen(false);
-                                stayedFrozen[0] = craft.orbitTag().equals(before) && craft.pose().equals(pose);
+                                stayedFrozen[0] = craft.orbitTag().equals(before)
+                                        && craft.pose().rotation().equals(pose.rotation());
                             }
                         }
                     });
@@ -412,7 +427,7 @@ public final class FlightControlsGameTests {
     }
 
     static void place(Scene s, CraftEntity craft) {
-        s.ok(s.operator(), "orbit " + craft.craftId() + " earth circular 400");
+        s.ok(s.operator(), "orbit " + craft.craftId() + " earth circular " + s.altitude);
     }
 
     static void input(Scene s, CraftEntity craft, int steering, int step, boolean toggle) {

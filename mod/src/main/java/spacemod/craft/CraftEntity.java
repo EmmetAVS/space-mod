@@ -41,19 +41,20 @@ import spacemod.flight.FlightResult;
 import spacemod.flight.FlightState;
 import spacemod.frames.AstroState;
 import spacemod.frames.NativeAxes;
-import spacemod.frames.RegionFrame;
 import spacemod.orbit.Vector3;
+import spacemod.region.RegionManager;
 import spacemod.space.SpaceDimension;
 import spacemod.time.UniverseClock;
 import spacemod.universe.CraftRecord;
+import spacemod.universe.Location;
 import spacemod.universe.Universe;
 
 /**
  * One spawned spacecraft. The entity's position is the craft's centre. The server computes the pose
  * from a {@link CraftMotion}; clients blend towards the position packets and the synced rotation.
  *
- * <p>A craft may be orbiting (FLY-01). That does not move it in Minecraft: its centre stands for a
- * point on the orbit, which is evaluated at the world clock's time.
+ * <p>A craft may be orbiting (FLY-01). It is then where its state is in its region, which the
+ * {@link spacemod.region.RegionManager} sees to; nothing here moves it (REGION-04 R3).
  *
  * <p>What is saved about a craft is in its {@link CraftRecord}, not in this entity, which is only
  * its representation: it is not written into chunks (PERSIST-01). Debug motion and
@@ -86,6 +87,8 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
     private boolean managed;
     /** Read from a chunk by an earlier build; written there until the universe file holds it. */
     private boolean needsDiskCopy;
+    /** The orbit has been cleared, and the craft is still shown where it was until it can be moved. */
+    private boolean waiting;
     private boolean removing;
     private boolean orbitFailureLogged;
 
@@ -132,13 +135,12 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
         return craft;
     }
 
-    /** The representation of {@code record}, not yet added to the level. */
-    static CraftEntity of(Level level, CraftRecord record) {
+    /** The representation of {@code record} at {@code position}, not yet added to the level. */
+    static CraftEntity of(Level level, CraftRecord record, Vec position) {
         CraftEntity craft = new CraftEntity(CraftEntities.CRAFT.get(), level);
         craft.record = record;
         craft.managed = true;
         record.setEntity(craft);
-        Vec position = record.position();
         craft.setPos(position.x(), position.y(), position.z());
         craft.setMotion(CraftMotion.still(new CraftPose(position, record.rotation())));
         craft.previousRotation = craft.rotation;
@@ -176,7 +178,8 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
         }
     }
 
-    boolean needsDiskCopy() {
+    /** Whether only a chunk file holds the craft so far, so that this entity must stay. */
+    public boolean needsDiskCopy() {
         return needsDiskCopy;
     }
 
@@ -213,22 +216,38 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
      * velocity. Accepts any state: the debug commands validate theirs first. Server only.
      */
     public void placeInOrbit(AstroState state) {
+        waiting = false;
         setOrbit(new CoastingOrbit(state, Bodies.CATALOG));
         setVelocity(Vec.ZERO);
     }
 
-    /** @return false if the craft was not orbiting. Server only. */
-    public boolean clearOrbit() {
+    /** Ends the orbit; the entity stays where it is until {@link #placeAt}. Server only. */
+    public void clearOrbit(Location parked) {
+        waiting = true;
+        setOrbit(null, parked);
+    }
+
+    /** Puts the craft and its riders at a place in Minecraft. Server only. */
+    public void placeAt(Vec to) {
+        setPos(to.x(), to.y(), to.z());
         if (record.orbit() == null) {
-            return false;
+            waiting = false;
+            setMotion(motion.from(motionTicks, to));
         }
-        setOrbit(null);
-        return true;
+        getPassengers().forEach(this::positionRider);
+    }
+
+    private void setOrbit(CoastingOrbit newOrbit) {
+        setOrbit(newOrbit, newOrbit == null ? here() : new Location.Orbiting(newOrbit));
+    }
+
+    private Location here() {
+        return new Location.InDimension(level().dimension(), new Vec(getX(), getY(), getZ()));
     }
 
     // Published at once, not from tick(): an empty craft does not tick while the game is frozen.
-    private void setOrbit(CoastingOrbit newOrbit) {
-        record.setOrbit(newOrbit);
+    private void setOrbit(CoastingOrbit newOrbit, Location location) {
+        record.setLocation(location);
         orbitFailureLogged = false;
         lastFlightTick = -1;
         resetControls();
@@ -265,11 +284,6 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
     public Optional<AstroState> astroState(long t) {
         return record.orbit() != null && record.orbit().stateAt(t) instanceof CoastingOrbit.At at
                 ? Optional.of(at.state()) : Optional.empty();
-    }
-
-    /** The craft's flight region at {@code t} (FLY-01 R3), if it has an astronomical state then. */
-    public Optional<RegionFrame> flightRegion(long t) {
-        return astroState(t).map(state -> new RegionFrame(new Vector3(getX(), getY(), getZ()), state));
     }
 
     private void checkOrbit(long now) {
@@ -404,8 +418,8 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
             FlightState state = success.state();
             boolean accuracyLost = orbit.accuracyLost()
                     || !coasted.accuracyGuaranteed() || !success.accuracyGuaranteed();
-            record.setOrbit(new CoastingOrbit(new AstroState(initial.body(), state.time(), state.state()),
-                    Bodies.CATALOG, accuracyLost));
+            record.setLocation(new Location.Orbiting(new CoastingOrbit(
+                    new AstroState(initial.body(), state.time(), state.state()), Bodies.CATALOG, accuracyLost)));
             orbitFailureLogged = false;
             if (!record.infiniteFuel()) {
                 record.setFuelKg(state.propellant());
@@ -439,7 +453,10 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
         motion = newMotion;
         motionTicks = 0;
         rotation = newMotion.start().rotation();
-        record.setPose(newMotion.start().position(), rotation);
+        record.setRotation(rotation);
+        if (record.orbit() == null && !waiting) {
+            record.setLocation(new Location.InDimension(level().dimension(), newMotion.start().position()));
+        }
         entityData.set(ROTATION, toJoml(rotation));
     }
 
@@ -484,9 +501,12 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
         }
         motionTicks++;
         CraftPose pose = motion.poseAt(motionTicks);
-        setPos(pose.position().x(), pose.position().y(), pose.position().z());
         rotation = pose.rotation();
-        record.setPose(pose.position(), rotation);
+        record.setRotation(rotation);
+        if (record.orbit() == null && !waiting) {
+            setPos(pose.position().x(), pose.position().y(), pose.position().z());
+            record.setLocation(here());
+        }
         entityData.set(ROTATION, toJoml(rotation));
     }
 
@@ -500,6 +520,11 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
             rotation = rotation.slerp(rotationTarget, 1.0 / rotationSteps);
             rotationSteps--;
         }
+    }
+
+    /** The craft has been put elsewhere at once; a blend under way goes on from there. Client only. */
+    public void shiftBlend(Vec3 shift) {
+        lerpTarget = lerpTarget.add(shift);
     }
 
     @Override
@@ -533,7 +558,8 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
             rotationSteps = LERP_STEPS;
         }
         if (ORBIT.equals(key) && level().isClientSide) {
-            record.setOrbit(OrbitTag.decode(entityData.get(ORBIT)));
+            CoastingOrbit orbit = OrbitTag.decode(entityData.get(ORBIT));
+            record.setLocation(orbit == null ? here() : new Location.Orbiting(orbit));
         }
     }
 
@@ -684,6 +710,7 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
             if (!removing && !isRemoved() && passenger instanceof ServerPlayer player
                     && !CraftEvents.isLeaving(player)) {
                 record.aboard().remove(player.getUUID());
+                RegionManager.of(player.server).gotUp(player, record);
             }
         }
     }
@@ -743,7 +770,7 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
         List<Entity> riders = List.copyOf(getPassengers());
         if (level() instanceof ServerLevel serverLevel && reason.shouldDestroy()) {
             if (managed && reason == Entity.RemovalReason.KILLED) {
-                Universe.of(serverLevel.getServer()).destroy(craftId());
+                RegionManager.of(serverLevel.getServer()).destroy(record);
             }
             removing = true;
             // Before the craft counts as removed, so riders get the ordinary way out.
