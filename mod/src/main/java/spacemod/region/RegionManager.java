@@ -1238,11 +1238,7 @@ public final class RegionManager {
     }
 
     private static double hullDistance(CraftPose pose, Vec point) {
-        Vec local = pose.toLocal(point);
-        double x = Math.max(0, Math.max(-local.x(), local.x() - CraftDesign.WIDTH));
-        double y = Math.max(0, Math.max(-local.y(), local.y() - CraftDesign.HEIGHT));
-        double z = Math.max(0, Math.max(-local.z(), local.z() - CraftDesign.LENGTH));
-        return Math.sqrt(x * x + y * y + z * z);
+        return CraftDesign.distance(pose.toLocal(point));
     }
 
     // Members and their states.

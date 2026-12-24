@@ -1,0 +1,109 @@
+package spacemod.region;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.Random;
+import java.util.function.LongFunction;
+import org.junit.jupiter.api.Test;
+import spacemod.orbit.Vector3;
+
+/** REGION-04 R5, keeping pace: a player's ticks as Minecraft's client makes them, without Minecraft. */
+class PaceTest {
+    private static final long TICK = 50_000;
+
+    /** LivingEntity.aiStep and Player.travel in 1.21.1: a cut-off for small speeds, the move, then drag. */
+    private static final class Player {
+        final Pace pace = new Pace();
+        Vector3 at = Vector3.ZERO;
+        Vector3 velocity = Vector3.ZERO;
+
+        void tick(LongFunction<Vector3> beside, long to, boolean fromSeat) {
+            Vector3 own = pace.begin(velocity, beside, to, fromSeat);
+            own = new Vector3(cut(own.x()), cut(own.y()), cut(own.z()));
+            at = at.plus(own).plus(pace.step());
+            own = new Vector3(own.x() * 0.91, own.y() * 0.6, own.z() * 0.91);
+            velocity = own.plus(pace.step());
+        }
+
+        private static double cut(double speed) {
+            return Math.abs(speed) < 0.003 ? 0 : speed;
+        }
+    }
+
+    private static LongFunction<Vector3> moving(Vector3 metresPerSecond) {
+        return t -> metresPerSecond.scale(t / 1e6);
+    }
+
+    @Test
+    void staysBesideACraftForAMinuteAtAnySpeed() {
+        for (double speed : new double[] {0, 0.0001, 0.01, 0.05, 0.1, 0.5, 2, 20, 50}) {
+            Vector3 craft = new Vector3(speed * 0.6, speed * -0.48, speed * 0.64);
+            Player player = new Player();
+            // Just got up: whatever velocity Minecraft gives them then does not count.
+            player.velocity = new Vector3(3, 1, 2);
+            for (int tick = 1; tick <= 1200; tick++) {
+                player.tick(moving(craft), tick * TICK, tick == 1);
+            }
+            assertEquals(0, player.at.minus(craft.scale(60)).norm(), 1e-6, "beside a craft at " + speed + " m/s");
+        }
+    }
+
+    @Test
+    void unevenTimeAndAStandingClockDoNotAddUp() {
+        Vector3 craft = new Vector3(50, 0, 0);
+        Player player = new Player();
+        Random random = new Random(4);
+        long t = TICK;
+        for (int tick = 1; tick <= 1200; tick++) {
+            if (tick > 1 && (tick < 300 || tick > 400)) {
+                t += (long) (TICK * (0.9 + 0.2 * random.nextDouble()));
+            }
+            player.tick(moving(craft), t, tick == 1);
+        }
+        assertEquals(0, player.at.minus(craft.scale(t / 1e6)).norm(), 1e-6);
+    }
+
+    @Test
+    void aTransferChangesNothingBesideTheCraft() {
+        Player player = new Player();
+        Vector3 before = new Vector3(4, 0, 1);
+        for (int tick = 1; tick <= 20; tick++) {
+            player.tick(moving(before), tick * TICK, tick == 1);
+        }
+        // Another frame, 30 m/s and some hundred metres away: the server says how much faster they are in it.
+        Vector3 faster = new Vector3(-30, 7, 0);
+        Vector3 shift = new Vector3(400, 20, -900);
+        Vector3 start = player.at.plus(shift);
+        player.at = start;
+        player.velocity = player.velocity.plus(faster.scale(0.05));
+        Vector3 after = before.plus(faster);
+        for (int tick = 21; tick <= 1220; tick++) {
+            player.tick(moving(after), tick * TICK, false);
+        }
+        assertEquals(0, player.at.minus(start).minus(after.scale(60)).norm(), 1e-6);
+    }
+
+    @Test
+    void anotherCompanionChangesOnlyWhatTheyAreBrakedTowards() {
+        Player player = new Player();
+        for (int tick = 1; tick <= 20; tick++) {
+            player.tick(moving(new Vector3(10, 0, 0)), tick * TICK, tick == 1);
+        }
+        assertEquals(10, player.velocity.x() * 20, 1e-9);
+        LongFunction<Vector3> next = moving(new Vector3(-10, 0, 0));
+        double last = 10;
+        for (int tick = 21; tick <= 200; tick++) {
+            player.tick(next, tick * TICK, false);
+            double now = player.velocity.x() * 20;
+            assertTrue(now <= last && last - now <= 20 * 0.09 + 0.06 + 1e-9, "from " + last + " to " + now);
+            last = now;
+        }
+        assertEquals(-10, last, 1e-9);
+        // Nothing beside them, or nothing known of it: at rest in the region, as in plain Minecraft.
+        for (int tick = 201; tick <= 400; tick++) {
+            player.tick(t -> null, tick * TICK, false);
+        }
+        assertEquals(0, player.velocity.norm(), 0);
+    }
+}

@@ -62,6 +62,13 @@ final class Floater {
 
     /** Once a tick. */
     void look() {
+        findVelocity();
+        // Minecraft sends a player its own idea of their velocity when something hurts or pushes
+        // them, and knows nothing of how they move otherwise.
+        player.setDeltaMovement(Transfer.perTick(velocity));
+    }
+
+    private void findVelocity() {
         Entity vehicle = player.getRootVehicle();
         if (vehicle != player && !(vehicle.getControllingPassenger() instanceof ServerPlayer)) {
             velocity = Coordinates.vector(vehicle.getDeltaMovement()).scale(20);
