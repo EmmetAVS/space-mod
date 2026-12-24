@@ -52,8 +52,12 @@ public final class Sweep {
     static Case draw(Random r, String pop) {
         boolean corner = pop.endsWith("-corner");
         String kind = corner ? pop.substring(0, pop.length() - 7) : pop;
-        double mu = corner ? logU(r, 1e18, 2e20) : logU(r, 1e-2, 2e20);
-        double r0 = corner ? logU(r, 10, 1000) : logU(r, 10, 1.5e13);
+        return corner ? draw(r, kind, 1e18, 2e20, 10, 1000) : draw(r, kind, 1e-2, 2e20, 10, 1.5e13);
+    }
+
+    static Case draw(Random r, String kind, double muLo, double muHi, double rLo, double rHi) {
+        double mu = logU(r, muLo, muHi);
+        double r0 = logU(r, rLo, rHi);
         double esc = Math.sqrt(2 * mu / r0);
         double cross = Math.sqrt(r0 * r0 * r0 / mu);
         double dt = sign(r) * Math.min(30 * DAY,

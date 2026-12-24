@@ -1,6 +1,6 @@
 --- a/KeplerPropagator.java
 +++ b/KeplerPropagator.java
-@@ -38,11 +38,25 @@
+@@ -38,11 +38,27 @@
      private static final double RESTART_RATIO = 0.25;
      /**
       * Restart from periapsis when the Lagrange sums r = f·r₀ + g·v₀ or v = ḟ·r₀ + ġ·v₀ cancel by
@@ -16,6 +16,8 @@
 +     * double-double arithmetic ({@link PreciseLeg}).
 +     */
 +    private static final double LEG_LOSS = 32.0;
++    /** Room given to the time by which χ, being a double, misses the root. */
++    private static final double LATE_LOSS = 8.0;
 +    /**
 +     * Likewise for an ellipse whose period's rounding, repeated over the revolutions that fit in
 +     * 30 days, may exceed this many roundings of one revolution. Ordinary orbits stay below 10^4.
@@ -29,7 +31,7 @@
       * Velocity error (m/s) from a few ulps of t_p above which the time from periapsis is
       * recomputed at high precision: a tenth of the smallest velocity target.
       */
-@@ -177,6 +191,9 @@
+@@ -177,6 +193,9 @@
  
          // D4: for ellipses, remove whole periods so χ and z stay small.
          double dt = duration;
@@ -39,7 +41,7 @@
          long revolutions = 0L;
          if (alpha > 0.0 && Math.abs(dt) > 0.5 * period) {
              double k = Math.rint(dt / period);
-@@ -184,7 +201,12 @@
+@@ -184,7 +203,12 @@
                  return failure(FailureReason.NUMERICAL_FAILURE, "period reduction overflowed",
                          conic, init, 0, 0, 0L);
              }
@@ -53,14 +55,23 @@
              revolutions = (long) Math.abs(k);
          }
  
-@@ -213,8 +235,25 @@
+@@ -213,8 +237,8 @@
          // the periapsis passage, which moves the state along the orbit.
          boolean deepEnd = rfNorm < RESTART_RATIO * r0;
          boolean cancels = Math.max(leg.positionCancellation, leg.velocityCancellation)
 -                > restartCancellation;
 -        if (deepEnd || cancels) {
 +                > RESTART_CANCELLATION;
-+        if (!precise && guaranteed && losesTarget(leg, Math.abs(dt), r0, vNorm, mu)) {
++        if (!precise && (deepEnd || cancels)) {
+             tp = timeToPeriapsis(r0, sigma0, alpha, p, ecc, sqrtMu);
+             double spanLo = Math.min(0.0, duration);
+             double spanHi = Math.max(0.0, duration);
+@@ -248,6 +272,26 @@
+             }
+         }
+ 
++        if (!precise && guaranteed && last == leg
++                && losesTarget(leg, Math.abs(dt), r0, vNorm, mu)) {
 +            precise = true;
 +            if (revolutions != 0L) {
 +                preciseDt = PreciseLeg.withoutPeriods(r0v, v0v, mu, duration,
@@ -77,11 +88,12 @@
 +                leg.radius = end.radius;
 +                leg.sigma = end.sigma;
 +            }
-+        } else if (deepEnd || cancels) {
-             tp = timeToPeriapsis(r0, sigma0, alpha, p, ecc, sqrtMu);
-             double spanLo = Math.min(0.0, duration);
-             double spanHi = Math.max(0.0, duration);
-@@ -297,6 +336,24 @@
++        }
++
+         // D9 diagnostic: estimated minimum distance over the closed span. The rule itself was
+         // decided exactly above (D30); the estimate is clamped so it never contradicts it (D32).
+         double minDistance = Math.min(r0, rfNorm);
+@@ -297,6 +341,24 @@
                  conic, keplerResidual, lagrange, init, finalInv, energyDrift, hDrift,
                  minDistance, guaranteed);
          return new PropagationResult.Success(fin, duration, d);
@@ -98,9 +110,9 @@
 +        double kepler = dt == 0.0 ? 1.0 : leg.keplerScale / dt - 1.0;
 +        double late = Math.abs(leg.keplerResidual);
 +        double position = LEG_LOSS * U * Math.max(kepler, leg.positionCancellation) * rf
-+                + 8.0 * late * vf;
++                + LATE_LOSS * late * vf;
 +        double velocity = LEG_LOSS * U * Math.max(kepler, leg.velocityCancellation) * vf
-+                + 8.0 * late * mu / (rf * rf);
++                + LATE_LOSS * late * mu / (rf * rf);
 +        return position > POSITION_TARGET + RELATIVE_TARGET * Math.max(r0, rf)
 +                || velocity > VELOCITY_TARGET + RELATIVE_TARGET * Math.max(v0, vf);
      }
@@ -108,27 +120,114 @@
      /**
 --- a/NearRadialClassifier.java
 +++ b/NearRadialClassifier.java
-@@ -431,6 +431,7 @@
-         double scale = Math.max(Math.abs(x.approx()),
-                 Math.max(Math.sqrt(radius.magnitude() * 0x1p-50), Double.MIN_NORMAL));
-         Num h = k.relStep(scale);
-+        Num halfPeriodSquared = k.twoPi().sqr().div(k.of(4.0));
-         for (int i = 0; i < 4 * k.digits() + 40; i++) {
-             Num a = x.sub(h).lowerPoint();
-             Num b = x.add(h).upperPoint();
-@@ -446,9 +447,9 @@
-                 aOk = rp.add(ecc.mul(ua[2])).sub(radius).negative();
-             }
-             // For ellipses U2 increases only up to half a period (αΔ² = π²); a bracket that might
--            // reach beyond it could hold a second root, so it is refused.
--            Num zb = alpha.mul(b.sqr());
--            if (!zb.negative() && zb.magnitude() >= 9.8) {
-+            // reach beyond it could hold a second root, so it is refused. The root itself always
-+            // lies before it, but as close as √(1 − f) when c is just inside apoapsis.
-+            if (!halfPeriodSquared.sub(alpha.mul(b.sqr())).positive()) {
+@@ -197,23 +197,24 @@
+             return Decision.UNKNOWN;
+         }
+ 
+-        // Double seeds from the closed forms.
+-        double aD = alpha.approx();
+-        double eD = ecc.approx();
+-        double rpD = rp.approx();
+-        double deltaSeed = anomalySeed(aD, eD, Math.max(c.approx() - rpD, 0.0));
+-        if (!Double.isFinite(deltaSeed)) {
+-            return Decision.UNKNOWN;
++        // τ_c is measured from the nearer apse, like the start in nearestPassage, so its anomaly
++        // stays within about a quarter period. Measured from periapsis, a c just inside apoapsis
++        // lies so close to half a period that no bracket around it can be certified.
++        Num tau;
++        if (conic > 0 && one.sub(alpha.mul(c)).negative() && alpha.positive()) {
++            Num ra = one.add(ecc).div(alpha);
++            // Radius c lies at ±δ from apoapsis, the root of c + e·U2(δ) = r_a.
++            Num fromApo = timeToRadius(k, alpha, c, ecc, ra, ra, ra.sub(c), true);
++            tau = fromApo == null ? null : k.twoPi().div(alpha.mul(alpha.sqrt()))
++                    .div(two).sub(fromApo).div(sqrtMu);
++        } else {
++            // Radius c lies at ±δ from periapsis, the root of r_p + e·U2(δ) = c.
++            Num fromPeri = timeToRadius(k, alpha, rp, ecc, c, rp, c.sub(rp), true);
++            tau = fromPeri == null ? null : fromPeri.div(sqrtMu);
+         }
+-        // Radius c lies at ±δ from periapsis, the root of r_p + e·U2(δ) = c, and
+-        // τ_c = (r_pU1 + U3)(δ)/√μ: measured from an apse (σ = 0), r_a·U1 + U3 adds terms of one
+-        // sign and increases with the anomaly.
+-        Num[] d = bracketRadius(k, alpha, rp, ecc, c, deltaSeed, true);
+-        if (d == null) {
++        if (tau == null) {
+             return Decision.UNKNOWN;
+         }
+-        Num tau = timeFromApse(k, alpha, rp, d[0]).lowerPoint()
+-                .hull(timeFromApse(k, alpha, rp, d[1]).upperPoint()).div(sqrtMu);
+         Num loN = k.of(lo);
+         Num hiN = k.of(hi);
+ 
+@@ -294,9 +295,6 @@
+     private static Passage nearestPassage(Ctx k, Num alpha, Num s, Num ecc, Num rp,
+             Num oneMinusAlphaR0, Num sqrtMu, int conic, int radialSign) {
+         Num one = k.of(1.0);
+-        double aD = alpha.approx();
+-        double eD = ecc.approx();
+-        double rpD = rp.approx();
+         // The start, measured from the nearer apse so that its anomaly stays within a quarter
+         // period, where the radius equation is well conditioned:
+         //   inner half (|r₀| ≤ a, or not an ellipse): Δ₀ from periapsis, r_p + e·U2(Δ₀) = |r₀|;
+@@ -310,14 +308,11 @@
                  return null;
              }
-             Num[] ub = universal(k, alpha, b);
+             Num ra = one.add(ecc).div(alpha);
+-            double startSeed = anomalySeed(aD, eD, Math.max(ra.approx() - s.approx(), 0.0));
+-            Num[] start = Double.isFinite(startSeed)
+-                    ? bracketRadius(k, alpha, s, ecc, ra, startSeed, true) : null;
+-            if (start == null) {
++            Num fromApo = timeToRadius(k, alpha, s, ecc, ra, ra, ra.sub(s), true);
++            if (fromApo == null) {
+                 return null;
+             }
+-            Num fromApo = timeFromApse(k, alpha, ra, start[0]).lowerPoint()
+-                    .hull(timeFromApse(k, alpha, ra, start[1]).upperPoint()).div(sqrtMu);
++            fromApo = fromApo.div(sqrtMu);
+             period = k.twoPi().div(sqrtMu.mul(alpha).mul(alpha.sqrt()));
+             // Apoapsis is fromApo after the start when outbound, before it when inbound; a
+             // periapsis passage is half a period before apoapsis.
+@@ -327,14 +322,11 @@
+             if (radialSign == 0) {
+                 return null; // σ₀ = 0 off apoapsis is periapsis, excluded by r_p < c
+             }
+-            double startSeed = anomalySeed(aD, eD, Math.max(s.approx() - rpD, 0.0));
+-            Num[] start = Double.isFinite(startSeed)
+-                    ? bracketRadius(k, alpha, rp, ecc, s, startSeed, false) : null;
+-            if (start == null) {
++            Num fromPeri = timeToRadius(k, alpha, rp, ecc, s, rp, s.sub(rp), false);
++            if (fromPeri == null) {
+                 return null;
+             }
+-            Num fromPeri = timeFromApse(k, alpha, rp, start[0]).lowerPoint()
+-                    .hull(timeFromApse(k, alpha, rp, start[1]).upperPoint()).div(sqrtMu);
++            fromPeri = fromPeri.div(sqrtMu);
+             tP = radialSign > 0 ? fromPeri.neg() : fromPeri;
+         }
+         return new Passage(tP, period);
+@@ -476,6 +468,22 @@
+             return Decision.FALSE;
+         }
+         return a == Decision.TRUE && b == Decision.TRUE ? Decision.TRUE : Decision.UNKNOWN;
++    }
++
++    /**
++     * √μ times the time from an apse at distance {@code apse} to the anomaly Δ > 0 where
++     * base + e·U2(Δ) = radius, or null if this arithmetic cannot enclose it. {@code gap} is
++     * radius − base in the arithmetic of {@code k}: as a difference of doubles it would vanish
++     * next to the apse, and the seed with it. Measured from an apse (σ = 0) the time
++     * apse·U1 + U3 adds terms of one sign and increases with the anomaly.
++     */
++    private static Num timeToRadius(Ctx k, Num alpha, Num base, Num ecc, Num radius, Num apse,
++            Num gap, boolean zeroBelow) {
++        double seed = anomalySeed(alpha.approx(), ecc.approx(), Math.max(gap.approx(), 0.0));
++        Num[] d = Double.isFinite(seed)
++                ? bracketRadius(k, alpha, base, ecc, radius, seed, zeroBelow) : null;
++        return d == null ? null : timeFromApse(k, alpha, apse, d[0]).lowerPoint()
++                .hull(timeFromApse(k, alpha, apse, d[1]).upperPoint());
+     }
+ 
+     private static Num timeFromApse(Ctx k, Num alpha, Num rp, Num delta) {
 --- a/PreciseLeg.java
 +++ b/PreciseLeg.java
 @@ -0,0 +1,178 @@

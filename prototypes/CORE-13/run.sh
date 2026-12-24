@@ -18,7 +18,7 @@ s = open(sys.argv[1]).read()
 fields = []
 def field(name, value):
     fields.append(f'    static double {name} = Double.parseDouble(System.getProperty("{name}", "{value}"));\n')
-for name in ('RESTART_RATIO', 'restartCancellation', 'RESTART_CANCELLATION', 'LEG_LOSS', 'PHASE_LOSS'):
+for name in ('RESTART_RATIO', 'restartCancellation', 'RESTART_CANCELLATION', 'LEG_LOSS', 'LATE_LOSS', 'PHASE_LOSS'):
     m = re.search(rf'[ \t]*(?:private )?static (?:final )?double {name} = ([^;]+);\n', s)
     if m:
         field(name, m[1])
