@@ -507,6 +507,7 @@ class HandoverSimulationTest {
                     entities.values().forEach(Blend::tick);
                     if (latest != null) {
                         clock.tick(latest);
+                        client.prune(clock.at(0));
                     }
                     nextClientTick += 0.05;
                 }

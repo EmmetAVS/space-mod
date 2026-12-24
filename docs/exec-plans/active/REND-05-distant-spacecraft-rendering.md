@@ -23,7 +23,7 @@ After this work a developer can run one script, sit in a craft, and watch others
 - [x] (2026-12-23) Milestone 1: prototype build with the product's and REGION-02's sources; all 98 GameTests of both pass in it. (Root build checked again before the candidate.)
 - [x] (2026-12-23) Milestone 2: `rend05.view` (history, send rule, placement, choice, patch counting, scenario orbits) with tests; hand-over simulation passes for both policies with over 10,600 hand-overs each, and its three broken clients fail.
 - [x] (2026-12-23) Milestone 3: `rend05.server.StateTable`, messages and server log; 8 GameTests (coasting, turn and burn, no entity, clock order, range, destruction, frame at merge, split and recentring); 106 GameTests pass in the prototype's build.
-- [ ] Milestone 4: client drawing under both policies, recorder and picture check.
+- [x] (2026-12-23) Milestone 4: the client layer (`rend05.client`, the copies of `CraftDrawing` and `ClientSetup`, `FramePlan`). It compiles and the server GameTests run without loading client classes. No client has been run yet: nothing about what it draws is verified.
 - [ ] Milestone 5: scenarios, session, analysis, headless rehearsal. Commit and stop for the requester's session.
 - [ ] Requester: session (R6).
 - [ ] Milestone 6: analysis, report, candidate C1.

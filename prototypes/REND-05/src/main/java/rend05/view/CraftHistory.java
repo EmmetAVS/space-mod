@@ -49,6 +49,14 @@ public final class CraftHistory {
         return destroyed && t > end;
     }
 
+    /** Forgets what no time from {@code earliest} on needs: the records before the one in force then. */
+    public void prune(long earliest) {
+        Long inForce = records.floorKey(earliest);
+        if (inForce != null) {
+            records.headMap(inForce).clear();
+        }
+    }
+
     public int size() {
         return records.size();
     }
@@ -66,7 +74,6 @@ public final class CraftHistory {
         if (floor == null) {
             return Optional.empty();
         }
-        records.headMap(floor.getKey()).clear();
         CraftRecord a = floor.getValue();
         Map.Entry<Long, CraftRecord> higher = records.higherEntry(floor.getKey());
         CraftRecord b = higher == null ? null : higher.getValue();

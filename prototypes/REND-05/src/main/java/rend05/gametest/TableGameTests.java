@@ -422,11 +422,14 @@ public final class TableGameTests {
         World w = new World(helper);
         CraftEntity first = w.craft(0);
         CraftEntity second = w.craft(2);
+        CraftEntity third = w.craft(4);
         w.manager().procedure("distant");
         w.manager().auto(false);
         w.manager().orbit(first, w.at(0, 0, 0));
         // 150 m apart: one region, and the player beside the second is out of the first's reach, so goes with it.
         w.manager().orbit(second, w.at(0, 150, 0));
+        // The side with more craft keeps the region, so it is the second that moves, whatever their IDs.
+        w.manager().orbit(third, w.at(0, 20, 0));
         int[] before = new int[1];
         helper.startSequence()
                 .thenExecuteAfter(3, () -> w.floatBeside(second, 6))

@@ -33,8 +33,10 @@ public final class ClientTable {
         return histories;
     }
 
-    public void prune(long displayTime) {
-        histories.values().removeIf(h -> h.endAnnounced() && displayTime > h.endT() + KEEP_ENDED);
+    /** Forgets what no display time from {@code earliest} on needs. */
+    public void prune(long earliest) {
+        histories.values().removeIf(h -> h.endAnnounced() && earliest > h.endT() + KEEP_ENDED);
+        histories.values().forEach(h -> h.prune(earliest));
     }
 
     public void clear() {
