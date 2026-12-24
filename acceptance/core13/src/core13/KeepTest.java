@@ -7,10 +7,60 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 
-/** R3's first part and R2's last paragraph: the candidate against the earlier propagator. */
+/** R3's bit equalities and failures, and R2's last paragraph: the candidate against main before this node. */
 class KeepTest {
     private static final Engine NOW = Engine.CANDIDATE;
     private static final Engine BEFORE = Engine.EARLIER;
+
+    /** R3 keeps the bits of ellipses up to this eccentricity. */
+    static final double MOST = 0.59;
+
+    /** True where R3's first bullet applies; an eccentricity within 1e-15 of the bound is left out. */
+    static boolean kept(double[] s, double mu, double dt, double[] end) {
+        double least = half(mu) * (1 + 1e-6);
+        if (Math.abs(dt) > Orbits.DAYS30 || Orbits.norm(s, 0) < least || Orbits.norm(end, 0) < least) {
+            return false;
+        }
+        Ref.Conic c = Ref.conic(s, mu);
+        return c.alpha().hi() > 0 && c.e() <= MOST - 1e-15;
+    }
+
+    /** An ellipse that R3 keeps, before its ends are checked: many near 0.59, many to periapsis. */
+    static Orbits.Span mild(Random g, int kind) {
+        int body = g.nextInt(3);
+        double mu = Orbits.MU[body];
+        double low = Orbits.R[body] / 2;
+        double far = Math.min(1.4e13, low * 1e6);
+        double e = switch (g.nextInt(4)) {
+            case 0 -> Orbits.log(g, 1e-9, 0.2);
+            case 1 -> g.nextDouble() * MOST;
+            case 2 -> MOST;
+            default -> MOST - Orbits.log(g, 1e-15, 0.1);
+        };
+        double r0 = Orbits.log(g, low, g.nextBoolean() ? 100 * low : far);
+        double nu = (g.nextDouble() - 0.5) * 2 * Math.PI;
+        if (kind == 0) {          // from about apoapsis
+            nu = Math.PI + (g.nextInt(3) - 1) * Orbits.log(g, 1e-9, 1);
+        }
+        double[] s = Orbits.state(g, mu, r0, e, nu);
+        double period = Ref.conic(s, mu).period().hi();
+        double sign = g.nextInt(4) > 0 ? 1 : -1;
+        double dt;
+        if (kind < 2) {           // to about a periapsis, this one or one of the next
+            double first = Rule.toPeriapsis(s, mu, sign);
+            double most = (Orbits.DAYS30 - first) / period;
+            dt = first + (most > 1 ? Math.rint(g.nextInt(3) == 0 ? most * g.nextDouble() : 0) : 0) * period;
+            dt += (g.nextInt(3) - 1) * period * Orbits.log(g, 1e-12, 0.3);
+        } else {
+            dt = switch (g.nextInt(4)) {
+                case 0 -> Orbits.DAYS30;
+                case 1 -> 1 + g.nextInt((int) Orbits.DAYS30);
+                case 2 -> g.nextDouble() * Orbits.DAYS30;
+                default -> Orbits.log(g, 1e-6, Orbits.DAYS30);
+            };
+        }
+        return new Orbits.Span(s, mu, sign * dt);
+    }
 
     /** An ellipse about a catalog body that starts at least R/2 out. Null if the draw misses. */
     static Orbits.Span ellipse(Random g, int kind) {
@@ -67,9 +117,8 @@ class KeepTest {
         var inaccurate = new Cases.Failures();
         IntStream.range(0, Work.count(3_000_000)).parallel().forEach(i -> {
             Random g = Orbits.rng("keep", i);
-            Orbits.Span p = ellipse(g, i % 3);
-            if (p == null || Orbits.norm(p.s(), 0) < half(p.mu()) * (1 + 1e-12)
-                    || !(Ref.conic(p.s(), p.mu()).alpha().hi() > 0)) {
+            Orbits.Span p = mild(g, i % 4);
+            if (Math.abs(p.dt()) > Orbits.DAYS30) {
                 return;
             }
             var old = BEFORE.run(p.s(), p.mu(), p.dt(), Engine.Set.DEFAULT, true);
@@ -80,12 +129,11 @@ class KeepTest {
                 }
                 return;
             }
-            // The exact end decides; the earlier result is within metres of it.
-            if (Orbits.norm(old.state(), 0) < half(p.mu()) * (1 + 1e-6)) {
+            if (!kept(p.s(), p.mu(), p.dt(), old.state())) {
                 return;
             }
             same.incrementAndGet();
-            if (i % 3 == 1 && p.s()[0] * p.s()[3] + p.s()[1] * p.s()[4] + p.s()[2] * p.s()[5] < 0 && p.dt() > 0) {
+            if (Ref.conic(p.s(), p.mu()).e() > MOST - 0.01 && Orbits.norm(old.state(), 0) < 0.35 * Orbits.norm(p.s(), 0)) {
                 past.incrementAndGet();
             }
             var now = NOW.run(p.s(), p.mu(), p.dt(), Engine.Set.DEFAULT, true);
@@ -101,11 +149,12 @@ class KeepTest {
                 }
             }
         });
-        Work.report("keep-ellipses.txt", same + " results bound to be identical (" + past + " start inbound), "
+        Work.report("keep-ellipses.txt", same + " results bound to be identical (" + past
+            + " within 0.01 of e = 0.59 and ending below 0.35 |r0|), "
             + bad.count() + " differ; " + accurate + " of the earlier ones checked, " + inaccurate.count()
             + " over CORE-01's limits");
         bad.check("R3 bit-identical ellipses");
-        assertTrue(same.get() > Work.count(1_000_000) && past.get() > Work.count(100_000), "suite defect: " + same);
+        assertTrue(same.get() > Work.count(1_000_000) && past.get() > Work.count(50_000), "suite defect: " + same);
         inaccurate.check("R3 against R2: kept results that miss CORE-01's limits (a conflict in the contract)");
     }
 
@@ -116,21 +165,15 @@ class KeepTest {
         var checked = new AtomicLong();
         String[] names = {"spacemod:sun", "spacemod:earth", "spacemod:moon"};
         IntStream.range(0, Work.count(60_000)).parallel().forEach(i -> {
-            Orbits.Span p = ellipse(Orbits.rng("hops", i), i % 3);
-            if (p == null) {
-                return;
-            }
+            Orbits.Span p = mild(Orbits.rng("hops", i), i % 4);
             int body = p.mu() == Orbits.MU[0] ? 0 : p.mu() == Orbits.MU[1] ? 1 : 2;
             var anchor = new spacemod.frames.AstroState(names[body], i, new spacemod.orbit.StateVector(
                 new spacemod.orbit.Vector3(p.s()[0], p.s()[1], p.s()[2]),
                 new spacemod.orbit.Vector3(p.s()[3], p.s()[4], p.s()[5])));
             double[] at = p.s();
             for (int k = 1; k <= 6; k++) {
-                if (Orbits.norm(at, 0) < half(p.mu()) * (1 + 1e-6) || !(Ref.conic(at, p.mu()).alpha().hi() > 0)) {
-                    return;
-                }
                 var old = BEFORE.run(at, p.mu(), Orbits.DAYS30);
-                if (!old.ok() || Orbits.norm(old.state(), 0) < half(p.mu()) * (1 + 1e-6)) {
+                if (!old.ok() || !kept(at, p.mu(), Orbits.DAYS30, old.state())) {
                     return;
                 }
                 at = old.state();
@@ -147,6 +190,56 @@ class KeepTest {
         Work.report("keep-hops.txt", checked + " whole hops compared, " + bad.count() + " differ");
         bad.check("CORE-11 R5.5");
         assertTrue(checked.get() > Work.count(100_000), "suite defect: " + checked);
+    }
+
+    /** The catalog's Earth and Moon at instants over the whole clock. */
+    @Test
+    void catalogStates() {
+        var bad = new Cases.Failures();
+        var checked = new AtomicLong();
+        var now = new spacemod.bodies.BodyCatalog();
+        var before = new core13.earlier.bodies.BodyCatalog();
+        long hop = spacemod.motion.HopCoast.HOP_MICROS;
+        for (String id : new String[] {spacemod.bodies.BodyCatalog.EARTH, spacemod.bodies.BodyCatalog.MOON}) {
+            double[] s = six(now.state(id, 0));
+            double mu = now.body(now.body(id).parentId()).mu();
+            double period = Ref.conic(s, mu).period().hi() * 1e6;
+            double first = Rule.toPeriapsis(s, mu, 1) * 1e6;
+            IntStream.range(0, Work.count(3_000_000)).parallel().forEach(i -> {
+                Random g = Orbits.rng("bodies" + id, i);
+                long t = switch (i % 6) {
+                    case 0 -> g.nextLong() & Long.MAX_VALUE;
+                    case 1 -> (long) Orbits.log(g, 1, 9.2e18);
+                    case 2 -> (g.nextLong() & Long.MAX_VALUE) / hop * hop;
+                    case 3 -> (long) (g.nextDouble() * 3.2e15);      // the first century
+                    case 4 -> (long) (first + period * (g.nextInt(3000) / 2.0)
+                        + g.nextGaussian() * Orbits.log(g, 1, period));
+                    default -> i < 600 ? i / 6 : Long.MAX_VALUE - (long) Orbits.log(g, 1, 1e15);
+                };
+                if (i % 50 == 49) {
+                    t = -t;
+                }
+                String was;
+                try {
+                    was = before.state(id, t).toString();
+                } catch (RuntimeException e) {
+                    return;     // not a state before this node either
+                }
+                checked.incrementAndGet();
+                String is;
+                try {
+                    is = now.state(id, t).toString();
+                } catch (RuntimeException e) {
+                    is = e.toString();
+                }
+                if (!was.equals(is)) {
+                    bad.add(id + " t=" + t + ": was " + was + ", now " + is);
+                }
+            });
+        }
+        Work.report("keep-bodies.txt", checked + " catalog states compared, " + bad.count() + " differ");
+        bad.check("R3 catalog states");
+        assertTrue(checked.get() > Work.count(5_000_000), "suite defect: " + checked);
     }
 
     private static double[] six(spacemod.orbit.StateVector s) {

@@ -138,16 +138,19 @@ final class C {
     }
 
     /**
-     * True where CORE-13 R3 keeps the bits of this suite's earlier propagator: an ellipse about a
-     * catalog body whose span starts and ends at least R/2 from the centre, and ends at 0.3 |r0| or
-     * more. Closer ends keep the bits of CORE-11's own result, which CORE-13's suite checks. Ends
-     * within a millionth of R/2 are left undecided and give false.
+     * True where CORE-13 R3 keeps the bits of this suite's earlier propagator: an ellipse of
+     * eccentricity at most 0.59 about a catalog body whose span starts and ends at least R/2 from
+     * the centre, and ends at 0.3 |r0| or more. Closer ends keep the bits of CORE-11's own result,
+     * which CORE-13's suite checks. Ends within a millionth of R/2 are left undecided and give false.
      */
     static boolean keptByCore13(double[] start, double[] v, double[] end, double mu) {
         double radius = mu == EARTH ? R_EARTH : mu == MOON ? R_MOON : mu == SUN ? R_SUN : Double.NaN;
         double least = radius / 2 * (1 + 1e-6);
-        return norm(start) >= least && norm(end) >= least && endsAtLeast03(start, end)
-            && elements(start, v, mu).alpha() > 0;
+        if (!(norm(start) >= least && norm(end) >= least && endsAtLeast03(start, end))) {
+            return false;
+        }
+        Elements el = elements(start, v, mu);
+        return el.alpha() > 0 && el.eccentricity() <= 0.59 - 1e-15;
     }
 
     // Orbits.

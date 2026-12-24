@@ -79,4 +79,14 @@ class SelfCheckTest {
             assertEquals(want[i], Limits.worst(six(c), c.mu(), c.dt(), out.state(), 0), 0.006, c.id());
         }
     }
+
+    /** S1 as measured here, against the values CR-2 states for the earlier propagator. */
+    @Test
+    void secondDifferencesOnTheEarlierPropagator() {
+        double[] want = {20_751, 10_324};
+        for (int i = 0; i < 2; i++) {
+            var p = SmoothTest.path(SmoothTest.CR2[i], i == 0 ? Orbits.MU[1] : Orbits.MU[0], false, "earlier", null);
+            assertEquals(want[i], 2048 * SmoothTest.ratio(p, SmoothTest.CR2_AT[i]), 1, "case " + i);
+        }
+    }
 }

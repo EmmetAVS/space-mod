@@ -46,19 +46,19 @@ interface Engine {
     };
 
     Engine EARLIER = (s, mu, dt, set, text) -> {
-        var result = new core13.earlier.KeplerPropagator(
-            new core13.earlier.SolverSettings(set.iterations(), set.tolerance(), set.fraction()))
-            .propagate(new core13.earlier.StateVector(new core13.earlier.Vector3(s[0], s[1], s[2]),
-                new core13.earlier.Vector3(s[3], s[4], s[5])), mu, dt);
+        var result = new core13.earlier.orbit.KeplerPropagator(
+            new core13.earlier.orbit.SolverSettings(set.iterations(), set.tolerance(), set.fraction()))
+            .propagate(new core13.earlier.orbit.StateVector(new core13.earlier.orbit.Vector3(s[0], s[1], s[2]),
+                new core13.earlier.orbit.Vector3(s[3], s[4], s[5])), mu, dt);
         String all = text ? result.toString() : null;
-        if (result instanceof core13.earlier.PropagationResult.Success ok) {
+        if (result instanceof core13.earlier.orbit.PropagationResult.Success ok) {
             var p = ok.state().position();
             var v = ok.state().velocity();
             return new Out(new double[] {p.x(), p.y(), p.z(), v.x(), v.y(), v.z()},
                 ok.diagnostics().accuracyGuaranteed(), null, all);
         }
         return new Out(null, result.diagnostics().accuracyGuaranteed(),
-            ((core13.earlier.PropagationResult.Failure) result).reason().name(), all);
+            ((core13.earlier.orbit.PropagationResult.Failure) result).reason().name(), all);
     };
 
     Engine IDEAL = (s, mu, dt, set, text) -> {

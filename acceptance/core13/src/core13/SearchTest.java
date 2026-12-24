@@ -16,7 +16,7 @@ import org.junit.jupiter.api.TestFactory;
  * keeps the worse of its input and a small change of it.
  */
 class SearchTest {
-    private static final String[] FAMILIES = {"range", "corner", "flyby", "revolutions", "bound", "kept"};
+    private static final String[] FAMILIES = {"range", "corner", "flyby", "revolutions", "bound", "catalog", "kept"};
     private static final int CLIMBERS = 60;
 
     private record Found(Orbits.Span span, double ratio, double[] out) {}
@@ -34,12 +34,11 @@ class SearchTest {
     }
 
     /**
-     * The family "kept" is R3's: ellipses about the catalog bodies that keep the earlier bits. A
-     * violation there would mean that R2 and R3 cannot both be met.
+     * The families about the catalog bodies: "kept" is R3's, the ellipses that keep the earlier
+     * bits, where a violation would mean that R2 and R3 cannot both be met; "catalog" is every ellipse.
      */
     private static boolean belongs(String family, Orbits.Span span, double[] out) {
-        return !family.equals("kept") || Orbits.norm(span.s(), 0) >= KeepTest.half(span.mu())
-            && Orbits.norm(out, 0) >= KeepTest.half(span.mu()) && Ref.conic(span.s(), span.mu()).alpha().hi() > 0;
+        return !family.equals("kept") || KeepTest.kept(span.s(), span.mu(), span.dt(), out);
     }
 
     /** Null if the engine refuses the span, which is a violation unless the rule requires it. */
@@ -61,7 +60,11 @@ class SearchTest {
         int samples = Work.count(400_000);
         List<Found> found = IntStream.range(0, samples).parallel().mapToObj(i -> {
             Random g = Orbits.rng("search-" + family, i);
-            Orbits.Span span = family.equals("kept") ? KeepTest.ellipse(g, i % 3) : Orbits.draw(g, family);
+            Orbits.Span span = switch (family) {
+                case "kept" -> KeepTest.mild(g, i % 4);
+                case "catalog" -> KeepTest.ellipse(g, i % 3);
+                default -> Orbits.draw(g, family);
+            };
             if (span == null || !Orbits.supported(span.s(), span.mu(), span.dt())) {
                 return null;
             }
@@ -97,7 +100,7 @@ class SearchTest {
             Random g = Orbits.rng("climb-" + name, i);
             Found at = start.get(i);
             for (int k = 0; k < steps; k++) {
-                Orbits.Span next = change(g, at.span, !name.equals("kept"));
+                Orbits.Span next = change(g, at.span, !name.equals("kept") && !name.equals("catalog"));
                 if (!Orbits.supported(next.s(), next.mu(), next.dt())) {
                     continue;
                 }

@@ -16,7 +16,7 @@ gradle.projectsEvaluated {
     def build = p.layout.buildDirectory.get().asFile
     def earlierDir = new File(build, 'core13/earlier')
 
-    // Taken from git and moved to package core13.earlier, unread.
+    // Taken from git, with package spacemod moved to core13.earlier.
     def earlier = p.tasks.register('core13Earlier') {
         outputs.dir(earlierDir)
         outputs.upToDateWhen { false }
@@ -29,14 +29,15 @@ gradle.projectsEvaluated {
                 if (proc.exitValue() != 0) throw new GradleException("git ${args}: ${err}")
                 out.toString('UTF-8')
             }
-            def target = new File(earlierDir, 'core13/earlier')
+            def from = 'core/src/main/java/spacemod/'
             p.delete(earlierDir)
-            target.mkdirs()
-            git(['ls-tree', '--name-only', EARLIER, 'core/src/main/java/spacemod/orbit/']).readLines()
-                .findAll { it.endsWith('.java') }
+            git(['ls-tree', '-r', '--name-only', EARLIER, from]).readLines()
+                .findAll { it.endsWith('.java') && !it.contains('/cli/') }
                 .each { path ->
-                    def text = git(['show', "${EARLIER}:${path}".toString()]).replace('spacemod.orbit', 'core13.earlier')
-                    new File(target, new File(path).name).setText(text, 'UTF-8')
+                    def text = git(['show', "${EARLIER}:${path}".toString()]).replaceAll(/\bspacemod\./, 'core13.earlier.')
+                    def file = new File(earlierDir, 'core13/earlier/' + path.substring(from.length()))
+                    file.parentFile.mkdirs()
+                    file.setText(text, 'UTF-8')
                 }
         }
     }

@@ -235,7 +235,7 @@ class HopCoastTest {
                 }
             }
         }
-        assertTrue(checked > 600, "suite defect: " + checked);
+        assertTrue(checked > 200, "suite defect: " + checked);
         bad.check("R5.5");
     }
 

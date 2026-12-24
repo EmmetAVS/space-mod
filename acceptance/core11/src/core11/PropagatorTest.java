@@ -173,7 +173,7 @@ class PropagatorTest {
             };
             compare(state, mu, g.nextBoolean() ? dt : -dt);
         }
-        finish("random", 20_000, 1000);
+        finish("random", 8_000, 1000);
     }
 
     /** Spans that end at a chosen fraction of the starting distance, on both sides of 0.3. */
@@ -207,12 +207,12 @@ class PropagatorTest {
                     compare(state, mu, tau + to + nudge);
                 }
             }
-            // Past periapsis, ending far again: bound to be identical.
+            // Past periapsis, ending far again.
             compare(state, mu, 2 * tau);
             compare(state, mu, 2.5 * tau);
             compare(state, mu, tau);
         }
-        finish("threshold", 500, 3000);
+        finish("threshold", 0, 3000);
     }
 
     /** Deep passages, down to and below the minimum-distance rule. */
@@ -237,7 +237,7 @@ class PropagatorTest {
             compare(state, mu, tau * (0.9 + 0.2 * g.nextDouble()));
             compare(state, mu, tau * g.nextDouble());
         }
-        finish("near-radial", 500, 2000);
+        finish("near-radial", 0, 2000);
     }
 
     @Test
@@ -296,6 +296,6 @@ class PropagatorTest {
                 compare(c.state(), c.body().mu(), g.nextDouble() * c.horizon() / 1e6);
             }
         }
-        finish("coasts", 5000, 2000);
+        finish("coasts", 1000, 2000);
     }
 }

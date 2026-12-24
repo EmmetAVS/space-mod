@@ -145,3 +145,37 @@ node worktree.
 ## Change log
 
 - v1: first frozen revision, with CORE-11 v2.
+
+## Draft of v2, not frozen
+
+CR-2 is approved: the contract revision is now `90899fd3742cb5fdc5532f9b207322b8d88ba125`, and v1
+does not match it. The commit that adds this section holds the updated suite. It has no tag yet and
+must not be used for an evaluation.
+
+| Changed | For |
+| --- | --- |
+| `KeepTest`: bit equality only for ellipses of eccentricity at most 0.59, many of them close to it; new `catalogStates`, the Earth and the Moon over the whole clock | R3 |
+| `SmoothTest`: CR-2's two cases; families from apoapsis to periapsis, all ellipses, kept ellipses and hop coasts; a search from the least smooth instants | CORE-11 R3, criterion 3 |
+| `SearchTest`: new family "catalog", every ellipse about a catalog body | R2 where bits may now change |
+| `SelfCheckTest`: the second differences CR-2 states, 20,751 and 10,324 | reference check |
+| `core13.init.gradle`: takes all of `core` at `f8611f6`, for the earlier `BodyCatalog` | R3 |
+| CORE-11's `C.java`: `keptByCore13` asks for eccentricity at most 0.59 | R3 |
+| CORE-11's `PropagatorTest`, `HopCoastTest`: minimum counts of kept spans now 8,000 (random), 0 (threshold and near-radial, which only use eccentricities from 0.99), 1,000 (coasts), 200 (hops) | narrower claim |
+
+Measured on `main`, at a tenth of the full effort:
+
+- `SmoothTest` fails as CR-2 predicts: 20,751 on its cases, up to 29,135 from apoapsis to periapsis
+  and 20,645 on hop coasts, where 2,048 is allowed. Ellipses that R3 keeps reach 154, so R3 no longer
+  contradicts CORE-11 R3 in these samples. The rounded reference stays below 4.
+- Altered engines: one ulp for eccentricities from 0.58 to 0.59 is detected; one ulp above 0.59 is
+  accepted by `KeepTest` and by CORE-11's `PropagatorTest` and `HopCoastTest`; one ulp on spans over
+  3e6 s is detected by `catalogStates`.
+
+Left before the freeze:
+
+1. Read the full-effort runs on `main` (`KeepTest`, `SelfCheckTest`, `SmoothTest`), on the rounded
+   reference (`SearchTest`, `SmoothTest`; its hop coast family has no reference and fails for lack
+   of samples) and of CORE-11's suite with its new minimum counts. They were started, not read.
+2. Tag `acceptance/CORE-13/v2` and `acceptance/CORE-11/v3`, and turn this section into the record of v2.
+
+Candidate C1 (`d14c142`) predates CR-2 and has not been evaluated.
