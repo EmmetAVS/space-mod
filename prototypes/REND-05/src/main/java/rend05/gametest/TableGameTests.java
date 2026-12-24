@@ -20,6 +20,7 @@ import region02.math.Thresholds;
 import region02.restart.FakePlayers;
 import rend05.net.Messages;
 import rend05.server.StateTable;
+import rend05.session.ScenarioPlay;
 import rend05.view.ClientTable;
 import rend05.view.Coast;
 import rend05.view.CraftHistory;
@@ -28,6 +29,8 @@ import rend05.view.FrameGate;
 import rend05.view.Scenarios;
 import region02.math.Lvlh;
 import spacemod.SpaceMod;
+import spacemod.coast.Bodies;
+import spacemod.coast.CoastingOrbit;
 import spacemod.craft.CraftEntities;
 import spacemod.craft.CraftEntity;
 import spacemod.craft.math.CraftPose;
@@ -37,6 +40,7 @@ import spacemod.frames.AstroState;
 import spacemod.frames.NativeAxes;
 import spacemod.orbit.Vector3;
 import spacemod.space.SpaceDimension;
+import spacemod.universe.Universe;
 
 /**
  * What clients are sent (spec R5): for loaded and unloaded craft, its order against the clock, and at a
@@ -74,7 +78,7 @@ public final class TableGameTests {
             RegionManager manager = manager();
             manager.endScenarios();
             manager.clear();
-            space.getEntities(CraftEntities.CRAFT.get(), c -> true).forEach(CraftEntity::discard);
+            ScenarioPlay.destroyAllCraft(server);
             manager.thresholds(Thresholds.DEFAULT);
             manager.procedure("near");
             manager.auto(true);
@@ -166,7 +170,7 @@ public final class TableGameTests {
             player.stopRiding();
             server.getPlayerList().remove(player);
             manager().clear();
-            space.getEntities(CraftEntities.CRAFT.get(), c -> true).forEach(CraftEntity::discard);
+            ScenarioPlay.destroyAllCraft(server);
             table().clear();
         }
     }
@@ -336,7 +340,7 @@ public final class TableGameTests {
                 .thenExecuteFor(10, w::answer)
                 .thenExecute(() -> {
                     destroyedAt[0] = w.table().now();
-                    other.discard();
+                    other.kill();
                 })
                 .thenExecuteFor(5, w::answer)
                 .thenExecute(() -> {
@@ -350,6 +354,50 @@ public final class TableGameTests {
                 .thenSucceed();
     }
 
+    @GameTest(template = "empty", batch = "rend05_saved", timeoutTicks = 400)
+    public static void aSavedCraftWithNoEntityIsSentFromItsRecord(GameTestHelper helper) {
+        World w = new World(helper);
+        CraftEntity own = w.craft(0);
+        w.manager().orbit(own, w.at(0, 0, 0));
+        w.seat(own);
+        // Saved far from any loaded chunk, so the product gives it no entity.
+        spacemod.universe.CraftRecord saved = new spacemod.universe.CraftRecord(UUID.randomUUID());
+        saved.setPose(new Vec(3_000_000.5, 128, 3_000_000.5), Quat.IDENTITY);
+        saved.setOrbit(new CoastingOrbit(w.at(0, 500, 0), Bodies.CATALOG));
+        Universe.of(w.server).register(saved);
+        helper.startSequence()
+                .thenExecuteFor(10, w::answer)
+                .thenExecute(() -> {
+                    long now = w.table().now();
+                    w.check(saved.entity() == null, "the craft was given an entity");
+                    double error = w.stateError(saved.id(), ((CoastingOrbit.At) saved.orbit().stateAt(now)).state());
+                    w.check(error <= MILLIMETRE, "state off by " + error + " m");
+                    w.close();
+                })
+                .thenSucceed();
+    }
+
+    @GameTest(template = "empty", batch = "rend05_discard", timeoutTicks = 400)
+    public static void aDiscardedEntityIsNotADestroyedCraft(GameTestHelper helper) {
+        World w = new World(helper);
+        CraftEntity own = w.craft(0);
+        CraftEntity other = w.craft(2);
+        w.manager().orbit(own, w.at(0, 0, 0));
+        w.manager().orbit(other, w.at(0, 100, 0));
+        w.seat(own);
+        helper.startSequence()
+                .thenExecuteFor(10, w::answer)
+                // As the product does with a craft that has moved into a chunk that is not loaded.
+                .thenExecute(other::discard)
+                .thenExecuteFor(10, w::answer)
+                .thenExecute(() -> {
+                    w.check(w.ends == 0, "an end was announced: " + w.ends);
+                    w.check(w.table().table().current(other.craftId()).isPresent(), "the craft left the table");
+                    w.close();
+                })
+                .thenSucceed();
+    }
+
     /**
      * The floating player's frame as last sent puts every member where the server has it, and the player
      * where the server has them.
@@ -358,6 +406,9 @@ public final class TableGameTests {
         FrameGate.Frame frame = w.frames.get(w.frames.size() - 1);
         long now = w.table().now();
         for (CraftEntity member : members) {
+            Vec saved = Universe.of(w.server).craft(member.craftId()).orElseThrow().position();
+            w.check(new Vec3(saved.x(), saved.y(), saved.z()).distanceTo(member.position()) <= MILLIMETRE,
+                    after + ": the saved record of " + member.shortId() + " is not where the craft is");
             Region region = w.manager().regionOf(member.craftId()).orElseThrow();
             if (!w.manager().regionAt(w.player.position()).map(Region::id).equals(java.util.Optional.of(region.id()))) {
                 continue;

@@ -31,6 +31,7 @@ import spacemod.clock.WorldClock;
 import spacemod.coast.CoastingOrbit;
 import spacemod.craft.CraftEntities;
 import spacemod.craft.CraftEntity;
+import spacemod.craft.CraftPresence;
 import spacemod.craft.FlightTelemetry;
 import spacemod.craft.math.Vec;
 import spacemod.frames.AstroState;
@@ -38,12 +39,14 @@ import spacemod.frames.NativeState;
 import spacemod.frames.RegionFrame;
 import spacemod.orbit.Vector3;
 import spacemod.space.SpaceDimension;
+import spacemod.universe.Universe;
 
 /**
- * The server's table of craft: one record each, refreshed from loaded entities every tick; a record with
- * no entity simply coasts. At the end of each tick, after the regions have placed their members and before
- * the clock moves on, each player in space is sent what changed. It stands in for the persistent records
- * PERSIST-01 will provide.
+ * The server's table of craft: one record each, refreshed every tick from loaded entities and, for a saved
+ * craft with no entity, from the product's record (PERSIST-01). A craft put here with neither simply coasts.
+ * At the end of each tick, after the regions have placed their members and before the clock moves on, each
+ * player in space is sent what changed. A craft is destroyed only when the universe has retired its ID:
+ * the product also discards the entity of a craft that it keeps.
  */
 @EventBusSubscriber(modid = SpaceMod.MOD_ID)
 public final class StateTable {
@@ -147,12 +150,22 @@ public final class StateTable {
                 logOrbit(record, true);
             });
         }
+        Universe universe = Universe.of(server);
+        for (spacemod.universe.CraftRecord saved : universe.crafts()) {
+            CoastingOrbit orbit = saved.orbit();
+            if (orbit != null && CraftPresence.loaded(saved) == null) {
+                CraftRecord record = new CraftRecord(saved.id(), orbit.anchor(), now, saved.rotation(), Vec.ZERO,
+                        0, false, Vec.ZERO);
+                table.observe(record);
+                logOrbit(record, false);
+            }
+        }
         for (CraftEntity craft : List.copyOf(entities.values())) {
-            Entity.RemovalReason reason = craft.getRemovalReason();
-            if (reason != null && reason.shouldDestroy()) {
-                remove(craft.craftId(), true);
-            } else if (reason == null && craft.orbit().isEmpty()) {
-                remove(craft.craftId(), false);
+            UUID id = craft.craftId();
+            if (universe.retired(id)) {
+                remove(id, true);
+            } else if (universe.craft(id).map(saved -> saved.orbit() == null).orElse(false)) {
+                remove(id, false);
             }
         }
     }
@@ -304,8 +317,8 @@ public final class StateTable {
     @SubscribeEvent
     static void onLeave(EntityLeaveLevelEvent event) {
         if (current != null && event.getEntity() instanceof CraftEntity craft && craft.getServer() == current.server
-                && craft.level().dimension() == SpaceDimension.KEY && craft.getRemovalReason() != null
-                && craft.getRemovalReason().shouldDestroy()) {
+                && craft.level().dimension() == SpaceDimension.KEY
+                && Universe.of(current.server).retired(craft.craftId())) {
             current.remove(craft.craftId(), true);
         }
     }

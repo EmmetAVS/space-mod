@@ -25,7 +25,7 @@ replaced (changes are marked `REND-05`):
 
 | Replaced | By | Why |
 | --- | --- | --- |
-| `spacemod/craft/CraftEntity.java` (product and REGION-02) | a three-way merge of both | REGION-02's copy predates the product's current file. Adds `scriptControls`, so that a scenario turns and burns a craft with nobody aboard, and `clientPlace`, with which the `single` policy puts an entity where it is drawn. |
+| `spacemod/craft/CraftEntity.java` (product and REGION-02) | a three-way merge of both | REGION-02's copy predates the product's current file, including PERSIST-01's saved craft records. Adds `scriptControls`, so that a scenario turns and burns a craft with nobody aboard; `clientPlace`, with which the `single` policy puts an entity where it is drawn; and a `setPos` that keeps the saved record where a region puts the craft. |
 | `spacemod/client/craft/CraftDrawing.java` (product) | a copy | Draws what the frame's plan says instead of each entity. |
 | `region02/client/ClientSetup.java` | a copy | Connects this prototype's messages and panel. |
 | `region02/client/SessionHud.java` | `rend05/client/SessionHud.java` | This session's panel and keys. |
@@ -51,5 +51,5 @@ In a running game, operators have:
     /rend05 projected on|off
     /rend05 session start [step] | pause | repeat | skip | mark
 
-A scenario removes the space dimension's craft and regions, places its own and seats the player who asked.
+A scenario destroys the world's craft, saved ones included, removes the regions, places its own and seats the player who asked.
 Policy (`single` at first) and projected motion (on at first) apply to the next scenario.

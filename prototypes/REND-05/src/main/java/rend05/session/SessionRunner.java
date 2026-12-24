@@ -37,7 +37,6 @@ import rend05.view.Coast;
 import rend05.view.CraftRecord;
 import rend05.view.Scenarios;
 import spacemod.SpaceMod;
-import spacemod.craft.CraftEntities;
 import spacemod.craft.CraftEntity;
 import spacemod.space.SpaceDimension;
 
@@ -190,7 +189,7 @@ public final class SessionRunner {
         play = null;
         regions.endScenarios();
         regions.clear();
-        space().getEntities(CraftEntities.CRAFT.get(), c -> true).forEach(CraftEntity::discard);
+        ScenarioPlay.destroyAllCraft(server);
         StateTable.of(server).clear();
         regions.hold(false);
         regions.haltAt(null);

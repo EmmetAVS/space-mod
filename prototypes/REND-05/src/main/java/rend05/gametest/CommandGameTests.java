@@ -12,6 +12,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import region02.RegionManager;
 import region02.restart.FakePlayers;
 import rend05.server.StateTable;
+import rend05.session.ScenarioPlay;
 import spacemod.SpaceMod;
 import spacemod.craft.CraftEntities;
 import spacemod.craft.CraftEntity;
@@ -64,7 +65,7 @@ public final class CommandGameTests {
                 .thenExecute(() -> {
                     player.stopRiding();
                     RegionManager.of(server).clear();
-                    craft(server).forEach(CraftEntity::discard);
+                    ScenarioPlay.destroyAllCraft(server);
                     StateTable.of(server).clear();
                     server.getPlayerList().remove(player);
                 })

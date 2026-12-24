@@ -12,12 +12,14 @@ import rend05.server.StateTable;
 import rend05.view.Coast;
 import rend05.view.CraftRecord;
 import rend05.view.Scenarios;
+import spacemod.craft.CraftEntities;
 import spacemod.craft.CraftEntity;
 import spacemod.craft.math.CraftPose;
 import spacemod.craft.math.Quat;
 import spacemod.craft.math.Vec;
 import spacemod.frames.AstroState;
 import spacemod.space.SpaceDimension;
+import spacemod.universe.Universe;
 
 /**
  * One scenario under way: its craft placed on their orbits, and its kicks, turns, burns and destruction
@@ -84,6 +86,14 @@ public final class ScenarioPlay {
         return play;
     }
 
+    /** Every craft the world holds, saved or in the level, is destroyed. A discarded entity alone comes back. */
+    public static void destroyAllCraft(MinecraftServer server) {
+        Universe universe = Universe.of(server);
+        List.copyOf(universe.crafts()).forEach(saved -> universe.destroy(saved.id()));
+        server.getLevel(SpaceDimension.KEY).getEntities(CraftEntities.CRAFT.get(), c -> true)
+                .forEach(CraftEntity::discard);
+    }
+
     public Scenarios.Scenario scenario() {
         return scenario;
     }
@@ -133,11 +143,11 @@ public final class ScenarioPlay {
                 pilots.get(burn.craft()).throttle = burn.throttle();
             }
             case Scenarios.Destroy destroy -> {
+                Universe.of(server).destroy(id);
                 if (entity != null) {
                     entity.discard();
-                } else {
-                    StateTable.of(server).remove(id, true);
                 }
+                StateTable.of(server).remove(id, true);
             }
         }
     }
