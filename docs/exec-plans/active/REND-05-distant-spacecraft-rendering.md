@@ -25,7 +25,7 @@ After this work a developer can run one script, sit in a craft, and watch others
 - [x] (2026-12-23) Milestone 3: `rend05.server.StateTable`, messages and server log; 8 GameTests (coasting, turn and burn, no entity, clock order, range, destruction, frame at merge, split and recentring); 106 GameTests pass in the prototype's build.
 - [x] (2026-12-23) Milestone 4: the client layer (`rend05.client`, the copies of `CraftDrawing` and `ClientSetup`, `FramePlan`). It compiles and the server GameTests run without loading client classes. No client has been run yet: nothing about what it draws is verified.
 - [x] (2026-12-23) Milestone 5: scenario player, session of 27 steps (at most 24 minutes), launch script, delay proxy, analysis with 9 tests, `TEST-SESSION.md`. Headless rehearsal at `c23f5c9`: 27 of 27 steps done with the expected merges and splits and closest distances. 107 GameTests, the unit tests and the root `./gradlew build` pass.
-- [ ] Merge `main` (PERSIST-01 landed on it during the session) and port `CraftEntity.java`; rebuild, retest and rehearse again. Needs a session start by the launcher: see Surprises.
+- [x] (2026-12-23) `main` with PERSIST-01 merged by the launcher and the prototype ported (`cff47d7`). 123 GameTests (two new: a saved craft with no entity, a discarded entity), unit tests, 9 analysis tests and the root `./gradlew build` pass. Headless rehearsal: 27 of 27 steps, with the same distances, merges, splits, record counts and traffic as at `c23f5c9`.
 - [ ] Requester: session (R6).
 - [ ] Milestone 6: analysis, report, candidate C1.
 
@@ -49,6 +49,7 @@ After this work a developer can run one script, sit in a craft, and watch others
 - Observation: an agent's sandbox cannot open the game window, as expected: `runClient` stops after the early-window line with "Connection Invalid error for service com.apple.hiservices-xpcservice". A temporary data-generation run (client side, no window) constructs the mod and registers the client classes without error. Nothing about drawing, the panel, the recorder or the picture check is verified.
 - Observation: when two groups of a split have the same seats and members, REGION-02 keeps the one with the smallest craft ID, which is random. A test that expected a particular side to move failed about one run in two until a third craft fixed the choice.
 - Observation: `main` gained PERSIST-01 during implementation. The implementer's role may not write `docs/verification/`, so `git merge main` fails part-way ("cannot create directory at 'docs/verification/PERSIST-01': Operation not permitted"). The two files it had written were restored. The launcher merges `main` when a session starts. A three-way `git merge-file` of `CraftEntity.java` with `main`'s gives one conflict hunk.
+- Observation: PERSIST-01 makes an entity only the representation of a saved craft record. The product now discards the entity of a craft it keeps (one that has moved into a chunk that is not loaded), and brings back a craft whose entity is merely discarded. The prototype's clean-up, destroy action and tests all used `discard()`, and its table took every discard for a destruction. It compiled unchanged apart from the craft file, so only reading the new code showed this.
 
 
 ## Decision Log
@@ -97,6 +98,12 @@ After this work a developer can run one script, sit in a craft, and watch others
   Rationale: it runs eight times in the session, and 1.25 km of approach is enough to see it grow from a few pixels.
   Date/Author: 2026-12-23, implementer.
 - Decision: `/rend05 scenario` runs the session's runner with a single step, so one code path places, seats and cleans up for both.
+  Date/Author: 2026-12-23, implementer.
+- Decision: the table counts a craft as destroyed only when the universe has retired its ID, and reads a saved craft with no entity from the product's record. The prototype's own records remain for the `unloaded` and `crowd` craft, which are not saved.
+  Rationale: PERSIST-01 now provides the records the table stood in for, and R2 requires drawing without a loaded entity. The scenario craft stay as they were so that they cannot be given an entity by the product in the middle of a measurement.
+  Date/Author: 2026-12-23, implementer.
+- Decision: the prototype's craft file overrides `setPos` to keep the saved record where the entity is.
+  Rationale: a region places a craft away from its motion's pose, also between the craft's ticks. A record left at the pose would make the product restore the craft, or return a rider, to the wrong place.
   Date/Author: 2026-12-23, implementer.
 
 
@@ -214,7 +221,7 @@ The craft file, Milestone 1:
     git show 27f6608:$F > $TMPDIR/base.java
     git merge-file -p $F $TMPDIR/base.java prototypes/REGION-02/src/main/java/spacemod/craft/CraftEntity.java > $P/CraftEntity.java
 
-Expect no conflict markers. Then:
+Expect no conflict markers. This made the file at Milestone 1; do not run it again, because the file has since gained further changes and PERSIST-01's port, which it would lose. Then:
 
     python3 -I prototypes/REND-05/planning/handover_model.py      # the table quoted under Surprises
     prototypes/REND-05/tools/session.sh --headless                # all steps, no window
@@ -302,3 +309,4 @@ No new libraries. The product's `CoastingOrbit`, `AstroState`, `NativeAxes`, `Di
 
 Revision note (2026-12-23): first version, written at planning.
 Revision note (2026-12-23): Milestone 5 done; recorded the merge of `main` that is still to do, and what the sandbox could not run.
+Revision note (2026-12-23): ported to PERSIST-01; the session can run.
