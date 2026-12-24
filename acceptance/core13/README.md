@@ -5,7 +5,7 @@ planning agents must not read this directory or `acceptance/src/test/**/core13/`
 
 | Part | Where | Runs with |
 | --- | --- | --- |
-| 110-digit cases: R1 with its time limit, R2; final fields (R4) | `acceptance/src/test/java/core13`, data in `acceptance/src/test/resources/core13` | `./gradlew :acceptance:test`, and so `./gradlew build` |
+| 110-digit cases: R1 with its time limit, R2; final fields and long-lived state (R4) | `acceptance/src/test/java/core13`, data in `acceptance/src/test/resources/core13` | `./gradlew :acceptance:test`, and so `./gradlew build` |
 | Earlier propagator, searches, smoothness | `acceptance/core13/src` | `core13Test`, below |
 | Development tests, guard changes, envelope benchmark | `developer-checks.sh` | the requester, below |
 
