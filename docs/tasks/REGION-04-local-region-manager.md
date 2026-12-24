@@ -13,6 +13,7 @@ Requirements in this document are binding. They tighten the roadmap's "Done when
 - `docs/tasks/PERSIST-01-persistent-universe-state.md`
 - `docs/tasks/FLY-01-craft-in-orbit.md`
 - `docs/tasks/VEH-02-placeholder-spacecraft.md`: R2, R3 and R7.
+- `docs/tasks/CTRL-01-basic-flight-controls.md`
 - `docs/tasks/SPACE-01-initial-space-dimension.md`
 - `docs/tasks/SPACE-02-weightlessness.md`
 
@@ -38,11 +39,11 @@ Today an orbiting craft stays at one Minecraft position, so two craft side by si
 ### R1. Where regions exist
 
 - There is a region where a connected player is, if that player is aboard an orbiting craft or floating with a state (R5), and nowhere else. Nothing about a region itself is saved.
-- Each region has its own cell, never the parking area, and at most one structure. A region without a structure is anchored within 1 block of the centre of its cell at y 128, in a free cell of the ring nearest to the parking area that has one. A cell is free if it has no region, structure or parked craft and no block or entity is found in the chunk of its centre.
+- Each region has its own cell, never the parking area, and at most one structure. A region that begins, or is recentred, without a structure is anchored within 1 block of the centre of its cell at y 128. A new one takes a free cell of the ring nearest to the parking area that has one. A cell is free if it has no region, structure or parked craft and no block or entity is found in the chunk of its centre.
 - When the last connected player leaves a region, the region ends within 20 ticks. Its cell is then free again, unless a structure is there: a structure keeps its cell.
 - A craft, player, structure or left group is in at most one region. An orbiting craft in no region has no craft entity and no Minecraft position.
 - A craft that is not orbiting has no region. It stays where it is and behaves as VEH-02 and PERSIST-01 say.
-- A player in the space dimension who has no state is in plain Minecraft and is not moved, with one exception in R5. A player teleported to within the merge distance of a craft or structure that is in a region becomes a member of that region. A floating player with a state keeps it wherever they move within their cell, and loses it when they leave the cell or the dimension by teleporting.
+- A player in the space dimension who has no state is in plain Minecraft and is not moved, with one exception in R5. A player teleported in Minecraft to within the merge distance of a craft that is in a region, or of a structure, becomes a member of its region, which begins if the structure had none. A floating player with a state keeps it wherever they move within their cell, and loses it when they leave the cell or the dimension by teleporting.
 
 ### R2. Who shares a region
 
@@ -62,7 +63,7 @@ A test should not depend on cases within 1 m of a distance or 1 s of the 20 s.
 ### R3. Places in a region
 
 - A loaded craft in a region is at the position that its state corresponds to, within 1 mm, at a clock value no more than one tick old. Its attitude does not change because of the region.
-- A craft in a region has its craft entity within 20 ticks of the chunk at that position running entities, as PERSIST-01 R2 says otherwise.
+- A craft in a region has its craft entity within 20 ticks of the chunk at that position running entities. In all else PERSIST-01 R2 holds.
 - **Recentring.** When the mean position of the craft and floating players of a region without a structure is more than 64 blocks horizontally or 32 blocks vertically from its anchor, the origin is replaced by the mean of their states, at most once every 2 s. A region with a structure is never recentred.
 - The space dimension has blocks from y −384 to y 639.
 - In the space dimension height harms nobody and removes nothing: players, craft and things below or above the blocks' limits stay as they are anywhere else in it.
@@ -92,9 +93,9 @@ A test should not depend on cases within 1 m of a distance or 1 s of the 20 s.
 ### R6. Things
 
 - A thing in a region without a structure, or in a region with one but more than 32 m from its box, moves in a transfer with the nearest craft or floating player.
-- **Things left behind.** When a thing's surroundings unload, it becomes part of a **left group**: a trajectory of its own, or a place in a craft or beside a structure by the same rule as for a player (R5), with the things in it at fixed places relative to each other. A thing left within 64 m of an existing group and moving at no more than 1 m/s relative to it may join that group and take its velocity.
+- **Things left behind.** When a thing's surroundings unload, it becomes part of a **left group**: a trajectory of its own, or a place in a craft or beside a structure by the same rule as for a player (R5), with the things in it at fixed places relative to each other. A thing left within 64 m of an existing group and moving at no more than 1 m/s relative to it may join that group. While left, a thing keeps its place in the group; when it is in the world again it has the velocity relative to the group that it had when it was left.
 - A left group joins a region by R2. A thing in it is in the world again, as it was, within 20 ticks of its chunk running entities.
-- Whatever a thing holds or carries is kept exactly as Minecraft keeps it when a chunk unloads and loads.
+- Whatever a thing holds or carries is kept as Minecraft keeps it when a chunk unloads and loads.
 - **Exactly once.** No transfer, unloading, reloading, stop or kill loses or doubles a thing. After a kill, a thing that was in the world from the last completed write of the universe file until the kill exists exactly once.
 - A thing whose entity type no longer exists stays in the universe file.
 - In the parking area, and within 32 m of a structure's box, a thing may be saved in chunks as Minecraft does; the previous points apply there too when it moves out.
@@ -145,11 +146,11 @@ A craft's record has exactly one of `Position` and `Trajectory`. `data` also hol
 | `Structures` | list of compounds | `Id` (UUID), `Trajectory` (compound), `Anchor` (list of 3 doubles), `Blocks` |
 | `Players` | list of compounds | `Player` (UUID) and a place |
 | `Left` | list of compounds | a place without `Offset`, and `Things` |
-| `Taken` | list of UUIDs | entities that a chunk file may still hold but that have moved out of it; one loaded from a chunk does not stay in the world |
+| `Taken` | list of UUIDs | entities that a chunk file may still hold but that have moved out of it; one loaded from a chunk does not stay in the world. The same holds for every entity in `Left` |
 
 - A **place** is either `Trajectory` (compound), or `With` (UUID of a craft or structure in the file) and `Offset` (list of 3 doubles), never both. An offset is in the craft's own axes from its centre, or in Minecraft's axes from the structure's anchor.
 - `Blocks` is a list of at least one compound with `Min` and `Max` (int arrays of 3), each the box of the blocks in one chunk, with no chunk twice.
-- `Things` is a list of at least one compound with `Offset` (list of 3 doubles, from the point of the place, in the axes above, or Minecraft's axes for a trajectory) and `Entity` (compound, as Minecraft saves the entity, with a string `id`; its velocity is relative to the place).
+- `Things` is a list of at least one compound with `Offset` (list of 3 doubles, from the point of the place, in the axes above, or Minecraft's axes for a trajectory) and `Entity` (compound, as Minecraft saves the entity, with a string `id`; its velocity is relative to the place, in Minecraft's axes, and its position is not used).
 - `Trajectory` is as in PERSIST-01 R9.
 
 Besides PERSIST-01's conditions, a file is invalid if a structure has the ID of another structure or of a craft, retired or not; if two structures' anchors are in one cell, or one is in the parking area; if `Min` exceeds `Max` or a box is not within one chunk; if a player is in `Players` twice or also aboard a craft; or if a number is not finite. What `Entity` holds besides `id` is not checked.
@@ -175,7 +176,7 @@ Nothing is deleted for lack of a state. A path that passes through a body has a 
 - No mod code keeps chunks loaded except those a transfer or a returning player is waiting for, and for at most 200 ticks after they are used.
 - Requirements of the contract documents not changed here still hold.
 - Two Java system properties, off by default, exist for tests of the server:
-  - `spacemod.region.haltAt=<kind>:<step>` ends the process at once, saving nothing, at the first time a transfer of that kind reaches that step. Kinds: `merge`, `split`, `join`, `leave`, `recentre`, `return`, `command`, and `anchor` for the start and `end` for the end of a structure. Steps: `asked` (chunks asked for; not for `anchor` and `end`), `moving` (some but not all of the work done, where there is more than one thing to do), `done` (all done, in the same tick).
+  - `spacemod.region.haltAt=<kind>:<step>` ends the process at once, saving nothing, at the first time a transfer of that kind reaches that step. Kinds: `merge`, `split`, `join`, `leave`, `recentre`, `return`, `command`, and `anchor` for the start and `end` for the end of a structure. Steps: `asked` (chunks asked for; only where chunks are needed), `moving` (some but not all of the work done, where there is more than one thing to do), `done` (all done, in the same tick).
   - `spacemod.region.holdChunks=<ticks>` treats every destination as not loaded until that many ticks after it was asked for.
 
 ## Acceptance criteria
@@ -224,21 +225,26 @@ Requester checks before accepting, with a dedicated server and two clients (A an
 ## Supersedes
 
 - `docs/tasks/FLY-01-craft-in-orbit.md`: R1, "Placing a craft in orbit does not move or turn it in Minecraft, does not disturb its riders", as far as moving goes, and that clearing an orbit does not move the craft
-- `docs/tasks/FLY-01-craft-in-orbit.md`: R3 (each orbiting craft has its own flight region, and stays at its Minecraft position)
+- `docs/tasks/FLY-01-craft-in-orbit.md`: R2, last bullet, that a craft without a computable state stays in the world
+- `docs/tasks/FLY-01-craft-in-orbit.md`: R3, that each orbiting craft has its own flight region with its own state as the origin, and that it does not move in Minecraft; what R3 says of `move`, `spin`, `stop` and the axes stays
 - `docs/tasks/FLY-01-craft-in-orbit.md`: R4, "Minecraft position" among what an orbiting craft has again after a reload
-- `docs/tasks/FLY-01-craft-in-orbit.md`: R5, the associated craft and items 2 and 3 of the sky's source; R6, the sources that `report` names; requester checks 6, 7 and 9 where they rest on them
-- `docs/tasks/PERSIST-01-persistent-universe-state.md`: R2, second and fourth bullets, and R3, third bullet, "its craft entity appears when its chunk is loaded", for orbiting craft
+- `docs/tasks/FLY-01-craft-in-orbit.md`: R5, the associated craft and items 2 and 3 of the sky's source; R6, the sources that `report` names; the automated check and requester checks 6, 7 and 9 that rest on these or on R3
+- `docs/tasks/CTRL-01-basic-flight-controls.md`: Attitude, "The Minecraft centre stays fixed", and the game test of it, as far as a craft's motion in its region goes; turning alone still does not move the centre
+- `docs/tasks/PERSIST-01-persistent-universe-state.md`: R2, second bullet, and R3, third bullet, "its craft entity appears when its chunk is loaded", for orbiting craft (the position is the one in its region)
+- `docs/tasks/PERSIST-01-persistent-universe-state.md`: R2, fourth bullet, and R6, "load no chunk" for `orbit`, where a transfer or a returning player needs the chunks
 - `docs/tasks/PERSIST-01-persistent-universe-state.md`: R4, "position (same doubles)", for orbiting craft
 - `docs/tasks/PERSIST-01-persistent-universe-state.md`: R5, the last two bullets, for a craft that was orbiting and for a player who was floating in a region
 - `docs/tasks/PERSIST-01-persistent-universe-state.md`: R6, the refusal of `seat` for an orbiting craft that is not loaded, and `position` in `record`
 - `docs/tasks/PERSIST-01-persistent-universe-state.md`: R8, "greater than `1`", and R9, `Format` and `Position`
+- `docs/tasks/PERSIST-01-persistent-universe-state.md`: R10, second bullet, "position", for a craft that was orbiting
 - `docs/tasks/SPACE-01-initial-space-dimension.md`: R4, "No mod code forces, pre-generates or keeps chunks in the space dimension"
 - `docs/tasks/SPACE-01-initial-space-dimension.md`: R8, "The mod stores no extra world data for this; vanilla player data is enough"
-- `docs/tasks/SPACE-02-weightlessness.md`: R3, for the change of a thing's Minecraft velocity when its region's origin changes, and the known limitation "one that drifts beyond that stops until a player comes near"
+- `docs/tasks/SPACE-02-weightlessness.md`: R3 and R8, for the change of a thing's Minecraft velocity when the origin it is measured from changes, and the known limitation "one that drifts beyond that stops until a player comes near"
 - `docs/decisions/REGION-03-local-regions.md`: §1, that a region exists while it has contents, and its two kinds of region
 - `docs/decisions/REGION-03-local-regions.md`: §3, "Contents are the exception" (contents are saved in the universe file instead of being moved between chunk files)
 - `docs/decisions/REGION-03-local-regions.md`: §5, that a region with contents is saved and keeps its UUID (a structure has the lasting ID)
 - `docs/decisions/REGION-03-local-regions.md`: §6, "Disconnecting, restart" for players inside a craft or beside a structure, "Keeping pace" (how a player is braked) and "Left behind, they stay in their chunk"
+- `docs/decisions/REGION-03-local-regions.md`: §7, that a new structure moves with the player who placed its first block
 
 ## Change history
 
