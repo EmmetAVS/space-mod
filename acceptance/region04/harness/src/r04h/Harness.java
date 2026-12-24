@@ -196,6 +196,13 @@ public final class Harness {
                     bot.player.getX() + bot.glide[0], bot.player.getY() + bot.glide[1],
                     bot.player.getZ() + bot.glide[2], false));
         }
+        // A client that stands still still reports its position every 20 ticks. The server looks again
+        // at what a player can see when it hears from them; without this a mock player is never sent a
+        // thing that does not move and whose chunk reached them after their last teleport.
+        if (ticks % 20 == 0 && !bot.player.isPassenger() && !bot.player.isRemoved()) {
+            bot.player.connection.handleMovePlayer(new ServerboundMovePlayerPacket.Pos(
+                    bot.player.getX(), bot.player.getY(), bot.player.getZ(), bot.player.onGround()));
+        }
         if (bot.player.isPassenger() && !bot.player.isRemoved()) {
             bot.player.connection.handleMovePlayer(new ServerboundMovePlayerPacket.Rot(
                     bot.player.getYRot(), bot.player.getXRot(), bot.player.onGround()));

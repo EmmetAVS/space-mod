@@ -272,9 +272,13 @@ class RuleTest {
         try (Server s = server("bodies", 4)) {
             Game g = new Game(s);
             g.freeze();
-            String a = g.launch("A", Space.base());
+            // Far from the Earth: a craft about the Sun does not feel the Earth's gravity, and near it
+            // would not stay within the merge distance for 20 s (R2). Here it drifts 8 m in that time.
+            double radius = 1e8;
+            double[] far = {radius, 0, 0, 0, Math.sqrt(3.986004418e14 / radius), 0};
+            String a = g.launch("A", far);
             long t = g.clock();
-            double[] bySun = Space.convert(Space.offset(Space.base(), 40, 0, 0), Space.EARTH, Space.SUN, t);
+            double[] bySun = Space.convert(Space.offset(far, 40, 0, 0), Space.EARTH, Space.SUN, t);
             String b = g.unmanned(Space.SUN, bySun);
             g.await("the craft about the Sun joins", 100, () -> !g.regionOf(b).equals("none"));
             g.assertSameRegion(a, b);

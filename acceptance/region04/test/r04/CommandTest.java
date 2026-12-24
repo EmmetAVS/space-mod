@@ -183,6 +183,8 @@ class CommandTest {
             g.leave("A");
             g.leave("P");
             g.unforceAll();
+            // Minecraft does not let its short-lived chunk tickets run out while the game is frozen.
+            s.ok("tick unfreeze");
             s.ticks(400);
             assertEquals(0, g.loadedChunks());
             assertEquals("none", g.structure(structure).get("region"));

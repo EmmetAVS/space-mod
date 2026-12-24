@@ -123,6 +123,17 @@ class KillTest {
         };
     }
 
+    /** The mean of the present states of two craft about the Earth. */
+    private static double[] midway(Game g, String a, String b) {
+        double[] from = g.craft(a).numbers("state", 6);
+        double[] to = g.craft(b).numbers("state", 6);
+        double[] mean = new double[6];
+        for (int i = 0; i < 6; i++) {
+            mean[i] = (from[i] + to[i]) / 2;
+        }
+        return mean;
+    }
+
     private static void scenario(Kind kind, String step) {
         boolean structure = kind != Kind.recentre && kind != Kind.anchor;
         double gap = kind == Kind.split ? 260 : 150;
@@ -141,9 +152,11 @@ class KillTest {
                 g.save();
                 String a = world.crafts().get(0);
                 switch (kind) {
-                    case merge -> g.unmanned(Space.offset(Space.base(), apart(150) / 2, 0, 0));
+                    // A restarted server runs before the clock is stopped, and the first craft coasts on: the
+                    // added craft is placed from where the others are now, not from where they were.
+                    case merge -> g.unmanned(midway(g, a, world.crafts().get(1)));
                     case split, leave -> g.viewDistance(4);
-                    case join -> g.unmanned(Space.offset(Space.base(), 0, 40, 0));
+                    case join -> g.unmanned(Space.offset(g.craft(a).numbers("state", 6), 0, 40, 0));
                     case recentre -> {
                         g.advance(60);
                         double[] f = g.player("F").pos();

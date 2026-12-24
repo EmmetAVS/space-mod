@@ -21,6 +21,10 @@ In a sandbox that cannot lock `~/.gradle`, run the wrapper's cached Gradle direc
 `--offline --no-watch-fs`, a scratch `GRADLE_USER_HOME` and `GRADLE_RO_DEP_CACHE=~/.gradle/caches`.
 `build-earlier.sh` takes the Gradle command in `GRADLE` (one path, so wrap the options in a script).
 
+Keep the machine awake for a run (`caffeinate -is <command>` on macOS): servers time out across
+a sleep. In a sandbox that cannot write the system's temporary directory, add
+`-Djava.io.tmpdir=<writable directory>` to `JAVA_TOOL_OPTIONS`.
+
 A full run starts many dedicated servers, one at a time, on ephemeral localhost ports. Each
 server's game directory and console logs stay under `acceptance/build/region04/runs/<case>`.
 `--tests 'r04.<Class>'` runs part of the suite; only a full run is a result.
@@ -33,7 +37,8 @@ server's game directory and console logs stay under `acceptance/build/region04/r
   times server ticks.
 - A mock player is a real `ServerPlayer` on an embedded connection. It asks for a view distance of
   32, so that the server's is the one in force, answers keep-alives, teleports and chunk batches,
-  and records which entities it was told of and told to remove. It does **not** run client code:
+  and records which entities it was told of and told to remove. While standing still it reports its
+  position every 20 ticks, as a client does. It does **not** run client code:
   it does not react to any payload of the mod. If a candidate's server waits for such a reply, the
   harness is corrected and the suite re-frozen.
 - Seat clicks and pilot input go to `SeatRequest.handle` and `PilotInput.handle`. The harness also
