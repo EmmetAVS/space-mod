@@ -50,6 +50,12 @@ public final class Turning {
         return best;
     }
 
+    /** Whether the block this becomes has the shape the turn gives it. */
+    public static boolean keeps(BlockState state, Turn turn) {
+        List<List<Integer>> wanted = shape(state, turn);
+        return wanted == null || wanted.equals(shape(turn(state, turn), Turn.NONE));
+    }
+
     private static boolean differsOnlyInAttitude(BlockState state, BlockState other) {
         return state.getProperties().stream().allMatch(property -> {
             Object value = state.getValue(property);

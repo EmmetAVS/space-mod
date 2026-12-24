@@ -24,7 +24,7 @@ After this work, an operator on a test server can build a structure, type a comm
 - [x] (2026-12-23) Milestone 2: `Choice`, `Checks`, `Operation`, `Around`; refusals leave the world unchanged; open chest with a held stack, a hopper outside and attached entities balance in the census.
 - [x] (2026-12-23) `CraftStore`, `Recovery`, `CraftEntity`, `Fit`, `Turn`, `Turning` written ahead of Milestones 4 and 5 (not yet tested there).
 - [x] (2026-12-23) Milestone 3: existing mods. Block sweeps against a real reload, the four R11 setups in three copies, Immersive Engineering's wires, and refusal of part of a mod's multi-block object pass, each mod alone and all four together (`tools/mods.py`). The per-mod table goes into the report.
-- [ ] Milestone 4: upright and lying.
+- [x] (2026-12-23) Milestone 4: upright and lying. All vanilla states laid each way by the placing code, every block placed or an item; refusals at boulders report exactly those blocks; plants give way; fixture and mod setups laid down keep their items and fluids. 17 vanilla tests pass.
 - [ ] Milestone 5: the held craft, its files, the stepwise operations and recovery.
 - [ ] Milestone 6: the restart cases.
 - [ ] Milestone 7: drawing, commands and the scripted session.
@@ -63,6 +63,9 @@ All from planning. The full account is `prototypes/ASSY-01/planning/spike-result
 - Observation: (implementation) Immersive Engineering's wires were the one thing not in blocks, as expected. Its classes that implement `WireType` are not open to other modules; call through the public abstract class.
 - Observation: (implementation) Mekanism keeps a new machine's side settings on the item: placing its blocks with `setBlock` alone gives machines that accept nothing. A test server has no profile cache, so `setPlacedBy` with a stand-in player fails in Mekanism; the setups place with no placer.
 - Observation: (implementation) an item's waiting time never runs out for a `FakePlayer`, which silently stopped Create's belt connector at its second click.
+- Observation: (implementation) a two-part block laid on its side looked for its other half in the wrong place, so both halves dropped: one door became two items. Halves are now paired as built (`Fit.halves`); a test with strangers beside each half covers it.
+- Observation: (implementation) a waterlogged block that drops would take its water; it now leaves the water, as breaking it does. Blocks with no item of their own (kelp stalk, attached stem) drop what picking them gives; fire, bubble columns and piston heads vanish with none.
+- Observation: (implementation) laid down, 315 vanilla blocks on their one support become items, 290 stay level and 433 turn exactly; 74 are not as built after lying down and standing up again (stairs, buttons, levers, hoppers and others). Four quarter turns give back every state.
 - Observation: (implementation) a connected choice takes the ground or platform a hull stands on (hull of 75 blocks: 1,398 on natural ground, 244 on a platform, 93 docked corner to corner, 75 with a box that starts above the platform).
 - Observation: (implementation) the GameTest server runs ticks faster than entities load; a test plot must wait for them, or a count misses dropped items now and then.
 - Observation: (implementation) the only saved world times in vanilla block entities are the trial spawner's `cooldown_ends_at` and `next_mob_spawns_at` and the vault's `state_updating_resumes_at`; saved positions are the beehive's `flower_pos`, its bees' positions and the end gateway's `exit_portal`.

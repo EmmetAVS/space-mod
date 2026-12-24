@@ -16,6 +16,7 @@ import net.minecraft.world.level.block.DoublePlantBlock;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.FlowerPotBlock;
+import net.minecraft.world.level.block.piston.PistonHeadBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -75,6 +76,13 @@ final class Parts {
             return out;
         }
         if (block.asItem() == Items.AIR) {
+            // A kelp stalk or an attached stem has no item of its own: what picking it gives. Fire and the
+            // like give nothing, and a piston's head is part of its base.
+            ItemStack picked = block instanceof PistonHeadBlock ? ItemStack.EMPTY
+                    : block.getCloneItemStack(level, pos, state);
+            if (!picked.isEmpty()) {
+                out.add(picked);
+            }
             return out;
         }
         int count = 1;

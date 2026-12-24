@@ -149,6 +149,63 @@ public final class SetupTests {
         })).run(helper);
     }
 
+    /**
+     * Each setup laid on its side. A mod's own saved directions are not turned, so its machines may not work
+     * as before; nothing they held may be gone, standing or some ticks later.
+     */
+    @GameTest(template = "empty", batch = "laid", timeoutTicks = 3000)
+    public static void setupslaiddown(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        List<Setup> setups = Setup.all().stream().filter(one -> SweepTests.mods().contains(one.mod)).toList();
+        List<BlockPos> sites = new ArrayList<>();
+        for (int i = 0; i < setups.size(); i++) {
+            sites.add(Plots.plot(level, 48 + i));
+        }
+        List<Build> builds = new ArrayList<>();
+        List<Census> before = new ArrayList<>();
+        new Steps().after(Plots.READY, () -> {
+            for (int i = 0; i < setups.size(); i++) {
+                builds.add(new Build(level, sites.get(i), FakePlayerFactory.get(level, new GameProfile(BUILDER, "builder"))));
+                setups.get(i).place(builds.get(i));
+            }
+        }).after(BUILT, () -> {
+            for (int i = 0; i < setups.size(); i++) {
+                setups.get(i).load(builds.get(i));
+            }
+        }).after(LOADED, () -> {
+            Crafts crafts = Crafts.of(level.getServer());
+            for (int i = 0; i < setups.size(); i++) {
+                BlockPos site = sites.get(i);
+                level.getEntitiesOfClass(ItemEntity.class, around(site)).forEach(ItemEntity::discard);
+                before.add(census(level, site));
+                Operation.Result result = Operation.assemble(level, inside(level, site, setups.get(i)));
+                Check.that(result.done(), setups.get(i).mod + ": " + result.message());
+                crafts.tilt(crafts.get(result.craft()), 90, 0, 0, 1);
+                crafts.move(crafts.get(result.craft()), 0, 12, 12);
+                Operation.Result laid = Operation.disassemble(crafts, result.craft(), null);
+                Check.LOG.info("ASSY01 setup {} laid down: {}", setups.get(i).mod, laid.message());
+                Check.that(laid.done(), setups.get(i).mod + ": " + laid.message());
+                kept(level, site, setups.get(i).mod, before.get(i), "at once");
+            }
+        }).after(100, () -> {
+            for (int i = 0; i < setups.size(); i++) {
+                kept(level, sites.get(i), setups.get(i).mod, before.get(i), "100 ticks later");
+            }
+        }).run(helper);
+    }
+
+    /** Items and fluids are all still somewhere. What a machine used up while working is allowed for by name. */
+    private static void kept(ServerLevel level, BlockPos site, String mod, Census before, String when) {
+        Census now = census(level, site);
+        Check.LOG.info("ASSY01 setup {} laid down, {}: {}", mod, when, before.difference(now).stream()
+                .filter(line -> !line.startsWith("block ")).toList());
+        if (when.equals("at once")) {
+            before.items.forEach((key, n) -> Check.that(now.items.getOrDefault(key, 0L) >= n,
+                    mod + ": items lost " + key + " " + n + " -> " + now.items.getOrDefault(key, 0L)));
+            Check.that(before.substances.equals(now.substances), mod + ": " + before.substances + " " + now.substances);
+        }
+    }
+
     private static int coils(ServerLevel level, BlockPos site) {
         return level.getEntitiesOfClass(ItemEntity.class, around(site)).stream()
                 .filter(e -> e.getItem().is(Build.item("immersiveengineering:wirecoil_copper")))

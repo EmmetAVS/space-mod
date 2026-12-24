@@ -13,10 +13,10 @@ import net.minecraft.world.level.block.state.BlockState;
  * The world as it would be with these blocks in it, for asking whether each can stay. Only reads: the
  * interface's own methods run against this view, the rest goes to the world.
  */
-final class Overlay {
+public final class Overlay {
     private final LevelReader view;
 
-    Overlay(ServerLevel level, Map<BlockPos, BlockState> states) {
+    public Overlay(ServerLevel level, Map<BlockPos, BlockState> states) {
         InvocationHandler handler = (proxy, method, args) -> {
             if (args != null && args.length == 1 && args[0] instanceof BlockPos pos) {
                 BlockState state = states.get(pos);
@@ -39,7 +39,7 @@ final class Overlay {
                 handler);
     }
 
-    boolean canSurvive(BlockState state, BlockPos pos) {
+    public boolean canSurvive(BlockState state, BlockPos pos) {
         try {
             return state.isAir() || state.canSurvive(view, pos);
         } catch (RuntimeException e) {

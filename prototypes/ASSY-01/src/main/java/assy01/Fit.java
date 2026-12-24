@@ -15,9 +15,11 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.DoublePlantBlock;
 import net.minecraft.world.level.block.SnowLayerBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.ChestType;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
 
@@ -41,12 +43,7 @@ public final class Fit {
      */
     public static Plan plan(ServerLevel level, Contents craft, Vector3d center, Quaterniond attitude, Boolean asked) {
         Turn turn = Turn.nearest(attitude, asked);
-        Vector3d middle = middle(craft);
-        // Where the block at the local origin goes if the craft is turned exactly, about its centre.
-        Vector3d corner = turn.quaternion().transform(new Vector3d(0.5, 0.5, 0.5).sub(middle)).add(center).sub(0.5, 0.5, 0.5);
-        int turnedLowest = craft.cells().stream().mapToInt(c -> turn.apply(c.local()).getY()).min().orElse(0);
-        double tiltedLowest = lowest(craft, middle, center, attitude);
-        BlockPos origin = new BlockPos(round(corner.x), round(tiltedLowest) - turnedLowest, round(corner.z));
+        BlockPos origin = start(craft, center, attitude, turn);
         List<BlockPos> targets = craft.cells().stream().map(c -> origin.offset(turn.apply(c.local()))).toList();
 
         List<BlockPos> inTheWay = targets.stream().filter(pos -> !free(level, pos)).toList();
@@ -70,7 +67,7 @@ public final class Fit {
         Contents placing = Relocate.move(craft, level.dimension(), at, turn);
         List<Drop> drops = new ArrayList<>();
         if (turn.lying()) {
-            placing = settle(level, placing, drops);
+            placing = settle(level, placing, halves(craft, at, turn), drops);
         }
         Set<BlockPos> plants = new LinkedHashSet<>();
         for (Contents.Cell cell : craft.cells()) {
@@ -86,6 +83,18 @@ public final class Fit {
             }
         }
         return new Plan(turn, placing, List.copyOf(plants), drops, List.of());
+    }
+
+    /**
+     * Where the local origin goes before the craft comes down: turned exactly, about its centre, its lowest
+     * blocks level with the lowest point of the tilted craft. What is in the way is judged here.
+     */
+    public static BlockPos start(Contents craft, Vector3d center, Quaterniond attitude, Turn turn) {
+        Vector3d middle = middle(craft);
+        Vector3d corner = turn.quaternion().transform(new Vector3d(0.5, 0.5, 0.5).sub(middle)).add(center).sub(0.5, 0.5, 0.5);
+        int turnedLowest = craft.cells().stream().mapToInt(c -> turn.apply(c.local()).getY()).min().orElse(0);
+        return new BlockPos(round(corner.x), round(lowest(craft, middle, center, attitude)) - turnedLowest,
+                round(corner.z));
     }
 
     private static int round(double v) {
@@ -160,10 +169,34 @@ public final class Fit {
     }
 
     /**
+     * The doors, beds, tall plants and double chests as they were built: for each half, where its own other
+     * half is in the turned craft. Turned on its side, a half may look for it somewhere else, and must not
+     * take whatever it finds there for it.
+     */
+    private static Map<BlockPos, BlockPos> halves(Contents craft, BlockPos at, Turn turn) {
+        Map<BlockPos, BlockState> states = new HashMap<>();
+        craft.cells().forEach(cell -> states.put(cell.local(), cell.state()));
+        Map<BlockPos, BlockPos> out = new HashMap<>();
+        states.forEach((pos, state) -> {
+            BlockPos other = Parts.other(state, pos);
+            boolean chest = state.getBlock() instanceof ChestBlock && state.getValue(ChestBlock.TYPE) != ChestType.SINGLE;
+            if (chest) {
+                other = Checks.otherPart(state, pos);
+            }
+            BlockState found = other == null ? null : states.get(other);
+            if (found != null && (chest ? found.is(state.getBlock()) : Parts.matches(state, found))) {
+                out.put(at.offset(turn.apply(pos)), at.offset(turn.apply(other)));
+            }
+        });
+        return out;
+    }
+
+    /**
      * A craft laid on its side: blocks that cannot be where they would be become items, until those left
      * can all stay. Nothing is placed: the blocks ask about a view of the world with the craft in it.
      */
-    private static Contents settle(ServerLevel level, Contents turned, List<Drop> drops) {
+    private static Contents settle(ServerLevel level, Contents turned, Map<BlockPos, BlockPos> halves,
+            List<Drop> drops) {
         Map<BlockPos, Contents.Cell> cells = new LinkedHashMap<>();
         turned.cells().forEach(cell -> cells.put(turned.origin().offset(cell.local()), cell));
         Map<BlockPos, BlockState> states = new HashMap<>();
@@ -174,7 +207,11 @@ public final class Fit {
         };
         // A double chest whose halves are no longer side by side is two single ones.
         for (Map.Entry<BlockPos, Contents.Cell> entry : cells.entrySet()) {
-            BlockState single = Parts.single(entry.getValue().state(), entry.getKey(), states);
+            BlockState state = entry.getValue().state();
+            BlockPos half = halves.get(entry.getKey());
+            BlockState single = half != null && state.getBlock() instanceof ChestBlock
+                    && !half.equals(Checks.otherPart(state, entry.getKey()))
+                            ? state.setValue(ChestBlock.TYPE, ChestType.SINGLE) : Parts.single(state, entry.getKey(), states);
             if (single != null) {
                 entry.setValue(new Contents.Cell(entry.getValue().local(), single, entry.getValue().data()));
                 states.put(entry.getKey(), single);
@@ -190,19 +227,31 @@ public final class Fit {
                     continue;
                 }
                 BlockPos other = Parts.other(state, pos);
-                boolean broken = other != null && !Parts.matches(state, states.get(other));
+                BlockPos half = other == null ? null : halves.get(pos);
+                // The other half must be its own, where this state looks for it.
+                boolean broken = other != null
+                        && (!other.equals(half) || !Parts.matches(state, states.get(other)));
                 if (!broken && view.canSurvive(state, pos)) {
                     continue;
                 }
                 List<BlockPos> gone = new ArrayList<>(List.of(pos));
-                if (other != null && !broken && !keep.test(other)) {
-                    gone.add(other); // Both halves are one item.
+                // Both halves are one item: a half takes its own partner with it.
+                if (half != null && states.containsKey(half) && !keep.test(half)) {
+                    gone.add(half);
                 }
                 Contents.Cell cell = cells.get(pos);
                 for (ItemStack stack : Parts.items(level, turned.origin().offset(cell.local()), state, cell.data())) {
                     drops.add(new Drop(pos, stack));
                 }
-                gone.forEach(states::remove);
+                for (BlockPos one : gone) {
+                    BlockState left = states.remove(one);
+                    // As when it is broken: the water a block stood in stays behind.
+                    if (left != null && left.getFluidState().isSource()) {
+                        BlockState water = left.getFluidState().createLegacyBlock();
+                        states.put(one, water);
+                        cells.put(one, new Contents.Cell(cells.get(one).local(), water, null));
+                    }
+                }
                 changed = true;
             }
         }
