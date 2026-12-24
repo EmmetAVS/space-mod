@@ -16,7 +16,7 @@ final class Mekanism extends Setup {
     }
 
     @Override
-    void place(Build b) {
+    public void place(Build b) {
         for (int x = 0; x < 3; x++) {
             b.set(x, 0, 0, "minecraft:stone");
         }
@@ -35,7 +35,7 @@ final class Mekanism extends Setup {
     }
 
     @Override
-    void load(Build b) {
+    public void load(Build b) {
         Check.that(b.charge(b.at(0, 1, 0), 1_000_000) > 0, "the energy cube takes no energy");
         Check.that(b.insert(b.at(2, 1, 0), Build.stack("minecraft:raw_iron", 48)) == 48, "the chamber takes no iron");
         Check.that(b.fill(b.at(5, 2, 1), new FluidStack(Fluids.WATER, 20_000)) > 0, "the tank did not form");

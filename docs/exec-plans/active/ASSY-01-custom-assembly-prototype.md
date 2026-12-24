@@ -67,6 +67,8 @@ All from planning. The full account is `prototypes/ASSY-01/planning/spike-result
 - Observation: (implementation) a waterlogged block that drops would take its water; it now leaves the water, as breaking it does. Blocks with no item of their own (kelp stalk, attached stem) drop what picking them gives; fire, bubble columns and piston heads vanish with none.
 - Observation: (implementation) laid down, 315 vanilla blocks on their one support become items, 290 stay level and 433 turn exactly; 74 are not as built after lying down and standing up again (stairs, buttons, levers, hoppers and others). Four quarter turns give back every state.
 - Observation: (implementation) where a held craft is gets written at each world save, so after an abrupt stop it is where it was at the last one, as an ordinary entity would be.
+- Observation: (implementation) a pending tick that has run does not by itself mark its chunk to be saved, so a restart can bring back a tick that had already run. This is the game's way, with or without this mod; the restart harness writes every chunk afresh before its operation so that it compares like with like.
+- Observation: (implementation) a finished operation's stamp stays on disk after an abrupt stop if the chunk was not saved again after CLOSE. It is inert, since stamps are random and only read for operations that have a record.
 - Observation: (implementation) a connected choice takes the ground or platform a hull stands on (hull of 75 blocks: 1,398 on natural ground, 244 on a platform, 93 docked corner to corner, 75 with a box that starts above the platform).
 - Observation: (implementation) the GameTest server runs ticks faster than entities load; a test plot must wait for them, or a count misses dropped items now and then.
 - Observation: (implementation) the only saved world times in vanilla block entities are the trial spawner's `cooldown_ends_at` and `next_mob_spawns_at` and the vault's `state_updating_resumes_at`; saved positions are the beehive's `flower_pos`, its bees' positions and the end gateway's `exit_portal`.
@@ -133,6 +135,10 @@ All from planning. The full account is `prototypes/ASSY-01/planning/spike-result
 - Decision: (implementation) a wire with both ends on the structure goes with it; one that leaves it is cut at assembly and its coil dropped at the end that was on the structure (step DROP now also in assembly), and it is not reconnected.
   Rationale: the spec says an outside connection ends and the item is not lost. It is what breaking the connector does.
   Date/Author: 2026-12-23, implementer.
+- Decision: (implementation) of block entity data a client is sent only the keys that signs, banners, heads and pots are drawn from, and only for vanilla blocks; blocks the game draws through their block entity are drawn by stand-in block entities above the world.
+  Rationale: an allowlist cannot leak a container, and a modded block entity's update tag may hold its contents.
+  Date/Author: 2026-12-23, implementation agent.
+
 - Decision: (implementation) "part of a multi-block object" covers Immersive Engineering's formed multi-blocks, Mekanism's bounding blocks and Create's large water wheel; tanks and the like made of separate blocks are not refused.
   Rationale: what stayed behind of the former would still drop the whole when broken, a duplicate.
   Date/Author: 2026-12-23, implementer.

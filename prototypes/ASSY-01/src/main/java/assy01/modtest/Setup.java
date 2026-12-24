@@ -4,10 +4,10 @@ import java.util.List;
 import net.minecraft.core.BlockPos;
 
 /** One working arrangement of one mod's machines, built the same wherever it is. */
-abstract class Setup {
-    final String mod;
+public abstract class Setup {
+    public final String mod;
     /** The box of the structure, from the origin. */
-    final BlockPos size;
+    public final BlockPos size;
 
     Setup(String mod, int x, int y, int z) {
         this.mod = mod;
@@ -15,13 +15,13 @@ abstract class Setup {
     }
 
     /** Places the blocks. */
-    abstract void place(Build build);
+    public abstract void place(Build build);
 
     /** Puts in what the machines work on, once multi-blocks and networks have formed. */
-    abstract void load(Build build);
+    public abstract void load(Build build);
 
     /** Refills what runs down, just before the copies are parted. */
-    void topUp(Build build) {}
+    public void topUp(Build build) {}
 
     /** How many wires its mod keeps outside the blocks. */
     int wires() {
@@ -37,7 +37,7 @@ abstract class Setup {
     /** Blocks to ask what they hold, once the three copies have been watched. */
     abstract List<BlockPos> asked();
 
-    static List<Setup> all() {
+    public static List<Setup> all() {
         return List.of(Mekanism.SETUP, Create.SETUP, Ae2.SETUP, Immersive.SETUP);
     }
 }

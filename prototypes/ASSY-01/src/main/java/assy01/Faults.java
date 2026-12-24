@@ -15,6 +15,8 @@ public final class Faults {
     public static String failWrite;
     /** Chunks cannot be written at this step. */
     public static Operation.Step failStore;
+    /** SAVE leaves the players unsaved, to show what that costs. */
+    public static boolean skipPlayers;
 
     static void after(String operation, Operation.Step step, Collection<ChunkPos> chunks) {
         if (halt != null) {
@@ -26,6 +28,7 @@ public final class Faults {
         halt = null;
         failWrite = null;
         failStore = null;
+        skipPlayers = false;
     }
 
     private Faults() {}

@@ -22,7 +22,7 @@ final class Immersive extends Setup {
     }
 
     @Override
-    void place(Build b) {
+    public void place(Build b) {
         StructureTemplate template = b.level.getStructureManager().get(FERMENTER).orElseThrow();
         BlockPos at = b.at(0, 1, 0);
         template.placeInWorld(b.level, at, at, new StructurePlaceSettings(), RandomSource.create(1), Block.UPDATE_ALL);
@@ -56,7 +56,7 @@ final class Immersive extends Setup {
 
     /** Wherever a part of the multi-block takes what is offered. */
     @Override
-    void load(Build b) {
+    public void load(Build b) {
         int energy = 0;
         int items = 0;
         for (BlockPos pos : BlockPos.betweenClosed(b.at(0, 1, 0), b.at(3, 4, 3))) {
@@ -75,7 +75,7 @@ final class Immersive extends Setup {
     }
 
     @Override
-    void topUp(Build b) {
+    public void topUp(Build b) {
         Check.that(b.charge(b.at(1, 2, 1), 32_000) + b.charge(b.at(2, 1, 2), 32_000) + b.charge(b.at(0, 1, 0), 32_000) > 0,
                 "the fermenter takes no more energy");
     }

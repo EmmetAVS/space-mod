@@ -27,12 +27,12 @@ import net.neoforged.neoforge.items.IItemHandler;
 import net.neoforged.neoforge.items.ItemHandlerHelper;
 
 /** Building another mod's machines from outside: block names, item use and the standard capabilities. */
-final class Build {
+public final class Build {
     final ServerLevel level;
     final BlockPos origin;
     final ServerPlayer player;
 
-    Build(ServerLevel level, BlockPos origin, ServerPlayer player) {
+    public Build(ServerLevel level, BlockPos origin, ServerPlayer player) {
         this.level = level;
         this.origin = origin;
         this.player = player;
@@ -162,5 +162,13 @@ final class Build {
             }
         }
         return total;
+    }
+
+    /** An Immersive Engineering wire from a relay here to a connector {@code east} blocks on. */
+    public void wire(int east) {
+        set(0, 0, 0, "immersiveengineering:connector_lv_relay[facing=down]");
+        set(east, 0, 0, "immersiveengineering:connector_lv[facing=down]");
+        ItemStack coil = use(stack("immersiveengineering:wirecoil_copper", 1), at(0, 0, 0), Direction.UP);
+        use(coil, at(east, 0, 0), Direction.UP);
     }
 }

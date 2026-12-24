@@ -12,6 +12,16 @@ val modId = providers.gradleProperty("mod_id").get()
 neoForge {
     version = libs.versions.neoforge.get()
     runs {
+        create("client") {
+            client()
+            gameDirectory = layout.projectDirectory.dir("run/client")
+            programArguments.addAll("--username", "Requester")
+            // The session's script starts the game into its server.
+            if (project.hasProperty("autoJoin")) {
+                programArguments.addAll("--quickPlayMultiplayer", "127.0.0.1:25565")
+                systemProperty("assy01.rejoin", "127.0.0.1:25565")
+            }
+        }
         create("server") {
             server()
             gameDirectory = layout.projectDirectory.dir("run/server")

@@ -9,6 +9,7 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 /** What the prototype does as the server runs. */
 final class Server {
     static void register() {
+        Commands.register();
         NeoForge.EVENT_BUS.addListener((ServerStartedEvent event) -> Recovery.run(event.getServer()));
         NeoForge.EVENT_BUS.addListener((ServerStoppedEvent event) -> Crafts.forget());
         NeoForge.EVENT_BUS.addListener((ServerTickEvent.Post event) -> Crafts.of(event.getServer()).tick());

@@ -14,7 +14,7 @@ final class Ae2 extends Setup {
     }
 
     @Override
-    void place(Build b) {
+    public void place(Build b) {
         b.set(0, 1, 0, "ae2:creative_energy_cell");
         b.set(1, 1, 0, "ae2:drive");
         b.set(2, 1, 0, "ae2:interface");
@@ -24,7 +24,7 @@ final class Ae2 extends Setup {
     }
 
     @Override
-    void load(Build b) {
+    public void load(Build b) {
         Check.that(b.insert(b.at(1, 1, 0), Build.stack("ae2:item_storage_cell_1k", 1)) == 1, "the drive takes no cell");
         Check.that(b.insert(b.at(2, 1, 0), Build.stack("minecraft:diamond", 64)) == 64, "the network takes no diamonds");
     }

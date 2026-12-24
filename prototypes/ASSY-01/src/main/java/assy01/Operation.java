@@ -78,7 +78,9 @@ public final class Operation {
         Faults.after("assemble", Step.CHECK, chunks);
         // SAVE: what an unstamped chunk holds on disk is now exactly the state before the operation.
         if (!Crafts.BASELINE) {
-            level.getServer().getPlayerList().saveAll();
+            if (!Faults.skipPlayers) {
+                level.getServer().getPlayerList().saveAll();
+            }
             if (!store(level, chunks, Step.SAVE)) {
                 return Result.refused("the structure's chunks cannot be written");
             }

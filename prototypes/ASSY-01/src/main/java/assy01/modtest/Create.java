@@ -16,7 +16,7 @@ final class Create extends Setup {
     }
 
     @Override
-    void place(Build b) {
+    public void place(Build b) {
         b.set(0, 1, 0, "create:creative_motor[facing=up]");
         b.set(0, 2, 0, "create:cogwheel[axis=y]");
         b.set(1, 2, 0, "create:millstone");
@@ -35,7 +35,7 @@ final class Create extends Setup {
     }
 
     @Override
-    void load(Build b) {
+    public void load(Build b) {
         Check.that(b.level.getBlockState(b.at(2, 4, 3)).getBlock().builtInRegistryHolder().key().location().getPath()
                 .equals("belt"), "no belt was made: " + b.level.getBlockState(b.at(2, 4, 3)));
         Check.that(b.insert(b.at(1, 2, 0), Build.stack("minecraft:wheat", 32)) == 32, "the millstone takes no wheat");

@@ -90,6 +90,12 @@ public final class Census {
         return this;
     }
 
+    /** Whatever is in this saved data, such as an item stack's. */
+    public Census saved(Tag tag) {
+        walk(tag, null);
+        return this;
+    }
+
     /** A held craft, from the NBT it is saved as. */
     public Census craft(HolderGetter<Block> lookup, CompoundTag craft) {
         ListTag palette = craft.getList("palette", Tag.TAG_COMPOUND);
@@ -211,5 +217,34 @@ public final class Census {
                 + items.values().stream().mapToLong(Long::longValue).sum() + " items, "
                 + substances.values().stream().mapToLong(Long::longValue).sum() + " substance, "
                 + energy.values().stream().mapToLong(Long::longValue).sum() + " energy";
+    }
+
+    /** To carry a count from one server run to the next. */
+    public net.minecraft.nbt.CompoundTag write() {
+        var out = new net.minecraft.nbt.CompoundTag();
+        out.put("blocks", counts(blocks));
+        out.put("items", counts(items));
+        out.put("substances", counts(substances));
+        out.put("energy", counts(energy));
+        return out;
+    }
+
+    public static Census read(net.minecraft.nbt.CompoundTag from) {
+        Census out = new Census();
+        counts(from.getCompound("blocks"), out.blocks);
+        counts(from.getCompound("items"), out.items);
+        counts(from.getCompound("substances"), out.substances);
+        counts(from.getCompound("energy"), out.energy);
+        return out;
+    }
+
+    private static net.minecraft.nbt.CompoundTag counts(java.util.Map<String, Long> counts) {
+        var out = new net.minecraft.nbt.CompoundTag();
+        counts.forEach(out::putLong);
+        return out;
+    }
+
+    private static void counts(net.minecraft.nbt.CompoundTag from, java.util.Map<String, Long> into) {
+        from.getAllKeys().forEach(key -> into.put(key, from.getLong(key)));
     }
 }

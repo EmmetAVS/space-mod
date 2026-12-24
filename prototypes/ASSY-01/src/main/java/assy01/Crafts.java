@@ -92,6 +92,14 @@ public final class Crafts {
         }
     }
 
+    /** Throws a held craft away, contents and all. For the session, which starts each step afresh. */
+    public void discard(HeldCraft craft) {
+        dropEntity(craft);
+        held.remove(craft.id);
+        store.delete(HeldCraft.name(craft.id) + ".state");
+        store.delete(HeldCraft.name(craft.id) + ".contents");
+    }
+
     /** Writes where the crafts are now, with the world. */
     public void savePoses() {
         for (HeldCraft craft : held.values()) {
