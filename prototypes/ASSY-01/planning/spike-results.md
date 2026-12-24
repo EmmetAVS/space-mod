@@ -23,7 +23,7 @@ A dropped item whose block was also captured is a duplicate.
 
 | Way | Differences at once | Differences after 60 ticks from a copy that never moved |
 | --- | --- | --- |
-| `setBlock`, flag 3 | 3 pending ticks added, a tripwire hook detached | 0 |
+| `setBlock`, flag 3 | 4 pending ticks added, a tripwire hook detached | 0 |
 | `setBlock`, flags 2 and 16 | 2 pending ticks added, a tripwire hook detached | 0 |
 | flags 2 and 16 with `onPlace` skipped ("silent") | none | 0 |
 
@@ -36,8 +36,10 @@ All 26,682 non-air states of all registered blocks, taken out and put back silen
 changed, nothing dropped. Two hidden sources of updates had to be avoided first. Each makes neighbouring
 comparators update, which then spreads to blocks that cannot stand:
 
-- `BlockEntity.setChanged()` after loading data: 3,607 items dropped and blocks changed. Mark the chunk unsaved instead.
-- `Level.removeBlockEntity()` (NeoForge adds a neighbour update): 1,804 items dropped. Use `LevelChunk.removeBlockEntity`.
+- `BlockEntity.setChanged()` after loading data, which also changed blocks. Mark the chunk unsaved instead.
+- `Level.removeBlockEntity()`, to which NeoForge adds a neighbour update. Use `LevelChunk.removeBlockEntity`.
+
+With both, 3,607 item entities dropped; with only the second, 1,804; with neither, none.
 
 Blocks that cannot be broken by hand: bedrock, moving_piston, nether_portal, end_portal, end_portal_frame,
 end_gateway, the three command blocks, barrier, light, structure_block, jigsaw. NeoForge's tag
@@ -70,8 +72,9 @@ The stamp always agreed with the blocks. The middle row is half a craft: without
 | 10,000 (4–6 chunks) | 4–9 | 11–14 | 11–17 (24 KB) | 4–7 | 7–31 | 6–15 | 31–66 |
 | 50,000 (12–18 chunks) | 11–34 | 25–41 | 47–67 (124 KB) | 14–20 | 7–8 | 23–32 | 40–59 |
 
-A nearly empty test world: `saveEverything` will cost more in one with many loaded chunks. Earlier runs on a
-busier machine were up to five times slower. Contents are repetitive, so the compressed sizes are optimistic.
+A nearly empty test world: `saveEverything` will cost more in one with many loaded chunks. Earlier runs, some
+with the abrupt-stop servers running alongside, were several times slower (50,000 blocks: capture up to 164,
+encode up to 143, remove up to 131). Contents are repetitive, so the compressed sizes are optimistic.
 
 ## Not tried
 

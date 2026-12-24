@@ -1,0 +1,255 @@
+# Prototype taking a built structure out of the world as a craft and putting it back, losslessly
+
+This ExecPlan is a living document. The sections `Progress`, `Surprises & Discoveries`, `Decision Log`, and `Outcomes & Retrospective` must be kept up to date as work proceeds. It is maintained in accordance with `PLANS.md` at the repository root.
+
+It implements roadmap node ASSY-01 (`docs/roadmap.md`), a `research` node at verification level `review`. The binding requirements are in `docs/tasks/ASSY-01-custom-assembly-prototype.md`, cited here as R1 to R10. That file wins over this one. The implementer never edits it; a requirement that proves wrong, ambiguous or infeasible is recorded here as `CR-<n> (proposed)` with evidence, and the work that depends on it stops until the requester decides.
+
+Contract revision: to be filled in at the first implementer start with the output of `git log -1 --format=%H main -- docs/tasks/ASSY-01-custom-assembly-prototype.md`. Name it in every candidate message.
+
+
+## Purpose / Big Picture
+
+Players of this mod will build a spacecraft from ordinary Minecraft blocks, with chests, furnaces and machines from other mods inside, and then fly it. Minecraft cannot move blocks smoothly, so for flight the blocks must leave the world and become one moving object, and must come back as blocks after landing or in orbit. If that goes wrong even rarely, players lose a base's worth of items or learn to duplicate them.
+
+After this work, an operator on a test server can build a structure, type a command, see it turn into a craft, move it, and turn it back into blocks somewhere else, with every chest, furnace and half-pressed button as it was. A script can kill the server at each step of either operation, start it again, and show that the structure exists exactly once. The result is a report telling the product feature (roadmap node ASSY-02) which procedure to use and why the obvious ones fail. The code is a prototype and does not ship.
+
+
+## Progress
+
+- [x] (2026-12-23, planning) Read VEH-01, PERSIST-01 and REGION-02, the game's block, save and tick code; wrote and ran a planning spike; committed it with its results.
+- [x] (planning) Task spec and this plan drafted.
+- [ ] Milestone 1: moving blocks, proven by an independent census and the full sweep.
+- [ ] Milestone 2: choosing, checking and refusing; surroundings and players.
+- [ ] Milestone 3: the held craft, its files, the stepwise operations and recovery.
+- [ ] Milestone 4: the restart cases.
+- [ ] Milestone 5: drawing, commands and the requester's session.
+- [ ] Milestone 6: measurements, report, candidate.
+
+
+## Surprises & Discoveries
+
+All from planning. The full account is `prototypes/ASSY-01/planning/spike-results.md`.
+
+- Observation: removing blocks the ordinary way spills every inventory, and removing the block entities first is still not enough.
+  Evidence: with block entities removed first, the fixture still dropped one piston: `PistonHeadBlock.onRemove` destroys its base with drops. The base had been captured too, so that is a duplicate.
+- Observation: skipping the blocks' own `onRemove` and `onPlace` keeps every vanilla state.
+  Evidence: all 26,682 non-air states of all registered blocks, taken out and put back: none left, none changed, no drops.
+- Observation: two innocent-looking calls start block updates that break neighbours. `BlockEntity.setChanged()` tells neighbouring comparators, and NeoForge makes `Level.removeBlockEntity` do so too. Both must be avoided.
+  Evidence: 3,607 item entities dropped in the sweep with both, 1,804 with the second only, none with neither.
+- Observation: a list saved with the chunk (a NeoForge chunk attachment) always agrees with that chunk's blocks after the process is killed, because both are in one write.
+  Evidence: killed with both, one or none of two changed chunks on disk. Each chunk was either changed and stamped or unchanged and unstamped. With one on disk, half of the structure was gone, so a record is needed.
+- Observation: writing only the touched chunks and waiting for the disk is cheap: 25 to 41 ms before and 7 to 8 ms after for 50,000 blocks.
+- Observation: blocks in a loaded chunk that does not tick stand still. A test that compares progress must force its chunks to tick, or it reports differences that are not there. This misled the spike twice.
+- Observation: `prototypes/REGION-02` no longer compiles, because it replaces the product's `CraftEntity.java` with an older copy. This prototype therefore uses no product source.
+- Observation: an access transformer of the prototype's own makes the build tool rebuild Minecraft, which fails without network in the planning sandbox. Mixins and mixin invokers need no rebuild.
+
+
+## Decision Log
+
+- Decision: write a task spec although `research` nodes may omit it.
+  Rationale: "no duplication, loss or overwriting" needs pass criteria: what counts as kept, which interruptions, and what is out of scope.
+  Date/Author: 2026-12-23, planner.
+- Decision: a standalone mod, `assy01`, that compiles no product source.
+  Rationale: the question is about blocks and saving, not orbits. Prototypes that replace product files stop compiling when the product moves on. The report says how the design fits the product's `Universe` and `CraftRecord`.
+  Date/Author: 2026-12-23, planner.
+- Decision: take out and put back "silently": through `Level.setBlock`, with a mixin in `LevelChunk.setBlockState` that skips `onRemove` and `onPlace` while an operation runs.
+  Rationale: the game still does heightmaps, light, points of interest and client updates. The other ways tried drop items. Writing chunk sections directly would have to repeat all of that. Cost: a mod that cleans up only in `onRemove` is not told; `setRemoved` on its block entity and capability invalidation still run. The report must say so.
+  Date/Author: 2026-12-23, planner.
+- Decision: journalled operations with stamps, always completed forwards after the commit point.
+  Rationale: blocks live in region files and the craft in its own file, and no single write covers both. Writing the record first and stamping each chunk makes every half-finished state recognizable and repairable per chunk. The touched chunks are saved just before the record, so an unstamped chunk on disk is exactly the state before the operation, and repeating the change there is exact.
+  Date/Author: 2026-12-23, planner.
+- Decision: save the touched chunks at once after the change, rather than waiting for the game's next save.
+  Rationale: it costs a few milliseconds and closes the operation, so there is never a craft with an unfinished assembly behind it when the next operation starts.
+  Date/Author: 2026-12-23, planner.
+- Decision: two files per craft. Contents are written once; a small state file is the commit point.
+  Rationale: contents never change while held. The product's universe file is rewritten at every world save, and 50,000 blocks with inventories do not belong in it.
+  Date/Author: 2026-12-23, planner.
+- Decision: disassembly needs air at every position it uses, and does not replace grass or water.
+  Rationale: the strictest reading of "refuse to overwrite". The report says how often it gets in the way on natural ground, so that ASSY-02 can decide.
+  Date/Author: 2026-12-23, planner.
+- Decision: no turning.
+  Rationale: block entities of other mods may hold directions that nobody else can rotate. How a craft's attitude meets the block grid is DEPLOY-01's question (`docs/architecture.md` §14).
+  Date/Author: 2026-12-23, planner.
+- Decision: our own standard-interface machine instead of another mod's.
+  Rationale: the build stays free of third-party gameplay mods, and the machine can be written to include the awkward habits. It is not evidence about any existing mod, and the report must not suggest so.
+  Date/Author: 2026-12-23, planner.
+
+
+## Outcomes & Retrospective
+
+To be written at the end, with the tiers used, the number of candidates and the requester's interventions.
+
+
+## Context and Orientation
+
+The repository has a Minecraft-free simulation core (`core/`), the product mod (`mod/`) and throwaway prototypes (`prototypes/<node>/`), each a Gradle build of its own. Minecraft is 1.21.1 with NeoForge 21.1.268, a mod loader, on Java 21. Only `prototypes/ASSY-01/`, this plan and the report are touched by this node.
+
+Words used below. A *block state* is a block with its properties (a furnace facing north, lit). A *block entity* is the object holding a block's further data. *NBT* is the game's tagged data format, used for all saving. A *chunk* is a 16 × 16 column of blocks, saved as one record in a *region file*. A *chunk attachment* is extra data NeoForge saves inside that same record. A *pending tick* is an update scheduled for a block some ticks ahead. A *mixin* changes a game method when it is loaded. A *GameTest* is a test run inside a real headless server. A *capability* is NeoForge's standard way for a block to offer items, fluid or energy to others.
+
+How the game behaves, where it matters here:
+
+`Level.setBlock(pos, state, flags)` changes a block. Flag 1 updates neighbours, 2 tells clients, 16 skips neighbours' shape changes, 32 suppresses their drops, 64 says a piston is moving it. Inside, `LevelChunk.setBlockState` calls the old block's `onRemove`, where containers spill their items, and the new one's `onPlace`. Players' screens on a container check each click with `stillValid`, which fails once the block entity is no longer the one in the world; other mods' screens may lack the check.
+
+The game saves chunks about every five minutes, when they unload and at an orderly stop, and entities, players and global data in other files. After an abrupt stop, each file is as old as its own last write. `ChunkMap.save(chunk)` writes one chunk and returns false on failure; `ChunkMap.flushWorker()` waits until the files hold everything.
+
+The product keeps its craft in one global file (`mod/src/main/java/spacemod/universe/`): the record is the truth, and the entity is made from it whenever its chunk is loaded and is never saved in a chunk (`CraftPresence.java`). This prototype follows the same rule.
+
+What the planning spike left in `prototypes/ASSY-01/src/main/java/assy01/`: `mixin/LevelChunkMixin` and `mixin/ChunkMapInvoker` (keep); `spike/Moves` (capture, remove, place, store: the starting point for `Blocks` below); `spike/Fixture` (the awkward platform, keep and extend); `spike/TestMachine` (keep); `spike/SpikeTests` and `spike/RestartSpike` (replace by the real tests, then delete, with `spike.sh`).
+
+Reusable from other prototypes, by copying: `prototypes/VEH-01/src/main/java/veh01/CraftBlocks.java` (4-byte-a-block encoding for clients) and `veh01/client/CraftMesh.java`, `CraftDrawing.java` (drawing); `prototypes/REGION-02/tools/restarts.py` (running many pairs of servers) and `region02/restart/Harness.java` (the server's side); `prototypes/REGION-02/src/main/java/region02/Registry.java` (writing a file by temporary file, force and rename).
+
+
+## Plan of Work
+
+
+### The procedure
+
+Both operations run inside one server tick, on the server thread. Each has six steps; a test can stop the process after any of them.
+
+Assembly. CHECK: run every refusal check that needs only positions and states; close every open container screen of players in the level, apart from their own inventory, which returns cursor items to them; capture the contents; check that the block entities' data survives saving and reading. A refusal at this last check has closed screens but changed nothing else. SAVE: save all players and the touched chunks and wait for the disk. RECORD: write the contents file, then the state file with phase `ASSEMBLING`, a new operation ID, the dimension, the origin and the touched chunks. Writing the state file is the commit point: before it, nothing has happened; after it, the operation will be completed. CHANGE: remove the blocks silently and add the operation ID to each touched chunk's stamps. STORE: save the touched chunks and wait. CLOSE: rewrite the state file with phase `HELD`, then drop the stamps in memory. Then spawn the craft entity, and update the blocks around the hole, which now react as they would to a player breaking the structure.
+
+Disassembly is the mirror image. CHECK requires air at every target position. SAVE saves the target chunks. RECORD sets phase `PLACING` with a new operation ID and the target. CHANGE discards the entity, places the blocks silently, loads the block entities, schedules the pending ticks with their remaining delays, and stamps. STORE saves the chunks. CLOSE deletes the state file, then the contents file. Then the blocks around are updated; the craft's own blocks are not.
+
+Recovery runs when the server has started and before its first tick. For each state file in phase `ASSEMBLING` or `PLACING` it loads the recorded chunks, repeats CHANGE in those without the stamp, and goes on with STORE and CLOSE. When repeating an assembly it removes a block only where the world still holds the captured state; when repeating a disassembly it places only into air. Any other finding is logged as a conflict and that block is left alone. Doing recovery twice is harmless, because stamped chunks are skipped. A contents file without a state file is from before an assembly's commit point or after a disassembly closed; either way the blocks are in the world, so it is deleted. An unreadable state file is reported and kept.
+
+If SAVE or RECORD fails, the operation is refused and leftovers are deleted. If STORE fails, the record stays open, an error is logged, and recovery finishes the work at the next start.
+
+
+### Milestone 1: moving blocks, proven independently
+
+At the end the spike's block handling is clean code, and a census that knows nothing of it proves that nothing is gained or lost. Move `Moves` into `assy01.Blocks` with the silent way only, and `Contents` as an immutable record with NBT saving. Write `assy01.census.Census`, which reads the world itself: block counts by state, items by kind and data, fluid and energy, from block entities' saved NBT searched recursively for item entries, from item entities, players and craft files. Give it tests of its own that it notices one missing and one extra item, including inside a shulker box in a chest.
+
+GameTests: the sweep over every state; every vanilla block entity type; every vanilla container filled through its `Container`; the fixture against a copy that never moved, held for 40 ticks and compared after 60, with a hopper passing items added; the test machine; assembly in the overworld and disassembly in the End. Keep one test that shows the ordinary removal failing the census, so that the census is known to see it.
+
+Search the game's block entities for saved positions and world times. Planning found: `BeehiveBlockEntity` (`flower_pos`), `TheEndGatewayBlockEntity` (`exit_portal`), and world times in the trial spawner and vault. List each with its effect after a move.
+
+Acceptance: `runGameTestServer` passes; the sweep's log line reports 0 left, 0 changed, 0 dropped.
+
+
+### Milestone 2: choosing, refusing, surroundings
+
+At the end every R2 refusal and R5 situation has a test. `assy01.Choice` returns the positions of a box or of the blocks connected (through faces, edges and corners) to a start block within a box, and fails above the limit of 50,000 blocks or 256 blocks along an axis. `assy01.Checks` returns the reasons for refusing. "Data cannot be saved and read back unchanged" is checked by loading the captured data into a new block entity that is not in the world, saving it, and comparing.
+
+Tests compare the world before and after each refusal: they must be equal. Others cover: a chest open with an item on the cursor; a click sent straight to the old menu after assembly; a hopper outside pulling from a chest inside; a torch, ladder and rail outside that depended on the structure; water beside it; an item frame, armour stand, chest minecart, animal and player on or in it. Whatever happens is described in the report; the census must balance.
+
+Try the connected choice on a hull standing on natural ground, on a stone platform, and docked against another structure, and note what it takes along. This is the evidence for the report's advice on choosing.
+
+Acceptance: `runGameTestServer` passes, and each refusal prints its reason.
+
+
+### Milestone 3: the held craft and the stepwise operations
+
+At the end a craft lives in files, survives unloading, and recovery exists. Write `CraftFiles` (reading, atomic writing), `Operation` (the steps above, calling a `HaltPoint` after each), `Recovery`, `HeldCraft` (the state in memory) and `CraftEntity` (built with `noSave()`, so that it is never written into a chunk). Once a tick, for each held craft without a live entity whose chunk is loaded and ticking, make one; this is what `CraftPresence.tick` does in the product. The position is written to the state file at each world save.
+
+GameTests: the entity's chunk unloaded and loaded again, then exactly one entity with the same contents; the source chunks unloaded and loaded while held; a write failure injected at SAVE, RECORD and STORE; recovery called on hand-made states, including twice.
+
+Acceptance: `runGameTestServer` passes.
+
+
+### Milestone 4: the restart cases
+
+At the end one command runs every R6 case against real servers and writes `results/restarts.md`. Adapt `restarts.py` and `Harness`: the first server builds a structure across at least four chunks, with the fixture, the machine and a few hundred plain blocks, and writes a census and a dump of the affected chunks. It performs the operation and halts at the named step with `Runtime.getRuntime().halt(17)`. The second server recovers, then checks the R6 invariant against that dump and writes one line per part.
+
+Cases: both operations, each halted after each of the six steps; for CHANGE, also with one, two or three of the four chunks stored before the halt; for each operation, a recovery halted after its own CHANGE and started a third time; held and just disassembled, with an orderly and an abrupt stop. That is about 30 cases. Run six at a time.
+
+Then the baseline: the same halts with `CraftFiles` replaced by the game's ordinary saved data, writing nothing at once. Expect losses and duplicates; if there are none, the harness is not testing what it claims, and that must be resolved first. Last, the players' items: an item moved from a simulated player's inventory into a chest of the structure just before assembly, with an abrupt stop after CLOSE, with and without saving players in SAVE.
+
+Acceptance: the script prints `<n> of <n> cases pass` and exits 0, and the baseline table shows at least one loss and one duplicate, or the report explains why not.
+
+
+### Milestone 5: drawing, commands and the session
+
+At the end the requester can do it all in a window. Copy VEH-01's encoding and drawing. For blocks drawn by a block entity, the server sends each block entity's `getUpdateTag`, which is what the game itself sends to clients, and the client draws them through the game's own block entity renderers in the craft's pose. A test searches the bytes sent for a marked item placed in a chest and must not find it. If this takes more than a day's work beyond the plain blocks, stop and list what is missing, as R7 allows.
+
+Commands, for operators: `/assy01 fixture`, `/assy01 assemble box <from> <to>`, `/assy01 assemble connected <start> <from> <to>`, `/assy01 move <craft> <dx> <dy> <dz>`, `/assy01 disassemble <craft>`, `/assy01 list`, `/assy01 census`.
+
+Write `TEST-SESSION.md`: numbered steps, each with what to do and what should be seen, covering R9. The implementer runs every command of it headless first.
+
+Acceptance: the requester's session. Until it has taken place, say so in the candidate's message; do not report it as done.
+
+
+### Milestone 6: measurements, report, candidate
+
+Measure R8 with the machine otherwise idle: a GameTest for the step times and sizes, and a dedicated server with two simulated players for the busy world. Write the report with R10's contents, move or delete what is left of the spike, run everything once more, and commit `ASSY-01: candidate C1` with the evidence.
+
+
+## Concrete Steps
+
+All commands run from the root of the node's worktree. In a sandbox that may not write to `~/.gradle` or to Java's default temporary directory, first run:
+
+    export JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home
+    export GRADLE_USER_HOME=$PWD/.gradle-home
+    export JAVA_TOOL_OPTIONS="-Djava.net.preferIPv4Stack=true -Djava.io.tmpdir=$TMPDIR -Djna.tmpdir=$TMPDIR"
+
+`.gradle-home/` is ignored by Git. Planning filled the one in this worktree by copying `caches` and `wrapper` from `~/.gradle`; add `--offline` to use it without network.
+
+    ./gradlew -p prototypes/ASSY-01 runGameTestServer
+
+Expected at the end, with the number growing by milestone:
+
+    ========= 5 GAME TESTS COMPLETE IN ... ======================
+    BUILD SUCCESSFUL
+
+A run takes about 10 to 20 seconds. From Milestone 4:
+
+    ./gradlew -p prototypes/ASSY-01 writeServerLaunch
+    python3 prototypes/ASSY-01/tools/restarts.py
+
+One pair of servers takes about 20 seconds, so 30 cases six at a time take about two minutes. The sandbox may refuse to open windows; the session is for the requester's own terminal.
+
+
+## Validation and Acceptance
+
+The work is acceptable when: every GameTest passes; every restart case passes and the baseline fails as expected; the root build is untouched (`git diff --stat main -- core mod settings.gradle.kts` prints nothing); the session has been carried out; and the report answers each point of R10. Every number in the report names the run it came from.
+
+
+## Idempotence and Recovery
+
+Tests delete and recreate their own worlds under `prototypes/ASSY-01/run/` and `build/`, both ignored by Git. All steps can be repeated. The prototype must never be used on a world anyone wants to keep.
+
+
+## Artifacts and Notes
+
+From the last planning run:
+
+    ASSY01 sweep states 26682 captured 26682 left 0 differ [] entities 44 drops [0, 0, 0, 0] 0
+    ASSY01 SILENT placed differs 0
+    ASSY01 SILENT after 60 differs 0
+    ASSY01 removal ENTITY_FIRST drops [1 minecraft:piston]
+    ASSY01 restart chunk 0 blocks 0 stamps [op1]
+    ASSY01 restart chunk 1 blocks 100 stamps []
+
+
+## Interfaces and Dependencies
+
+No libraries beyond NeoForge. In `prototypes/ASSY-01/src/main/java/assy01/`; names may change during implementation, recording why:
+
+    /** What was taken out: positions relative to the origin, states, block entity data, pending ticks. */
+    public record Contents(List<Cell> cells, List<Tick> ticks) {
+        CompoundTag save();
+        static Contents load(CompoundTag tag, HolderLookup.Provider registries);
+    }
+
+    /** Silent changes to the world. Server thread only. */
+    public final class Blocks {
+        static Contents capture(ServerLevel level, BlockPos origin, Collection<BlockPos> positions);
+        static void remove(ServerLevel level, BlockPos origin, Contents contents, Predicate<ChunkPos> in);
+        static void place(ServerLevel level, BlockPos origin, Contents contents, Predicate<ChunkPos> in);
+        /** Writes these chunks and waits. @return false if any could not be written */
+        static boolean store(ServerLevel level, Collection<ChunkPos> chunks);
+    }
+
+    public final class Operation {
+        enum Step { CHECK, SAVE, RECORD, CHANGE, STORE, CLOSE }
+        static Result assemble(ServerLevel level, Collection<BlockPos> positions);
+        static Result disassemble(HeldCraft craft);
+    }
+
+    public final class Recovery {
+        static Report run(MinecraftServer server);
+    }
+
+The predicate in `remove` and `place` limits the change to the chunks recovery has to repeat.
+
+
+Revision note (2026-12-23): first version, written at planning.
