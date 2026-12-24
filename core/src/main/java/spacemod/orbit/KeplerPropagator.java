@@ -381,14 +381,20 @@ public final class KeplerPropagator {
      * this happens only far out or very fast. The Lagrange sums need no term of their own: the
      * restart keeps their cancellation below 64, and 64 roundings are 0.7 of the relative target.
      * On hyperbolas they were measured to cancel at most 3 times as much as the equation.
+     *
+     * <p>The two losses are compared with the target one by one, not summed. The cancellation
+     * changes smoothly from one microsecond to the next, but the residual is rounding noise: added
+     * to a cancellation just under the target it switched the finish on and off between
+     * neighbouring instants, which broke up positions CORE-11 R3 wants smooth.
      */
     private static boolean losesTarget(Leg leg, double dt, double r0, double v0) {
         double rf = leg.position.norm();
         double vf = leg.velocity.norm();
         double cancellation = dt == 0.0 ? 1.0 : leg.keplerScale / dt - 1.0;
         double loss = LEG_LOSS * U * cancellation;
-        return loss * rf + LATE_LOSS * Math.abs(leg.keplerResidual) * vf
-                        > POSITION_TARGET + RELATIVE_TARGET * Math.max(r0, rf)
+        double positionTarget = POSITION_TARGET + RELATIVE_TARGET * Math.max(r0, rf);
+        return loss * rf > positionTarget
+                || LATE_LOSS * Math.abs(leg.keplerResidual) * vf > positionTarget
                 || loss * vf > VELOCITY_TARGET + RELATIVE_TARGET * Math.max(v0, vf);
     }
 
