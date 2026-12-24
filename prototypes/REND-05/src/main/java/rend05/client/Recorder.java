@@ -84,7 +84,7 @@ public final class Recorder {
                 draws = open(directory, "client-draws.csv", "wall_us,frame,craft,source,x,y,z,distance,scale,"
                         + "hull_share,hidden,in_view");
                 pictures = open(directory, "client-picture.csv", "wall_us,frame,step,craft,source,hull_share,width,"
-                        + "height,pred_left,pred_top,pred_right,pred_bottom,patches");
+                        + "height,pred_left,pred_top,pred_right,pred_bottom,patches,clip");
             } catch (IOException e) {
                 LOG.error("No recording", e);
                 failed = true;
@@ -179,7 +179,7 @@ public final class Recorder {
                     Integer.toString(width), Integer.toString(height),
                     predicted == null ? ",,," : predicted[0] + "," + predicted[1] + "," + predicted[2] + ","
                             + predicted[3],
-                    found.toString()));
+                    found.toString(), clip(event)));
             // Keeps a picture of each step's first sight, of each change of representation and of each
             // change in how many patches there are.
             boolean changed = step != imagedStep && patches.size() > 0 || patches.size() != lastPatches
@@ -218,7 +218,7 @@ public final class Recorder {
         }
         var camera = event.getCamera().getPosition();
         Vec from = drawn.centre().sub(new Vec(camera.x, camera.y, camera.z));
-        Matrix4f clip = new Matrix4f(event.getProjectionMatrix()).mul(event.getModelViewMatrix());
+        Matrix4f clip = clipMatrix(event);
         Quat q = drawn.rotation();
         double[] box = {Double.MAX_VALUE, Double.MAX_VALUE, -Double.MAX_VALUE, -Double.MAX_VALUE};
         List<Vec> points = drawn.hullShare() > 0 ? corners : List.of(CraftDesign.CENTRE);
@@ -236,6 +236,21 @@ public final class Recorder {
             box[3] = Math.max(box[3], y);
         }
         return box;
+    }
+
+    /** From camera-relative coordinates to clip coordinates. */
+    private static Matrix4f clipMatrix(RenderLevelStageEvent event) {
+        return new Matrix4f(event.getProjectionMatrix()).mul(event.getModelViewMatrix());
+    }
+
+    /** That matrix's sixteen numbers, column by column: the analysis projects the truth with it. */
+    private static String clip(RenderLevelStageEvent event) {
+        float[] m = clipMatrix(event).get(new float[16]);
+        StringBuilder out = new StringBuilder();
+        for (float value : m) {
+            out.append(out.isEmpty() ? "" : " ").append(value);
+        }
+        return out.toString();
     }
 
     private static void flush() {
