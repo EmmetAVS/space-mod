@@ -24,8 +24,8 @@ On a detached candidate with this suite restored:
 ```
 
 Options of `core13Test`: `-Pcore13.seed=<n>` (default 13), `-Pcore13.effort=<x>` (multiplies the
-samples), `-Pcore13.engine=earlier|ideal` (suite validation only: the searches read the earlier
-propagator, or the rounded reference).
+samples), `-Pcore13.engine=earlier|ideal` (suite validation only: the searches and the smoothness
+paths read the earlier propagator, or the rounded reference, which has no hop coasts).
 
 A result over a limit is confirmed at 110 digits from the lines the search writes:
 
