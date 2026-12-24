@@ -17,6 +17,7 @@ val replacedRegion = listOf(
     "spacemod/craft/CraftEntity.java",
     "region02/client/ClientSetup.java",
     "region02/client/SessionHud.java",
+    "region02/Transfer.java",
 )
 
 // Copies, not source-set excludes: a replacement has the same path and would be excluded too.

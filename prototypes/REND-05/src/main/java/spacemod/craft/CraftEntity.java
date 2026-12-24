@@ -1,3 +1,6 @@
+// REND-05 prototype copy of the product's file with REGION-02's changes merged in (three-way merge of
+// the product's current file, the version at 27f6608 and REGION-02's copy). Further changes are marked
+// "REND-05". The header below is REGION-02's.
 // REGION-02 prototype copy of mod/src/main/java/spacemod/craft/CraftEntity.java at commit 27f6608.
 // Changes are marked "REGION-02"; see them with
 //   git diff 27f6608:mod/src/main/java/spacemod/craft/CraftEntity.java \
@@ -382,6 +385,31 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
 
     private static Vector3 astroVector(Vec nativeVector) {
         return NativeAxes.toAstro(new Vector3(nativeVector.x(), nativeVector.y(), nativeVector.z()));
+    }
+
+    // REND-05: a scripted pilot, for a scenario's craft with nobody aboard. Held for half a second, as a
+    // pilot's input is. Server only.
+    public void scriptControls(Vec turn, double power, boolean engine) {
+        if (!(level() instanceof ServerLevel serverLevel) || !isFlightCraft()) {
+            return;
+        }
+        pilot = null;
+        lastInput = WorldClock.of(serverLevel.getServer()).micros();
+        steering = turn;
+        throttle = power;
+        engineEnabled = engine && fuelKg > 0;
+        if (!engineEnabled || throttle == 0) {
+            thrusting = false;
+        }
+        publishOrbit();
+    }
+
+    // REND-05: the client places a craft to match what it draws from the craft's state.
+    public void clientPlace(Vec3 at, Quat turned) {
+        setPos(at);
+        rotation = turned;
+        lerpSteps = 0;
+        rotationSteps = 0;
     }
 
     // Motion. Server only.

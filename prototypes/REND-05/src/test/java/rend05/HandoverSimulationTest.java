@@ -19,6 +19,7 @@ import rend05.view.ClientTable;
 import rend05.view.Coast;
 import rend05.view.CraftHistory;
 import rend05.view.CraftRecord;
+import rend05.view.FrameGate;
 import rend05.view.Placement;
 import rend05.view.Scenarios;
 import rend05.view.TrackTable;
@@ -46,7 +47,7 @@ class HandoverSimulationTest {
     private static final int OTHERS = 8;
 
     /** Faults put into the client, to show that the checks can fail. */
-    private enum Fault { NONE, IGNORES_END, DROPS_HISTORY_WHEN_ENTITY_APPEARS, FRAME_A_FRAME_LATE }
+    private enum Fault { NONE, IGNORES_END, DROPS_HISTORY_WHEN_ENTITY_APPEARS, FRAME_APPLIED_AT_ONCE, FRAME_SENT_AFTER_THE_JUMP }
 
     private static final class Result {
         long frames;
@@ -150,8 +151,11 @@ class HandoverSimulationTest {
 
     private record Clock(long t) implements Message {}
 
-    /** A shift of the region with the frame that goes with it, applied as one (a bundle). */
-    private record Shift(Vec by, Frame frame) implements Message {}
+    /** The coordinated jump: the craft entities and the player move. */
+    private record Shift(Vec by, Vec player) implements Message {}
+
+    /** The frame that goes with a jump, in a message of its own, which another frame may read. */
+    private record NewFrame(FrameGate.Frame frame) implements Message {}
 
     private record Arriving(double at, Message message) {}
 
@@ -179,10 +183,10 @@ class HandoverSimulationTest {
         final Map<UUID, Blend> entities = new HashMap<>();
         final DisplayClock clock = new DisplayClock();
         Long latest;
-        Frame clientFrame;
-        Frame nextFrame;
+        final FrameGate gate = new FrameGate();
         /** Moved by the teleport that arrives with the shift, whatever happens to the frame. */
         Vec clientPlayer;
+        int sequence;
         boolean heard;
 
         // Checking.
@@ -202,8 +206,8 @@ class HandoverSimulationTest {
             delay = new double[] {0, 0.05, 0.1, 0.2}[random.nextInt(4)];
             jitter = random.nextBoolean() ? 0 : 0.03;
             frame = new Frame(new Vec(100_000, 128, 0), Scenarios.reference(0), new Vec(100_004, 130, 3));
-            clientFrame = frame;
             clientPlayer = frame.player();
+            gate.receive(new FrameGate.Frame(0, frame.anchor(), frame.origin(), frame.player(), Vec.ZERO));
             craft.put(OWN, new Craft(OWN, Scenarios.reference(0), 0));
             everyCraft.put(OWN, craft.get(OWN));
             for (int i = 0; i < OTHERS; i++) {
@@ -249,7 +253,12 @@ class HandoverSimulationTest {
                         : new Vec(random.nextDouble() * 60 - 30, random.nextDouble() * 20 - 10,
                                 random.nextDouble() * 60 - 30);
                 frame = new Frame(frame.anchor().add(by), frame.origin(), frame.player().add(by));
-                out.add(new Shift(by, frame));
+                NewFrame next = new NewFrame(new FrameGate.Frame(++sequence, frame.anchor(), frame.origin(),
+                        frame.player(), by));
+                Shift jump = new Shift(by, frame.player());
+                // The server sends the frame from inside the transfer, ahead of the jump.
+                out.add(fault == Fault.FRAME_SENT_AFTER_THE_JUMP ? jump : next);
+                out.add(fault == Fault.FRAME_SENT_AFTER_THE_JUMP ? next : jump);
                 for (Craft c : craft.values()) {
                     if (c.id.equals(OWN) || random.nextInt(8) > 0) {
                         c.ghost = Vec.ZERO;
@@ -319,6 +328,15 @@ class HandoverSimulationTest {
             double arrival = now + delay + (random.nextDouble() * 2 - 1) * jitter;
             // Sometimes the tick's messages are read by two different frames.
             int split = random.nextInt(4) == 0 ? random.nextInt(out.size()) : out.size();
+            // And often between the two messages of a jump, the case that matters most.
+            for (int i = 1; i < out.size(); i++) {
+                Message a = out.get(i - 1);
+                Message b = out.get(i);
+                if ((a instanceof NewFrame && b instanceof Shift || a instanceof Shift && b instanceof NewFrame)
+                        && random.nextBoolean()) {
+                    split = i;
+                }
+            }
             for (int i = 0; i < out.size(); i++) {
                 double at = i < split ? arrival : arrival + 0.001 + random.nextDouble() * 0.03;
                 lastArrival = Math.max(lastArrival, at);
@@ -353,11 +371,14 @@ class HandoverSimulationTest {
                 latest = m.t();
             } else if (message instanceof Shift m) {
                 entities.values().forEach(e -> e.shift(m.by()));
-                clientPlayer = m.frame().player();
-                if (fault == Fault.FRAME_A_FRAME_LATE) {
-                    nextFrame = m.frame();
+                clientPlayer = m.player();
+            } else if (message instanceof NewFrame m) {
+                if (fault == Fault.FRAME_APPLIED_AT_ONCE) {
+                    // No gate: claim not to have moved anything, so it is used as soon as it is read.
+                    gate.receive(new FrameGate.Frame(m.frame().sequence(), m.frame().anchor(), m.frame().origin(),
+                            m.frame().movedTo(), Vec.ZERO));
                 } else {
-                    clientFrame = m.frame();
+                    gate.receive(m.frame());
                 }
             }
         }
@@ -388,7 +409,8 @@ class HandoverSimulationTest {
             ViewFrame reference;
             if (floating) {
                 viewerDrawn = clientPlayer;
-                reference = new ViewFrame(clientFrame.anchor(), Coast.at(clientFrame.origin(), d).orElseThrow());
+                FrameGate.Frame in = gate.at(clientPlayer);
+                reference = new ViewFrame(in.anchor(), Coast.at(in.origin(), d).orElseThrow());
             } else {
                 viewerDrawn = ownEntity.pose(partial);
                 reference = new ViewFrame(viewerDrawn, ownHistory.at(d).orElseThrow().state());
@@ -405,12 +427,18 @@ class HandoverSimulationTest {
             Vec playerOffset = floating ? frame.player().sub(frame.anchor()) : Vec.ZERO;
             result.frames++;
             for (Craft c : everyCraft.values()) {
-                if (c.id.equals(OWN) || c.created > d || d >= c.destroyed) {
+                // A change in the tick at time s shows once the display has passed s (see CraftHistory).
+                if (c.id.equals(OWN) || (c.created > 0 && c.created >= d) || d > c.destroyed) {
                     continue;
                 }
                 result.checked++;
                 int count = copies.getOrDefault(c.id, 0);
                 if (count != 1) {
+                    if (fault == Fault.NONE) {
+                        System.out.println("copies " + count + " of " + c.id + " at d=" + d + " created " + c.created
+                                + " destroyed " + c.destroyed + " entity " + entities.containsKey(c.id)
+                                + " history " + client.histories().containsKey(c.id) + " latest " + latest);
+                    }
                     result.missing += count == 0 ? 1 : 0;
                     result.extra += count > 1 ? count - 1 : 0;
                     long run = missingRun.merge(c.id, 1L, Long::sum);
@@ -446,8 +474,12 @@ class HandoverSimulationTest {
             }
             // What should no longer be there.
             for (Craft c : everyCraft.values()) {
-                if (d >= c.destroyed && copies.containsKey(c.id)) {
+                if (d > c.destroyed && copies.containsKey(c.id)) {
                     result.extra++;
+                    if (fault == Fault.NONE) {
+                        System.out.println("extra " + c.id + " at d=" + d + " destroyed " + c.destroyed + " entity "
+                                + entities.containsKey(c.id) + " " + items.get(c.id).source());
+                    }
                 }
             }
         }
@@ -466,10 +498,6 @@ class HandoverSimulationTest {
                 while (serverTick * 0.05 <= now) {
                     serverTick(serverTick * TICK);
                     serverTick++;
-                }
-                if (nextFrame != null) {
-                    clientFrame = nextFrame;
-                    nextFrame = null;
                 }
                 while (!wire.isEmpty() && wire.peek().at() <= now) {
                     receive(wire.poll().message(), now);
@@ -541,9 +569,12 @@ class HandoverSimulationTest {
     }
 
     @Test
-    void aFrameAppliedLateIsSeen() {
-        Result result = simulate(Chooser.Policy.SINGLE, Fault.FRAME_A_FRAME_LATE, 2_000, true);
-        System.out.println("broken, frame a frame late: " + result.describe());
+    void aFrameUsedBeforeThePlayerHasMovedIsSeen() {
+        Result result = simulate(Chooser.Policy.SINGLE, Fault.FRAME_APPLIED_AT_ONCE, 2_000, true);
+        System.out.println("broken, frame used as soon as read: " + result.describe());
         assertTrue(result.worstError > 1);
+        Result after = simulate(Chooser.Policy.SINGLE, Fault.FRAME_SENT_AFTER_THE_JUMP, 2_000, true);
+        System.out.println("broken, frame sent after the jump: " + after.describe());
+        assertTrue(after.worstError > 1000);
     }
 }

@@ -44,18 +44,22 @@ public final class CraftHistory {
         return end;
     }
 
-    /** Destroyed, and the display has reached that moment: it is not to be drawn in any way. */
+    /** Destroyed, and the display has passed that moment: it is not to be drawn in any way. */
     public boolean goneAt(long t) {
-        return destroyed && t >= end;
+        return destroyed && t > end;
     }
 
     public int size() {
         return records.size();
     }
 
-    /** The craft at {@code t}, or nothing to draw: before the first record, or from the end on. */
+    /**
+     * The craft at {@code t}, or nothing to draw: before the first record, or after the end. A change made in
+     * the tick at time {@code s} is certain to have arrived only once the display has passed {@code s}: the
+     * clock value {@code s} leaves the server before that tick runs.
+     */
     public Optional<Shown> at(long t) {
-        if (t >= end) {
+        if (t > end) {
             return Optional.empty();
         }
         Map.Entry<Long, CraftRecord> floor = records.floorEntry(t);

@@ -22,7 +22,7 @@ After this work a developer can run one script, sit in a craft, and watch others
 - [x] (2026-12-23) Contract revision recorded: `f343c47`.
 - [x] (2026-12-23) Milestone 1: prototype build with the product's and REGION-02's sources; all 98 GameTests of both pass in it. (Root build checked again before the candidate.)
 - [x] (2026-12-23) Milestone 2: `rend05.view` (history, send rule, placement, choice, patch counting, scenario orbits) with tests; hand-over simulation passes for both policies with over 10,600 hand-overs each, and its three broken clients fail.
-- [ ] Milestone 3: the server's table and messages, with GameTests.
+- [x] (2026-12-23) Milestone 3: `rend05.server.StateTable`, messages and server log; 8 GameTests (coasting, turn and burn, no entity, clock order, range, destruction, frame at merge, split and recentring); 106 GameTests pass in the prototype's build.
 - [ ] Milestone 4: client drawing under both policies, recorder and picture check.
 - [ ] Milestone 5: scenarios, session, analysis, headless rehearsal. Commit and stop for the requester's session.
 - [ ] Requester: session (R6).
@@ -77,6 +77,12 @@ After this work a developer can run one script, sit in a craft, and watch others
   Date/Author: 2026-12-23, implementer.
 - Decision: a change of engine, steering or orbit is sent with the state one tick before it.
   Rationale: the client draws a curve towards a thrusting record; without the earlier point a burn would be spread back over everything since the last message.
+  Date/Author: 2026-12-23, implementer.
+- Decision: a floating viewer's new frame is sent from inside the transfer, ahead of the shift and teleport, with where the player was moved to; the client uses it once the player is there (`rend05.view.FrameGate`). This needs a modified copy of REGION-02's `Transfer.java` with one added call.
+  Rationale: the plan's two options do not work. A vanilla bundle cannot hold the teleport, and wrapping the tick in bundle delimiters would nest with the entity tracker's own bundles. A frame read before or after the teleport puts every craft wrong by the shift, up to 141 km, which the simulation shows.
+  Date/Author: 2026-12-23, implementer.
+- Decision: a change made in the tick at time `s` takes effect for display times after `s`, not from `s` on.
+  Rationale: tick `s`'s records leave with the clock value `s + 50 ms`, so a display clamped at `s` cannot know them. The simulation found one missing and one extra craft-frame at exactly that boundary.
   Date/Author: 2026-12-23, implementer.
 
 
