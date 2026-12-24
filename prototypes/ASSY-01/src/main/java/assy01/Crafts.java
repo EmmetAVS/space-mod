@@ -93,7 +93,7 @@ public final class Crafts {
     }
 
     /** Writes where the crafts are now, with the world. */
-    void savePoses() {
+    public void savePoses() {
         for (HeldCraft craft : held.values()) {
             if (!craft.moved || craft.open) {
                 continue;

@@ -10,7 +10,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 
 /** A test as a list of steps, each run once its wait is over and its condition holds; one a tick at most. */
-final class Steps {
+public final class Steps {
     private record Step(int ticks, BooleanSupplier ready, Runnable work) {}
 
     private final List<Step> steps = new ArrayList<>();
@@ -18,17 +18,17 @@ final class Steps {
     java.util.function.Supplier<String> debug = () -> "";
     private int waited;
 
-    Steps after(int ticks, Runnable work) {
+    public Steps after(int ticks, Runnable work) {
         steps.add(new Step(ticks, () -> true, work));
         return this;
     }
 
-    Steps when(BooleanSupplier ready, Runnable work) {
+    public Steps when(BooleanSupplier ready, Runnable work) {
         steps.add(new Step(0, ready, work));
         return this;
     }
 
-    void run(GameTestHelper helper) {
+    public void run(GameTestHelper helper) {
         helper.onEachTick(() -> {
             if (next >= steps.size()) {
                 return;
@@ -74,18 +74,18 @@ final class Steps {
     }
 
     /** Lets these chunks go, as when nobody is near. */
-    static void release(ServerLevel level, List<ChunkPos> chunks) {
+    public static void release(ServerLevel level, List<ChunkPos> chunks) {
         chunks.forEach(c -> {
             UNLOADED.remove(key(level, c));
             level.setChunkForced(c.x, c.z, false);
         });
     }
 
-    static boolean gone(ServerLevel level, List<ChunkPos> chunks) {
+    public static boolean gone(ServerLevel level, List<ChunkPos> chunks) {
         return chunks.stream().allMatch(c -> UNLOADED.contains(key(level, c)));
     }
 
-    static void restore(ServerLevel level, List<ChunkPos> chunks) {
+    public static void restore(ServerLevel level, List<ChunkPos> chunks) {
         chunks.forEach(c -> level.setChunkForced(c.x, c.z, true));
         Chunks.ready(level, chunks);
     }

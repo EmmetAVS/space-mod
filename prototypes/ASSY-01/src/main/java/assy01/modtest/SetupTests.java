@@ -2,9 +2,11 @@ package assy01.modtest;
 
 import assy01.Contents;
 import assy01.Crafts;
+import assy01.Faults;
 import assy01.HeldCraft;
 import assy01.Mover;
 import assy01.Operation;
+import assy01.Recovery;
 import assy01.Relocate;
 import assy01.census.Census;
 import assy01.mods.Modded;
@@ -205,6 +207,98 @@ public final class SetupTests {
             Check.that(before.substances.equals(now.substances), mod + ": " + before.substances + " " + now.substances);
         }
     }
+
+    /**
+     * The same cut wire, with assembly cut off after each step and recovered: one coil when the wire was
+     * cut and none when nothing happened, and the wire that stays on the structure kept either way.
+     */
+    @GameTest(template = "empty", batch = "wirerecovery", timeoutTicks = 3000)
+    public static void immersiverecovery(GameTestHelper helper) {
+        if (!SweepTests.mods().contains("immersiveengineering")) {
+            helper.succeed();
+            return;
+        }
+        ServerLevel level = helper.getLevel();
+        BlockPos site = Plots.plot(level, 58);
+        BoundingBox inside = BoundingBox.fromCorners(site, site.offset(2, 1, 0));
+        BoundingBox both = BoundingBox.fromCorners(site, site.offset(6, 1, 0));
+        BlockPos near = site.offset(2, 1, 0);
+        BlockPos far = site.offset(6, 1, 0);
+        String stays = "0, 1, 0 - 2, 1, 0";
+        String all = "[" + stays + ", 2, 1, 0 - 6, 1, 0]";
+        Build[] build = new Build[1];
+        Steps steps = new Steps().after(Plots.READY, () -> {
+            build[0] = new Build(level, site, FakePlayerFactory.get(level, new GameProfile(BUILDER, "builder")));
+            for (int x : new int[] {0, 1, 2, 6}) {
+                build[0].set(x, 0, 0, "minecraft:iron_block");
+            }
+            for (int x = 0; x <= 2; x++) {
+                level.setBlock(site.offset(x, -1, 0), Blocks.BARRIER.defaultBlockState(), Block.UPDATE_CLIENTS);
+            }
+            build[0].set(0, 1, 0, "immersiveengineering:connector_lv[facing=down]");
+            build[0].set(2, 1, 0, "immersiveengineering:connector_lv_relay[facing=down]");
+            build[0].set(6, 1, 0, "immersiveengineering:connector_lv[facing=down]");
+            var coil = build[0].use(Build.stack("immersiveengineering:wirecoil_copper", 1), build[0].at(0, 1, 0), Direction.UP);
+            build[0].use(coil, near, Direction.UP);
+        });
+        for (Operation.Step step : new Operation.Step[] {Operation.Step.CHECK, Operation.Step.SAVE,
+                Operation.Step.RECORD, Operation.Step.CHANGE, Operation.Step.STORE, Operation.Step.DROP,
+                Operation.Step.CLOSE}) {
+            boolean happens = step != Operation.Step.CHECK && step != Operation.Step.SAVE;
+            int[] craft = new int[1];
+            steps.after(5, () -> {
+                level.getEntitiesOfClass(ItemEntity.class, around(site)).forEach(ItemEntity::discard);
+                var coil = build[0].use(Build.stack("immersiveengineering:wirecoil_copper", 1), near, Direction.UP);
+                build[0].use(coil, far, Direction.UP);
+            }).after(5, () -> {
+                Check.that(Modded.describe(level, both, site).equals(all), "wires made: " + Modded.describe(level, both, site));
+                Faults.halt = (operation, after, chunks) -> {
+                    if (operation.equals("assemble") && after == step) {
+                        Faults.halt = null;
+                        throw new Halt();
+                    }
+                };
+                java.util.Set<Integer> others = Crafts.of(level.getServer()).all().stream().map(held -> held.id)
+                        .collect(java.util.stream.Collectors.toSet());
+                try {
+                    Operation.assemble(level,
+                            Plots.positions(inside).stream().filter(pos -> !level.getBlockState(pos).isAir()).toList());
+                    Check.that(false, "not cut off at " + step);
+                } catch (Halt e) {
+                    // Cut off, as intended.
+                } finally {
+                    Faults.reset();
+                }
+                Recovery.run(level.getServer());
+                Recovery.run(level.getServer());
+                Crafts crafts = Crafts.of(level.getServer());
+                crafts.all().stream().filter(held -> !others.contains(held.id)).forEach(held -> craft[0] = held.id);
+                Check.that(happens == (craft[0] != 0), step + ": craft " + craft[0]);
+            }).after(5, () -> {
+                int expected = happens ? 1 : 0;
+                Check.that(coils(level, site) == expected, step + ": coils " + coils(level, site) + " not " + expected);
+                Check.that(Modded.describe(level, both, site).equals(happens ? "[]" : all),
+                        step + ": wires " + Modded.describe(level, both, site));
+                if (happens) {
+                    Operation.Result result = Operation.disassemble(Crafts.of(level.getServer()), craft[0], true);
+                    Check.that(result.done(), result.message());
+                }
+            }).after(10, () -> {
+                String wires = Modded.describe(level, both, site);
+                Check.that(wires.equals(happens ? "[" + stays + "]" : all), step + ": wires at the end " + wires);
+                Check.that(coils(level, site) == (happens ? 1 : 0), step + ": coils at the end " + coils(level, site));
+                Check.LOG.info("ASSY01 recovery of a cut wire, after {}: ok", step);
+                if (!happens) {
+                    // Break the outside wire's connector and put it back, so that the next round starts alike.
+                    level.destroyBlock(far, false);
+                    build[0].set(6, 1, 0, "immersiveengineering:connector_lv[facing=down]");
+                }
+            });
+        }
+        steps.run(helper);
+    }
+
+    private static final class Halt extends Error {}
 
     private static int coils(ServerLevel level, BlockPos site) {
         return level.getEntitiesOfClass(ItemEntity.class, around(site)).stream()
