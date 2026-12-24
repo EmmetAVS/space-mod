@@ -367,7 +367,8 @@ def analyse_pictures(session, results):
                                                                 "pred_bottom"))
             on = min(right, width) - max(left, 0) >= 1 and min(bottom, height) - max(top, 0) >= 1
             whole = left >= 0 and top >= 0 and right <= width and bottom <= height
-            patches = [list(map(int, p.split())) for p in row["patches"].split(";") if p]
+            # Each is the centre (decimals), the pixel count and the bounds.
+            patches = [list(map(float, p.split())) for p in row["patches"].split(";") if p]
             entry["checked"] += 1
             if not on:
                 entry["unexpected"] += len(patches) > 0

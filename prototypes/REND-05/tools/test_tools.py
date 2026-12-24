@@ -105,7 +105,7 @@ class Recording:
                 clip = clip_matrix()
                 x, y = analyze.project(clip, CAMERA_OFFSET, others[0], WIDTH, HEIGHT)
                 px, py = picture_shift
-                patch = f"0 0 100 {round(x + px - 10)} {round(y + py - 5)} {round(x + px + 9)} {round(y + py + 4)}"
+                patch = f"{x + px} {y + py} 100 {round(x + px - 10)} {round(y + py - 5)} {round(x + px + 9)} {round(y + py + 4)}"
                 pictures.append([wall, n, 1, OTHER, "STATE", 1, WIDTH, HEIGHT, x - 10, y - 5, x + 10, y + 5, patch,
                                  " ".join(map(str, clip))])
         table("client-frames.csv", "wall_us,frame,step,display_us,clock_us,policy,marking,frame_seq,cam_x,cam_y,"
