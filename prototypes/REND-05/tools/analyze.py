@@ -357,6 +357,9 @@ def analyse_pictures(session, results):
             frame_row = frames.get((row["wall_us"], row["frame"]))
             if frame_row is None or not start_wall <= int(row["wall_us"]) <= end_wall:
                 continue
+            # Before the viewer is seated, their own hull is not known as theirs and is marked too.
+            if step["floating"] != "1" and not frame_row["own"]:
+                continue
             frame = Frame(session, frame_row, craft_ids)
             craft = row["craft"]
             truth = frame.expected.get(craft)
@@ -365,7 +368,9 @@ def analyse_pictures(session, results):
             width, height = int(row["width"]), int(row["height"])
             left, top, right, bottom = (float(row[k]) for k in ("pred_left", "pred_top", "pred_right",
                                                                 "pred_bottom"))
-            on = min(right, width) - max(left, 0) >= 1 and min(bottom, height) - max(top, 0) >= 1
+            # A craft drawn as a point has bounds smaller than a pixel: its centre says whether it shows.
+            on = (min(right, width) - max(left, 0) >= 1 and min(bottom, height) - max(top, 0) >= 1
+                  or 0 <= (left + right) / 2 <= width and 0 <= (top + bottom) / 2 <= height)
             whole = left >= 0 and top >= 0 and right <= width and bottom <= height
             # Each is the centre (decimals), the pixel count and the bounds.
             patches = [list(map(float, p.split())) for p in row["patches"].split(";") if p]

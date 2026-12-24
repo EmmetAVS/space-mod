@@ -153,11 +153,17 @@ public final class CraftDrawing {
             }
         }
         // Every nozzle first: they are opaque, and the exhaust is added over them.
+        // REND-05: the throat of the bell lies 3 cm off the rear of the hull, which the depth buffer cannot
+        // tell apart from about 150 m on, so hull showed through it in flashes. The nozzles win that tie.
+        RenderSystem.enablePolygonOffset();
+        RenderSystem.polygonOffset(-1, -4);
         for (FramePlan.Drawn drawn : shown) {
             Engine engine = engine(picture, drawn);
             CraftEffectRenderer.drawNozzles(local(event, drawn, camera), event.getProjectionMatrix(),
                     heat(drawn.id(), engine));
         }
+        RenderSystem.polygonOffset(0, 0);
+        RenderSystem.disablePolygonOffset();
         for (FramePlan.Drawn drawn : shown) {
             Engine engine = engine(picture, drawn);
             if (engine != null) {

@@ -65,7 +65,8 @@ class Recording:
         """Where a correct client draws the other craft, with its own at the native origin."""
         return analyze.native(analyze.sub(self.state(OTHER, t)[0], self.state(OWN, t)[0]))
 
-    def write(self, directory, draws_of=None, entity=lambda n: False, picture_shift=None):
+    def write(self, directory, draws_of=None, entity=lambda n: False, picture_shift=None, unseated=0,
+              bounds=10):
         def table(name, header, rows):
             with open(os.path.join(directory, name), "w", newline="") as f:
                 out = csv.writer(f)
@@ -95,7 +96,9 @@ class Recording:
             wall = WALL + n * 16_667
             has_entity = entity(n)
             entities = f"{OWN} {OTHER}" if has_entity else OWN
-            frames.append([wall, n, 1, t, t + 100_000, "SINGLE", 0, 0, *CAMERA_OFFSET, 0, 0, 0, 0, 0, OWN, 0, 1,
+            seated = n >= unseated
+            frames.append([wall, n, 1, t, t + 100_000, "SINGLE", 0, 0, *CAMERA_OFFSET, 0, 0, 0, 0, 0,
+                           OWN if seated else "", 0, 1,
                            "0.001", 1000, WIDTH, HEIGHT, 771, entities])
             draws.append([wall, n, OWN, "ENTITY", 0.0, 0.0, 0.0, 2.0, 1, 1, 0, 1])
             others = [self.centre(t)] if draws_of is None else draws_of(n, t)
@@ -106,7 +109,10 @@ class Recording:
                 x, y = analyze.project(clip, CAMERA_OFFSET, others[0], WIDTH, HEIGHT)
                 px, py = picture_shift
                 patch = f"{x + px} {y + py} 100 {round(x + px - 10)} {round(y + py - 5)} {round(x + px + 9)} {round(y + py + 4)}"
-                pictures.append([wall, n, 1, OTHER, "STATE", 1, WIDTH, HEIGHT, x - 10, y - 5, x + 10, y + 5, patch,
+                if not seated:
+                    patch += ";0 0 9000 0 400 800 599"  # The viewer's own hull, seen before they are in it.
+                w, h = bounds, bounds / 2
+                pictures.append([wall, n, 1, OTHER, "STATE", 1, WIDTH, HEIGHT, x - w, y - h, x + w, y + h, patch,
                                  " ".join(map(str, clip))])
         table("client-frames.csv", "wall_us,frame,step,display_us,clock_us,policy,marking,frame_seq,cam_x,cam_y,"
               "cam_z,yaw,pitch,player_x,player_y,player_z,own,seat,first_person,eye_error,draw_ns,width,height,"
@@ -172,6 +178,16 @@ class Analysis(unittest.TestCase):
         self.assertGreater(late["over"], 0)
         on_time = self.analysed(recording)[0]
         self.assertEqual(0, on_time["over"])
+
+    def test_frames_before_the_viewer_is_seated_are_not_picture_checked(self):
+        _, pictures = self.analysed(Recording(), picture_shift=(0, 0), unseated=3)
+        self.assertEqual(0, pictures[0]["several"])
+        self.assertGreater(pictures[0]["checked"], 0)
+
+    def test_a_craft_smaller_than_a_pixel_counts_as_on_screen(self):
+        _, pictures = self.analysed(Recording(), picture_shift=(0, 0), bounds=0.0)
+        self.assertEqual(0, pictures[0]["unexpected"])
+        self.assertLess(max(pictures[0]["offsets"]), 1.0)
 
     def test_the_picture_is_measured_from_the_true_position(self):
         recording = Recording()
