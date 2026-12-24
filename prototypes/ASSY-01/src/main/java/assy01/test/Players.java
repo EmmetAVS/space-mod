@@ -18,6 +18,8 @@ public final class Players {
         ServerPlayer player = new ServerPlayer(level.getServer(), level, profile, ClientInformation.createDefault());
         Connection connection = new Connection(PacketFlow.SERVERBOUND);
         new EmbeddedChannel(connection);
+        // Every mod's messages may go to it; some send theirs to each player without asking.
+        net.neoforged.neoforge.network.registration.NetworkRegistry.configureMockConnection(connection);
         level.getServer().getPlayerList().placeNewPlayer(connection, player,
                 CommonListenerCookie.createInitial(profile, false));
         player.teleportTo(level, at.getX() + 0.5, at.getY(), at.getZ() + 0.5, 0, 0);

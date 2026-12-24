@@ -25,6 +25,11 @@ def get(url):
 
 
 OUT.mkdir(parents=True, exist_ok=True)
+# Nothing to fetch when the tested files are already there.
+if all((OUT / name).is_file() and hashlib.sha256((OUT / name).read_bytes()).hexdigest() == wanted
+       for name, wanted in TESTED.items()):
+    print("the mods are there")
+    raise SystemExit
 api = "https://api.modrinth.com/v2/"
 versions = [json.loads(get(api + "version/" + v)) for v in VERSIONS.values()]
 for version in versions:

@@ -75,7 +75,21 @@ point leaves the record open; recovery or the next disassembly finishes it.
 
 ## Restart results
 
-RESTARTS
+`tools/restarts.py` (`results/restarts.md`): **40 of 40 cases pass**, each with real dedicated servers in turn on
+one world and a structure across four chunks. They cover both operations halted after every step, with one, two
+and three of the four chunks stored; recovery itself halted after its change and after its store; a craft laid
+down; a working setup of each of the four mods for both operations; a cut wire's coil; held and just
+disassembled craft restarted orderly and abruptly; and a player's item moved just before assembly. In every
+case the structure is wholly blocks or wholly a craft, identical and counted equal, and nothing else differs.
+
+The baseline, the same stops with the craft kept only in the game's saved data: of 12, the two that stop before
+anything changes are intact; an assembly stopped after its change **loses** the structure in every case, as does
+a disassembly stopped before chunks are written; a disassembly with one to three chunks written **loses part
+and duplicates part** of it.
+
+Two things the cases show that are not faults: a chunk may keep a finished operation's stamp on disk, which
+nothing reads; and a pending tick that had run can come back after a restart, as in any vanilla world, because
+running it does not mark the chunk to be saved.
 
 ## What was compared, and why the others fail
 
@@ -164,7 +178,15 @@ MEASUREMENTS
 
 ## Abrupt stop and things outside
 
-PLAYERS
+Players and blocks are in different files. An item moved from a player's inventory into a chest of the
+structure shortly before assembly is in the craft, but the player's file may still hold it: with players saved
+in SAVE (the procedure) it exists once after an abrupt stop, without that it exists twice. Both were run.
+The reverse move, out of the structure into an inventory, is covered by the same save. What remains as in
+vanilla, at any abrupt stop: whatever changed outside the structure since the last save is lost, whether or
+not an operation ran; SAVE writes only players and the structure's chunks, so an item moved between a player
+and a container **outside** the structure can be duplicated or lost by the players being saved and that
+container not. Preventing it would mean saving every changed chunk at each operation; the cost of a full save
+was 40 to 67 ms in an almost empty world and grows with the world.
 
 ## Recommendations for ASSY-02
 
@@ -186,9 +208,12 @@ PLAYERS
 
 Defects found and fixed during the work are in the ExecPlan's "Surprises & Discoveries"; the ones that would
 have lost or duplicated items were: a two-part block laid on its side becoming two items, a waterlogged block
-taking its water with its item, and captured campfire data that went on changing.
+taking its water with its item, and captured campfire data that went on changing, and block entities left behind in the air: a Create tank told of
+its unloading looked its neighbours up and so made their block entities anew, which stayed. A later assembly of
+a stone block placed there was refused. The session's rehearsal found it; the restart cases and the mod tests
+had not looked. Assembly now clears them once all blocks are out, and the mod tests check that none is left.
 
-FAILED
+No restart case fails, and no R11 comparison fails.
 
 Not tested: power loss and a failing disk (only process death and injected write failures); other mods and
 versions; a dimension other than the overworld for restarts; real players holding containers through a network;

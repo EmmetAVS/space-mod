@@ -94,10 +94,7 @@ final class World {
             };
             Build build = new Build(level, at, FakePlayerFactory.get(level, BUILDER));
             setup.place(build);
-            loads.add(() -> {
-                setup.load(build);
-                setup.topUp(build);
-            });
+            loads.add(() -> setup.load(build));
         }
         return loads;
     }

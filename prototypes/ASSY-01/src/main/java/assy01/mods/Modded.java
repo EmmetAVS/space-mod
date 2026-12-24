@@ -1,5 +1,8 @@
 package assy01.mods;
 
+import net.minecraft.world.level.ChunkPos;
+import java.util.Collection;
+import net.neoforged.neoforge.common.IOUtilities;
 import assy01.Contents;
 import assy01.Fit;
 import assy01.Turn;
@@ -48,6 +51,10 @@ public final class Modded {
                 .map(cell -> contents.origin().offset(cell.local())).collect(Collectors.toSet()), contents.extras());
     }
 
+    public static List<Contents.Cell> turned(List<Contents.Cell> cells, BlockPos origin, Turn turn) {
+        return Vessels.turned(cells, origin, turn);
+    }
+
     public static CompoundTag turned(CompoundTag extras, Turn turn) {
         return extras.isEmpty() ? new CompoundTag() : Wires.turned(extras, turn);
     }
@@ -57,8 +64,18 @@ public final class Modded {
         return Wires.loose(origin, local, extras);
     }
 
-    public static void flush(ServerLevel level) {
-        Wires.flush(level);
+    /**
+     * Written with the chunks. What a mod keeps beside its blocks is in saved data, a file of its own:
+     * Immersive Engineering's wires, the content of a Mekanism multi-block. Some keep it for every
+     * dimension in the overworld's.
+     */
+    public static void flush(ServerLevel level, Collection<ChunkPos> chunks) {
+        Caches.sync(level, chunks);
+        level.getDataStorage().save();
+        if (level != level.getServer().overworld()) {
+            level.getServer().overworld().getDataStorage().save();
+        }
+        IOUtilities.waitUntilIOWorkerComplete();
     }
 
     /** The connections a mod keeps for blocks in this box, relative to {@code origin}; for tests. */

@@ -170,6 +170,8 @@ public final class Session {
             if (!started) {
                 started = true;
                 World.load(level());
+                log("check", "the panel's channel to the game "
+                        + (player.connection.hasChannel(Messages.Panel.TYPE) ? "ok" : "DIFFERS it is not there"));
                 begin(index);
             }
             if (!frozen && !finished) {
@@ -374,14 +376,23 @@ public final class Session {
         Operation.Result result = operation.get();
         double milliseconds = (System.nanoTime() - began) / 1e6;
         Census after = World.census(level());
-        List<String> differences = before.difference(after).stream()
-                .filter(line -> !(line.startsWith("block ") && line.matches(".*(grass|poppy|dandelion).*"))).toList();
+        // By block and not by state: a craft that comes down turned has its blocks' states turned.
+        List<String> differences = byBlock(before).difference(byBlock(after)).stream()
+                .filter(line -> !(line.startsWith("block ") && line.matches(".*(short_grass|tall_grass|poppy|dandelion).*")))
+                .toList();
         log("operation", String.format(Locale.ROOT, "%s ms=%.1f done=%s message=%s", what, milliseconds,
                 result.done(), result.message()));
         log("check", what + (differences.isEmpty() ? " ok" : " DIFFERS " + String.join("; ", differences)));
         if (!result.done()) {
             throw new IllegalStateException(what + ": " + result.message());
         }
+    }
+
+    private static Census byBlock(Census census) {
+        Census out = new Census().plus(census);
+        out.blocks.clear();
+        census.blocks.forEach((state, count) -> out.blocks.merge(state.replaceAll("\\[.*", ""), count, Long::sum));
+        return out;
     }
 
     private void assemble() {
@@ -456,9 +467,9 @@ public final class Session {
                 save();
             }));
             // Multi-blocks and networks form first, then they are given something to do.
-            out.add(wait(3));
+            out.add(ticks -> ticks >= 60);
             out.add(once(() -> loads.forEach(Runnable::run)));
-            out.add(wait(3));
+            out.add(ticks -> ticks >= 60);
         }
         out.add(once(() -> {
             if (needs == Needs.HELD && where == Where.BLOCKS) {
@@ -646,7 +657,7 @@ public final class Session {
                 say("It rests on orange props, which stand where some of its blocks would go: putting it back is "
                         + "refused. Break the props marked with red dust (left click on each)."),
                 once(() -> {
-                    Operation.Result result = Operation.disassemble(crafts(), tower[0], true);
+                    Operation.Result result = Operation.disassemble(crafts(), tower[0], null);
                     log("check", "put back onto the props "
                             + (result.done() ? "DIFFERS it was not refused" : "ok refused"));
                     Marks.set(level(), result.inTheWay(), 180 * 20);
@@ -664,9 +675,10 @@ public final class Session {
                 wait(3),
                 once(() -> {
                     HeldCraft held = crafts().get(tower[0]);
-                    Fit.Plan plan = Fit.plan(level(), held.contents, held.center, held.attitude, true);
+                    Fit.Plan plan = Fit.plan(level(), held.contents, held.center, held.attitude, null);
                     counted("disassemble the tower lying", plan.drops(),
-                            () -> Operation.disassemble(crafts(), tower[0], true));
+                            () -> Operation.disassemble(crafts(), tower[0], null));
+                    log("check", "the tower came down " + (plan.turn().lying() ? "on its side ok" : "DIFFERS upright"));
                 }),
                 say("Look at it lying there. Open its chest if you like."),
                 wait(30)));
@@ -674,7 +686,7 @@ public final class Session {
 
     /** Four props under the corners of the lying craft, their tops where its lowest blocks would be. */
     private void props(HeldCraft held, List<BlockPos> tops) {
-        Fit.Plan plan = Fit.plan(level(), held.contents, held.center, held.attitude, true);
+        Fit.Plan plan = Fit.plan(level(), held.contents, held.center, held.attitude, null);
         var turn = plan.turn();
         BlockPos start = Fit.start(held.contents, held.center, held.attitude, turn);
         List<BlockPos> targets = held.contents.cells().stream().map(c -> start.offset(turn.apply(c.local()))).toList();

@@ -23,7 +23,7 @@ import tempfile
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 MODS = {"mekanism": ["Mekanism"], "create": ["create"], "ae2": ["appliedenergistics2", "guideme"],
         "immersiveengineering": ["ImmersiveEngineering"]}
-PARTS = ["once", "contents", "lost", "gained", "drops", "others", "unfinished", "wires"]
+PARTS = ["once", "contents", "lost", "gained", "drops", "others", "unfinished", "wires", "tank"]
 CHUNKS = ["halt", "chunks1", "chunks2", "chunks3"]
 
 
@@ -40,6 +40,8 @@ def cases():
         out.append((operation, "CHANGE", "chunks2", "lying", ""))
         for mod in MODS:
             out.append((operation, "CHANGE", "chunks2", mod, ""))
+    # Poured into the multi-block tank since the game's last save, whose content is outside its blocks.
+    out += [("assemble", step, "fresh", "mekanism", "") for step in ("CHANGE", "CLOSE")]
     out.append(("assemble", "DROP", "halt", "immersiveengineering", ""))  # only a cut or kept wire drops there
     for step in ("held", "disassembled"):
         for how in ("orderly", "abrupt"):
@@ -151,7 +153,8 @@ def report(results, baseline, out):
              "expected to duplicate it, and passes if it does).", "",
              "Parts: once (wholly blocks or wholly a craft), contents (identical by R3), lost and gained (census),",
              "drops (each exactly once), others (no other block changed), unfinished (no record or stamp left open),",
-             "wires (kept or cut as they should be). `data` counts block data lines a mod wrote anew on loading;",
+             "wires (kept or cut as they should be), tank (a Mekanism multi-block tank's content, which is kept outside",
+             "its blocks, read once it has formed again). `data` counts block data lines a mod wrote anew on loading;",
              "`stale` counts chunks still carrying a finished operation's mark, which nothing reads.", "",
              f"**{passed} of {len(results)} cases pass.**", "",
              "| operation | stopped after | how | subject | is | " + " | ".join(PARTS) + " | data | stale |",

@@ -44,6 +44,7 @@ public final class Measure {
     private static final int REPEATS = 7;
     private static final BlockPos AT = new BlockPos(64, -60, 64);
     private static final int TICKS_TIMED = 600;
+    private static final int ROUNDS = 3;
 
     /** Width, height and depth: exactly the numbers of blocks R8 names. */
     private static final int[][] SIZES = BUSY ? new int[][] {{20, 5, 20}, {50, 20, 50}}
@@ -119,18 +120,31 @@ public final class Measure {
                 });
                 if (i == REPEATS - 1) {
                     then(20, () -> sizes(level, blocks, craft[0]));
-                    // The tick with the craft held, then without.
-                    then(TICKS_TIMED, () -> timing = new ArrayList<>());
-                    then(20, () -> ticks(blocks, "held"));
                 }
                 then(20, () -> {
                     changes(level);
                     timed(blocks, repeat, "disassemble",
-                            () -> Operation.disassemble(Crafts.of(server), craft[0], false));
+                            () -> Operation.disassemble(Crafts.of(server), craft[0], true));
                 });
             }
-            then(TICKS_TIMED, () -> timing = new ArrayList<>());
-            then(20, () -> ticks(blocks, "none"));
+            // The tick with the craft held and without, turn about, so that neither gets the warmer server.
+            List<Long> held = new ArrayList<>();
+            List<Long> none = new ArrayList<>();
+            for (int round = 0; round < ROUNDS; round++) {
+                then(60, () -> {
+                    var chosen = Choice.box(level, AT, AT.offset(size[0] - 1, size[1] - 1, size[2] - 1));
+                    craft[0] = Operation.assemble(level, chosen.positions()).craft();
+                });
+                then(TICKS_TIMED / ROUNDS, () -> timing = held);
+                then(60, () -> {
+                    timing = null;
+                    check(Operation.disassemble(Crafts.of(server), craft[0], true).done(), "disassemble");
+                });
+                then(TICKS_TIMED / ROUNDS, () -> timing = none);
+                then(1, () -> timing = null);
+            }
+            then(1, () -> ticks(blocks, "held", held));
+            then(1, () -> ticks(blocks, "none", none));
             then(40, () -> clear(level, size));
         }
     }
@@ -180,9 +194,8 @@ public final class Measure {
         row(blocks, "size", "chunks loaded", 0, level.getChunkSource().getLoadedChunksCount());
     }
 
-    private static void ticks(int blocks, String with) {
-        List<Long> sorted = timing.stream().sorted().toList();
-        timing = null;
+    private static void ticks(int blocks, String with, List<Long> times) {
+        List<Long> sorted = times.stream().sorted().toList();
         row(blocks, "tick " + with, "median", 0, sorted.get(sorted.size() / 2) / 1e6);
         row(blocks, "tick " + with, "mean", 0, sorted.stream().mapToLong(Long::longValue).average().orElse(0) / 1e6);
         row(blocks, "tick " + with, "p95", 0, sorted.get(sorted.size() * 95 / 100) / 1e6);

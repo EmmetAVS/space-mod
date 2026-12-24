@@ -40,6 +40,9 @@ public final class Relocate {
                 .map(t -> new Contents.Tick(turn.apply(t.local()), t.type(), t.delay(), t.priority())).toList();
         List<Contents.Event> events = contents.events().stream()
                 .map(e -> new Contents.Event(turn.apply(e.local()), e.block(), e.id(), e.parameter())).toList();
+        if (!turn.equals(Turn.NONE)) {
+            cells = assy01.mods.Modded.turned(cells, origin, turn);
+        }
         return new Contents(dimension, origin.immutable(), cells, ticks, events,
                 assy01.mods.Modded.turned(contents.extras(), turn));
     }

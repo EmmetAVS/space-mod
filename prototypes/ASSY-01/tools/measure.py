@@ -65,10 +65,14 @@ def main():
              "network or client). `quiet`: view distance 6, one player. `busy`: view distance 10, two players and,",
              "just before each operation, a block changed in every loaded chunk around them. One block in 50 is a",
              "chest with all 27 slots full. Each figure is the median of five runs after two warm-up runs, in ms;",
-             "`max` is the slowest total of the five. A step's time runs from the previous step's end to its own.", "",
+             "`max` is the slowest total of the five. A step's time runs from the previous step's end to its own.",
+             "Tick times: 600 ticks each, three stretches of 200 held and none turn about. The chests' contents",
+             "are regular and compress well, so a record of varied contents would be larger.", "",
              f"Machine: {ask('sysctl', '-n', 'machdep.cpu.brand_string')}, "
              f"{int(memory) / 1073741824 if memory.isdigit() else 0:.0f} GB, {platform.system()} {platform.release()}; "
-             f"commit {ask('git', 'rev-parse', '--short', 'HEAD')}.", "",
+             f"commit {ask('git', 'rev-parse', '--short', 'HEAD')}"
+             + (" with uncommitted changes" if ask("git", "status", "--porcelain", "--", "src", "tools") else "")
+             + ".", "",
              "| world | blocks | operation | " + " | ".join(STEPS) + " | max | target | met |",
              "|" + "---|" * (len(STEPS) + 6)]
     for world in worlds:
@@ -84,7 +88,7 @@ def main():
                              f" | {max(values[world, blocks, operation, 'total']):.1f} | "
                              f"{'≤ ' + str(target) if target else '—'} | "
                              f"{('yes' if total <= target else 'no') if target else '—'} |")
-    lines += ["", "## Sizes", "", "| world | blocks | record on disk, bytes | sent to a client, bytes | chunks loaded |",
+    lines += ["", "## Sizes", "", "| world | blocks | record on disk, bytes | sent to a client, bytes | chunk holders on the server |",
               "|---|---|---|---|---|"]
     for world in worlds:
         for blocks in sizes:

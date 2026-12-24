@@ -1,5 +1,17 @@
 package assy01.modtest;
 
+import net.minecraft.nbt.NbtUtils;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.neoforged.neoforge.fluids.FluidStack;
+import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.level.block.state.BlockState;
+import java.util.HashSet;
+import java.util.TreeSet;
+import java.util.Set;
+import assy01.Turning;
+import assy01.Fit;
+import assy01.Checks;
 import assy01.Contents;
 import assy01.Crafts;
 import assy01.Faults;
@@ -165,6 +177,8 @@ public final class SetupTests {
         }
         List<Build> builds = new ArrayList<>();
         List<Census> before = new ArrayList<>();
+        List<Contents> built = new ArrayList<>();
+        List<List<BlockPos>> laidAt = new ArrayList<>();
         new Steps().after(Plots.READY, () -> {
             for (int i = 0; i < setups.size(); i++) {
                 builds.add(new Build(level, sites.get(i), FakePlayerFactory.get(level, new GameProfile(BUILDER, "builder"))));
@@ -184,6 +198,16 @@ public final class SetupTests {
                 Check.that(result.done(), setups.get(i).mod + ": " + result.message());
                 crafts.tilt(crafts.get(result.craft()), 90, 0, 0, 1);
                 crafts.move(crafts.get(result.craft()), 0, 12, 12);
+                HeldCraft held = crafts.get(result.craft());
+                Fit.Plan plan = Fit.plan(level, held.contents, held.center, held.attitude, null);
+                Set<String> exact = new TreeSet<>();
+                Set<String> nearest = new TreeSet<>();
+                held.contents.cells().forEach(cell -> (Turning.keeps(cell.state(), plan.turn()) ? exact : nearest)
+                        .add(Checks.name(cell.state())));
+                Check.LOG.info("ASSY01 setup {} on its side: turn exactly {}; in the nearest state they can {}; become items {}",
+                        setups.get(i).mod, exact, nearest, plan.drops().stream().map(d -> d.stack().toString()).toList());
+                built.add(held.contents);
+                laidAt.add(positions(plan.placing()));
                 Operation.Result laid = Operation.disassemble(crafts, result.craft(), null);
                 Check.LOG.info("ASSY01 setup {} laid down: {}", setups.get(i).mod, laid.message());
                 Check.that(laid.done(), setups.get(i).mod + ": " + laid.message());
@@ -192,6 +216,364 @@ public final class SetupTests {
         }).after(100, () -> {
             for (int i = 0; i < setups.size(); i++) {
                 kept(level, sites.get(i), setups.get(i).mod, before.get(i), "100 ticks later");
+            }
+        }).after(1, () -> {
+            for (int i = 0; i < setups.size(); i++) {
+                if (setups.get(i).mod.equals("create")) {
+                    Check.LOG.info("ASSY01 create tank laid, before breaking a part: {}", census(level, sites.get(i)).substances);
+                }
+            }
+        }).after(1, () -> {
+            Crafts crafts = Crafts.of(level.getServer());
+            for (int i = 0; i < setups.size(); i++) {
+                Operation.Result result = Operation.assemble(level,
+                        laidAt.get(i).stream().filter(pos -> !level.getBlockState(pos).isAir()).toList());
+                Check.that(result.done(), setups.get(i).mod + ": " + result.message());
+                HeldCraft held = crafts.get(result.craft());
+                crafts.tilt(held, -90, 0, 0, 1);
+                crafts.move(held, 0, 16, 0);
+                Fit.Plan plan = Fit.plan(level, held.contents, held.center, held.attitude, null);
+                Operation.Result stood = Operation.disassemble(crafts, result.craft(), null);
+                Check.that(stood.done(), setups.get(i).mod + ": " + stood.message());
+                List<String> differ = Plots.differences(states(built.get(i)),
+                        states(Mover.capture(level, lowest(positions(plan.placing())), positions(plan.placing()))));
+                Check.LOG.info("ASSY01 setup {} stood up after lying: {} states not as built: {}", setups.get(i).mod,
+                        differ.stream().filter(line -> line.startsWith("-")).count(), differ);
+            }
+        }).run(helper);
+    }
+
+    /** Each setup put back upright facing another way: everything there, nothing dropped, the machines at work. */
+    @GameTest(template = "empty", batch = "turned", timeoutTicks = 3000)
+    @SuppressWarnings("unchecked")
+    public static void setupsturned(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        List<Setup> setups = Setup.all().stream().filter(one -> SweepTests.mods().contains(one.mod)).toList();
+        List<BlockPos> sites = new ArrayList<>();
+        for (int i = 0; i < setups.size(); i++) {
+            sites.add(Plots.plot(level, 64 + i));
+        }
+        List<Build> builds = new ArrayList<>();
+        List<List<BlockPos>> machines = new ArrayList<>();
+        List<String> first = new ArrayList<>();
+        List<Census> had = new ArrayList<>();
+        List<List<BlockPos>> placedAt = new ArrayList<>();
+        List<BlockPos> tanks = new ArrayList<>();
+        List<String> start = new ArrayList<>();
+        List<Integer> workingBefore = new ArrayList<>();
+        new Steps().after(Plots.READY, () -> {
+            for (int i = 0; i < setups.size(); i++) {
+                builds.add(new Build(level, sites.get(i), FakePlayerFactory.get(level, new GameProfile(BUILDER, "builder"))));
+                setups.get(i).place(builds.get(i));
+            }
+        }).after(BUILT, () -> {
+            for (int i = 0; i < setups.size(); i++) {
+                setups.get(i).load(builds.get(i));
+            }
+        }).after(LOADED, () -> {
+        }).after(5, () -> {
+            builds.forEach(build -> setups.get(builds.indexOf(build)).topUp(build));
+            for (int i = 0; i < setups.size(); i++) {
+                if (setups.get(i).mod.equals("create")) {
+                    // Fuller than one half of the tank holds, so that a part left out would show.
+                    builds.get(i).fill(builds.get(i).at(7, 1, 0), new FluidStack(Fluids.WATER, 40_000));
+                }
+            }
+        }).after(2, () -> {
+            for (int i = 0; i < setups.size(); i++) {
+                for (BlockPos m : setups.get(i).machines()) {
+                    start.add(data(level, sites.get(i).offset(m)));
+                }
+            }
+        }).after(40, () -> {
+            int k = 0;
+            for (int i = 0; i < setups.size(); i++) {
+                int working = 0;
+                for (BlockPos m : setups.get(i).machines()) {
+                    working += data(level, sites.get(i).offset(m)).equals(start.get(k++)) ? 0 : 1;
+                }
+                workingBefore.add(working);
+            }
+            Crafts crafts = Crafts.of(level.getServer());
+            for (int i = 0; i < setups.size(); i++) {
+                BlockPos site = sites.get(i);
+                level.getEntitiesOfClass(ItemEntity.class, around(site)).forEach(ItemEntity::discard);
+                Census before = census(level, site);
+                had.add(before);
+                Operation.Result result = Operation.assemble(level, inside(level, site, setups.get(i)));
+                Check.that(result.done(), setups.get(i).mod + ": " + result.message());
+                HeldCraft held = crafts.get(result.craft());
+                crafts.tilt(held, 90, 0, 1, 0);
+                crafts.move(held, 0, 0, 24);
+                Fit.Plan plan = Fit.plan(level, held.contents, held.center, held.attitude, null);
+                Check.that(!plan.turn().lying() && plan.drops().isEmpty(), setups.get(i).mod + ": " + plan.drops());
+                BlockPos origin = held.contents.origin();
+                machines.add(setups.get(i).machines().stream()
+                        .map(m -> plan.placing().origin().offset(plan.turn().apply(site.offset(m).subtract(origin))))
+                        .toList());
+                Operation.Result turned = Operation.disassemble(crafts, result.craft(), null);
+                Check.that(turned.done(), setups.get(i).mod + ": " + turned.message());
+                placedAt.add(positions(plan.placing()));
+                if (setups.get(i).mod.equals("create")) {
+                    tanks.add(plan.placing().origin().offset(plan.turn().apply(site.offset(8, 3, 1).subtract(origin))));
+                }
+                // Power again, wherever the machine takes it now.
+                for (BlockPos pos : positions(plan.placing())) {
+                    builds.get(i).charge(pos, 32_000);
+                }
+                Census now = census(level, site);
+                before.items.forEach((key, n) -> Check.that(now.items.getOrDefault(key, 0L) >= n, "items lost " + key));
+                Check.that(before.substances.equals(now.substances), before.substances + " " + now.substances);
+            }
+        }).after(5, () -> machines.forEach(some -> some.forEach(pos -> first.add(data(level, pos)))))
+                .after(40, () -> {
+                    int k = 0;
+                    for (int i = 0; i < setups.size(); i++) {
+                        int working = 0;
+                        for (BlockPos pos : machines.get(i)) {
+                            boolean changed = !data(level, pos).equals(first.get(k++));
+                            working += changed ? 1 : 0;
+                            if (!changed) {
+                                Check.LOG.info("ASSY01 setup {} turned a quarter: still at {} {}: {}", setups.get(i).mod,
+                                        pos.toShortString(), level.getBlockState(pos), data(level, pos));
+                            }
+                        }
+                        Check.LOG.info("ASSY01 setup {} turned a quarter: {} of {} machines change, {} before",
+                                setups.get(i).mod, working, machines.get(i).size(), workingBefore.get(i));
+                        if (setups.get(i).mod.equals("create")) {
+                            BlockPos corner = tanks.get(0);
+                            Check.LOG.info("ASSY01 create tank turned, before breaking a part: {}",
+                                    census(level, sites.get(i)).substances);
+                            level.removeBlock(corner, false);
+                        }
+                        // Create's belt has carried its load off its end by now.
+                        Check.that(setups.get(i).mod.equals("create") || working >= workingBefore.get(i),
+                                setups.get(i).mod + ": stopped working after a quarter turn");
+                        // Immersive Engineering puts a broken multi-block back into its blocks by the way it
+                        // faces. Turned wrongly, they would land outside it, over whatever is there.
+                        if (setups.get(i).mod.equals("immersiveengineering")) {
+                            String outside = breakOne(level, machines.get(i).getFirst(), new HashSet<>(placedAt.get(i)));
+                            Check.that(outside.isEmpty(), "broken multi-block: " + outside);
+                        }
+                        // Ingots that a belt has carried off its end lie in the world; none may be gone.
+                        Census now = census(level, sites.get(i));
+                        had.get(i).items.forEach((key, n) -> {
+                            if (key.toString().contains("iron_ingot")) {
+                                Check.that(now.items.getOrDefault(key, 0L) >= n, "ingots gone: " + n + " -> " + now.items);
+                            }
+                        });
+                    }
+                }).after(10, () -> {
+                    for (int i = 0; i < setups.size(); i++) {
+                        if (setups.get(i).mod.equals("create")) {
+                            Check.LOG.info("ASSY01 create tank turned, a part broken: {}", census(level, sites.get(i)).substances);
+                        }
+                    }
+                }).run(helper);
+    }
+
+    /** Every part of a Create tank around {@code near} is inside what its controller says the tank is. */
+    private static void consistent(ServerLevel level, BlockPos near) {
+        for (BlockPos pos : BlockPos.betweenClosed(near.offset(-5, -5, -5), near.offset(5, 5, 5))) {
+            if (level.getBlockEntity(pos) == null || !BuiltInRegistries.BLOCK.getKey(level.getBlockState(pos).getBlock())
+                    .toString().equals("create:fluid_tank")) {
+                continue;
+            }
+            CompoundTag data = level.getBlockEntity(pos).saveWithoutMetadata(level.registryAccess());
+            BlockPos controller = NbtUtils.readBlockPos(data, "Controller").orElse(pos.immutable());
+            CompoundTag held = level.getBlockEntity(controller).saveWithoutMetadata(level.registryAccess());
+            BlockPos from = pos.subtract(controller);
+            int size = held.getInt("Size");
+            Check.that(from.getX() >= 0 && from.getX() < size && from.getZ() >= 0 && from.getZ() < size
+                    && from.getY() >= 0 && from.getY() < held.getInt("Height"), "tank part " + from.toShortString()
+                    + " from a controller of size " + size + " and height " + held.getInt("Height"));
+        }
+    }
+
+    private static String breakOne(ServerLevel level, BlockPos part, Set<BlockPos> footprint) {
+        Map<BlockPos, BlockState> before = new HashMap<>();
+        BlockPos.betweenClosed(part.offset(-9, -5, -9), part.offset(9, 7, 9))
+                .forEach(pos -> before.put(pos.immutable(), level.getBlockState(pos)));
+        Block multiblock = level.getBlockState(part).getBlock();
+        level.removeBlock(part, false);
+        List<String> outside = before.entrySet().stream()
+                .filter(e -> !level.getBlockState(e.getKey()).equals(e.getValue()) && !footprint.contains(e.getKey()))
+                .map(e -> e.getKey().subtract(part).toShortString() + " " + level.getBlockState(e.getKey())).toList();
+        long left = before.keySet().stream().filter(pos -> level.getBlockState(pos).is(multiblock)).count();
+        Check.LOG.info("ASSY01 multi-block broken after a quarter turn: {} parts left, {} changes outside it", left,
+                outside.size());
+        return outside.isEmpty() && left == 0 ? "" : left + " parts left, outside: " + outside;
+    }
+
+    private static BlockPos lowest(List<BlockPos> all) {
+        return new BlockPos(all.stream().mapToInt(BlockPos::getX).min().orElseThrow(),
+                all.stream().mapToInt(BlockPos::getY).min().orElseThrow(),
+                all.stream().mapToInt(BlockPos::getZ).min().orElseThrow());
+    }
+
+    private static List<BlockPos> positions(Contents contents) {
+        return contents.cells().stream().map(cell -> contents.origin().offset(cell.local())).toList();
+    }
+
+    private static List<String> states(Contents contents) {
+        return contents.cells().stream().map(c -> c.local().toShortString() + " " + c.state()).toList();
+    }
+
+    /**
+     * A part of each mod multi-block is broken after the structure was moved, moved and turned a quarter,
+     * and laid on its side. The copy that was only moved is the control: the others may lose no more than
+     * it does, and no fluid at all. Upright, nothing outside the structure may change; a multi-block of
+     * Immersive Engineering laid on its side cannot face as it lies, and what it then writes is reported.
+     */
+    @GameTest(template = "empty", batch = "multiblocks", timeoutTicks = 3000)
+    public static void multiblocksbroken(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        List<Setup> setups = Setup.all().stream()
+                .filter(one -> !one.mod.equals("ae2") && SweepTests.mods().contains(one.mod)).toList();
+        String[] how = {"moved", "turned a quarter", "laid"};
+        List<BlockPos> sites = new ArrayList<>();
+        for (int i = 0; i < setups.size() * how.length; i++) {
+            sites.add(Plots.plot(level, 70 + i));
+        }
+        List<Build> builds = new ArrayList<>();
+        List<Census> before = new ArrayList<>();
+        List<BlockPos> broken = new ArrayList<>();
+        List<String> wrong = new ArrayList<>();
+        List<Set<BlockPos>> footprints = new ArrayList<>();
+        List<BlockPos> valves = new ArrayList<>();
+        Map<String, List<String>> moved = new HashMap<>();
+        Map<BlockPos, BlockState> taken = new HashMap<>();
+        new Steps().after(Plots.READY, () -> {
+            for (int i = 0; i < sites.size(); i++) {
+                builds.add(new Build(level, sites.get(i), FakePlayerFactory.get(level, new GameProfile(BUILDER, "builder"))));
+                Setup setup = setups.get(i / how.length);
+                setup.place(builds.get(i));
+                if (setup.mod.equals("create")) {
+                    for (int x = 2; x <= 4; x++) {
+                        builds.get(i).set(x, 1, 5, "create:item_vault[axis=x]");
+                    }
+                }
+            }
+        }).after(BUILT, () -> {
+            for (int i = 0; i < sites.size(); i++) {
+                Build build = builds.get(i);
+                setups.get(i / how.length).load(build);
+                if (setups.get(i / how.length).mod.equals("create")) {
+                    // Fuller than one half of the tank holds, so that a part left out would show.
+                    build.fill(build.at(7, 1, 0), new FluidStack(Fluids.WATER, 40_000));
+                    Check.that(build.insert(build.at(2, 1, 5), Build.stack("minecraft:gold_ingot", 40)) == 40, "vault");
+                }
+            }
+        }).after(LOADED, () -> {
+            Crafts crafts = Crafts.of(level.getServer());
+            for (int i = 0; i < sites.size(); i++) {
+                BlockPos site = sites.get(i);
+                Setup setup = setups.get(i / how.length);
+                level.getEntitiesOfClass(ItemEntity.class, around(site)).forEach(ItemEntity::discard);
+                before.add(census(level, site));
+                Operation.Result result = Operation.assemble(level, inside(level, site, setup));
+                Check.that(result.done(), setup.mod + ": " + result.message());
+                HeldCraft held = crafts.get(result.craft());
+                if (i % how.length == 1) {
+                    crafts.tilt(held, 90, 0, 1, 0);
+                } else if (i % how.length == 2) {
+                    crafts.tilt(held, 90, 0, 0, 1);
+                }
+                crafts.move(held, 0, i % how.length == 2 ? 12 : 0, 24);
+                Fit.Plan plan = Fit.plan(level, held.contents, held.center, held.attitude, null);
+                BlockPos origin = held.contents.origin();
+                // Where the parts to be broken end up.
+                List<BlockPos> parts = switch (setup.mod) {
+                    case "create" -> List.of(new BlockPos(8, 3, 1), new BlockPos(3, 1, 5));
+                    case "mekanism" -> List.of(new BlockPos(7, 3, 2));
+                    default -> setup.machines();
+                };
+                Operation.Result put = Operation.disassemble(crafts, result.craft(), null);
+                Check.that(put.done(), setup.mod + ": " + put.message());
+                parts.forEach(part -> broken.add(plan.placing().origin()
+                        .offset(plan.turn().apply(site.offset(part).subtract(origin)))));
+                broken.add(null);
+                footprints.add(new HashSet<>(positions(plan.placing())));
+                valves.add(setup.mod.equals("mekanism") ? plan.placing().origin()
+                        .offset(plan.turn().apply(site.offset(5, 2, 1).subtract(origin))) : null);
+            }
+        }).after(40, () -> {
+            int at = 0;
+            for (int i = 0; i < sites.size(); i++, at++) {
+                Check.LOG.info("ASSY01 multi-block {} {}: before breaking {}", setups.get(i / how.length).mod,
+                        how[i % how.length], census(level, sites.get(i)).substances);
+                Census stands = census(level, sites.get(i));
+                Check.that(stands.substances.equals(before.get(i).substances),
+                        "put back: " + stands.substances + ", before " + before.get(i).substances);
+                // The laid tank is parted and joined again into shapes of its own: there a part may hold more
+                // than the rest has room for, as in any tank. What must hold is that every part is where its
+                // controller looks for it.
+                boolean create = setups.get(i / how.length).mod.equals("create");
+                if (create) {
+                    consistent(level, broken.get(at));
+                    if (i % how.length == 2) {
+                        at++;
+                    }
+                }
+                // Mekanism's water is in none of its blocks' data: ask a valve.
+                if (valves.get(i) != null) {
+                    String holds = builds.get(i).holds(valves.get(i));
+                    Check.that(holds.contains("20000 minecraft:water"), how[i % how.length] + ": " + holds);
+                }
+                for (; broken.get(at) != null; at++) {
+                    BlockPos part = broken.get(at);
+                    Check.that(!level.getBlockState(part).isAir(), "nothing to break at " + part.toShortString());
+                    taken.put(part, level.getBlockState(part));
+                    if (setups.get(i / how.length).mod.equals("immersiveengineering")) {
+                        // A multi-block lying on its side cannot face the way it lies: only said, not judged.
+                        String outside = breakOne(level, part, footprints.get(i));
+                        Check.LOG.info("ASSY01 multi-block {} broken: outside the structure {}", how[i % how.length],
+                                outside);
+                        if (i % how.length != 2 && !outside.isEmpty()) {
+                            wrong.add(how[i % how.length] + " writes outside: " + outside);
+                        }
+                    } else {
+                        level.removeBlock(part, false);
+                    }
+                }
+            }
+        }).after(40, () -> {
+            for (int i = 0; i < sites.size(); i++) {
+                String which = setups.get(i / how.length).mod + " " + how[i % how.length];
+                Census now = census(level, sites.get(i));
+                List<String> lost = new ArrayList<>();
+                before.get(i).items.forEach((key, n) -> {
+                    if (now.items.getOrDefault(key, 0L) < n) {
+                        lost.add(key + " " + n + " -> " + now.items.getOrDefault(key, 0L));
+                    }
+                });
+                Check.LOG.info("ASSY01 multi-block {}: a part broken {}, before all {}, items short {}", which,
+                        now.substances, before.get(i).substances, lost);
+                // What a mod itself loses when a part goes is what it loses from the copy only moved.
+                if (i % how.length == 0) {
+                    moved.put(setups.get(i / how.length).mod, lost);
+                }
+                if (!now.substances.equals(before.get(i).substances)
+                        || !lost.equals(moved.get(setups.get(i / how.length).mod))) {
+                    wrong.add(which);
+                }
+            }
+            Check.that(wrong.isEmpty(), "breaking a part loses or makes: " + wrong);
+            // Mekanism keeps the content while the tank is open: close it again.
+            for (int i = 0; i < sites.size(); i++) {
+                if (valves.get(i) != null) {
+                    BlockPos site = sites.get(i);
+                    taken.entrySet().stream().filter(entry -> footprints.get(sites.indexOf(site)).contains(entry.getKey()))
+                            .forEach(entry -> level.setBlockAndUpdate(entry.getKey(), entry.getValue()));
+                }
+            }
+        }).after(40, () -> {
+            for (int i = 0; i < sites.size(); i++) {
+                if (valves.get(i) != null) {
+                    String holds = builds.get(i).holds(valves.get(i));
+                    Check.LOG.info("ASSY01 multi-block mekanism {}: closed again, holds {}", how[i % how.length], holds);
+                    Check.that(holds.contains("20000 minecraft:water"), how[i % how.length] + ": " + holds);
+                }
             }
         }).run(helper);
     }
@@ -300,6 +682,14 @@ public final class SetupTests {
 
     private static final class Halt extends Error {}
 
+    /** A block entity left where a block was taken would be saved with whatever comes there next. */
+    private static void noneLeft(ServerLevel level, List<BlockPos> taken) {
+        List<String> left = taken.stream()
+                .filter(pos -> level.getChunkAt(pos).getBlockEntitiesPos().contains(pos))
+                .map(pos -> pos.toShortString() + " " + level.getChunkAt(pos).getBlockEntity(pos)).toList();
+        Check.that(left.isEmpty(), "block entities left behind: " + left);
+    }
+
     private static int coils(ServerLevel level, BlockPos site) {
         return level.getEntitiesOfClass(ItemEntity.class, around(site)).stream()
                 .filter(e -> e.getItem().is(Build.item("immersiveengineering:wirecoil_copper")))
@@ -362,6 +752,7 @@ public final class SetupTests {
             Operation.Result result = Operation.assemble(level, blocks);
             Check.that(result.done(), mod + ": " + result.message());
             craft[0] = result.craft();
+            noneLeft(level, blocks);
             Steps.release(level, control);
         }).after(WATCH + 1, () -> seen.put("never moved", describe(level, stays, setup)))
                 .when(() -> Steps.gone(level, control), () -> {

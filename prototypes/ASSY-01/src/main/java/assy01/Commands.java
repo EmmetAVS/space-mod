@@ -49,8 +49,8 @@ public final class Commands {
                                 .then(literal("z").executes(c -> tilt(c, 0, 0, 1))))))
                 .then(literal("disassemble").then(argument("craft", IntegerArgumentType.integer(1))
                         .executes(c -> disassemble(c, null))
-                        .then(literal("upright").executes(c -> disassemble(c, false)))
-                        .then(literal("lying").executes(c -> disassemble(c, true)))))
+                        .then(literal("upright").executes(c -> disassemble(c, true)))
+                        .then(literal("lying").executes(c -> disassemble(c, false)))))
                 .then(literal("list").executes(Commands::list))
                 .then(literal("census").executes(Commands::census));
     }
@@ -123,12 +123,12 @@ public final class Commands {
         return 1;
     }
 
-    private static int disassemble(CommandContext<CommandSourceStack> context, Boolean lying) {
+    private static int disassemble(CommandContext<CommandSourceStack> context, Boolean upright) {
         Crafts crafts = Crafts.of(context.getSource().getServer());
         HeldCraft craft = craft(context);
         ServerLevel level = craft == null ? null : context.getSource().getServer().getLevel(craft.dimension);
         Operation.Result result = Operation.disassemble(crafts, IntegerArgumentType.getInteger(context, "craft"),
-                lying);
+                upright);
         if (!result.done()) {
             boolean any = !result.inTheWay().isEmpty();
             if (any) {

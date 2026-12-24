@@ -121,6 +121,10 @@ public final class Mover {
         } finally {
             Silent.on = was;
         }
+        // A block that was told of its unloading may have looked a neighbour up after that one's block entity
+        // had gone, which makes a new one; with onRemove skipped it would stay, in the air, and be saved with
+        // whatever comes there next. Now that all are air, nothing can make another.
+        cells.keySet().forEach(pos -> unload(level, pos));
     }
 
     /** Takes the plants out that give way to a craft; nothing drops and nothing around them reacts yet. */
@@ -247,7 +251,7 @@ public final class Mover {
             chunk.setUnsaved(true); // Written again by the game, with its light.
         }
         level.getChunkSource().chunkMap.flushWorker();
-        assy01.mods.Modded.flush(level);
+        assy01.mods.Modded.flush(level, chunks);
         return all && Silent.writeFailures == failures;
     }
 

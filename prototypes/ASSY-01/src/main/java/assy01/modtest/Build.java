@@ -117,7 +117,7 @@ public final class Build {
         return stack.getCount() - left.getCount();
     }
 
-    int fill(BlockPos pos, FluidStack fluid) {
+    public int fill(BlockPos pos, FluidStack fluid) {
         for (IFluidHandler handler : handlers(Capabilities.FluidHandler.BLOCK, pos)) {
             int taken = handler.fill(fluid.copy(), IFluidHandler.FluidAction.EXECUTE);
             if (taken > 0) {
@@ -128,7 +128,7 @@ public final class Build {
     }
 
     /** What the block says it holds, to anything that asks it. */
-    String holds(BlockPos pos) {
+    public String holds(BlockPos pos) {
         var out = new java.util.TreeSet<String>();
         for (IItemHandler handler : handlers(Capabilities.ItemHandler.BLOCK, pos)) {
             for (int i = 0; i < handler.getSlots(); i++) {

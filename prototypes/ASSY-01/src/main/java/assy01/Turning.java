@@ -7,6 +7,7 @@ import java.util.stream.Collectors;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.FrontAndTop;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.AttachFace;
@@ -25,7 +26,12 @@ public final class Turning {
             return state;
         }
         if (turn.upright()) {
-            return state.rotate(turn.rotation());
+            BlockState rotated = state.rotate(turn.rotation());
+            // A mod's block may have a facing and no rotation of its own, as Immersive Engineering's
+            // multi-blocks: left alone, its parts would move round each other and keep facing as before.
+            boolean ignored = rotated == state
+                    && !BuiltInRegistries.BLOCK.getKey(state.getBlock()).getNamespace().equals("minecraft");
+            return ignored ? properties(state, turn) : rotated;
         }
         BlockState turned = properties(state, turn);
         List<List<Integer>> wanted = shape(state, turn);

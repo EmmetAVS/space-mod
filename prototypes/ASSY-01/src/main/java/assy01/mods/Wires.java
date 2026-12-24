@@ -20,7 +20,6 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.fml.ModList;
-import net.neoforged.neoforge.common.IOUtilities;
 
 /**
  * Immersive Engineering's wires, which are in a saved data of the level and not in any block. A wire with
@@ -158,14 +157,6 @@ final class Wires {
             }
         }
         return drops;
-    }
-
-    /** Written with the chunks: the saved data is a file of its own. */
-    static void flush(ServerLevel level) {
-        if (present()) {
-            level.getDataStorage().save();
-            IOUtilities.waitUntilIOWorkerComplete();
-        }
     }
 
     static String describe(ServerLevel level, Predicate<BlockPos> in, Iterable<BlockPos> box, BlockPos origin) {

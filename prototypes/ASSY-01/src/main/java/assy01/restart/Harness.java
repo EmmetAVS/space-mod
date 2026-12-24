@@ -1,5 +1,7 @@
 package assy01.restart;
 
+import net.neoforged.neoforge.fluids.FluidStack;
+import net.minecraft.world.level.material.Fluids;
 import assy01.Assy01;
 import assy01.Chunks;
 import assy01.Contents;
@@ -90,6 +92,9 @@ public final class Harness {
 
     private static int ticks;
     private static Setup setup;
+    private static final BlockPos TANK = SETUP.offset(5, 2, 1);
+    private static StringBuilder result;
+    private static String expectedTank;
     private static Build build;
 
     private static boolean cutsWire() {
@@ -126,6 +131,10 @@ public final class Harness {
 
     @SubscribeEvent
     static void tick(ServerTickEvent.Post event) {
+        if (result != null) {
+            readTank(event.getServer());
+            return;
+        }
         if (CASE == null) {
             return;
         }
@@ -230,6 +239,8 @@ public final class Harness {
             crafts.move(crafts.get(earlier), 0, 16, 0);
             must(Operation.disassemble(crafts, earlier, null));
         }
+        // A multi-block tank's content is kept outside its blocks, where no census of blocks sees it.
+        String tank = subject.equals("mekanism") ? tank(level) : "";
         int craft = 0;
         Fit.Plan plan = null;
         if (operation.equals("disassemble") || operation.equals("none")) {
@@ -248,6 +259,11 @@ public final class Harness {
         // Everything up to here is on disk. What comes now is not, unless SAVE writes it.
         save(server);
         level.setBlock(OUTSIDE, Blocks.GOLD_BLOCK.defaultBlockState(), Block.UPDATE_ALL);
+        if (how.equals("fresh")) {
+            // Poured in since the game last saved anything.
+            asked(level).fill(TANK, new FluidStack(Fluids.WATER, 1_000));
+            tank = tank(level);
+        }
         if (operation.equals("assemble")) {
             chest(level).setItem(10, new ItemStack(Items.AMETHYST_SHARD, 3));
         }
@@ -265,6 +281,7 @@ public final class Harness {
         }
 
         CompoundTag state = new CompoundTag();
+        state.putString("tank", tank);
         Contents before;
         List<Fit.Drop> drops = new ArrayList<>();
         if (operation.equals("assemble")) {
@@ -358,6 +375,33 @@ public final class Harness {
         server.halt(false);
     }
 
+    private static Build asked(ServerLevel level) {
+        return new Build(level, SETUP, FakePlayerFactory.get(level, PLAYER));
+    }
+
+    private static String tank(ServerLevel level) {
+        return asked(level).holds(TANK);
+    }
+
+    /**
+     * What the tank holds once its parts have formed again: the structure left standing, or the held craft
+     * put back where it came from.
+     */
+    private static void readTank(MinecraftServer server) {
+        ServerLevel level = server.overworld();
+        ++ticks;
+        if (ticks == 20) {
+            Crafts crafts = Crafts.of(server);
+            crafts.all().stream().findFirst().ifPresent(craft -> must(Operation.disassemble(crafts, craft.id, null)));
+        } else if (ticks == 60) {
+            String now = tank(level);
+            result.append("tank=").append(now.equals(expectedTank) ? "" : "holds " + now + ", not " + expectedTank)
+                    .append('\n');
+            write(result.toString());
+            server.halt(false);
+        }
+    }
+
     /** The fixture's first chest, or wherever an earlier turn has taken a chest to. */
     private static Container chest(ServerLevel level) {
         if (level.getBlockEntity(FIXTURE.above()) instanceof Container first) {
@@ -402,6 +446,9 @@ public final class Harness {
         MinecraftServer server = event.getServer();
         try {
             verify(server);
+            if (result != null) {
+                return;
+            }
         } catch (RuntimeException | IOException e) {
             LOG.error("ASSY01 restart check failed", e);
             write("error=" + e);
@@ -526,6 +573,13 @@ public final class Harness {
         }
         StringBuilder out = new StringBuilder();
         found.forEach((part, wrong) -> out.append(part).append('=').append(wrong.replace('\n', ' ')).append('\n'));
+        if (subject.equals("mekanism")) {
+            // It takes ticks to tell; finished by readTank.
+            result = out;
+            expectedTank = state.getString("tank");
+            ticks = 0;
+            return;
+        }
         write(out.toString());
     }
 
