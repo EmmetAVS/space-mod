@@ -28,6 +28,8 @@ Today it prints a success after about 11 seconds. After the change it prints a f
 - [x] (2026-12-23) CR-2 approved: cause review on `main` (`docs/decisions/CORE-13-cause-review.md`), then `space-agent CORE-13 approve` (`90899fd`). It is part of the spec.
 - [x] (2026-12-23) Milestone 6: CR-2 applied, the sub-ulp correction added for restarted hyperbolic legs, new reference rows and smoothness cases, evidence rerun.
 - [x] (2026-12-24) Two smoothness defects found by targeted searches and fixed: hyperbolas restart below 0.35 of their start, and the two loss terms are compared one by one. 43 guard cases; every degradation still fails `ThresholdGuardTest`. Candidate C2.
+- [x] (2026-12-24) Report R001 on C2: failed. CORE-11 R3 was still broken on falls toward the Sun (14,255), and three spans no longer succeeded with `maxIterations = 3`. Both fixed for C3, with regression cases. It also failed `final` fields on the solver's working objects and proposed CR-3 and CR-4.
+- [x] (2026-12-24) C3 evidence: clean build (`core` 650, `mod` 130) and slow tests (8) pass; the nine guard degradations still fail; accuracy search with 1,200 climbers in each population at most 0.553; R5 on a quiet machine (load 3 to 4) 479, 480, 483 ns against 464, 465, 465 ns for `f8611f6`, limit 518.8. Candidate C3.
 
 ## Surprises & Discoveries
 
@@ -89,6 +91,11 @@ Today it prints a success after about 11 seconds. After the change it prints a f
 
 - Observation (C2): the loss check itself could break CORE-11 R3, a defect CORE-13 introduced (C1 has it). The check added the cancellation term and the Kepler-residual term and compared the sum with the target. The residual is rounding noise, so a cancellation just under the target made the double-double finish switch on and off between neighbouring microseconds, and S1 then shows twice the error of the `double` path.
   Evidence: a Sun hyperbola (`rp = 0.535 R`, `e = 1.0065`, 0.456 of the start, cancellation 18.5) had terms 0.875 and 0.07 to 0.38 on three neighbouring microseconds and read 1,951, where `f8611f6` reads 1,383. None over 2048 was found. Comparing the terms one by one removes the noise from the decision: the cancellation changes smoothly, and in this regime the residual term is about 0.4 of the cancellation term, so it cannot reach the target alone before the other has.
+
+- Observation (C3): CORE-11 R3 was broken by the 40-digit timing setting in, which C2 had from `main`. The exact time comes from the unrounded orbit. The double legs use `alpha` and the period rounded to doubles and are off by up to a millimetre, within accuracy but 14,000 to 34,000 of the 2,048 that smoothness allows. Random instants never hit it; a search that bisects to each change of code path does.
+  Evidence: timing exactly at every distance, the first fix tried, read up to 15,354 where the restart sets in, on spans where C2 reads 76 to 231. Raising `TIMING_SENSITIVITY` to 5e-6, the second, cost accuracy: spans read 0.79 of the velocity limit that C2 reads at 0.005. With the pull condition, a search over about 2.7 million readings at every change of code path reads at most 994.
+
+- Observation (C3): without the second solve, the precise finish diverges on spans of very many revolutions, because its Newton steps have no bracket.
 
 ## Change requests
 
@@ -187,8 +194,21 @@ No extension point is added now: none of these nodes has a design that would use
 - Decision: `losesTarget` compares the cancellation term and the residual term with the target one by one, not their sum.
   Rationale: see the observation above. The room in `LEG_LOSS` and the factor `LATE_LOSS` leave enough margin for both losses together; the accuracy searches were rerun. Replacing the measured residual by a smooth bound would also have worked but changes which spans are finished far more.
   Date/Author: 2026-12-24, implementer.
+- Decision: the exact time from periapsis is used only where the pull at the end is above 1,200 m/s² (`TIMING_ACCELERATION`).
+  Rationale: see the C3 observation. It puts the one remaining jump inside half a radius of the Sun, Earth and Moon. Above that pull nothing changes. Below it the worst error found is 0.22 of the velocity limit. Switched to 0 it fails only smoothness cases, since less of it only makes answers more accurate; made so large that the exact time is never used, it fails an accuracy reference case.
+  Date/Author: 2026-12-24, implementer.
+
+- Decision: a precise span is solved from the plain period reduction, which alone decides success or failure, and then again from the precise duration without the lowered iteration limit.
+  Rationale: the first keeps every success and failure as before CORE-13, so R001's third failure goes without needing CR-4. The second is part of the finish, like its Newton steps.
+  Date/Author: 2026-12-24, implementer.
+
+- Decision: R001's second failure (fields of per-call working objects) is left as it is.
+  Rationale: the verifier proposes CR-3 in its report, and the requester decides it. Making 43 fields `final` means restructuring the solver for nothing a caller can observe. If the requester rejects CR-3, that is the work of the next candidate.
+  Date/Author: 2026-12-24, implementer.
 
 ## Outcomes & Retrospective
+
+Candidate C3 (2026-12-24): smoothness had been searched at random instants and by climbing, never at the instants where the engine changes how it computes. Any such change makes a jump as large as the difference between the two computations, so each one has to be bisected to.
 
 Candidate C2, continued (2026-12-24): searching CORE-11 R3 the way accuracy had been searched found two breaks of smoothness that its sampled test had passed, one older than CORE-13 and one made by its loss check. A decision that switches between two computations needs a quantity that changes smoothly, and a bound from samples needs a search that climbs.
 

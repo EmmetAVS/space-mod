@@ -84,6 +84,16 @@ public final class KeplerPropagator {
      */
     private static final double TIMING_SENSITIVITY = 1e-6;
     /**
+     * Pull at the end (m/s²) below which the time from periapsis stays in double whatever
+     * TIMING_SENSITIVITY says. The exact time comes from the unrounded orbit and differs from the
+     * other legs' by up to a millimetre, so positions jump where it sets in. At half a mean
+     * radius the Sun pulls 1,097 m/s², the Earth 39 and the Moon 6.5, so this keeps the jump
+     * inside that distance, where CORE-11 R3 claims no smoothness (CORE-13; without it jumps
+     * reached one radius of the Sun). Below this pull, 8 ulps of a 48-day t_p move the velocity
+     * by at most 4.5e-6 m/s.
+     */
+    private static final double TIMING_ACCELERATION = 1200.0;
+    /**
      * Margin of the anomaly-consistency checks over their first-order rounding bounds (D32),
      * at least 16 times the largest ratio measured on every fixture and the audit probes.
      */
@@ -229,21 +239,32 @@ public final class KeplerPropagator {
             }
             if (precise) {
                 preciseDt = PreciseLeg.withoutPeriods(r0v, v0v, mu, duration, k);
-                dt = preciseDt[0];
-            } else {
-                dt = Math.fma(-k, period, dt);
             }
+            dt = Math.fma(-k, period, dt);
             revolutions = (long) Math.abs(k);
         }
 
-        Leg leg = solveLeg(r0v, v0v, r0, sigma0, alpha, ecc, sqrtMu, dt, false);
-        Leg last = leg;
+        Leg leg = solveLeg(r0v, v0v, r0, sigma0, alpha, ecc, sqrtMu, dt, false,
+                settings.maxIterations());
         if (leg.failure != null) {
             return failure(leg.failure, leg.message, conic, init, leg.iterations, leg.bisections,
                     revolutions);
         }
         int iterations = leg.iterations;
         int bisections = leg.bisections;
+        // The precise finish starts its own Newton steps from the anomaly of the precise
+        // duration; from the plain one, many revolutions away from it, they diverge. The solve
+        // above alone decides success or failure, so that a span takes no more iterations than
+        // before CORE-13. This one belongs to the finish: like the finish's steps it is not held
+        // to a lowered limit, so a success is the same at any limit.
+        if (precise && preciseDt[0] != dt) {
+            Leg closer = solveLeg(r0v, v0v, r0, sigma0, alpha, ecc, sqrtMu, preciseDt[0], false,
+                    Math.max(settings.maxIterations(), SolverSettings.DEFAULT.maxIterations()));
+            if (closer.failure == null) {
+                leg = closer;
+            }
+        }
+        Leg last = leg;
         double lagrange = leg.lagrange;
         double keplerResidual = leg.keplerResidual;
         Vector3 rf = leg.position;
@@ -282,7 +303,8 @@ public final class KeplerPropagator {
                 // Close to a deep periapsis the velocity changes so fast that the rounding of
                 // t_p alone exceeds the target; then time the end from periapsis at high
                 // precision.
-                if (mu / (rfNorm * rfNorm) * 8.0 * Math.ulp(tp) > TIMING_SENSITIVITY) {
+                double pull = mu / (rfNorm * rfNorm);
+                if (pull > TIMING_ACCELERATION && pull * 8.0 * Math.ulp(tp) > TIMING_SENSITIVITY) {
                     double exact = NearRadialClassifier.timeAfterPeriapsis(r0v, v0v, mu, duration);
                     if (Double.isFinite(exact)) {
                         tau = exact;
@@ -470,7 +492,7 @@ public final class KeplerPropagator {
      * duration dt from the state (r0v, v0v) and maps it with the Lagrange coefficients.
      */
     private Leg solveLeg(Vector3 r0v, Vector3 v0v, double r0, double sigma0, double alpha,
-            double ecc, double sqrtMu, double dt, boolean restarted) {
+            double ecc, double sqrtMu, double dt, boolean restarted, int maxIterations) {
         Kepler kep = new Kepler(r0, sigma0, alpha, sqrtMu * dt);
         Leg out = new Leg();
         if (dt != 0.0) {
@@ -527,9 +549,9 @@ public final class KeplerPropagator {
             // The bracketing loop ends with an evaluation at χ, the first iterate.
             boolean evaluated = true;
             while (!converged) {
-                if (out.iterations >= settings.maxIterations()) {
+                if (out.iterations >= maxIterations) {
                     return out.fail(FailureReason.SOLVER_NOT_CONVERGED,
-                            "Kepler solver did not converge in " + settings.maxIterations()
+                            "Kepler solver did not converge in " + maxIterations
                                     + " iterations");
                 }
                 out.iterations++;
@@ -972,7 +994,8 @@ public final class KeplerPropagator {
         if (alpha > 0.0) {
             t = Math.fma(-Math.rint(t / period), period, t);
         }
-        return solveLeg(rpVec, vpVec, rp, 0.0, alpha, ecc, sqrtMu, t, true);
+        return solveLeg(rpVec, vpVec, rp, 0.0, alpha, ecc, sqrtMu, t, true,
+                settings.maxIterations());
     }
 
     /** asinh without cancellation for small |x| and without overflow for large |x|. */

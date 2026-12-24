@@ -547,7 +547,9 @@ class SmoothnessTest {
     /**
      * The task's reference cases, each of which read thousands before CORE-11, and CORE-13 CR-2's
      * two, which read 20,751 and 10,324 before the fix, and a hyperbola falling toward the Moon,
-     * which read 2,232 while hyperbolas restarted only below a quarter of their start.
+     * which read 2,232 while hyperbolas restarted only below a quarter of their start, and three
+     * falls toward the Sun (CORE-13 report R001) that read up to 14,255 while the time from
+     * periapsis was exact only above a speed and rounded farther out.
      */
     @Test
     void referenceCasesAreSmooth() {
@@ -560,7 +562,13 @@ class SmoothnessTest {
             {MU_EARTH, 4.7104952181961095e8, 0, 0, 0, 106.63523979016021, 0, 574549709531L},
             {MU_SUN, 4.362810256459337e10, 0, 0, 0, 6973.910425279687, 0, 889256938529L},
             {MU_MOON, -2.647923301503151E8, -6.7699454455663E7, -9.026593927421732E7,
-                261.5848692618068, 60.09556083464365, 80.12741444619154, 939186987425L}};
+                261.5848692618068, 60.09556083464365, 80.12741444619154, 939186987425L},
+            {MU_SUN, -5.408103211999449E10, 8.538811289807491E9, 3.910162921216679E10,
+                96.8520081189402, 3388.8509282016144, -606.0847714206608, 1690844456050L},
+            {MU_SUN, 4.693824971909713E10, -6.085452247790161E10, 3.2052730502735607E10,
+                3937.6192463772454, 3291.520308998513, 482.92113971143436, 2345874638157L},
+            {MU_SUN, 1.455425142410233E10, 5.515305186543106E10, -5.4628262201393745E10,
+                5156.50537106489, 277.77716918811893, 1654.259729630731, 2168686651113L}};
         for (double[] c : cases) {
             StateVector start = new StateVector(new Vector3(c[1], c[2], c[3]),
                     new Vector3(c[4], c[5], c[6]));
