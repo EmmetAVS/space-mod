@@ -55,6 +55,10 @@ All from planning. The full account is `prototypes/ASSY-01/planning/spike-result
 - Observation: writing only the touched chunks and waiting for the disk is cheap: 25 to 41 ms before and 7 to 8 ms after for 50,000 blocks.
 - Observation: (implementation) what `saveWithId` returns is not a copy. A campfire hands out its own timer array, so "captured" data kept counting. `Mover.capture` deep-copies.
   Evidence: `differs from one never moved: CookingTimes [I;114,...] expected, [I;74,...] found`, the difference being exactly the 40 ticks of one copy running on.
+- Observation: (implementation) a released chunk is not yet unloaded: asked for again it is revived from memory, so a "reload" control must wait for `ChunkEvent.Unload`.
+- Observation: (implementation) Create's redstone links load every other link of their frequency, so a second copy of the sweep kept the control's chunks loaded until the moved copy was removed; `ae2:spatial_anchor` keeps its chunk loaded by design and is left out of the control.
+- Observation: (implementation) Create saves a kinetic network's ID, which is a block position, and its animated values write a one-time `Force` mark that the next save drops. `Relocate` moves the ID; comparisons ignore the mark.
+- Observation: (implementation) block sweeps against a real reload: Create 24,129 states 0 faults, Mekanism 2,480, AE2 3,882, Immersive Engineering 8,500, all four together 39,008, each 0 faults.
 - Observation: (implementation) a connected choice takes the ground or platform a hull stands on (hull of 75 blocks: 1,398 on natural ground, 244 on a platform, 93 docked corner to corner, 75 with a box that starts above the platform).
 - Observation: (implementation) the GameTest server runs ticks faster than entities load; a test plot must wait for them, or a count misses dropped items now and then.
 - Observation: (implementation) the only saved world times in vanilla block entities are the trial spawner's `cooldown_ends_at` and `next_mob_spawns_at` and the vault's `state_updating_resumes_at`; saved positions are the beehive's `flower_pos`, its bees' positions and the end gateway's `exit_portal`.

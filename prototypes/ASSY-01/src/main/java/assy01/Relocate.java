@@ -60,6 +60,13 @@ public final class Relocate {
                         inner.putString("dimension", to);
                     }
                 }
+                // Create names a kinetic network by the position of its source.
+                if (key.equals("Network") && inner.contains("Id", Tag.TAG_LONG)) {
+                    BlockPos source = moved.apply(BlockPos.of(inner.getLong("Id")));
+                    if (source != null) {
+                        inner.putLong("Id", source.asLong());
+                    }
+                }
                 compound(inner, moved, from, to);
             } else if (value instanceof ListTag list) {
                 list(list, key, moved, from, to);

@@ -44,10 +44,18 @@ public final class Plots {
         return out;
     }
 
+    /**
+     * Without what is not data. Create's animated values mark the next client update with {@code Force},
+     * which saving writes once and clears ({@code LerpedFloat.writeNBT}): any save drops it, the game's too.
+     */
+    public static String comparable(String saved) {
+        return saved.replace("{Force:1b,", "{").replace("Force:1b,Speed:", "Speed:");
+    }
+
     /** One line per block, tick and event, ticks in their order. */
     public static List<String> describe(Contents contents) {
         List<String> out = new ArrayList<>();
-        contents.cells().forEach(c -> out.add(c.local().toShortString() + " " + c.state() + " " + c.data()));
+        contents.cells().forEach(c -> out.add(comparable(c.local().toShortString() + " " + c.state() + " " + c.data())));
         for (int i = 0; i < contents.ticks().size(); i++) {
             Contents.Tick t = contents.ticks().get(i);
             out.add(t.local().toShortString() + " tick " + i + " " + t.type() + " " + t.delay() + " " + t.priority());

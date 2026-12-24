@@ -153,6 +153,25 @@ public final class Census {
         }
     }
 
+    /** What {@code after} has more than this count. */
+    public Census since(Census after) {
+        Census out = new Census();
+        minus(after.blocks, blocks, out.blocks);
+        minus(after.items, items, out.items);
+        minus(after.substances, substances, out.substances);
+        minus(after.energy, energy, out.energy);
+        return out;
+    }
+
+    private static void minus(Map<String, Long> a, Map<String, Long> b, Map<String, Long> out) {
+        a.forEach((key, n) -> {
+            long left = n - b.getOrDefault(key, 0L);
+            if (left != 0) {
+                out.put(key, left);
+            }
+        });
+    }
+
     /** One line for each difference; empty when the two counts are equal. */
     public List<String> difference(Census after) {
         List<String> out = new ArrayList<>();
