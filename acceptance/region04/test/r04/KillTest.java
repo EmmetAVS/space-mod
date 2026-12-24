@@ -210,6 +210,27 @@ class KillTest {
                         () -> scenario(kind, step))));
     }
 
+    /** R11 begins with "after a stop": the server has to finish one. Repeated, as it need not fail each time. */
+    @Test
+    void aStopFinishesAfterPlayersCameAndWent() {
+        List<Integer> hung = new ArrayList<>();
+        for (int round = 0; round < 20; round++) {
+            try (Server s = Server.start(Env.freshDir("stop-" + round))) {
+                Game g = new Game(s);
+                for (String player : List.of("P", "Q")) {
+                    g.arrive(player, 20.5, 64, 20.5);
+                    g.leave(player);
+                }
+                s.ticks(30);
+                s.console("stop");
+                if (!s.awaitExit(30)) {
+                    hung.add(round);
+                }
+            }
+        }
+        assertEquals(List.of(), hung, "rounds of 20 in which the server had not stopped after 30 s");
+    }
+
     @Test
     void atOtherMomentsBetweenSaves() throws InterruptedException {
         World world = world(true, 150, false);

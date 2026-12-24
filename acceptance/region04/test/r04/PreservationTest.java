@@ -91,6 +91,8 @@ class PreservationTest {
             assertNotEquals(home, away);
             g.summonItem("item", new double[] {atB[0] + 6, atB[1] + 2, atB[2] + 9}, new double[] {0.01, 0, 0.005});
             g.summonRidden("pig", new double[] {atB[0] - 8, atB[1], atB[2]});
+            // Minecraft puts a summoned rider on its vehicle in the next tick that is not frozen.
+            g.advance(2);
             s.ticks(30);
             List<String> tags = List.of("item", "pig", "pigc");
 

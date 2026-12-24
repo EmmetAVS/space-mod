@@ -8,6 +8,7 @@ import static r04.Game.apart;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -89,6 +90,35 @@ class PlayerTest {
                 assertRidingAlong(g, "A", craft, offset);
             }
         }
+    }
+
+    /** R5: whoever joins again is at their place within 100 ticks. Repeated, as it need not fail each time. */
+    @Test
+    void joiningAgainWorksEveryTime() {
+        List<Integer> without = new ArrayList<>();
+        for (int round = 0; round < 20; round++) {
+            try (Server s = Server.start(Env.freshDir("player-again-" + round))) {
+                Game g = new Game(s);
+                g.freeze();
+                String craft = g.launch("A", Space.base());
+                s.ticks(5);
+                // Another moment, in each round, of the 20 ticks in which a still client reports its position.
+                while (s.request("ping").get("tick").getAsLong() % 20 != round) {
+                    s.ticks(1);
+                }
+                g.getUp("A");
+                assertTrue(g.playerRecord("A").has("state"), "floating beside the craft");
+                g.leave("A");
+                g.remove(craft);
+                g.advance(100);
+                g.join("A");
+                s.ticks(110);
+                if (!g.playerRecord("A").has("state")) {
+                    without.add(round);
+                }
+            }
+        }
+        assertEquals(List.of(), without, "rounds of 20 in which A joined again and had no state after 110 ticks");
     }
 
     @Test

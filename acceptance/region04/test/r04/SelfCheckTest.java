@@ -1,5 +1,6 @@
 package r04;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -29,6 +30,15 @@ class SelfCheckTest {
     private static boolean has(double[] path, long seconds) {
         return Space.coast(Space.EARTH, 1_000_000, path, 1_000_000 + seconds * 1_000_000)
                 instanceof CoastResult.Success;
+    }
+
+    @Test
+    void statesConvertBothWays() {
+        long t = 50_000;
+        double[] far = {1e8, 0, 0, 0, 1996, 0};
+        double[] back = Space.convert(Space.convert(far, Space.EARTH, Space.SUN, t), Space.SUN, Space.EARTH, t);
+        assertArrayEquals(Space.pos(far), Space.pos(back), 1e-3);
+        assertArrayEquals(Space.vel(far), Space.vel(back), 1e-6);
     }
 
     @Test

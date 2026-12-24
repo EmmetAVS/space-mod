@@ -137,7 +137,7 @@ public final class Space {
         if (from.equals(MOON) || to.equals(SUN)) {
             return six(CATALOG.toAncestorFrame(vector(s), from, to, t));
         }
-        return six(CATALOG.fromAncestorFrame(vector(s), to, from, t));
+        return six(CATALOG.fromAncestorFrame(vector(s), from, to, t));
     }
 
     /** Where a state is in a region: A + M (r - r_O), then the velocity M (v - v_O) in blocks/s. */
