@@ -225,7 +225,7 @@ Building on changes the box, which is a change of record, so predictions follow.
 | 5. No staged merge at long range | No staged merge and no in-place split at all | An in-place split saves about 11 ms, but puts two regions side by side in Minecraft, where craft appear next to each other that are not. R05 could not make interaction right there. |
 | 7. Keep each region's extent below what has been tried | No limit on extent | The mapping is exact at any distance; what is untested is listed in §9 |
 
-Its recommendations 4 (the 20 s) and 6 (chunks sent ahead, views first) are adopted.
+Adopted: the coasting origin and automatic recentring of 1, the 20 s of 4, and 6 (chunks sent ahead, views first).
 
 **Constants.** Only the dimension's height and the slots are saved with a world. Everything else can be changed later without harm to saves.
 
