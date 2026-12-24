@@ -1,6 +1,8 @@
 # REND-12: Main engine bell drawing faults
 
-Roadmap node: **REND-12** ([the roadmap](../roadmap.md)). Verification level: **V0** (routine). Development tests plus a requester check by eye; no independent acceptance suite. Background: [REND-05 report](../decisions/REND-05-distant-craft-rendering.md), section "Answers" and the table of observations, which records both faults.
+Verification level: V0
+
+Roadmap node: **REND-12** ([the roadmap](../roadmap.md)). Development tests plus a requester check by eye; no independent acceptance suite. Background: [REND-05 report](../decisions/REND-05-distant-craft-rendering.md), section "Answers" and the table of observations, which records both faults.
 
 ## Scope
 
