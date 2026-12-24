@@ -50,10 +50,12 @@ Every success that reports `accuracyGuaranteed` meets every CORE-01 accuracy tar
 
 With the default settings, about a catalog body, for durations up to 30 days:
 
-- For an ellipse whose span starts and ends at least `R / 2` from the centre, the result is bit-identical to the earlier propagator's in every field.
+- For an ellipse of eccentricity at most 0.59 whose span starts and ends at least `R / 2` from the centre, the result is bit-identical to the earlier propagator's in every field.
 - Every failure of the earlier propagator is still a failure with the same reason.
 
 Other successful results may differ. They meet R2.
+
+At every instant, not only within 30 days, `BodyCatalog`'s states of the Earth and the Moon are bit-identical to those before this node.
 
 CORE-11 R3 (smoothness, with its constant) continues to hold.
 
@@ -120,7 +122,7 @@ The level is V1: a passing final report from an independent suite, authored from
 
 1. **R1:** cases A to C; and spans classified independently at 80 or more digits, just inside and just outside the boundary, with `1 − f` from 2⁻⁵³ to 0.5 as well as small fractions, for every conic type, both signs of duration, and boundaries close to periapsis and to apoapsis. The time limit is checked on the same spans. As CORE-01 provides, only spans that 80 digits cannot decide are excluded.
 2. **R2:** cases D to G; and random and targeted sampling against an independent high-precision reference, over the whole supported range and separately for `μ ≥ 1e18` with `|r₀| ≤ 1 km`. Random sampling alone misses the worst inputs, so the suite also searches from bad cases for worse ones.
-3. **R3:** bit equality with the earlier propagator where required, including inbound ellipses that pass periapsis and travel for days; the failures; and CORE-11 R3.
+3. **R3:** bit equality with the earlier propagator where required, including eccentricities close to 0.59 from apoapsis to periapsis, and the Earth's and the Moon's catalog states at instants over the whole clock; the failures; and CORE-11 R3, including ellipses that start near apoapsis and end near periapsis (the two cases in CR-2 among them) and inbound ellipses that pass periapsis and travel for days.
 4. **R4:** the listed changes, each made to the candidate's source in the evaluation worktree, and what `:core:test` then reports. A failure of a bit fingerprint alone does not count.
 5. **R5:** as CORE-01 P9 prescribes.
 6. **CORE-01's accepted verification, rerun on the candidate,** because this node changes a V2 component:
@@ -159,7 +161,7 @@ Replaced by R3. The second bullet stands.
 
 > The state a hop coast computes at a whole hop is bit-identical to what the earlier propagator and the earlier hop rule gave, whenever each hop up to it ends at a distance of at least `0.3` times its starting distance.
 
-It now reads: the state a hop coast computes at a whole hop is bit-identical to what `HopCoast` gave before this node, whenever each hop up to it is an ellipse about a catalog body that starts and ends at least `R / 2` from the centre. Stored anchors are still not rewritten.
+It now reads: the state a hop coast computes at a whole hop is bit-identical to what `HopCoast` gave before this node, whenever each hop up to it is a span covered by R3's first bullet. Otherwise it may differ, and each hop meets R2. Stored anchors are still not rewritten.
 
 ## Change requests
 
@@ -170,6 +172,15 @@ It now reads: the state a hop coast computes at a whole hop is bit-identical to 
 - Where the cause is: `NearRadialClassifier` and `KeplerPropagator` in `core`, from CORE-01 (`done`). CORE-11 (`done`) only preserved their results.
 - Fix at the source: proposed, and it is this node. A prototype corrects both classes; the only exception to CORE-11 is that wrong or imprecise results change. Loosening the limit, as the audit suggested for finding 4, was rejected by the requester and proved unnecessary. Ellipses about the catalog bodies keep their bits, so bodies and orbiting craft do not move.
 - Inherited by: none. No later node has to accept a looser limit or a special case.
+
+### CR-2: keep earlier bits only where a correction has no reason to change them
+
+- Requirement: R3, first bullet, and this spec's replacement for the second sentence of CORE-11 R5.5. Both fixed every ellipse about a catalog body bit for bit to an earlier version.
+- Cause: that bullet and R3's last sentence (CORE-11 R3 continues to hold) cannot both be met. The engine at `f8611f6` already breaks CORE-11 R3 for some ellipses that start near apoapsis and end near periapsis. Through `ExactPropagation.propagate`, with `r₀ = (x, 0, 0)` and `v₀ = (0, y, 0)`, the second difference in units of ε·distance, where 2048 is allowed, is 20,751 about the Earth (`x = 4.7104952181961095e8`, `y = 106.63523979016021`, `t = 574549709531` µs) and 10,324 about the Sun (`x = 4.362810256459337e10`, `y = 6973.910425279687`, `t = 889256938529`). The engine times the end of the span from the periapsis passage nearest the start, and the rounding of that time then alternates from one microsecond to the next. The requirement did not allow the correction, because it fixed the bits of these ellipses too, as CORE-11 R4 did before CR-1.
+- Where the cause is: `KeplerPropagator.propagate` in `core`, from CORE-01 (`done`), and the bit equality in R3 of this spec, which CR-1 carried over from CORE-11 R4.
+- Fix at the source: proposed, in both places. The engine times the end from the passage nearest the end. The spec keeps bit equality for eccentricities up to 0.59 and for the catalog's Earth and Moon, where the correction is never reached: such an orbit cannot end closer than a quarter of its starting distance, and its final sums cancel by less than 64, so the engine does not restart from periapsis. Tried on a copy, the two cases above read 3 and 2; the Earth's and the Moon's states at 1.5 million instants each, and a million ellipses of eccentricity up to 0.6, keep every bit; of a million spans on an Earth transfer orbit of eccentricity 0.73, 155 change, by at most 37 nm; a planning trial on much larger eccentric orbits moved results by at most 0.18 mm. Dropping bit equality for every ellipse was rejected, because it allows movement that nothing needs.
+- Inherited by: CORE-14. If it removes whole periods more precisely, it changes bits that R3 still fixes, and its spec has to replace that bullet.
+- Cause review: docs/decisions/CORE-13-cause-review.md
 
 ## Out of scope
 
@@ -184,3 +195,4 @@ It now reads: the state a hop coast computes at a whole hop is bit-identical to 
 | Date | Change | Reason |
 | --- | --- | --- |
 | 2026-12-23 | First version, with CR-1 against CORE-11 R4 and R5.5. | Planning. The prototype showed that finding 4 can be fixed in precision, that it reaches further than the audit found, and that the audit's cure for finding 2 is not enough. |
+| 2026-12-23 | CR-2. R3 and the replacement for CORE-11 R5.5 keep earlier bits for eccentricities up to 0.59 and for the catalog's Earth and Moon, not for every ellipse. Acceptance criterion 3 follows. | Implementation found that the earlier propagator, whose bits R3 fixed, breaks CORE-11 R3 on some ellipses. |
