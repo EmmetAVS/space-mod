@@ -1,0 +1,11 @@
+--- a/core/src/main/java/spacemod/orbit/KeplerPropagator.java
++++ b/core/src/main/java/spacemod/orbit/KeplerPropagator.java
+@@ -304,7 +304,7 @@
+                 // t_p alone exceeds the target; then time the end from periapsis at high
+                 // precision.
+                 double pull = mu / (rfNorm * rfNorm);
+-                if (pull > TIMING_ACCELERATION && pull * 8.0 * Math.ulp(tp) > TIMING_SENSITIVITY) {
++                if (false && pull * 8.0 * Math.ulp(tp) > TIMING_SENSITIVITY) {
+                     double exact = NearRadialClassifier.timeAfterPeriapsis(r0v, v0v, mu, duration);
+                     if (Double.isFinite(exact)) {
+                         tau = exact;
