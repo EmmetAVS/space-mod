@@ -215,7 +215,34 @@ No one has looked at it yet: the drawing is exercised by the requester's session
 
 ## Measurements
 
-MEASUREMENTS
+`tools/measure.py` (`results/measurements.md`, commit `d0f629e`): a dedicated server with a 3 GB heap on an
+Apple M5 Pro with 24 GB, flat world, simulated players, one block in 50 a chest with all slots full. `quiet`
+is one player at view distance 6; `busy` is two players at view distance 10 with a block changed in every
+loaded chunk around them just before each operation. Median of five runs after two warm-ups, in ms, with the
+slowest of the five in brackets:
+
+| Blocks | World | Assembly | Disassembly | Target | Met |
+| --- | --- | --- | --- | --- | --- |
+| 2,000 | quiet | 82 (110) | 90 (118) | ≤ 100 | yes at the median; some single runs exceed it |
+| 10,000 | quiet | 105 (122) | 89 (136) | none | |
+| 50,000 | quiet | 173 (199) | 170 (179) | ≤ 500 | yes |
+| 2,000 | busy | 48 (51) | 51 (81) | none | |
+| 50,000 | busy | 162 (180) | 166 (184) | none | |
+
+At 2,000 blocks most of the time is waiting for the disk (SAVE, RECORD, STORE), which is why it varies and
+why the quiet world, measured first, came out slower than the busy one. At 50,000 the largest steps are
+RECORD (about 54 ms), CHECK (19 to 31) and CHANGE (14 to 23). A second run on a machine under heavy other
+load (`results/measurements-loaded.md`) still met both targets at the median; its slowest assembly at
+2,000 was 98 ms and at 50,000 (busy) 438 ms.
+
+| Blocks | Record on disk | Sent to a client once | Server tick, held / none (median ms, quiet) |
+| --- | --- | --- | --- |
+| 2,000 | 8 KB | 8 KB | 0.72 / 0.76 |
+| 10,000 | 35 KB | 40 KB | 0.60 / 0.64 |
+| 50,000 | 167 KB | 200 KB | 0.34 / 0.53 |
+
+A held craft costs no tick time that can be told from noise: nothing of it is ticked. The test chests'
+contents are regular and compress well, so a record of varied contents would be larger.
 
 ## Abrupt stop and things outside
 
@@ -241,7 +268,8 @@ was 40 to 67 ms in an almost empty world and grows with the world.
   holds one. Both change R12's rule, so ASSY-02 has to decide it.
 - **Content outside blocks:** ask each mod where it keeps what it holds, and test by asking the block, not by
   reading its data.
-- **Size limit:** 50,000 blocks, with the figures above; see "Measurements" for what does not meet the targets.
+- **Size limit:** 50,000 blocks, which assembles and disassembles well inside 500 ms. An operation is a single
+  server tick, so even a small one is felt as a hitch of a tick or two.
 - **Storage:** keep a craft's contents in a file of its own beside PERSIST-01's craft records, written once at
   assembly, not inside the record that is rewritten as the craft flies; the state file here (phase, stamp,
   chunks, pose) is what the craft record should carry. The stamp must stay in the chunk, and the chunk writes
@@ -255,13 +283,16 @@ was 40 to 67 ms in an almost empty world and grows with the world.
 
 Defects found and fixed during the work are in the ExecPlan's "Surprises & Discoveries"; the ones that would
 have lost or duplicated items were: a two-part block laid on its side becoming two items, a waterlogged block
-taking its water with its item, and captured campfire data that went on changing, and block entities left behind in the air: a Create tank told of
+taking its water with its item, captured campfire data that went on changing, and block entities left behind in the air: a Create tank told of
 its unloading looked its neighbours up and so made their block entities anew, which stayed. A later assembly of
 a stone block placed there was refused. The session's rehearsal found it; the restart cases and the mod tests
 had not looked. Assembly now clears them once all blocks are out, and the mod tests check that none is left.
 Also found late, and fixed: a turned Create tank losing fluid; a turned Immersive Engineering multi-block
 writing outside itself; a Mekanism tank's latest content lost at an abrupt stop. The last three passed every
 comparison of states and contents made at the time of the move.
+
+One more defect lost nothing: the force flag of disassembly was the wrong way round in the command, the
+session and the measurement, so "upright" laid a craft down.
 
 No restart case fails, and no R11 comparison fails. No open failure is known besides the laid multi-block above.
 

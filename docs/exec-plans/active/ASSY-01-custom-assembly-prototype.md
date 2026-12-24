@@ -27,8 +27,8 @@ After this work, an operator on a test server can build a structure, type a comm
 - [x] (2026-12-23) Milestone 4: upright and lying. All vanilla states laid each way by the placing code, every block placed or an item; refusals at boulders report exactly those blocks; plants give way; fixture and mod setups laid down keep their items and fluids. 17 vanilla tests pass.
 - [x] (2026-12-23) Milestone 5: the held craft, its files, unload and reload, write failures at every write, and recovery after each step of both operations (assembly, upright and lying disassembly, recovery cut off in its turn, a cut wire). 22 vanilla and 9 Immersive Engineering tests pass. The all-four-together mod run is to be repeated; the prototype README still describes the planning spike.
 - [x] (2026-12-23) Milestone 6: restart harness (`restart/Harness`, `tools/restarts.py`): 42 of 42 cases pass with real servers; the baseline loses or duplicates as expected (`results/restarts.md`). 
-- [x] (2026-12-23) Milestone 7: drawing (`CraftLook`, `client/`), `/assy01` commands, the session (`session/`, `tools/session.py`, `TEST-SESSION.md`), rehearsed headless with all 11 steps and 15 of 15 checks. The drawing and the panel have not been seen: no window was opened.
-- [ ] Milestone 8: measurements, report, candidate.
+- [x] (2026-12-23) Milestone 7: drawing (`CraftLook`, `client/`), `/assy01` commands, the session (`session/`, `tools/session.py`, `TEST-SESSION.md`), rehearsed headless with all 11 steps and 18 of 18 checks. The drawing and the panel have not been seen: no window was opened.
+- [x] (2026-12-24) Milestone 8: measurements (`results/measurements.md`), report and candidate C1. The requester's session is still to be carried out.
 
 
 ## Surprises & Discoveries
@@ -150,7 +150,9 @@ All from planning. The full account is `prototypes/ASSY-01/planning/spike-result
 
 ## Outcomes & Retrospective
 
-To be written at the end, with the tiers used, the number of candidates and the requester's interventions.
+Written at candidate C1. Implemented at the advanced tier; one candidate so far. The requester launched the implementation and, after a usage limit stopped it, asked it to continue; no other intervention. The requester's session has not been carried out, so the node's acceptance is not complete by this plan's own standard.
+
+The procedure meets R6 in every case run, and the block handling planned at the spike held up. What the plan did not foresee lay around it: data a mod keeps outside its blocks, and what a turned multi-block does when it is broken later. Comparing states, data and censuses at the time of a move passed all of those; only acting on the result afterwards (pouring in after the last save, breaking a part) found them. ASSY-02 and the integrations should test that way from the start. One hazard is left open, a multi-block laid on its side (see Surprises).
 
 
 ## Context and Orientation
@@ -309,6 +311,12 @@ From Milestone 6:
 
     ./gradlew -p prototypes/ASSY-01 writeServerLaunch
     python3 prototypes/ASSY-01/tools/restarts.py
+    python3 prototypes/ASSY-01/tools/measure.py
+
+At candidate C1: 24 GameTests, 11 tests in each of the five mod sets, 42 restart cases. From Milestone 7, the session rehearsal (18 checks) and the session itself:
+
+    python3 prototypes/ASSY-01/tools/session.py --headless
+    python3 prototypes/ASSY-01/tools/session.py
 
 One pair of servers takes about 20 seconds, so 40 cases six at a time take about three minutes, and longer with mods loaded. The sandbox may refuse to open windows; the session is for the requester's own terminal.
 
@@ -370,3 +378,4 @@ The predicate in `remove` and `place` limits the change to the chunks recovery h
 Revision note (2026-12-23): first version, written at planning.
 Revision note (2026-12-23): after the requester's review, added existing mods (Milestone 3) and the two ways of putting back (Milestone 4), let plants give way, and scripted the session; later milestones renumbered. A second spike round supports the first two.
 Revision note (2026-12-23): after the requester's second review, chunk loading became the standard for keeping blocks and refusing was ruled out as a way out (Milestone 3); the player, not the prototype, clears blocks in the way, and blocks that cannot lie sideways drop as items instead of going into a barrel (Milestone 4, step DROP). Based on `planning/other-mods.md` and a control run.
+Revision note (2026-12-23): implementation to candidate C1: progress, discoveries, decisions and outcomes recorded; milestone 8 done except the requester's session.
