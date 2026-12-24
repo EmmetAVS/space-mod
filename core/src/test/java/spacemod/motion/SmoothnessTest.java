@@ -546,7 +546,8 @@ class SmoothnessTest {
 
     /**
      * The task's reference cases, each of which read thousands before CORE-11, and CORE-13 CR-2's
-     * two, which read 20,751 and 10,324 before the fix.
+     * two, which read 20,751 and 10,324 before the fix, and a hyperbola falling toward the Moon,
+     * which read 2,232 while hyperbolas restarted only below a quarter of their start.
      */
     @Test
     void referenceCasesAreSmooth() {
@@ -557,7 +558,9 @@ class SmoothnessTest {
                 -39.404231404005685, -33.63943534407223, -153.28877224439154, 1549993978466L},
             {MU_EARTH, 6771008.8, 0, 0, 0, 6750, 3650, 2505600000000L},
             {MU_EARTH, 4.7104952181961095e8, 0, 0, 0, 106.63523979016021, 0, 574549709531L},
-            {MU_SUN, 4.362810256459337e10, 0, 0, 0, 6973.910425279687, 0, 889256938529L}};
+            {MU_SUN, 4.362810256459337e10, 0, 0, 0, 6973.910425279687, 0, 889256938529L},
+            {MU_MOON, -2.647923301503151E8, -6.7699454455663E7, -9.026593927421732E7,
+                261.5848692618068, 60.09556083464365, 80.12741444619154, 939186987425L}};
         for (double[] c : cases) {
             StateVector start = new StateVector(new Vector3(c[1], c[2], c[3]),
                     new Vector3(c[4], c[5], c[6]));

@@ -121,7 +121,7 @@ Earlier versions of this document said accuracy was verified for the whole range
 CORE-13 tested the whole range, and separately μ ≥ 1e18 with |r₀| ≤ 1 km, against a 31-digit reference (`prototypes/CORE-13/`). There are seven kinds of orbit in each: arbitrary, near-radial, hyperbolas of every shape, hyperbolas past periapsis for up to 30 days, hyperbolas outbound for as long, ellipses of every shape, and near-parabolic orbits.
 
 - 13 million random spans: none above 0.5 of the position or velocity limit.
-- 1260 targeted searches, each starting from the worst of 1000 random spans and keeping every small change that made it worse: at most 0.55 of the limit. Random sampling alone misses such peaks.
+- Targeted searches, each starting from the worst of 1000 random spans and keeping every small change that made it worse: 1260 searches, then 16,800, then 4,000 longer ones on the worst population: at most 0.57 of the limit. Random sampling alone misses such peaks, and a small search understates them: before restarted legs got the D20 correction, these sizes reached 0.63, 0.82 and 0.93.
 - The same kind of search on the drifts: at most 0.36 of the energy limit and 0.03 of the angular-momentum limit.
 
 Ellipses of eccentricity at most 0.59 about the Sun, the Earth and the Moon that start and end at least half a mean radius from the centre, for up to 30 days, have the bits they had before CORE-13, and so do the Earth's and the Moon's catalog states at every instant. `UnchangedSpansTest` repeats a sample of each. More eccentric ellipses can differ by the rounding of their timing (by less than the accuracy limits), and `apse_arrivals.csv` checks the accuracy of those that run from apoapsis to periapsis.

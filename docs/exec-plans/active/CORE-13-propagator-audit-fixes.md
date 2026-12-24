@@ -22,10 +22,11 @@ Today it prints a success after about 11 seconds. After the change it prints a f
 - [x] (2026-12-23) Milestone 3: accuracy, with three changes to the prototype (Decision Log).
 - [x] (2026-12-23) Milestone 4: 38 guard cases; every degradation fails `ThresholdGuardTest` (Artifacts and Notes).
 - [x] (2026-12-23) Milestone 5: documentation, final probes, full build, candidate C1.
-- [ ] R5's absolute limit on an idle machine. The load average stayed near 20 during this session. The old and new engines are equal within noise (fastest iterations 470 and 473 ns), but a P9 run could not be made.
+- [x] (2026-12-24) R5 measured on C2 with JMH (`envelope`, average time, 3 forks of 5 warm-up and 10 measured iterations), old and new engine in turn. Nearly idle (load 3 to 5 of 15 cores): new 485, 512, 486 ns, old 487, 491, 473 ns. Under load 5 to 9: new 531, 544, 521 ns, old 519, 507, 513 ns. The limit is 518.8 ns. Earlier runs under load 20 to 29 were too noisy to read.
 - [x] (2026-12-23) Planner: CR-2 written into the spec at the requester's instruction.
 - [x] (2026-12-23) Planner: CR-2 narrowed after the requester objected to moving bodies without need.
 - [x] (2026-12-23) CR-2 approved: cause review on `main` (`docs/decisions/CORE-13-cause-review.md`), then `space-agent CORE-13 approve` (`90899fd`). It is part of the spec.
+- [x] (2026-12-23) Milestone 6: CR-2 applied, the sub-ulp correction added for restarted hyperbolic legs, new reference rows and smoothness cases, evidence rerun, candidate C2.
 
 ## Surprises & Discoveries
 
@@ -340,6 +341,10 @@ What fails `ThresholdGuardTest`, as the worst multiple of its tolerance:
     position comparison off          4.9
     velocity comparison off          8.4
     shipped                          0.77
+
+Candidate C2, on the final engine, with seeds not used before. `Sweep` (seed 92013, 13.1 million spans): none above 0.5. `Climb`, worst share of the limit over all populations: 0.505 with 90 climbers (seed 92017), 0.539 with 1,200 (seed 92019), and 0.570 with 4,000 climbers of 20,000 steps on `flyout-corner` (seed 81031, which had reached 0.93 without the correction). Climbing from the cases that had reached 0.93, with moves that also rescale whole orbits: 0.30; from extreme flybys (scratch probes, not committed): 0.41. Drifts, 90 searches in each population: energy at most 0.354 of its limit, angular momentum 0.020. Eleven million more spans with `e ≤ 0.59` about the three bodies, periapses out to the edge of the range, give the same bits as `f8611f6`.
+
+With the correction removed, the guard group `restarted root` uses 2.17 of its tolerance (0.36 as shipped); the other degradations fail as listed above.
 
 In the prototype, what each added check prevents, from searches with that check switched off: `LEG_LOSS` 4.9, `PHASE_LOSS` 18.9, `LATE_LOSS` 0.86. The last stays under the limit, but only just, so the check is kept as margin and guarded at 32 u.
 

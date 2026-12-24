@@ -39,6 +39,12 @@ public final class KeplerPropagator {
      */
     private static final double RESTART_RATIO = 0.25;
     /**
+     * The same for hyperbolas, whose sums cancel several times more at the same distance: one
+     * falling toward the Moon read 2,232 of CORE-11 R3's 2048 at 0.284 of its start. At 0.35
+     * searches read at most about 1,600. No bit that CORE-13 R3 keeps is a hyperbola's.
+     */
+    private static final double HYPERBOLA_RESTART_RATIO = 0.35;
+    /**
      * Use the anomaly form of a hyperbola's Kepler equation when the universal form cancels more
      * than this many times as much (D21).
      */
@@ -253,7 +259,7 @@ public final class KeplerPropagator {
         // periapsis state nearest the end, which is known in closed form without cancellation;
         // from there both sums add orthogonal components. The remaining error is the timing of
         // the periapsis passage, which moves the state along the orbit.
-        boolean deepEnd = rfNorm < RESTART_RATIO * r0;
+        boolean deepEnd = rfNorm < (alpha < 0.0 ? HYPERBOLA_RESTART_RATIO : RESTART_RATIO) * r0;
         boolean cancels = Math.max(leg.positionCancellation, leg.velocityCancellation)
                 > RESTART_CANCELLATION;
         if (!precise && (deepEnd || cancels)) {
