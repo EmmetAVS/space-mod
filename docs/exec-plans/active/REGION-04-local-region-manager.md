@@ -29,6 +29,7 @@ To see it: start a dedicated server with two clients, put two craft in the same 
 - [x] (2026-12-24) Milestone 7: every kill case, waiting, view distances, load, write cost, a world of the earlier build, review.
 - [x] (2026-12-24) Candidate C1.
 - [x] (2026-12-24) The verifier found a server that never finishes stopping, before its report on C1. Cause found, fixed in `ChunkMapMixin`, with a game test and `stop+<ticks>` cases in `tools/region/restarts.py`; for candidate C2.
+- [x] (2026-12-24) Candidate C2.
 - [ ] The verifier's reports and the requester's checks in the game.
 
 
