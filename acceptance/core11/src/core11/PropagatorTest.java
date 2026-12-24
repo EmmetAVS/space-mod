@@ -8,7 +8,10 @@ import spacemod.orbit.KeplerPropagator;
 import spacemod.orbit.PropagationResult;
 import spacemod.orbit.SolverSettings;
 
-/** R4: KeplerPropagator against the propagator of main at approval, built from git. */
+/**
+ * R4: KeplerPropagator against the propagator of main at approval, built from git. Its first, third
+ * and fourth bullets are asserted as CORE-13 R3 replaces them.
+ */
 class PropagatorTest {
     private int compared;
     private int mustMatch;
@@ -44,10 +47,12 @@ class PropagatorTest {
             supported = el.eccentricity() <= 10;
         }
         String reason = old instanceof core11.earlier.PropagationResult.Failure f ? f.reason().name() : null;
-        boolean farEnd;
+        // CORE-13 R3: default settings, up to 30 days, an ellipse about a catalog body.
+        boolean kept = false;
         if (old instanceof core11.earlier.PropagationResult.Success s) {
             var p = s.state().position();
-            farEnd = C.endsAtLeast03(r, C.a(p.x(), p.y(), p.z()));
+            kept = settings == null && Math.abs(dt) <= 2_592_000 && finite
+                && C.keptByCore13(r, v, C.a(p.x(), p.y(), p.z()), mu);
         } else if (reason.equals("INVALID_INPUT") || reason.startsWith("UNSUPPORTED")) {
             if (!same) {
                 unchanged.add(where);
@@ -60,13 +65,17 @@ class PropagatorTest {
                 unknownEnd++;
                 return;
             }
-            farEnd = finite && C.endsAtLeast03(r, C.pos(end));
             if (supported && got instanceof PropagationResult.Success) {
                 // An earlier failure inside the range would have been a CORE-01 defect; allowed to mend.
                 return;
             }
+            // CORE-13 R3: a failure stays a failure with the same reason.
+            if (settings == null && (mu == C.EARTH || mu == C.MOON || mu == C.SUN) && Math.abs(dt) <= 2_592_000
+                    && !(got instanceof PropagationResult.Failure g && g.reason().name().equals(reason))) {
+                unchanged.add(where);
+            }
         }
-        if (farEnd) {
+        if (kept) {
             mustMatch++;
             if (!same) {
                 bits.add(where);
@@ -78,11 +87,16 @@ class PropagatorTest {
         }
         if (old instanceof core11.earlier.PropagationResult.Success && supported && fraction >= 1e-6) {
             if (!(got instanceof PropagationResult.Success)) {
-                nowFails.add(where);
+                // The third bullet's exception: a span that meets the near-radial rule (CORE-13 R1).
+                if (!(((PropagationResult.Failure) got).reason() == spacemod.orbit.FailureReason.UNSUPPORTED_MIN_DISTANCE
+                        && meetsRule(r, v, mu, dt, fraction, el))) {
+                    nowFails.add(where);
+                }
                 return;
             }
         }
-        // Every near end is checked, changed or not, so the sample does not depend on the candidate.
+        // Every result that may differ is checked, changed or not, so the sample does not depend on
+        // the candidate.
         if (got instanceof PropagationResult.Success s && supported && s.diagnostics().accuracyGuaranteed()) {
             accuracyChecked++;
             double ratio = Limits.worst(r, v, mu, DD.of(dt), s.state(), true);
@@ -93,20 +107,36 @@ class PropagatorTest {
         }
     }
 
+    /** The near-radial rule by the reference: an end, or a periapsis the span passes, below f |r0|. */
+    private static boolean meetsRule(double[] r, double[] v, double mu, double dt, double fraction, C.Elements el) {
+        double limit = fraction * C.norm(r) * (1 + 1e-15);
+        if (Ref.at(r, v, mu, dt).radius() < limit) {
+            return true;
+        }
+        if (el.periapsis() >= limit) {
+            return false;
+        }
+        double radial = C.dot(r, v) * Math.signum(dt);
+        double[] end = C.move(new double[] {r[0], r[1], r[2], v[0], v[1], v[2]}, mu, dt);
+        return Math.abs(dt) >= el.period()
+            || radial < 0 && C.dot(C.pos(end), C.vel(end)) * Math.signum(dt) > 0
+            || radial > 0 && Math.abs(dt) > el.period() / 2;
+    }
+
     private void compare(double[] state, double mu, double dt) {
         compare(C.pos(state), C.vel(state), mu, dt, null);
     }
 
     private void finish(String name, int minMustMatch, int minChecked) {
         String summary = name + ": " + compared + " compared, " + mustMatch + " bound to be identical, " + changed
-            + " differ with a near end, " + accuracyChecked + " checked against the reference, worst error/limit "
+            + " of the others differ, " + accuracyChecked + " checked against the reference, worst error/limit "
             + worstRatio + ", " + unknownEnd + " with no computable end";
         C.report("r4-" + name + ".txt", summary + "\n");
         System.out.println(summary);
-        bits.check("R4 bit-identity for spans ending at >= 0.3 |r0|");
+        bits.check("CORE-13 R3 bit-identity for ellipses about a catalog body");
         unchanged.check("R4 unchanged failures");
-        nowFails.check("R4 no new failures inside the range");
-        accuracy.check("R4 accuracy of results ending closer than 0.3 |r0|");
+        nowFails.check("R4 no new failures inside the range but by the near-radial rule");
+        accuracy.check("R4 accuracy of results that may differ");
         assertTrue(mustMatch >= minMustMatch && accuracyChecked >= minChecked, "suite defect: " + summary);
     }
 
@@ -143,7 +173,7 @@ class PropagatorTest {
             };
             compare(state, mu, g.nextBoolean() ? dt : -dt);
         }
-        finish("random", 50_000, 1000);
+        finish("random", 20_000, 1000);
     }
 
     /** Spans that end at a chosen fraction of the starting distance, on both sides of 0.3. */
@@ -182,7 +212,7 @@ class PropagatorTest {
             compare(state, mu, 2.5 * tau);
             compare(state, mu, tau);
         }
-        finish("threshold", 2000, 3000);
+        finish("threshold", 500, 3000);
     }
 
     /** Deep passages, down to and below the minimum-distance rule. */
@@ -247,7 +277,7 @@ class PropagatorTest {
             double dt = (g.nextDouble() - 0.5) * 2e5;
             compare(C.pos(state), C.vel(state), mu, dt, settings[i % settings.length]);
         }
-        finish("invalid", 1000, 0);
+        finish("invalid", 0, 0);
     }
 
     /** The families R3 is about, as spans of CORE-01 itself. */
