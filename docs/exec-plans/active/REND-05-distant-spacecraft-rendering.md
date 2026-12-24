@@ -24,7 +24,8 @@ After this work a developer can run one script, sit in a craft, and watch others
 - [x] (2026-12-23) Milestone 2: `rend05.view` (history, send rule, placement, choice, patch counting, scenario orbits) with tests; hand-over simulation passes for both policies with over 10,600 hand-overs each, and its three broken clients fail.
 - [x] (2026-12-23) Milestone 3: `rend05.server.StateTable`, messages and server log; 8 GameTests (coasting, turn and burn, no entity, clock order, range, destruction, frame at merge, split and recentring); 106 GameTests pass in the prototype's build.
 - [x] (2026-12-23) Milestone 4: the client layer (`rend05.client`, the copies of `CraftDrawing` and `ClientSetup`, `FramePlan`). It compiles and the server GameTests run without loading client classes. No client has been run yet: nothing about what it draws is verified.
-- [ ] Milestone 5: scenarios, session, analysis, headless rehearsal. Commit and stop for the requester's session.
+- [x] (2026-12-23) Milestone 5: scenario player, session of 27 steps (at most 24 minutes), launch script, delay proxy, analysis with 9 tests, `TEST-SESSION.md`. Headless rehearsal at `c23f5c9`: 27 of 27 steps done with the expected merges and splits and closest distances. 107 GameTests, the unit tests and the root `./gradlew build` pass.
+- [ ] Merge `main` (PERSIST-01 landed on it during the session) and port `CraftEntity.java`; rebuild, retest and rehearse again. Needs a session start by the launcher: see Surprises.
 - [ ] Requester: session (R6).
 - [ ] Milestone 6: analysis, report, candidate C1.
 
@@ -44,6 +45,10 @@ After this work a developer can run one script, sit in a craft, and watch others
 - Observation: the projection's far plane is four times the effective render distance in blocks (`GameRenderer.getDepthFar`), and the effective render distance is the smaller of the client's and the server's. With 10 chunks that is 640 m; with 2 chunks, 128 m. The frustum object handed to drawing code includes that far plane, so it also culls anything beyond it.
 - Observation: messages are applied, and client ticks run, before a frame is drawn, never during one (`Minecraft.runTick`: `runAllTasks`, ticks, then render). A choice made once at the start of a frame therefore holds for the whole frame. Messages from one server tick can still be split between two frames.
 - Observation: `git merge-file` of the product's current `CraftEntity.java`, the version at commit `27f6608` and REGION-02's copy has no conflicts. The product, core and REGION-02 sources with that merged file compile together (1,415 classes, no errors, `javac` against NeoForge 21.1.268). It has not been run.
+
+- Observation: an agent's sandbox cannot open the game window, as expected: `runClient` stops after the early-window line with "Connection Invalid error for service com.apple.hiservices-xpcservice". A temporary data-generation run (client side, no window) constructs the mod and registers the client classes without error. Nothing about drawing, the panel, the recorder or the picture check is verified.
+- Observation: when two groups of a split have the same seats and members, REGION-02 keeps the one with the smallest craft ID, which is random. A test that expected a particular side to move failed about one run in two until a third craft fixed the choice.
+- Observation: `main` gained PERSIST-01 during implementation. The implementer's role may not write `docs/verification/`, so `git merge main` fails part-way ("cannot create directory at 'docs/verification/PERSIST-01': Operation not permitted"). The two files it had written were restored. The launcher merges `main` when a session starts. A three-way `git merge-file` of `CraftEntity.java` with `main`'s gives one conflict hunk.
 
 
 ## Decision Log
@@ -83,6 +88,15 @@ After this work a developer can run one script, sit in a craft, and watch others
   Date/Author: 2026-12-23, implementer.
 - Decision: a change made in the tick at time `s` takes effect for display times after `s`, not from `s` on.
   Rationale: tick `s`'s records leave with the clock value `s + 50 ms`, so a display clamped at `s` cannot know them. The simulation found one missing and one extra craft-frame at exactly that boundary.
+  Date/Author: 2026-12-23, implementer.
+
+- Decision: the session is 27 steps. Each comparison is two steps in a row, "drawing 1" and "drawing 2", in alternating order, with the answer shown afterwards. The scenarios R4 does not ask to compare run once, under `single` with projected motion on. Picture steps are not rated.
+  Rationale: a rating is worth more when the viewer does not know the method. Both policies everywhere would pass R6's 30 minutes.
+  Date/Author: 2026-12-23, implementer.
+- Decision: `pass-50` is nearest at 25 s of 45 s (first written as 40 of 70).
+  Rationale: it runs eight times in the session, and 1.25 km of approach is enough to see it grow from a few pixels.
+  Date/Author: 2026-12-23, implementer.
+- Decision: `/rend05 scenario` runs the session's runner with a single step, so one code path places, seats and cleans up for both.
   Date/Author: 2026-12-23, implementer.
 
 
@@ -287,3 +301,4 @@ No new libraries. The product's `CoastingOrbit`, `AstroState`, `NativeAxes`, `Di
 
 
 Revision note (2026-12-23): first version, written at planning.
+Revision note (2026-12-23): Milestone 5 done; recorded the merge of `main` that is still to do, and what the sandbox could not run.
