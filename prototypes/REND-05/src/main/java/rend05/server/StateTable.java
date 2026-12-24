@@ -269,10 +269,11 @@ public final class StateTable {
             checkFrame(player, now);
             if (log != null) {
                 Entity vehicle = player.getVehicle();
-                log.row("viewers", "t_us,player,craft,x,y,z,records,ends,bytes,work_ns", now,
-                        player.getScoreboardName(),
+                log.row("viewers", "t_us,player,craft,x,y,z,records,ends,bytes,work_ns," + ServerLog.STATE_HEADER,
+                        now, player.getScoreboardName(),
                         vehicle instanceof CraftEntity craft ? craft.craftId() : "", player.getX(), player.getY(),
-                        player.getZ(), records, ends, bytes, System.nanoTime() - started);
+                        player.getZ(), records, ends, bytes, System.nanoTime() - started,
+                        from.map(ServerLog::columns).orElse(",,,,,,,"));
             }
         }
     }

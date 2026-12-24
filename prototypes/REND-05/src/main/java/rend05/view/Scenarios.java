@@ -68,7 +68,7 @@ public final class Scenarios {
                     new Kick(56, 1, v(0, 0, 0))), 60, 1, -1);
             // Back and forth between 130 and 180 m, across the edge of entity range eight times.
             case "edge" -> new Scenario(name, List.of(viewer(), still(0, 180, 0)), edge(), 55, 1, -1);
-            case "pass-50" -> pass(name, v(50, 0, 0), v(0, -50, 0), 40, 70, true);
+            case "pass-50" -> pass(name, v(50, 0, 0), v(0, -50, 0), 25, 45, true);
             case "pass-300" -> pass(name, v(100, 0, 0), v(0, -300, 0), 20, 36, true);
             case "pass-3000" -> pass(name, v(500, 0, 0), v(0, -3000, 0), 8, 16, true);
             // The opposite orbit: nearly twice the orbital speed.

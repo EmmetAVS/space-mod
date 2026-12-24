@@ -74,7 +74,7 @@ class ScenariosTest {
                     assertEquals(8, c.entityCrossings());
                     assertTrue(c.farthest() < 192, "stays in one region");
                 }
-                case "pass-50" -> pass(c, 50, 50, 40);
+                case "pass-50" -> pass(c, 50, 50, 25);
                 case "pass-300", "unloaded", "crowd" -> pass(c, 100, 300, name.equals("crowd") ? 15 : 20);
                 case "pass-3000" -> pass(c, 500, 3000, 8);
                 case "pass-15000" -> {
