@@ -16,7 +16,8 @@ Craft that meet in space must share a patch of Minecraft, and craft that part mu
 
 ## Terms
 
-- **Region:** the correspondence of CORE-02 §6 between a native anchor in `spacemod:space` and an astronomical origin `O(t)`. A **flight region** follows craft in flight; an **anchored region** belongs to a deployed station.
+- **Region:** the correspondence of CORE-02 §6 between a native anchor in `spacemod:space` and an astronomical origin `O(t)`. A **flight region** follows craft in flight; an **anchored region** holds blocks, which never move in it.
+- **Structure:** blocks standing in the space dimension with an orbit: a deployed station, a building site or a single block.
 - **Transfer:** a change of the region, anchor or origin by which something's native position is computed.
 - **View distance:** the server's, in chunks: 2 to 32, and changeable while the server runs.
 
@@ -32,7 +33,7 @@ The record states when two things come to share a region and when they stop. It 
 
 ### R3. Transfers
 
-The record states one procedure, or says why more are needed, for merging, splitting, recentring, joining and leaving. For each step it says what a player could see and which prototype result shows it is not seen. It states what a restart or a killed server process during a transfer leaves behind, given PERSIST-01's saved records.
+The record states one procedure, or says why more are needed, for merging, splitting, recentring, joining and leaving. It never makes the server thread wait for chunks. For each step it says what a player could see and which prototype result shows it is not seen. It states what a restart or a killed server process during a transfer leaves behind, given PERSIST-01's saved records.
 
 ### R4. Origin and mapping
 
@@ -46,17 +47,19 @@ The record states what identifies a region, which regions are saved, which regio
 
 The record covers seated players, unseated players (including where they are after a transfer, a disconnection and a restart, and where their sky comes from), other entities, and placed blocks.
 
+Players can build in space as they do on Earth: a block can be placed wherever a region is, and stays in orbit where it was built, across departures and restarts. The record says what another player experiences whose course leads to a structure, finished or being built, with or without its builder present: seeing it from afar, arriving, passing and hitting it. It says what happens where two structures come close to each other, and what the dimension's height limits. Nothing a player builds or leaves behind is deleted for the region manager's convenience. Where Minecraft makes the seamless behaviour impossible, the record says so.
+
 ### R7. Which collision path owns which event
 
 The record assigns every kind of contact among craft, deployed stations, bodies, players and other entities to exactly one path. The assignment does not depend on whether a chunk is loaded, who is online, the view distance or the warp rate. The record says how the paths together resolve each event exactly once, and what bounds it places on IMPACT-01's choices.
 
 ### R8. Hypotheses
 
-The record says, for each local-region hypothesis of `docs/architecture.md` §5 and for CORE-02's H1 to H8 and CORE-04's HD, whether it is confirmed, replaced or still open, with the evidence. Whatever the decision relies on that no prototype has shown is marked as a hypothesis, with the node that tests it, an observation that would refute it, and what to do then.
+The record says, for each local-region hypothesis of `docs/architecture.md` §5 and for CORE-02's H1 to H8 and CORE-04's HD, whether it is confirmed, replaced or still open, with the evidence. Whatever the decision relies on that no prototype has shown is marked as a hypothesis, with the node that tests it, an observation that would refute it, and what to do then. No such fallback may lose a player's blocks or items.
 
 ### R9. Evidence and alternatives
 
-Each decision cites the prototype result, study or source code behind it, and the conditions under which that was obtained. Where the record departs from a prototype's recommendation it says so and why. Rejected alternatives are listed with reasons. `prototypes/REGION-03/` can be re-run from the repository and its stated results repeat.
+Each decision cites the prototype result, study or source code behind it, and the conditions under which that was obtained. Where the record departs from a prototype's recommendation it says so and why. Rejected alternatives are listed with reasons. Each constant says whether it is derived, measured or chosen, and what would be affected by changing it later. `prototypes/REGION-03/` can be re-run from the repository and its stated results repeat.
 
 ### R10. Consequences
 
@@ -87,3 +90,4 @@ The level is `review`: the requester reviews the record and the candidate's summ
 | Date | Change | Reason |
 | --- | --- | --- |
 | 2026-12-23 | First version. | Planning. |
+| 2026-12-23 | Before approval: building in space and meeting structures (terms, R6); no lost property (R6, R8); no waiting on the server thread (R3); the origin of each constant (R9). | Requester's review of the first draft. |

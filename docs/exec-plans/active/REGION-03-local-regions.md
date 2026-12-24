@@ -19,6 +19,7 @@ Three prototypes have tried parts of this. After this work a reader can open `do
 ## Progress
 
 - [x] (2026-12-23) Planning: read the three prototype reports, REGION-02's decision, transfer and recovery code, PERSIST-01's spec and code, CORE-02, CORE-04, CORE-07, DR-001, DR-003 and Minecraft's tracking code. Wrote and ran the study in `prototypes/REGION-03/`. Drafted the task spec and this plan.
+- [x] (2026-12-23) Requester's review of the first draft: disabling damage below the world agreed; refusing blocks in flight regions not agreed (building in space must feel like building on Earth). Every decision re-examined for shortcuts; D1, D3, D4, D6, D7 and D9 revised.
 - [ ] Requester approval (`space-agent REGION-03 approve`).
 - [ ] Milestone 1: contract revision recorded; study re-run; facts this plan relies on checked.
 - [ ] Milestone 2: decision record written.
@@ -47,12 +48,22 @@ Three prototypes have tried parts of this. After this work a reader can open `do
   Evidence: √(2 × 20 × 320) = 113; `CraftDesign` is 7 × 5 × 13 blocks.
 
 
+- Observation: in vanilla, a block can only be placed against another block. A right click into empty space uses the item without placing it. So the first block of a structure comes from deploying a craft, a command or a future item, not from a player's bare hand.
+  Evidence: `Minecraft.startUseItem` (1.21.1): `useItemOn` is called only when the hit is a block.
+
+- Observation: a taller dimension costs clients in proportion to its height, but can be raised later. A client keeps one render section, with a buffer for each block layer, for every 16 blocks of height of every chunk in its square: at render distance 12, 15,000 sections at 384 blocks, 40,000 at 1,024 and 158,750 at 4,064. Saved chunk sections carry their own height index, so raising the limits keeps existing blocks where they are.
+  Evidence: `ViewArea`, `SectionRenderDispatcher.RenderSection`, `ChunkSerializer` (1.21.1). REGION-01 measured only the server and network cost of 4,064.
+
+- Observation: REGION-02's transfer waits on the server thread for its destination chunks, for up to 2 s.
+  Evidence: `prototypes/REGION-02/src/main/java/region02/Chunks.java`, `ready`.
+
+
 ## Decision Log
 
 The proposed design is under "Plan of Work". This log says why the main choices were made.
 
-- Decision: regions exist only where connected players are; flight regions are not saved.
-  Rationale: REGION-02 gave every craft a region and saved them all. The architecture wants no Minecraft environment where nobody plays, and records now exist without regions. A region's content follows from the craft's states, so it can be rebuilt. Not saving it removes the journal, the recovery code and every inconsistent state they guarded against.
+- Decision: regions exist only where connected players are, or where something Minecraft must store has been left; a region without such contents is not saved.
+  Rationale: REGION-02 gave every craft a region and saved them all. The architecture wants no Minecraft environment where nobody plays, and records now exist without regions. A region holding only craft and players follows from their states, so it can be rebuilt. Not saving it removes the journal, the recovery code and every inconsistent state they guarded against.
   Date/Author: 2026-12-23, planner.
 
 - Decision: one transfer procedure (a jump of any length with the destination's chunks sent ahead); no near splits and no staged merges.
@@ -67,8 +78,24 @@ The proposed design is under "Plan of Work". This log says why the main choices 
   Rationale: who shares a region depends on who is online and on a server setting. If that decided the outcome, the same collision would end differently with nobody watching, or during warp, against CORE-04 §3.
   Date/Author: 2026-12-23, planner.
 
+- Decision: blocks may be placed in any region, and doing so makes the region anchored, with a saved structure that orbits like a craft (D7). This replaces "blocks cannot be placed in a flight region".
+  Rationale: the refusal protected the region manager at the player's expense: blocks do not move, so a recentring would have left them behind. Anchoring the region removes that conflict instead. It also gives every block in space an orbit, so other players' courses, collisions and drawing need no special case.
+  Date/Author: 2026-12-23, requester (goal), planner (design).
+
+- Decision: things left behind are saved, not deleted.
+  Rationale: the first draft deleted dropped items and mobs when the last player left. On Earth they stay in their chunk. A saved region costs one small entry and one slot.
+  Date/Author: 2026-12-23, planner, on the requester's question whether the decisions are sustainable.
+
+- Decision: a transfer waits for its chunks and never holds the server thread. This replaces the prototype's wait of up to 2 s.
+  Rationale: one slow disk read would freeze every player. Waiting is safe because no collision depends on the region (D8), and nearly every transfer can be foreseen.
+  Date/Author: 2026-12-23, planner.
+
+- Decision: the space dimension becomes 1,024 blocks tall, centred on the anchors.
+  Rationale: 384 blocks is little for something meant to be built in every direction; 4,064 costs clients ten times the sections. The value can be raised later without harming saves, so it is not a one-way choice.
+  Date/Author: 2026-12-23, planner.
+
 - Decision: no in-game prototype in this node. What no prototype has shown is marked as a hypothesis, mostly for REGION-04 to test.
-  Rationale: each such point is cheap to test in REGION-04's own game tests and has a fallback that leaves the rest standing.
+  Rationale: each such point can be tested in the owning node's own game tests, and its failure would change that point, not the rest of the design.
   Date/Author: 2026-12-23, planner.
 
 
@@ -101,13 +128,13 @@ Write `docs/decisions/REGION-03-local-regions.md` with the decisions D1 to D10 b
 
 ### D1. Where regions exist (R1)
 
-A flight region exists exactly while at least one connected player is in it, aboard a craft or floating. A player who comes to be in orbit without a region (by logging in aboard, by getting an orbit, or by leaving another region) joins an existing region if D2 allows, and otherwise gets a new one at a free slot. When the last connected player leaves, the region is reclaimed in the same tick.
+A region exists while at least one connected player is in it, aboard a craft or floating, or while it has *contents*: blocks, or entities other than craft and players. A region with blocks is *anchored* (D7); any other is a *flight region*. A player who comes to be in orbit without a region (by logging in aboard, by getting an orbit, or by leaving another region) joins an existing region if D2 allows, and otherwise gets a new one at a free slot. When the last connected player leaves a region without contents, it is reclaimed in the same tick. One with contents stays, saved and unloaded, and keeps its slot.
 
 Craft with no player near have no region, no entity and no loaded chunks; their records keep propagating. Such a craft joins a region when it comes near one by D2 and leaves it again without getting one of its own.
 
 Slots are REGION-02's grid: 100,000 blocks apart, y 128, the free one nearest the centre first, never the centre cell itself. Reusing near slots limits the chunk files on disk.
 
-A craft that is not orbiting has no astronomical position. It and players around it stay in the centre cell, the *parking area*, where coordinates are plain Minecraft. When a parked craft is given an orbit, players within 128 blocks go with it, keeping their offset, at rest relative to it. Without this rule the craft would vanish from in front of the person who typed the command.
+A craft that is not orbiting has no astronomical position. It and players around it stay in the centre cell, the *parking area*, where coordinates are plain Minecraft. Only commands put anything there; flying into space (WORLD-04) always gives an orbit. When a parked craft is given an orbit, players within 128 blocks go with it, keeping their offset, at rest relative to it. Without this rule the craft would vanish from in front of the person who typed the command.
 
 
 ### D2. When things share a region (R2)
@@ -132,9 +159,13 @@ One limit follows for craft size: to click or board a craft its entity must be t
 
 ### D3. Moving between regions (R3)
 
-There is one procedure, for every change. In one tick, before the level ticks: load the destination chunks; tell each affected client the jump; move craft, riders and floating players; bring every affected player's view up to date and send the chunks around each arrival; only then let the tracker look; then change the membership. This is REGION-02 §2 without its JOURNAL and COMMIT writes. Loading may hold the server for up to 2 s in the prototype's code; the longest whole transfer measured was 54.5 ms. A jump may have any length. REGION-01's limit of 128 blocks held because it did not send chunks ahead.
+There is one procedure, for every change. First the chunks at the destination are loaded in the background, and those at the source too if unloaded contents must move. Nearly every transfer is foreseen: a merge by the approach, a recentring by the drift. The server thread never waits. Until the chunks are ready the change is put off and decided anew each tick, which is harmless because no collision depends on it (D8).
 
-Membership of flight regions is held in memory only. If the server stops or is killed at any step, the universe file holds the craft's states and the clock of one moment and nothing about flight regions, so there is no half-finished transfer to recover. As players return, regions are made again by D1.
+Then, in one tick, before the level ticks: tell each affected client the jump; move craft, riders and floating players; bring every affected player's view up to date and send the chunks around each arrival; only then let the tracker look; then change the membership. This is REGION-02 §2 without its JOURNAL and COMMIT writes. The longest measured, loading included, took 54.5 ms. A jump may have any length. REGION-01's limit of 128 blocks held because it did not send chunks ahead.
+
+The procedure reaches into two parts of Minecraft's chunk sending that are not public (`ChunkMap.updateChunkTracking` and the player's chunk sender). The prototype used reflection. The product uses NeoForge's access transformers and keeps this in one class, the only one to revisit for another Minecraft version.
+
+Which craft are in which region is held in memory only. If the server stops or is killed at any step, the universe file holds the craft's states and the clock of one moment, and no membership, so there is no half-finished transfer of craft to recover. As players return, regions are made again by D1. Moving contents is the exception: Minecraft saves them in chunk files at its own time. A region whose contents are being moved therefore stays saved until the chunks at both ends have been written, and REGION-04's tests must kill the server between those writes. Blocks are never moved.
 
 Every region change is decided at one point in the tick, after the clock has advanced and its events have been delivered: splits, then merges and joins, then reclaiming, then allocation, then recentring; regions in order of ID.
 
@@ -145,14 +176,14 @@ The origin is a coasting trajectory, not tied to a craft; for an anchored region
 
 A flight region is recentred when the mean of its occupants is more than 64 blocks horizontally or 32 vertically from the anchor, at most every 2 s. The new origin has their mean position and velocity. These numbers do not depend on the view distance: they keep Minecraft motion slow (a craft at 20 m/s² peaks at 51 m/s with a jump about every 2.6 s). An anchored region is never recentred.
 
-Mixins disable Minecraft's damage and deletion below the world in the space dimension, so height does not limit a flight region. The dimension stays 384 blocks tall, which limits only blocks.
+Mixins disable Minecraft's damage and deletion below the world in the space dimension, so height does not limit where craft and players can go (agreed by the requester). Height limits only blocks. The dimension becomes 1,024 blocks tall, y −384 to 639, centred on the anchors' y 128, in place of 384.
 
 
 ### D5. Identity and survivors (R5)
 
-A region has a random UUID, never used again. A flight region's ends with it and is not saved. An anchored region is saved with its station and keeps its UUID, anchor and slot across restarts. This narrows CORE-02's H7: REGION-02 needed saved IDs only for its own registry and journal.
+A region has a random UUID, never used again. A region without contents is not saved and its UUID ends with it. A region with contents is saved and keeps its UUID, anchor, origin and slot across restarts. This narrows CORE-02's H7: REGION-02 needed saved IDs only for its own registry and journal.
 
-In a merge or split the region is kept by the anchored one, else the one with most connected players, then most craft, then the oldest, then the smallest ID. Two anchored regions never merge, since blocks do not move. A craft between two stations stays in the region it is in until it splits from it. No transfer changes a craft's ID, state, seats or riders.
+In a merge or split the region is kept by the anchored one, else the one with most connected players, then most craft, then the oldest, then the smallest ID. Two anchored regions never merge, since blocks do not move; D7 says what happens between them. No transfer changes a craft's ID, state, seats or riders.
 
 
 ### D6. Players, other entities and blocks (R6)
@@ -160,22 +191,41 @@ In a merge or split the region is kept by the anchored one, else the one with mo
 - *Seated players* go with their craft.
 - *Floating players* are positioned by Minecraft; their astronomical state is computed from the region. Their sky comes from it too, replacing FLY-01's nearest craft within 128 blocks. At each save the universe file records the state of every player who is in a region and not aboard. On return they are put where that state has coasted to, as REGION-02 did, and get a region by D1.
 - *Braking.* After a merge a floating player should keep pace with their own craft, but creative flight brakes them to rest relative to the region, and the craft drifts away (REND-05). Proposed: braking acts towards the velocity of the nearest craft within 32 m, else towards the region's rest. Not tried.
-- *Other entities* (dropped items, mobs) belong to the nearest occupant's group, are shifted with it, and are deleted when the region is reclaimed. Not tried.
-- *Blocks* cannot be placed in a flight region: a recentring would leave them behind, and the slot's next user would find them. They can in the parking area and in anchored regions.
+- *Other entities* (dropped items, mobs) belong to the nearest occupant's group and are shifted with it. Left behind, they stay in their chunk, and the saved region coasts on, so whoever comes back finds them, as on Earth. Not tried.
+- *Blocks* can be placed in any region: D7.
 
 
-### D7. Anchored regions
+### D7. Building in space, and meeting what others have built (R1, R6)
 
-A deployed station's region is saved, keeps its slot, and has the station's trajectory as its origin. Its blocks never move, and visiting craft join it by D2. Chunks tick by Minecraft's ordinary rules. This remains a hypothesis (CORE-02 H8) for DEPLOY-01.
+The aim is that space feels like more of the same world: what you build stays where you built it, on its orbit, and anyone may come across it.
+
+*Building.* The first block placed in a flight region makes it anchored, in the same tick. The anchor becomes the block's position, and the origin the matching point in space, moving with the player who placed it (or with the craft they keep pace with). No Minecraft position changes; REGION-02's in-place split rested on the same identity. From then on the region is never recentred and its blocks never move. All blocks in one region form one *structure*: a saved record with an ID, a coasting trajectory and a bounding radius taken from its blocks. Deploying a craft (DEPLOY-02) makes the same thing. When the last block is removed, the structure ends and the region is a flight region again.
+
+*Someone's course leads there.* A structure is an object with a trajectory, exactly like a craft, whether it is one block, a building site or a station, and whether or not anyone is there:
+
+- From afar it is drawn at its true place, from its record and a stored picture of its blocks.
+- Prediction finds the approach, and warp stops for it, as for a craft.
+- Arriving slowly, the craft joins the structure's region by D2 (at 192 m, at view distance 10). The visitor is moved; the builders and blocks are not. From there the blocks are ordinary blocks.
+- Passing fast, nothing happens. On a collision, D8 decides by speed, loaded or not. If the blocks are not loaded, the record is marked, and the blocks change before anyone can see them.
+- Building on changes the bounding radius, which is a change of record, so predictions follow.
+- A structure on an unsafe path falls and meets the planet like anything else. Deploying a craft still needs a safe orbit (DR-001 decision 4), and machinery on an unsafe path still stops (DEPLOY-02); placing single blocks is not refused.
+
+*Two structures near each other* that were founded apart are on different orbits, and Minecraft blocks cannot move past each other. Each keeps its region. A craft or floating player belongs to the nearer one and changes, by the invisible jump, when the other is nearer by 16 m. Each is therefore solid when you are at it, while the other is drawn in its true place. Nobody can touch both at once. Joining them needs docking or reassembly (RMAP-1, ORB-03). Anything built from within one structure's region belongs to it, so ordinary building never leads here.
+
+*Height.* Craft and players approach from any side, above and below included. Blocks stop at the dimension's height, 512 blocks above and below the anchor, as they do on Earth.
+
+Minecraft places a block only against another block, so a structure starts from a deployed craft or a command. Starting one in empty space by hand would need an item of its own, which no roadmap node has.
+
+None of this has been tried with blocks. It rests on CORE-02 H8, which DEPLOY-01 tests.
 
 
 ### D8. Which collision path owns which contact (R7)
 
 One detector finds every contact between things that have a trajectory: CORE-07's schedule, whether or not anything is loaded, at any warp rate. It delivers a candidate once; IMPACT-01 confirms it on the hulls over the whole interval, not at tick ends. The relative speed of the two craft at the confirmed instant then picks the owner:
 
-- *Craft or station against craft or station, faster than the slow limit:* the impact path. Destruction.
+- *Craft or structure against craft or structure, faster than the slow limit:* the impact path. Destruction.
 - *The same at or below the slow limit:* the slow-contact rule (stop, later damage or docking). It changes the velocities in the records. It needs no region, so two empty craft with nobody near get the same result.
-- *Craft or station against a body:* the impact path always, until landing exists.
+- *Craft or structure against a body:* the impact path always, until landing exists.
 - *A player, item or mob against anything:* Minecraft alone. They have no trajectory and make no event.
 
 The *slow limit* is IMPACT-01's to choose, up to 4.8 m/s (the least merge distance over 20 s); 3 m/s is proposed. Up to that bound, two craft that have coasted for the last 20 s and touch have been in one region for all of it, if a connected player is with either, at every view distance (study part D). If one has just been braking the time is shorter (D2), but they still share a region before they touch. So those present see an ordinary local contact.
@@ -185,31 +235,34 @@ Exactly once: there is one detector, the owner is a function of the event alone,
 
 ### D9. Hypotheses (R8)
 
-Settled by the prototypes: CORE-02 H1 confirmed (fixed axes); H2 confirmed (coasting origin); H3 replaced by the coordinated jump with chunks sent ahead; H4 replaced by drawing from states (REND-05); H5 confirmed for several regions in one dimension, with D4's rule instead of a taller dimension; H6 confirmed; H7 narrowed by D5; H8 open. CORE-04 HD confirmed (study part F).
+Settled by the prototypes: CORE-02 H1 confirmed (fixed axes); H2 confirmed (coasting origin); H3 replaced by the coordinated jump with chunks sent ahead; H4 replaced by drawing from states (REND-05); H5 confirmed for several regions in one dimension, with D4's rule for height; H6 confirmed; H7 narrowed by D5; H8 open, and now relied on by D7. CORE-04 HD confirmed (study part F).
 
-Still to be shown, each with a fallback:
+Still to be shown. A fallback may cost comfort or speed, never a player's blocks or items:
 
 - Jumps with chunks sent ahead are invisible at other view distances (REGION-04, at 2, 5 and 32). Refuted by a craft removed from its rider's client. Fallback: send more chunks ahead.
-- With damage below the world disabled, players and craft behave normally at any height (REGION-04). Refuted by a client or lighting fault, or a lost entity. Fallback: a taller dimension, at the chunk cost REGION-01 measured.
-- Braking towards the nearest craft keeps a floating player beside it through a merge (REGION-04). Fallback: accept the drift and document it.
-- Dropped items and mobs survive a coordinated jump (REGION-04). Fallback: delete them at the jump.
+- With damage below the world disabled, players and craft behave normally at any height (REGION-04). Refuted by a client or lighting fault, or a lost entity. Fallback: recentre at a smaller vertical distance and split a region that grows too tall.
+- Braking towards the nearest craft keeps a floating player beside it through a merge (REGION-04). Refuted by a player who drifts from their craft without touching a key. Fallback: hold the player's offset from that craft while they give no input.
+- Dropped items and mobs survive a coordinated jump, and unloaded contents survive a killed server while being moved (REGION-04). Refuted by one lost or doubled. Fallback: never move contents; such a region stays put, as if it had blocks.
+- 1,024 blocks of height cost clients little (REGION-04, frame time and memory at render distances 12 and 32). Fallback: less height now, raised later.
+- Placing the first block anchors a region unnoticed, and other players' craft join it as D7 says (DEPLOY-01; first with command-placed blocks in REGION-04). Refuted by a visible jump or a block out of place. Fallback: recentre onto the block with the ordinary jump first.
 - No capacity limit is needed (REGION-04, with at least eight craft). Refuted by a transfer or tick over its time budget. Fallback: a limit that merges the nearest first.
 - `single` allows clicking and boarding (REND-06). Fallback `switch`: merges and splits stay out of sight only for craft apart horizontally, since tracking ignores height.
-- Anchored regions work as in D7 (DEPLOY-01).
+- The rest of D7 (DEPLOY-01).
 
 
 ### D10. Consequences (R10)
 
-- *REGION-04* builds D1 to D6. Its spec must supersede FLY-01 R3 (each craft its own region) and the association in R5, and the parts of PERSIST-01 that tie an orbiting craft to a Minecraft position: R2 (an entity whenever the chunk at the record's position is loaded), R4 (the same position after a restart) and R9 (`Position`). It adds floating players and anchored regions to the universe file, which needs a new `Format`. Its "restarts during a transfer recover" is met by D3 and still needs tests that kill the server at each step.
+- *REGION-04* builds D1 to D6, and of D7 the anchoring of a region by its first block and the structure's record. Its spec must supersede FLY-01 R3 (each craft its own region) and the association in R5, and the parts of PERSIST-01 that tie an orbiting craft to a Minecraft position: R2 (an entity whenever the chunk at the record's position is loaded), R4 (the same position after a restart) and R9 (`Position`). It adds floating players, regions with contents and structures to the universe file, which needs a new `Format`. Its "restarts during a transfer recover" is met by D3 and still needs tests that kill the server at each step.
 - *REND-06* may rely on regions never being neighbours in Minecraft.
-- *IMPACT-01* builds D8.
+- *IMPACT-01* builds D8, for structures too, including what an impact does to blocks that are not loaded.
 - *TIME-03* watches CORE-07's range entry at the merge distance, plus a lead of its own.
-- *DEPLOY-01* tests D7 and what two nearby stations need. *ASSY-02* takes the size limit of D2. *SYS-04* owns spacewalks and may replace D6's rule for floating players.
+- *DEPLOY-01* tests D7, with a visitor arriving at a structure while someone builds on it, and two structures near each other. *ASSY-02* takes the size limit of D2. *SYS-04* owns spacewalks and may replace D6's rule for floating players.
+- *For the roadmap session* (no node owns these): drawing structures from afar, since REND-06 covers only craft; an item that starts a structure in empty space, if wanted.
 
 
 ### Rejected alternatives to record
 
-A region for every craft, and saving flight regions with a journal (REGION-02). Near splits and staged merges. Separate horizontal and vertical thresholds. Thresholds fixed at the values for view distance 10. Merging without the 20 s criterion. A limit on members. An origin that follows a member (REGION-01), including for a lone craft under long thrust: it would save the jumps, but carries floating players along. Drifting instead of jumping (REGION-01). Rotating axes, or a constant rotation for each region (REGION-01 §6). A 4,064-block-tall dimension. Membership deciding who resolves a contact, or a local overlap test once a tick, which can miss (see Surprises).
+Refusing blocks outside stations, and deleting what players leave behind (this plan's first draft). Moving blocks with a recentring: every block would be rewritten and block entities disturbed at each jump. Waiting for chunks on the server thread (REGION-02). A region for every craft, and saving flight regions with a journal (REGION-02). Near splits and staged merges. Separate horizontal and vertical thresholds. Thresholds fixed at the values for view distance 10. Merging without the 20 s criterion. A limit on members. An origin that follows a member (REGION-01), including for a lone craft under long thrust: it would save the jumps, but carries floating players along. Drifting instead of jumping (REGION-01). Rotating axes, or a constant rotation for each region (REGION-01 §6). A 4,064-block-tall dimension. Membership deciding who resolves a contact, or a local overlap test once a tick, which can miss (see Surprises).
 
 
 ## Concrete Steps
@@ -222,9 +275,9 @@ Work in the node's worktree root, on branch `node/REGION-03-region-interaction-c
 
 Expect the output in `prototypes/REGION-03/README.md`, in about 15 seconds; only the timings in part H may differ. Check each statement under "Surprises & Discoveries" and each prototype result quoted in D1 to D10 against the file it names. The Minecraft classes are in the archive `~/.gradle/caches/neoformruntime/intermediate_results/applyNeoforgePatches_*_output.zip`; extract only the files needed into a temporary directory, and do not commit them. If a fact is wrong, correct the design here first and log it.
 
-**Milestone 2, the record.** Write `docs/decisions/REGION-03-local-regions.md`, at most about 300 lines: context; the decisions in the order above; a table of thresholds at view distances 2, 4, 10, 16 and 32 from study part A; a table of contacts and owners; hypotheses with test, refutation and fallback; rejected alternatives; consequences by node; where it departs from REGION-02's recommendations and why. Cite evidence with its conditions (view distance 10, two players, one machine). Put no status line in it.
+**Milestone 2, the record.** Write `docs/decisions/REGION-03-local-regions.md`, at most about 300 lines: context; the decisions in the order above; a table of thresholds at view distances 2, 4, 10, 16 and 32 from study part A; a table of contacts and owners; hypotheses with test, refutation and fallback; rejected alternatives; consequences by node; where it departs from REGION-02's recommendations and why. Cite evidence with its conditions (view distance 10, two players, one machine). Give each constant's origin: derived (`16 v`, the 4.8 m/s bound), taken from a prototype where it worked (the 128 m between merging and splitting, 20 s, 64 and 32 blocks, 2 s, the 100,000-block grid) or chosen (the 32 m margin, the 96 m floor, 3 m/s, 32 m for braking, 16 m between structures, 1,024 blocks of height). Say that none is saved with a world except the height and the slots, so the others can be changed later without harm. Put no status line in it.
 
-**Milestone 3, the architecture.** In `docs/architecture.md`: replace the "Local regions (hypothesis...)" part of §5 by the decisions in brief with a link, keeping the anchored-region entry as a hypothesis; in §7 say that contact speed decides the collision path and that merging uses the gap and the 20 s prediction; in §9 say that anchored regions are preserved by a restart and flight regions rebuilt; in §14 remove the entry on regions. Change nothing else.
+**Milestone 3, the architecture.** In `docs/architecture.md`: replace the "Local regions (hypothesis...)" part of §5 by the decisions in brief with a link, adding structures (D7) and keeping them marked as a hypothesis; in §7 say that contact speed decides the collision path and that merging uses the gap and the 20 s prediction; in §9 say that regions with contents are preserved by a restart and the others rebuilt; in §14 remove the entry on regions. Change nothing else.
 
 **Milestone 4, walkthrough and candidate.** Read the roadmap rows of REGION-04, REND-06, IMPACT-01, DEPLOY-01, DEPLOY-02, TIME-03 and ORB-03, and check that each could be specified from the record without having to choose a rule it should have given. Fix what is missing. Then run:
 
@@ -236,7 +289,7 @@ The second command must print nothing. Commit `REGION-03: candidate C1`, whose m
 
 ## Validation and Acceptance
 
-The requester reads the record. It succeeds if these questions can be answered from it alone: What happens in Minecraft when an empty craft drifts past a player's at 1 m/s, and at 50 m/s? What is on disk if the server is killed while two regions merge? On a server with view distance 5, how far apart are two craft when they come to share a region (112 m between hulls)? Two empty craft bump at 1 m/s with nobody online: what happens, and does it differ from the same bump with someone aboard? A player floats beside a craft and logs out for an hour: where are they when they return?
+The requester reads the record. It succeeds if these questions can be answered from it alone: What happens in Minecraft when an empty craft drifts past a player's at 1 m/s, and at 50 m/s? What is on disk if the server is killed while two regions merge? On a server with view distance 5, how far apart are two craft when they come to share a region (112 m between hulls)? Two empty craft bump at 1 m/s with nobody online: what happens, and does it differ from the same bump with someone aboard? A player floats beside a craft and logs out for an hour: where are they when they return? A player builds a platform and logs out, and a week later another player's course passes 100 m from it: what do they see, and what happens if they stop there, or hit it?
 
 There is no product behaviour to test. `./gradlew build` is not affected, since nothing under `core/` or `mod/` changes.
 
@@ -263,3 +316,5 @@ No code interface is fixed here. The record names the existing types REGION-04 s
 
 
 Revision note (2026-12-23): first version, from planning.
+
+Revision note (2026-12-23): after the requester's review. Blocks may be placed in any region and become saved structures in orbit (D7, D1, D5); items and mobs left behind are kept (D6); transfers never hold the server thread (D3); the dimension becomes 1,024 blocks tall (D4). The fallbacks in D9 no longer allow losing a player's property.
