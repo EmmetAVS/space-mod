@@ -114,8 +114,9 @@ class PreservationTest {
 
             // Two craft in between join the two regions, with the clock standing still.
             g.mark();
-            String link1 = g.unmanned(Space.offset(Space.base(), distance / 3, 0, 0));
-            String link2 = g.unmanned(Space.offset(Space.base(), 2 * distance / 3, 0, 0));
+            double[] present = g.craft(a).numbers("state", 6);
+            String link1 = g.unmanned(Space.offset(present, distance / 3, 0, 0));
+            String link2 = g.unmanned(Space.offset(present, 2 * distance / 3, 0, 0));
             g.awaitSameRegion(a, b, 300);
             g.awaitSameRegion(a, link2, 100);
             s.ticks(40);
