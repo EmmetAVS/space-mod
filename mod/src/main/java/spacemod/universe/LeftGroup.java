@@ -13,8 +13,14 @@ public final class LeftGroup {
      *     Minecraft's otherwise
      * @param entity as Minecraft saves it, with whatever rides it. Never changed: it may be waiting
      *     to be written
+     * @param saved both as the universe file has them, made once: there may be very many things, and
+     *     every write needs them all
      */
-    public record Thing(Vec offset, CompoundTag entity) {}
+    public record Thing(Vec offset, CompoundTag entity, CompoundTag saved) {
+        public Thing(Vec offset, CompoundTag entity) {
+            this(offset, entity, UniverseFile.write(offset, entity));
+        }
+    }
 
     /** Names the group while the server runs. Not saved. */
     private final UUID id = UUID.randomUUID();

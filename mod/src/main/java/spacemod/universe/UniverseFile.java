@@ -113,10 +113,7 @@ public final class UniverseFile {
             write(group.place(), entry);
             ListTag things = new ListTag();
             for (LeftGroup.Thing thing : group.things()) {
-                CompoundTag one = new CompoundTag();
-                one.put("Offset", doubles(thing.offset()));
-                one.put("Entity", thing.entity());
-                things.add(one);
+                things.add(thing.saved());
             }
             entry.put("Things", things);
             left.add(entry);
@@ -126,6 +123,14 @@ public final class UniverseFile {
         universe.taken().forEach(id -> taken.add(NbtUtils.createUUID(id)));
         data.put("Taken", taken);
         return data;
+    }
+
+    /** An entry of {@code Things}. */
+    static CompoundTag write(Vec offset, CompoundTag entity) {
+        CompoundTag tag = new CompoundTag();
+        tag.put("Offset", doubles(offset));
+        tag.put("Entity", entity);
+        return tag;
     }
 
     private static CompoundTag write(StructureRecord structure) {
