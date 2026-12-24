@@ -61,3 +61,11 @@ Not checked here: the unchanged bits CR-2 claims for the Earth, the Moon and ell
 CR-3 changes CORE-13 R4, in its last paragraph, about fields. It is not a second change to the requirement CR-1 changed: that was CORE-11 R4, a different requirement with the same number. CR-3 is in the spec on the node branch, read here at `be967c6`.
 
 **Cause: R4's sentence about fields generalised audit finding 5 too broadly.** The finding concerns `restartCancellation`, a writable static in a class documented as immutable. The sentence said that no field of the propagator's classes can be reassigned, which read literally also covers the solver's working objects. Those live within one call and cannot be observed. CR-3 narrows the sentence to static fields and the fields of `KeplerPropagator`, so no code is at fault.
+
+### Stronger wording the requester asked for (2026-12-24)
+
+`final` stops a field being reassigned, not its contents changing, so a tuning value held in a `static final` array would pass CR-3's sentence and still be writable. The requester asked for this to be closed. Proposed text for the last paragraph of CORE-13 R4, which keeps CR-3's rule and adds the property it is meant to protect:
+
+> No static field of the propagator's classes, and no field of `KeplerPropagator` itself, can be reassigned: `restartCancellation`, or whatever replaces it, is `final`. Nothing that outlives a call can be changed in a way that changes a propagation result. Objects that live only within one call may have fields that change.
+
+This has no effect until it is in the task spec, through the CORE-13 planner, and the requester approves it.
