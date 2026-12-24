@@ -46,6 +46,10 @@ Something at rest beside a station in a 400 km orbit, left to coast on its own o
 | At rest | 10 min | 1 h | 8 h | 24 h |
 | --- | --- | --- | --- | --- |
 | 2 m up | 1 m | 30 m | 190 m | 590 m |
+| 5 m up | 2 m | 75 m | 475 m | 1,476 m |
+| 5 m ahead | 1 m | 8 m | 3 m | 9 m |
 | 10 m up | 5 m | 150 m | 951 m | 2,952 m |
 | 10 m ahead or sideways | 2 m | 16 m | 7 m | 19 m |
+| 32 m up | 15 m | 480 m | 3,043 m | 9,447 m |
+| 32 m ahead | 7 m | 51 m | 21 m | 60 m |
 | 100 m up | 47 m | 1,500 m | 9,510 m | 29,521 m |

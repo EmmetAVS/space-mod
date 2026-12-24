@@ -48,6 +48,9 @@ To see it: start a dedicated server with two clients, put two craft in the same 
 - Observation: a thing left at rest beside a station drifts far on its own orbit.
   Evidence: `study/LeftBeside.java`, 400 km orbit: 10 m above the station, 150 m away after 1 h and 2,952 m after 24 h.
 
+- Observation: the drift matters at any distance worth calling separate.
+  Evidence: `study/LeftBeside.java`: 5 m above a station, 75 m after 1 h and 1,476 m after 24 h; 32 m above, 480 m and 9,447 m. Level with it (5 m ahead), at most about 10 m, because the orbits then have nearly the same period.
+
 - Observation: costs are small. `Universe.flush` with 1,000 craft took 12 to 36 ms, mostly 12 to 17; a place never loaded before was ready 1 to 17 ticks after being asked for, without the server thread waiting.
 
 
@@ -58,7 +61,7 @@ To see it: start a dedicated server with two clients, put two craft in the same 
   Rationale: the prototype lost them otherwise. Writing both ends in order, as REGION-03 proposed, needs two forced chunk writes per jump and a duplicate filter, and a thrusting craft can jump every 2.6 s. One file is one moment, so no journal is needed.
   Date/Author: 2026-12-23, planner.
 
-- Decision: only things within 32 m of a structure's box, or in the parking area, are saved in chunks. A thing passing from chunks to the universe file has its UUID listed under `Taken` until its old chunk has been written; one passing the other way is dropped from the file only after its new chunk has been written. If both hold it, the file's copy wins and the chunk's is refused, however late that chunk loads: restoring a thing from the file puts its UUID under `Taken` until its chunks have been written.
+- Decision: only things at a structure (within 5 m of its blocks' box in some chunk), or in the parking area, are saved in chunks. A thing passing from chunks to the universe file has its UUID listed under `Taken` until its old chunk has been written; one passing the other way is dropped from the file only after its new chunk has been written. If both hold it, the file's copy wins and the chunk's is refused, however late that chunk loads: restoring a thing from the file puts its UUID under `Taken` until its chunks have been written.
   Rationale: at every moment at least one copy is on disk, and a second copy is recognised by its UUID. The prototype covered things held in the file, not this hand-over, so milestone 5 proves it with kills before anything is built on it. Refusing an entity loaded from a chunk is already done for craft in `CraftPresence.onJoin`; stacks of passengers are the untried part.
   Date/Author: 2026-12-23, planner.
 
@@ -70,8 +73,9 @@ To see it: start a dedicated server with two clients, put two craft in the same 
   Rationale: case `block`. It costs about 15 ms, once per structure, and closes the window in which a block could be on disk without an orbit.
   Date/Author: 2026-12-23, planner.
 
-- Decision: players and things inside a craft's hull or within 32 m of a structure are saved by their place in or beside it, not by an orbit of their own.
+- Decision: players and things inside a craft's hull or at a structure are saved by their place there, not by an orbit of their own. Everything else gets its own orbit, however near. At a structure means within 5 m of the box of its blocks in some chunk.
   Rationale: `LeftBeside.java`. A builder who logs out on their platform would otherwise return kilometres from it. In the open, their real motion applies.
+  The first draft used 32 m from the structure's box. At the requester's review it became 5 m: whoever stands on, is inside or holds a structure moves with it, and whoever floats apart does not. The boxes per chunk keep the empty middle of a large structure from counting. The 32 m of keeping pace stays: it is about controls while playing, not about where something is saved.
   Date/Author: 2026-12-23, planner.
 
 - Decision: keep a floating player's own velocity relative to what they keep pace with, instead of braking towards its velocity.
@@ -196,3 +200,5 @@ Later nodes use these seams, and nothing more is built for them now. `Transfer` 
 Revision note, 2026-12-23: first version, written with the spec and the prototypes.
 
 Revision note, 2026-12-23: reviewed against the spec and the specs it supersedes. Settled which copy of a thing wins, what becomes of a structure's record after its last block, vehicles with a player, and craft of older builds; the hand-over between file and chunks is marked as unproven.
+
+Revision note, 2026-12-23: the 32 m within which things and players stayed with a structure became 5 m, after the requester's review.

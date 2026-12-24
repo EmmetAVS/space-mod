@@ -29,6 +29,7 @@ Today an orbiting craft stays at one Minecraft position, so two craft side by si
 - **Cell:** the space dimension divided into squares 100,000 blocks wide, one centred on x 0, z 0, at all heights. The centre cell is the **parking area**.
 - **Floating player:** a connected player in the space dimension who is not in a craft seat, whether or not they ride something else.
 - **Structure:** all the blocks in one region, taken as one object in orbit. Its **box** is the smallest block-aligned box that holds them.
+- **At a structure:** within 5 m of the box around the structure's blocks in some one chunk. That covers standing on it, being inside it and holding on to it (a player reaches 4.5 m), and not the empty space between its far parts.
 - **Thing:** any entity in the space dimension other than a craft or a player, with whatever rides it.
 - **Member:** a craft, floating player, structure or left group (R6) that is in a region.
 - **Transfer:** any change of the region, anchor or origin by which a Minecraft position is computed.
@@ -82,7 +83,7 @@ A test should not depend on cases within 1 m of a distance or 1 s of the 20 s.
 - **Keeping pace.** Where Minecraft brakes a player's movement (creative and spectator flight, and until SPACE-04 all others), it brakes them to rest relative to the nearest craft whose hull is within 32 m or structure whose box is within 32 m, else relative to the region. A player beside a coasting craft who presses nothing stays within 0.1 m of their place beside it for 60 s, at any speed of the craft in the region up to 50 m/s, however slow, and through any transfer.
 - **Leaving and coming back.** The universe file records the place of every floating player who is in a region, and of those who disconnected while in one:
   - inside a craft's hull: their place in that craft;
-  - within 32 m of the box of their region's structure: their place beside that structure;
+  - at their region's structure: their place at that structure;
   - otherwise: their state, which coasts on.
 
   A player who joins again is within 100 ticks at that place, wherever the craft, structure or state has got to, at rest relative to the craft or structure or with the coasted state, and in a region by R1 and R2. If the craft or structure no longer exists, they coast on from their place at the moment it ended. This holds across restarts, and whatever position Minecraft's own player data holds, provided that data has them in the space dimension; if it has not, the record is dropped.
@@ -92,17 +93,17 @@ A test should not depend on cases within 1 m of a distance or 1 s of the 20 s.
 
 ### R6. Things
 
-- A thing in a region without a structure, or in a region with one but more than 32 m from its box, moves in a transfer with the nearest craft or floating player.
-- **Things left behind.** When a thing's surroundings unload, it becomes part of a **left group**: a trajectory of its own, or a place in a craft or beside a structure by the same rule as for a player (R5), with the things in it at fixed places relative to each other. A thing left within 64 m of an existing group and moving at no more than 1 m/s relative to it may join that group. While left, a thing keeps its place in the group; when it is in the world again it has the velocity relative to the group that it had when it was left.
+- A thing in a region without a structure, or in a region with one but not at it, moves in a transfer with the nearest craft or floating player.
+- **Things left behind.** When a thing's surroundings unload, it becomes part of a **left group**: a trajectory of its own, or a place in a craft or at a structure by the same rule as for a player (R5), with the things in it at fixed places relative to each other. A thing left within 64 m of an existing group and moving at no more than 1 m/s relative to it may join that group. While left, a thing keeps its place in the group; when it is in the world again it has the velocity relative to the group that it had when it was left.
 - A left group joins a region by R2. A thing in it is in the world again, as it was, within 20 ticks of its chunk running entities.
 - Whatever a thing holds or carries is kept as Minecraft keeps it when a chunk unloads and loads.
 - **Exactly once.** No transfer, unloading, reloading, stop or kill loses or doubles a thing. After a kill, a thing that was in the world from the last completed write of the universe file until the kill exists exactly once.
 - A thing whose entity type no longer exists stays in the universe file.
-- In the parking area, and within 32 m of a structure's box, a thing may be saved in chunks as Minecraft does; the previous points apply there too when it moves out.
+- In the parking area, and at a structure, a thing may be saved in chunks as Minecraft does; the previous points apply there too when it moves out.
 
 ### R7. Structures
 
-- The first block that appears in a region without a structure, by whatever means, starts a structure in the same tick. The structure gets a new random UUID. The centre of the block becomes the region's anchor, and the origin becomes the state of that point, moving with the nearest craft whose hull is within 32 m, else with the region. No craft, player or thing moves in Minecraft because of it by more than 1 mm.
+- The first block that appears in a region without a structure, by whatever means, starts a structure in the same tick. The structure gets a new random UUID. The centre of the block becomes the region's anchor, and the origin becomes the state of that point, with the velocity of the nearest craft whose hull is within 32 m, else that of the region's origin. From then on it is on an orbit of its own and nothing ties it to that craft. No craft, player or thing moves in Minecraft because of it by more than 1 mm.
 - From then on the structure's trajectory is the region's origin and coasts like a craft's (PERSIST-01 R3), whether or not anyone is there. Its blocks are never moved.
 - Every block placed in the structure's cell while the region is there belongs to it, and the box follows within 20 ticks as blocks come and go.
 - When the last block goes, the structure ends. The region goes on without one while a connected player is in it, and nothing in it is lost.
@@ -186,7 +187,7 @@ The level is V1: a passing final report from an independent suite, authored from
 1. **Preservation (R3, R4):** merge, split, join, leave and recentring, with riders, a floating player, an item and a mob with a rider; states bit for bit for craft and within tolerance for the rest; positions recomputed independently from `craft record` and `region record`; no removal packets to moved players, at view distances 2, 5, 10 and 32.
 2. **The rule (R1, R2):** merging and splitting distances at several view distances, the 20 s, who stays, constant-distance pairs, different bodies, the end of a region and the reuse of its cell, no region and no loaded chunk without a player.
 3. **Kills (R6, R7, R11):** at every kind and step of R13, with contents and blocks, and at other moments between saves; everything exactly once afterwards.
-4. **Players (R5):** disconnecting and restarting in a craft's hull, beside a structure and in the open; the companion moved, destroyed or ended meanwhile.
+4. **Players (R5):** disconnecting and restarting in a craft's hull, at a structure (inside its box, and just inside and outside the 5 m) and in the open; the companion moved, destroyed or ended meanwhile.
 5. **Structures (R7):** first and last block by command, visitors, two structures near each other, the box, a week without anyone.
 6. **Waiting (R4, R13):** `holdChunks` with players moving, sitting and disconnecting meanwhile.
 7. **The file (R10):** each new way to be invalid; a `Format` 1 world written by the build on `main` at approval.
@@ -215,7 +216,7 @@ Requester checks before accepting, with a dedicated server and two clients (A an
 
 ## Known limitations accepted by this spec
 
-- A player or thing left in the open drifts away from what was near: beside a craft 10 m above them, by about 150 m in an hour. That is their real motion. A seat, a craft's cabin or a structure keeps them. An operator can bring a player back with `craft seat`.
+- A player or thing left in the open, 6 m from a station included, drifts away from what was near: from a craft or station 10 m above them, by about 150 m in an hour and 3 km in a day. That is their real motion. While a player is in a region with a structure, someone keeping pace with it does not show this drift, because the region is moved as one. A seat, a craft's cabin or a structure keeps them. An operator can bring a player back with `craft seat`.
 - Nobody can touch two structures of different regions at once, and two visitors between them may belong to different ones.
 - Until REND-06, other craft in the region are drawn by blending server positions, which is smooth only at low relative speed, and craft in other regions are not drawn.
 - A structure's far end beyond the loaded chunks is not seen.
@@ -250,4 +251,5 @@ Requester checks before accepting, with a dedicated server and two clients (A an
 
 | Date | Change | Reason |
 | --- | --- | --- |
+| 2026-12-23 | Before approval: only what is at a structure (5 m) keeps its place there, instead of everything within 32 m of its box. | The requester's review: things apart from a structure orbit separately. |
 | 2026-12-23 | First version. | Planning. Departures from REGION-03's record rest on `prototypes/REGION-04/`; the ExecPlan gives the reasons. |

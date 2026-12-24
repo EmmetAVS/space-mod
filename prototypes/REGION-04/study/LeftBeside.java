@@ -20,8 +20,10 @@ public final class LeftBeside {
         Vector3 p = new Vector3(r, 0, 0);
         Vector3 u = new Vector3(0, v, 0);
         System.out.println("offset at rest       10 min     1 h      8 h      24 h   (m from its place)");
-        Object[][] cases = {{"2 m up", new Vector3(2, 0, 0)}, {"10 m up", new Vector3(10, 0, 0)},
+        Object[][] cases = {{"2 m up", new Vector3(2, 0, 0)}, {"5 m up", new Vector3(5, 0, 0)},
+                {"5 m ahead", new Vector3(0, 5, 0)}, {"10 m up", new Vector3(10, 0, 0)},
                 {"10 m ahead", new Vector3(0, 10, 0)}, {"10 m sideways", new Vector3(0, 0, 10)},
+                {"32 m up", new Vector3(32, 0, 0)}, {"32 m ahead", new Vector3(0, 32, 0)},
                 {"100 m up", new Vector3(100, 0, 0)}};
         for (Object[] c : cases) {
             Vector3 d = (Vector3) c[1];
