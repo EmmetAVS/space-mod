@@ -327,6 +327,36 @@ class SmoothnessTest {
         }
     }
 
+    /**
+     * Ellipses from apoapsis, or close to it on either side, sampled round the periapsis half a
+     * period away, in both directions of time (CORE-13 CR-2). The end has to be timed from the
+     * passage next to it: from the one next to the start, a whole period earlier, the rounding of
+     * the time alternates from one microsecond to the next.
+     */
+    private void arrivals(int orbits) {
+        for (int b = 0; b < 3; b++) {
+            double mu = BODIES[b][0];
+            double radius = BODIES[b][1];
+            for (int k = 0; k < orbits; k++) {
+                double periapsis = radius * logUniform(0.5, 3);
+                double apoapsis = radius * logUniform(20, 80);
+                double a = (periapsis + apoapsis) / 2;
+                double e = (apoapsis - periapsis) / (apoapsis + periapsis);
+                double half = Math.PI * Math.sqrt(a * a * a / mu) * 1e6;
+                if (half + 20 > HOP) {
+                    continue;
+                }
+                double off = k % 3 == 0 ? 0 : (k % 3 == 1 ? 1 : -1) * logUniform(1e-9, 0.1);
+                StateVector start = conic(mu, periapsis, e, Math.PI + off);
+                long sign = k % 2 == 0 ? 1 : -1;
+                for (long t = (long) half - 20; t <= (long) half + 20; t++) {
+                    sample(NAMES[b] + " from apoapsis", exact(start, mu), mu, radius, sign * t,
+                            -HOP, HOP, "e=" + e + " rp=" + periapsis + " off=" + off);
+                }
+            }
+        }
+    }
+
     // ---- powered flight ----
 
     private void flights(int paths, int instants) {
@@ -495,6 +525,7 @@ class SmoothnessTest {
         coasts(8 * scale, 40);
         falls(30 * scale, 20);
         switches(2 * scale, 200);
+        arrivals(60 * scale);
         flights(6 * scale, 60);
         longBurns(2 * scale, 50, scale > 1 ? 1.1 : 8);
         bodies(2000 * scale);
@@ -513,7 +544,10 @@ class SmoothnessTest {
         sweep(60);
     }
 
-    /** The task's reference cases, each of which read thousands before CORE-11. */
+    /**
+     * The task's reference cases, each of which read thousands before CORE-11, and CORE-13 CR-2's
+     * two, which read 20,751 and 10,324 before the fix.
+     */
     @Test
     void referenceCasesAreSmooth() {
         double[][] cases = {
@@ -521,7 +555,9 @@ class SmoothnessTest {
                 372032049091L},
             {MU_MOON, 71734671.44971739, 75089920.9430781, 359834904.08529806,
                 -39.404231404005685, -33.63943534407223, -153.28877224439154, 1549993978466L},
-            {MU_EARTH, 6771008.8, 0, 0, 0, 6750, 3650, 2505600000000L}};
+            {MU_EARTH, 6771008.8, 0, 0, 0, 6750, 3650, 2505600000000L},
+            {MU_EARTH, 4.7104952181961095e8, 0, 0, 0, 106.63523979016021, 0, 574549709531L},
+            {MU_SUN, 4.362810256459337e10, 0, 0, 0, 6973.910425279687, 0, 889256938529L}};
         for (double[] c : cases) {
             StateVector start = new StateVector(new Vector3(c[1], c[2], c[3]),
                     new Vector3(c[4], c[5], c[6]));

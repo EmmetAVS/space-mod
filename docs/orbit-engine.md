@@ -73,7 +73,7 @@ Numerical care, each choice justified in the ExecPlan:
 - D20: a sub-ulp final correction.
 - D21: an anomaly form of g and r for hyperbolic spans that swing through periapsis, used when the universal form cancels more than 4 times as much. χ is corrected once in that form.
 - D23: an increment form of the final state for short spans.
-- D24, D31: a restart from periapsis when the span ends at less than a quarter of its starting distance, or when it passes a periapsis and the Lagrange sums cancel by more than 64. The quarter is CORE-11's (it was 1/1000): the cancelling sums made positions at neighbouring microseconds scatter. The time and direction of periapsis are formed without cancellation.
+- D24, D31: a restart from periapsis when the span ends at less than a quarter of its starting distance, or when it passes a periapsis and the Lagrange sums cancel by more than 64. The quarter is CORE-11's (it was 1/1000): the cancelling sums made positions at neighbouring microseconds scatter. The time and direction of periapsis are formed without cancellation. The end is timed from the periapsis passage nearest to it, not nearest the start: a whole period earlier, the rounding of that long time alternates between neighbouring microseconds.
 - CORE-13: a finish in double-double arithmetic (`PreciseLeg`; an unevaluated sum of two doubles, about 31 digits) for the few spans whose rounding in double could exceed the accuracy target. It starts from the χ found in double, corrects it, and forms the final state. It is used, only when `accuracyGuaranteed` would be reported, in two cases:
   - the estimated loss exceeds the target. The loss is the cancellation in Kepler's equation times the final distance or speed, plus the time by which χ, being one double, misses the root, times the final speed. This happens far out or at very high speed;
   - an ellipse's period is so short, or the orbit so barely bound, that the rounding of the period matters over 30 days. This depends on the orbit alone, never on the duration. Whole periods are then removed in double-double too.
@@ -113,6 +113,7 @@ The evidence is samples, not a proof. Every row of these fixtures meets its limi
 - `near_parabolic_long.csv`: 120 spans with |e − 1| down to 1e-12 that grow from 10–10⁴ m by up to 1e9;
 - `near_radial_boundary.csv`: 2500 spans placed at the near-radial boundary, for classification;
 - `near_radial_fraction.csv`: 1000 spans with a minimum-distance fraction close to 1, for classification;
+- `apse_arrivals.csv`: 62 ellipses from apoapsis to near periapsis, of eccentricity 0.6 to 0.98 and the two cases of the CORE-13 task spec;
 - `threshold_guards.csv`: 38 spans that lose the most precision when a threshold below is degraded.
 
 Earlier versions of this document said accuracy was verified for the whole range; the requirements audit (finding C4) showed that near-radial flybys inside the range failed the drift limits. Those spans, and long near-parabolic spans found later by the success checks, were fixed and are covered by fixtures above (ExecPlan D31, D34). The PLAT-06 audit (finding 4) then found spans over the limit about heavy bodies from small starting distances, and CORE-13 found more: up to 4.3 times the limit, in hyperbolas that fly past periapsis or start near it and end very far out or very fast, and in ellipses that are barely bound or complete very many revolutions. The double-double finish corrects them.
@@ -123,7 +124,7 @@ CORE-13 tested the whole range, and separately μ ≥ 1e18 with |r₀| ≤ 1 km,
 - 1260 targeted searches, each starting from the worst of 1000 random spans and keeping every small change that made it worse: at most 0.55 of the limit. Random sampling alone misses such peaks.
 - The same kind of search on the drifts: at most 0.36 of the energy limit and 0.03 of the angular-momentum limit.
 
-Ellipses about the Sun, the Earth and the Moon that start and end at least half a mean radius from the centre, for up to 30 days, have the bits they had before CORE-13. `UnchangedSpansTest` repeats a sample of them.
+Ellipses of eccentricity at most 0.59 about the Sun, the Earth and the Moon that start and end at least half a mean radius from the centre, for up to 30 days, have the bits they had before CORE-13, and so do the Earth's and the Moon's catalog states at every instant. `UnchangedSpansTest` repeats a sample of each. More eccentric ellipses can differ by the rounding of their timing (below a millimetre in the spans compared), and `apse_arrivals.csv` checks the accuracy of those that run from apoapsis to periapsis.
 
 Inputs outside the range are still propagated when they are mathematically valid, with `accuracyGuaranteed` false. Durations longer than 30 days are never rejected; errors at ±1 year are reported by `./gradlew :core:slowTest`.
 
@@ -136,8 +137,8 @@ These numbers in `KeplerPropagator` decide which form is used, and accuracy rest
 | `ANOMALY_FORM_GAIN` | 4 | Range tested: hyperbolas about the Sun, Earth and Moon | Doubled: at least 340 roundings lost |
 | `RESTART_CANCELLATION` | 64 | Range tested, and 64 roundings are 0.7 of the relative target 1e-14 | Doubled: at least 220 roundings lost |
 | `LEG_LOSS` | 32 | Range tested: the whole supported range. Roundings per unit of cancellation, compared with the accuracy target | Set to 0: at least 200 roundings lost. Switching off only the velocity comparison: at least 290 |
-| `LATE_LOSS` | 4 | Derived: χ's error in time, times the speed, is a position error, so 4 keeps it below a quarter of the target. Upper bound from the range tested: at 8, orbits about the Sun came within 3 % of changing their bits | Set to 0: at least 70 roundings lost |
-| `PHASE_LOSS` | 1e4 | Lower bound derived: at most 8194 for orbits from half a radius out about the Sun, Earth and Moon, which must keep their bits. Upper bound from the range tested: at 1e6 searches reached 4.95 times the limit | Switched off: 2.8 times the accuracy limit |
+| `LATE_LOSS` | 4 | Derived: χ's error in time, times the speed, is a position error, so 4 keeps it below a quarter of the target. On the ellipses whose bits are kept the whole estimate stays below a third of the target (sampled) | Set to 0: at least 70 roundings lost |
+| `PHASE_LOSS` | 1e4 | Lower bound derived: at most 8194 for orbits from half a radius out about the Sun, Earth and Moon, so none of those whose bits are kept is affected. Upper bound from the range tested: at 1e6 searches reached 4.95 times the limit | Switched off: 2.8 times the accuracy limit |
 
 The number that ended the refinement of the anomaly form (2 ulp) no longer exists: one correction does the same work. `RESTART_RATIO` (a quarter) serves smoothness, and `SmoothnessTest` guards it.
 
@@ -164,7 +165,7 @@ Identical inputs on the same build and runtime give bit-identical results. All t
 
 Universe time is an integer number of microseconds, and a long duration does not fit a `double`. `spacemod.motion.ExactPropagation.propagate(state, mu, micros)` splits it into the nearest seconds `hi` and a remainder `lo`, runs `KeplerPropagator` over `hi`, and carries the state over `lo` to first order (`r + v·lo`, `v + a·lo`). The split and correction live in `spacemod.orbit.MicrosecondPropagation`, so that `spacemod.flight` and `spacemod.bodies` can use them. `spacemod.motion.HopCoast` holds the one 30-day hop rule; the mod's `CoastingOrbit`, and the body catalog and flight paths through the same split, use these.
 
-With that and the earlier restart, computed positions about the Sun, Earth and Moon, at least half the body's mean radius from its centre, have a second difference over three neighbouring microseconds of at most 2048 ε × distance (ε = 2⁻⁵³). The CORE-11 task spec states the claim and its limits. The constant comes from samples, not a proof; `SmoothnessTest` in `core` repeats them. **Known exception:** an ellipse that starts near apoapsis and ends near the next periapsis can exceed this, by up to 10 times in the cases found (0.4 mm about the Sun, 7 µm about the Earth). The engine had this before CORE-13, whose spec keeps the bits of those ellipses; its ExecPlan proposes a change request with the cause and a cure.
+With that and the earlier restart, computed positions about the Sun, Earth and Moon, at least half the body's mean radius from its centre, have a second difference over three neighbouring microseconds of at most 2048 ε × distance (ε = 2⁻⁵³). The CORE-11 task spec states the claim and its limits. The constant comes from samples, not a proof; `SmoothnessTest` in `core` repeats them.
 
 ## Performance
 

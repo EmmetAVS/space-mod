@@ -15,6 +15,9 @@ import org.junit.jupiter.api.Test;
  * against 80-digit references. The table of thresholds in {@code docs/orbit-engine.md} says which
  * change each group detects.
  *
+ * <p>The group {@code restarted root} guards no number but a step: the sub-ulp correction of χ when
+ * a restarted leg's bracket closes. Without it those flybys reach 0.96 of the limit.
+ *
  * <p>Most degradations stay inside the accuracy limits, so the tolerance here is tighter: 32
  * roundings (2⁻⁵³) of the final distance or speed beyond the conditioning allowance 8κ. The
  * propagator loses at most about 5; every degradation loses more than 70.
@@ -44,7 +47,7 @@ class ThresholdGuardTest {
             }
         }
         System.out.println("threshold guards, worst share of the tolerance: " + worst);
-        assertEquals(7, worst.size());
+        assertEquals(8, worst.size());
         assertTrue(failures.isEmpty(), failures.toString());
     }
 

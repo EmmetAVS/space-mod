@@ -16,7 +16,8 @@ Run from the repository root:
     tools/reference/.venv/bin/python -I tools/reference/generate_reference.py
 
 It writes core/src/test/resources/reference/*.csv and exits non-zero if a self-check fails.
-With the argument threshold_guards it writes only threshold_guards.csv, in a second.
+With the argument threshold_guards it writes only threshold_guards.csv, in a second; with
+apse_arrivals it writes that and apse_arrivals.csv.
 Rows are written in a fixed order, so repeated runs produce byte-identical files.
 """
 
@@ -843,6 +844,18 @@ THRESHOLD_GUARDS = [
         (3.571028874295221e+19, 2.7993534851570328, 10.606932230514614, 4.9285689681475855,
          -157857003.13831797, 1818224305.7655845, 1287871456.6367517, 1734112.9188423208),
     ]),
+    ("restarted root", [
+        (1.0990481635205181e+19, -13.672442772561558, -0.2673040639639382, -0.1024014096036258,
+         -32061411054.354794, -821609121.0417721, -199949071.18903452, -215480.3102003089),
+        (9.506685889768374e+19, 0.34475280775444145, -13.60522331354692, 0.06324397071396734,
+         -1007762090.439052, 23129668344.88537, -458096776.37253165, 1223818.7939776955),
+        (6.642940849593392e+19, 21.82642777927179, 0.2796208743564133, -0.504487205586601,
+         77666447503.619, 1288942043.5703855, -1570262226.104053, -1700024.7175260298),
+        (3.171332630012716e+19, -43.04652386462102, 0.06050780080239337, -0.05377081612095066,
+         51051419117.714165, -144452728.59437838, 54248490.37130323, 12599.811982407487),
+        (2.1484859224606185e+18, -0.5803670956296969, 16.964572618065027, -0.23226567414348095,
+         -358553220.1163864, 12930050095.568687, -187728672.7865096, -9427.075345544707),
+    ]),
     ("spec case", [
         (1.1424550670246167e+20, 1.747256562542293, -51.26811707910284, -1.6917845828520015,
          -198022928.02475584, 5901322761.7562, 196130949.4825702, 18561.396207292288),
@@ -861,6 +874,31 @@ def threshold_guard_rows():
             for group, cases in THRESHOLD_GUARDS for i, c in enumerate(cases)]
 
 
+def apse_arrival_rows():
+    """CORE-13 CR-2: ellipses from apoapsis to near the periapsis half a period away, on orbits
+    too eccentric for the engine to keep the bits it gave before, so it is their accuracy that
+    needs checking."""
+    rows = []
+    bodies = (("earth", 3.98600435507e14, 6371008.8), ("moon", 4.902800118e12, 1737400.0),
+              ("sun", 1.3271244e20, 695700000.0))
+    for body, mu, radius in bodies:
+        for i, (rp, ra) in enumerate(((1.0, 4.1), (1.07, 6.7), (0.6, 19.0), (0.8, 74.0))):
+            rp, ra = rp * radius, ra * radius
+            r = (ra, 0.0, 0.0)
+            v = (0.0, math.sqrt(2.0 * mu * rp / (ra * (ra + rp))), 0.0)
+            half = math.pi * math.sqrt(((rp + ra) / 2.0) ** 3 / mu)
+            for j, offset in enumerate((-30.0, -1e-6, 0.0, 1e-6, 30.0)):
+                sign = -1.0 if (i + j) % 2 else 1.0
+                rows.append(Row(f"apse_{body}_{i}_{j}", mu, r, v, sign * (half + offset),
+                                "apoapsis to periapsis"))
+    # The two cases in the task spec's CR-2.
+    rows.append(Row("apse_spec_earth", 3.98600435507e14, (4.7104952181961095e8, 0.0, 0.0),
+                    (0.0, 106.63523979016021, 0.0), 574549.709531, "CR-2"))
+    rows.append(Row("apse_spec_sun", 1.3271244e20, (4.362810256459337e10, 0.0, 0.0),
+                    (0.0, 6973.910425279687, 0.0), 889256.938529, "CR-2"))
+    return rows
+
+
 def main():
     if not os.path.isdir("core"):
         print("run from the repository root", file=sys.stderr)
@@ -869,6 +907,11 @@ def main():
     write_csv("threshold_guards.csv", guards)
     print(f"wrote {len(guards)} threshold guards")
     if sys.argv[1:] == ["threshold_guards"]:
+        return 0
+    arrivals = apse_arrival_rows()
+    write_csv("apse_arrivals.csv", arrivals)
+    print(f"wrote {len(arrivals)} apse arrivals")
+    if sys.argv[1:] == ["apse_arrivals"]:
         return 0
     spec = spec_rows()
     rotated = rotated_rows()

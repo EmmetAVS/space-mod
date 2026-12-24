@@ -33,8 +33,9 @@ public final class KeplerPropagator {
     /**
      * Restart from periapsis when |r_f| is below this fraction of |r₀| (D24). The sums
      * f·r₀ + g·v₀ cancel by about |r₀|/|r_f|, which coarsens the computed position from one
-     * microsecond to the next; CORE-11 R3 allows that only down to about a quarter. Ellipses
-     * about the catalog bodies must keep their bits (CORE-13 R3), so this value is fixed.
+     * microsecond to the next; CORE-11 R3 allows that only down to about a quarter. Ellipses of
+     * eccentricity up to 0.59 about the catalog bodies must keep their bits (CORE-13 R3), and
+     * that bound rests on this value: such an ellipse cannot end closer than 0.258 of its start.
      */
     private static final double RESTART_RATIO = 0.25;
     /**
@@ -55,9 +56,8 @@ public final class KeplerPropagator {
     private static final double LEG_LOSS = 32.0;
     /**
      * Room given to the time by which χ, being a double, misses the root; times the speed, that is
-     * a position error, so 4 keeps it below a quarter of the target. With 8, a few orbits about
-     * the Sun, whose bits must not change (CORE-13 R3), came within 3 % of being finished in
-     * double-double; with 4 the largest estimate found on any catalog body is about 0.7.
+     * a position error, so 4 keeps it below a quarter of the target. On the ellipses whose bits
+     * are kept (CORE-13 R3) the whole estimate stays below a third of the target (sampled).
      */
     private static final double LATE_LOSS = 4.0;
     /**
@@ -65,7 +65,7 @@ public final class KeplerPropagator {
      * 30 days, may exceed this many roundings of one revolution. It depends on the orbit alone,
      * so neighbouring instants of one orbit are treated alike. From half a radius out about the
      * Sun, the Earth or the Moon the quantity is at most 8194 (the Earth, apoapsis at half a
-     * radius), so those orbits keep their bits (CORE-13 R3).
+     * radius), so this moves none of the ellipses whose bits are kept (CORE-13 R3).
      */
     private static final double PHASE_LOSS = 1e4;
     /** Accuracy targets without the allowances that need a reference (task spec). */
@@ -230,7 +230,7 @@ public final class KeplerPropagator {
             revolutions = (long) Math.abs(k);
         }
 
-        Leg leg = solveLeg(r0v, v0v, r0, sigma0, alpha, ecc, sqrtMu, dt);
+        Leg leg = solveLeg(r0v, v0v, r0, sigma0, alpha, ecc, sqrtMu, dt, false);
         Leg last = leg;
         if (leg.failure != null) {
             return failure(leg.failure, leg.message, conic, init, leg.iterations, leg.bisections,
@@ -265,10 +265,17 @@ public final class KeplerPropagator {
                             || tp + Math.ceil((spanLo - tp) / period) * period <= spanHi
                     : tp >= spanLo && tp <= spanHi));
             if (passage) {
+                // Time the end from the passage nearest to it. t_p is the one nearest the start,
+                // which for a start near apoapsis can be a whole period before the end; the
+                // rounding of that long time alternates from one microsecond to the next.
+                double nearest = tp;
+                if (alpha > 0.0 && Math.abs(dt - tp) > 0.5 * period) {
+                    nearest += Math.copySign(period, dt - tp);
+                }
+                double tau = dt - nearest;
                 // Close to a deep periapsis the velocity changes so fast that the rounding of
                 // t_p alone exceeds the target; then time the end from periapsis at high
                 // precision.
-                double tau = dt - tp;
                 if (mu / (rfNorm * rfNorm) * 8.0 * Math.ulp(tp) > TIMING_SENSITIVITY) {
                     double exact = NearRadialClassifier.timeAfterPeriapsis(r0v, v0v, mu, duration);
                     if (Double.isFinite(exact)) {
@@ -451,7 +458,7 @@ public final class KeplerPropagator {
      * duration dt from the state (r0v, v0v) and maps it with the Lagrange coefficients.
      */
     private Leg solveLeg(Vector3 r0v, Vector3 v0v, double r0, double sigma0, double alpha,
-            double ecc, double sqrtMu, double dt) {
+            double ecc, double sqrtMu, double dt, boolean restarted) {
         Kepler kep = new Kepler(r0, sigma0, alpha, sqrtMu * dt);
         Leg out = new Leg();
         if (dt != 0.0) {
@@ -534,6 +541,16 @@ public final class KeplerPropagator {
                     hi = chi;
                 }
                 if (!Double.isNaN(f) && Math.nextUp(lo) >= hi) {
+                    // χ can still miss the root by an ulp, which on a hyperbola moves the time
+                    // by |H| roundings, H being the anomaly. The first leg's miss is caught by
+                    // losesTarget; a restarted leg has no such check, so correct it here (D20).
+                    if (restarted && alpha < 0.0) {
+                        double miss = f / kep.fp;
+                        if (Math.abs(miss) <= 4.0 * Math.ulp(chi)) {
+                            kep.nudge(-miss);
+                            chi -= miss;
+                        }
+                    }
                     break;
                 }
                 double delta = Double.NaN;
@@ -943,7 +960,7 @@ public final class KeplerPropagator {
         if (alpha > 0.0) {
             t = Math.fma(-Math.rint(t / period), period, t);
         }
-        return solveLeg(rpVec, vpVec, rp, 0.0, alpha, ecc, sqrtMu, t);
+        return solveLeg(rpVec, vpVec, rp, 0.0, alpha, ecc, sqrtMu, t, true);
     }
 
     /** asinh without cancellation for small |x| and without overflow for large |x|. */

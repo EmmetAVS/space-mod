@@ -25,8 +25,7 @@ Today it prints a success after about 11 seconds. After the change it prints a f
 - [ ] R5's absolute limit on an idle machine. The load average stayed near 20 during this session. The old and new engines are equal within noise (fastest iterations 470 and 473 ns), but a P9 run could not be made.
 - [x] (2026-12-23) Planner: CR-2 written into the spec at the requester's instruction.
 - [x] (2026-12-23) Planner: CR-2 narrowed after the requester objected to moving bodies without need.
-- [ ] CR-2 (proposed) is not yet in force. It needs a cause review on `main` (`docs/decisions/CORE-13-cause-review.md`, from a roadmap session, because CR-1 already changed CORE-11 R5.5), then `space-agent CORE-13 approve`.
-- [ ] Milestone 6: candidate C2, after approval.
+- [x] (2026-12-23) CR-2 approved: cause review on `main` (`docs/decisions/CORE-13-cause-review.md`), then `space-agent CORE-13 approve` (`90899fd`). It is part of the spec.
 
 ## Surprises & Discoveries
 
@@ -82,7 +81,7 @@ Today it prints a success after about 11 seconds. After the change it prints a f
 
 ## Change requests
 
-### CR-2 (proposed): keep earlier bits only where a correction has no reason to change them
+### CR-2 (approved): keep earlier bits only where a correction has no reason to change them
 
 - Requirement: CORE-13 R3, first bullet (ellipses about a catalog body are bit-identical to the earlier propagator's), and this spec's replacement for the second sentence of CORE-11 R5.5 (the same for hop coasts). The first bullet and R3's last sentence (CORE-11 R3 continues to hold) cannot both be met: the engine at `f8611f6` already breaks CORE-11 R3 on some of those ellipses.
 - Evidence: Earth, `r₀ = (4.7104952181961095E8, 0, 0)`, `v₀ = (0, 106.63523979016021, 0)`, `t = 574549709531` µs through `ExactPropagation.propagate`: every distance is above half a radius, `accuracyGuaranteed` is true, and S1 reads 20,751 ε·distance where 2048 is allowed (7 µm). Sun, `r₀ = (4.362810256459337E10, 0, 0)`, `v₀ = (0, 6973.910425279687, 0)`, `t = 889256938529`: 10,324 (0.4 mm). Old and new engine give the same numbers. Of 20,000 orbits per body that start at apoapsis, 20 to 80 radii out, with periapsis between half a radius and one radius, at least 16 to 30 % break the limit within 3 µs of periapsis.

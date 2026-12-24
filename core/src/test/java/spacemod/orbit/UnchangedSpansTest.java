@@ -9,33 +9,114 @@ import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.Random;
 import org.junit.jupiter.api.Test;
+import spacemod.bodies.BodyCatalog;
 
 /**
- * CORE-13 R3: about a catalog body, an ellipse whose span starts and ends at least half a radius
- * from the centre gives the bits the propagator gave before CORE-13, and every span that failed
- * still fails for the same reason. The fingerprints come from the engine at {@code f8611f6} and
- * must not be regenerated from a later one.
+ * CORE-13 R3: about a catalog body, an ellipse of eccentricity at most 0.59 whose span starts and
+ * ends at least half a radius from the centre gives the bits the propagator gave before CORE-13,
+ * so do the Earth's and the Moon's states at every instant, and every span that failed still fails
+ * for the same reason. The fingerprints come from the engine at {@code f8611f6} and must not be
+ * regenerated from a later one.
  */
 class UnchangedSpansTest {
     private static final String ELLIPSES =
-            "0b19b315fe27a793f0b04be46959296054e14804da16c52118290604e3a95e3d";
+            "8a8e83d455216c7d8e2a1e16e0bbab71d853136efe6a9067942e97e400904355";
+    private static final String BODY_STATES =
+            "4a63e2c19d99d4e99b90eef86299586075c302f3894312c20b744091ef637acb";
     private static final String FAILURES =
             "e80feccde992f67d553addea5fb30f5f6ec86b8acfa815674213dfe9998a6a8c";
 
     private static final double DAY = 86_400;
+    /** The largest eccentricity whose bits R3 keeps. */
+    private static final double BOUND = 0.59;
 
     private static final double[][] BODIES = {
         {3.98600435507e14, 6_371_008.8}, {4.902800118e12, 1_737_400}, {1.3271244e20, 695_700_000}};
 
     @Test
-    void ellipsesAndFailuresAreUnchanged() throws NoSuchAlgorithmException {
+    void ellipsesUpToTheBoundAreUnchanged() throws NoSuchAlgorithmException {
         KeplerPropagator propagator = new KeplerPropagator();
         MessageDigest ellipses = MessageDigest.getInstance("SHA-256");
+        Random random = new Random(59);
+        int kept = 0;
+        int atTheBound = 0;
+        int fromApoapsisToPeriapsis = 0;
+        for (int i = 0; i < 60_000; i++) {
+            double[] body = BODIES[i % 3];
+            double e = switch (i % 4) {
+                case 0 -> BOUND * random.nextDouble();
+                case 1 -> BOUND - logUniform(random, 1e-12, 0.1);
+                case 2 -> BOUND;
+                default -> logUniform(random, 1e-9, BOUND);
+            };
+            double periapsis = body[1] * logUniform(random, 0.5, 100);
+            double a = periapsis / (1 - e);
+            double period = 2 * Math.PI * Math.sqrt(a * a * a / body[0]);
+            // Every third span starts at or near apoapsis and ends near a periapsis passage.
+            boolean arriving = i % 3 == i / 3 % 3 && period / 2 <= 29 * DAY;
+            double anomaly;
+            double duration;
+            if (arriving) {
+                double off = random.nextInt(3) == 0 ? 0 : logUniform(random, 1e-9, 0.3);
+                anomaly = (random.nextBoolean() ? 1 : -1) * (Math.PI - off);
+                duration = period / 2 + (random.nextBoolean() ? 1 : -1)
+                        * logUniform(random, 1e-6, period / 10);
+            } else {
+                anomaly = (2 * random.nextDouble() - 1) * Math.PI;
+                duration = logUniform(random, 1e-3, 30 * DAY);
+            }
+            if (random.nextInt(4) == 0) {
+                duration = -duration;
+            }
+            StateVector start = conic(body[0], periapsis, e, anomaly, random);
+            PropagationResult result = propagator.propagate(start, body[0], duration);
+            if (!(result instanceof PropagationResult.Success success)
+                    || Math.min(start.position().norm(), success.state().position().norm())
+                            < body[1] / 2) {
+                continue;
+            }
+            kept++;
+            if (e > BOUND - 1e-3) {
+                atTheBound++;
+            }
+            if (arriving) {
+                fromApoapsisToPeriapsis++;
+            }
+            ellipses.update((i + " " + success + "\n").getBytes(StandardCharsets.UTF_8));
+        }
+        String sampled = kept + " kept, " + atTheBound + " at the bound, "
+                + fromApoapsisToPeriapsis + " from apoapsis to periapsis";
+        assertTrue(kept > 40_000 && atTheBound > 10_000 && fromApoapsisToPeriapsis > 5000, sampled);
+        assertEquals(ELLIPSES, HexFormat.of().formatHex(ellipses.digest()), sampled);
+    }
+
+    /** At instants over the whole clock, within 30 days of the epoch and a minute apart. */
+    @Test
+    void earthAndMoonStatesAreUnchanged() throws NoSuchAlgorithmException {
+        BodyCatalog catalog = new BodyCatalog();
+        MessageDigest states = MessageDigest.getInstance("SHA-256");
+        Random random = new Random(1359);
+        long month = 30 * 86_400_000_000L;
+        for (String id : new String[] {BodyCatalog.EARTH, BodyCatalog.MOON}) {
+            for (int i = 0; i < 100_000; i++) {
+                long t = switch (i % 4) {
+                    case 0 -> random.nextLong();
+                    case 1 -> random.nextLong(-month, month);
+                    case 2 -> (long) (i / 4 - 12_500) * 60_000_000L;
+                    default -> (random.nextBoolean() ? 1 : -1)
+                            * (long) logUniform(random, 1, 9.2e18);
+                };
+                states.update((catalog.state(id, t) + "\n").getBytes(StandardCharsets.UTF_8));
+            }
+        }
+        assertEquals(BODY_STATES, HexFormat.of().formatHex(states.digest()));
+    }
+
+    @Test
+    void failuresKeepTheirReasons() throws NoSuchAlgorithmException {
+        KeplerPropagator propagator = new KeplerPropagator();
         MessageDigest failures = MessageDigest.getInstance("SHA-256");
         Random random = new Random(13);
-        int kept = 0;
-        int nearTheLimit = 0;
-        int inboundForDays = 0;
         int failed = 0;
         for (int i = 0; i < 60_000; i++) {
             double[] body = BODIES[i % 3];
@@ -69,33 +150,15 @@ class UnchangedSpansTest {
                 continue;
             }
             StateVector start = conic(body[0], periapsis, e, anomaly, random);
-            PropagationResult result = propagator.propagate(start, body[0], duration);
-            if (result instanceof PropagationResult.Failure failure) {
+            if (propagator.propagate(start, body[0], duration)
+                    instanceof PropagationResult.Failure failure) {
                 failed++;
                 failures.update((i + " " + failure.reason() + "\n")
                         .getBytes(StandardCharsets.UTF_8));
-                continue;
-            }
-            PropagationResult.Success success = (PropagationResult.Success) result;
-            double from = start.position().norm() / body[1];
-            double to = success.state().position().norm() / body[1];
-            if (success.diagnostics().conic() == Conic.ELLIPTIC && Math.min(from, to) >= 0.5) {
-                kept++;
-                if (Math.min(from, to) < 1) {
-                    nearTheLimit++;
-                }
-                if (days) {
-                    inboundForDays++;
-                }
-                ellipses.update((i + " " + success + "\n").getBytes(StandardCharsets.UTF_8));
             }
         }
-        String sampled = kept + " kept, " + nearTheLimit + " near the limit, " + inboundForDays
-                + " inbound for days, " + failed + " failed";
-        assertTrue(kept > 30_000 && nearTheLimit > 1000 && inboundForDays > 5000 && failed > 500,
-                sampled);
-        assertEquals(ELLIPSES, HexFormat.of().formatHex(ellipses.digest()), sampled);
-        assertEquals(FAILURES, HexFormat.of().formatHex(failures.digest()), sampled);
+        assertTrue(failed > 500, failed + " failed");
+        assertEquals(FAILURES, HexFormat.of().formatHex(failures.digest()), failed + " failed");
     }
 
     private static double logUniform(Random random, double low, double high) {
