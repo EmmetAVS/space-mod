@@ -5,6 +5,7 @@ import static spacemod.gametest.TestSupport.server;
 
 import com.mojang.logging.LogUtils;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -13,10 +14,13 @@ import java.util.function.Consumer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.TicketType;
 import net.minecraft.server.players.PlayerList;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
@@ -64,6 +68,43 @@ public final class RegionLimitGameTests {
         System.setProperty(INTERVAL, "90");
         recentre(helper, 26, 90, 90, 480);
     }
+
+    /**
+     * R11: chunks that are wanted again while they are being unloaded do not keep the server from
+     * stopping, which works through its unloading without a time limit. In a batch of its own because
+     * it has the dimension's chunk code tick several times in one tick.
+     */
+    @GameTest(template = "empty", batch = "regionUnloading", timeoutTicks = 1200)
+    public static void chunksWantedAgainDoNotHoldUpAStop(GameTestHelper helper) {
+        ServerChunkCache chunks = TestSupport.space(helper).getChunkSource();
+        ChunkPos first = new ChunkPos(2500, 2500);
+        ChunkPos second = new ChunkPos(2505, 2500); // Needs chunks around it that the first had too.
+        int limit = 1_000_000;
+        int[] asked = {0};
+        chunks.addRegionTicket(WANTED, first, 0, first);
+        helper.startSequence()
+                .thenWaitUntil(() -> check(helper, chunks.getChunkNow(first.x, first.z) != null, "not loaded"))
+                .thenExecuteAfter(20, () -> {
+                    chunks.removeRegionTicket(WANTED, first, 0, first);
+                    // No time left in any of these: chunks are dropped, 200 at a time, and stay in the queue.
+                    for (int i = 0; i < 4; i++) {
+                        chunks.tick(() -> false, false);
+                    }
+                    check(helper, chunks.getChunkNow(first.x, first.z) == null, "the first chunk is still there");
+                    chunks.addRegionTicket(WANTED, second, 0, second);
+                    chunks.tick(() -> false, false);
+                    // As a stop does, but it would have no limit. The second chunk needs this thread.
+                    chunks.tick(() -> ++asked[0] < limit, false);
+                    check(helper, asked[0] < limit, "unloading does not come to an end");
+                })
+                .thenWaitUntil(() -> check(helper, chunks.getChunkNow(second.x, second.z) != null, "not loaded again"))
+                .thenExecute(() -> chunks.removeRegionTicket(WANTED, second, 0, second))
+                .thenWaitUntil(() -> check(helper, !chunks.hasChunk(second.x, second.z), "not unloaded"))
+                .thenSucceed();
+    }
+
+    private static final TicketType<ChunkPos> WANTED =
+            TicketType.create("spacemod_test", Comparator.comparingLong(ChunkPos::toLong));
 
     private static final String INTERVAL = "spacemod.region.recentreTicks";
 

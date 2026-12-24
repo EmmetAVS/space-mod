@@ -7,7 +7,8 @@ spacemod.gametest.RestartCases.
 
 A case is <what>:<step>, killed by -Dspacemod.region.haltAt; <what>+<ticks>, killed that many ticks after
 it began, with saves in between; or old+<ticks>, the same for a world whose things are in chunk files.
-~<ticks> at its end has both servers hold back chunks that long. The case cost measures instead.
+~<ticks> at its end has both servers hold back chunks that long. stop+<ticks> kills nothing: a server that
+players have just come to and left must stop. The case cost measures instead.
 Needs JAVA_HOME. GRADLE names another Gradle command than ./gradlew. Writes only below mod/build/restarts.
 """
 import argparse
@@ -35,6 +36,8 @@ CASES += [f"{what}+{ticks}" for what, ticks in [
 # Again with chunks that come late, some killed while everything waits for them.
 CASES += [case + "~60" for case in ["merge:done", "split:moving", "leave:done", "recentre:done", "return:done",
                                     "command+20", "command:done", "clear+20", "none+5"]]
+# A stop as usual, 30 ticks after two players have come and gone with so many ticks between their steps.
+CASES += [f"stop+{ticks}" for ticks in range(1, 9)]
 CASES += ["old+2", "old+6", "old+12", "old+60", "old:adopted"]
 
 
@@ -50,12 +53,12 @@ def server_command():
     return shlex.split(found.group(1))
 
 
-def serve(command, directory, port, phase, *properties):
+def serve(command, directory, port, phase, *properties, view=5):
     (directory / "eula.txt").write_text("eula=true\n")
     (directory / "server.properties").write_text(
         f"online-mode=false\nserver-ip=127.0.0.1\nserver-port={port}\nlevel-type=minecraft\\:flat\n"
         "generate-structures=false\nspawn-monsters=false\nmax-tick-time=-1\n"
-        "view-distance=5\nsimulation-distance=5\nsync-chunk-writes=false\n")
+        f"view-distance={view}\nsimulation-distance={view}\nsync-chunk-writes=false\n")
     out = directory / f"{phase}.txt"
     out.unlink(missing_ok=True)
     options = [f"-Dspacemod.restart.phase={phase}", f"-Dspacemod.restart.out={out}", "-Xmx1500M", *properties]
@@ -74,6 +77,10 @@ def run(command, case, port):
     if case == "cost":
         shutil.copytree(WORK / "new", directory)
         code, text = serve(command, directory, port, "cost")
+        return case, text if code == 0 else f"exit {code}, {text}"
+    if case.startswith("stop+"):
+        directory.mkdir()
+        code, text = serve(command, directory, port, "stop", f"-Dspacemod.restart.stepTicks={case[5:]}", view=10)
         return case, text if code == 0 else f"exit {code}, {text}"
     case, _, hold = case.partition("~")
     held = [f"-Dspacemod.region.holdChunks={hold}"] if hold else []
@@ -105,7 +112,9 @@ def main():
     shutil.rmtree(WORK, ignore_errors=True)
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
         made = {}
-        for world, phase in (("new", "make"), ("old", "old")):
+        needed = () if all(case.startswith("stop") for case in cases) else (("new", "make"), ("old", "old"))
+        WORK.mkdir(parents=True)
+        for world, phase in needed:
             (WORK / world).mkdir(parents=True)
             made[world] = pool.submit(serve, command, WORK / world, 25900 + len(made), phase)
         for world, result in made.items():

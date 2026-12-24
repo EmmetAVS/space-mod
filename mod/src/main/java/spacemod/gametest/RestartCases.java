@@ -25,6 +25,8 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.NbtUtils;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ChunkHolder;
+import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
@@ -78,6 +80,7 @@ import spacemod.universe.Universe;
  * {@code -Dspacemod.region.haltAt}, or kills itself {@code -Dspacemod.restart.killAfter} ticks after
  * that began. {@code check} counts everything. {@code old} turns the world into one of the build
  * before, with its things in chunk files. {@code cost} measures ticks and writes with many things.
+ * {@code stop} stops the server while chunks that players have just left are being unloaded.
  */
 @EventBusSubscriber(modid = SpaceMod.MOD_ID)
 public final class RestartCases {
@@ -125,6 +128,7 @@ public final class RestartCases {
                     case "run" -> run(server);
                     case "check" -> check(server);
                     case "cost" -> cost(server);
+                    case "stop" -> stop(server);
                     default -> throw new IllegalArgumentException(PHASE);
                 }
             }
@@ -647,6 +651,63 @@ public final class RestartCases {
         CompoundTag tag = new CompoundTag();
         entity.save(tag);
         return tag;
+    }
+
+    // A stop as usual, soon after players have come and gone.
+
+    private static final int STEP_TICKS = Integer.getInteger("spacemod.restart.stepTicks", 3);
+    private static final int STOP_AFTER = 30;
+    /** Seconds; one takes less than 2. */
+    private static final int STOPS_WITHIN = 20;
+
+    private static void stop(MinecraftServer server) {
+        if (stage < 6 && since > STEP_TICKS) {
+            String name = stage < 3 ? "one" : "two";
+            switch (stage % 3) {
+                case 0 -> join(server, name);
+                case 1 -> command(server, "tp " + name + " 20.5 64 20.5");
+                default -> server.getPlayerList().remove(players.remove(name));
+            }
+            next();
+        } else if (stage == 6 && since >= STOP_AFTER) {
+            Thread watch = new Thread(() -> {
+                try {
+                    Thread.sleep(STOPS_WITHIN * 1000L);
+                } catch (InterruptedException stopped) {
+                    return;
+                }
+                try {
+                    Files.writeString(out(), "still stopping after " + STOPS_WITHIN + " s: " + unloading(server) + "\n");
+                } catch (IOException | ReflectiveOperationException failure) {
+                    LOG.error("Could not say why the server does not stop", failure);
+                }
+                Runtime.getRuntime().halt(87);
+            });
+            watch.setDaemon(true);
+            watch.start();
+            finish(server, List.of());
+        }
+    }
+
+    /** The chunks that keep the server from stopping. */
+    private static String unloading(MinecraftServer server) throws ReflectiveOperationException {
+        StringBuilder all = new StringBuilder();
+        for (ServerLevel level : server.getAllLevels()) {
+            ChunkMap map = level.getChunkSource().chunkMap;
+            for (String name : List.of("updatingChunkMap", "pendingUnloads")) {
+                var field = ChunkMap.class.getDeclaredField(name);
+                field.setAccessible(true);
+                for (Object one : ((Map<?, ?>) field.get(map)).values()) {
+                    ChunkHolder chunk = (ChunkHolder) one;
+                    all.append("\n").append(level.dimension().location()).append(' ').append(name).append(' ')
+                            .append(chunk.getPos()).append(" level ").append(chunk.getTicketLevel())
+                            .append(" users ").append(chunk.getGenerationRefCount())
+                            .append(" status ").append(chunk.getLatestStatus())
+                            .append(" sync ").append(chunk.getSaveSyncFuture().isDone());
+                }
+            }
+        }
+        return all.toString();
     }
 
     // Results.

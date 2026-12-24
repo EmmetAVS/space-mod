@@ -28,6 +28,7 @@ To see it: start a dedicated server with two clients, put two craft in the same 
 - [x] (2026-12-24) Game tests of regions with simulated clients, and the harness that kills real servers, `tools/region/restarts.py` (`4e52237`).
 - [x] (2026-12-24) Milestone 7: every kill case, waiting, view distances, load, write cost, a world of the earlier build, review.
 - [x] (2026-12-24) Candidate C1.
+- [x] (2026-12-24) The verifier found a server that never finishes stopping, before its report on C1. Cause found, fixed in `ChunkMapMixin`, with a game test and `stop+<ticks>` cases in `tools/region/restarts.py`; for candidate C2.
 - [ ] The verifier's reports and the requester's checks in the game.
 
 
@@ -83,6 +84,9 @@ To see it: start a dedicated server with two clients, put two craft in the same 
   Evidence: waits of 200 ticks within one second. On real servers in the harness everything arrives in time, also with chunks held back 60 ticks.
 
 - Observation: costs are small. `Universe.flush` with 1,000 craft took 12 to 36 ms, mostly 12 to 17; a place never loaded before was ready 1 to 17 ticks after being asked for, without the server thread waiting.
+
+- Observation: a server may never finish stopping if chunks that a player has just left are wanted again at once. It is a fault of Minecraft 1.21.1 that the build before this node has too.
+  Evidence: `ChunkMap.scheduleUnload` puts its task back into the queue while the chunk is being generated, even if the chunk is no longer to be unloaded. `processUnloads` works through that queue until its time is up, and a stop gives it no limit; the generating waits for the same thread. In a server that hung, all 529 chunks of one generation were held and none was waiting to be unloaded. What wanted them again was the second player's own view, with nothing of this mod on the stack, and it was seen in the overworld as well. With the second player 3 ticks behind the first, `main`'s mod code hung in 3 of 18 stops and C1's in 5 of 18; with 20 ticks neither did in 18. The height of the dimension makes no difference: leftover tasks in 14 of 24 runs with 1,024 blocks and in 14 of 24 with 384. In play the loop only uses up the rest of a tick, and it had passed after 200 ticks.
 
 
 ## Decision Log
@@ -175,6 +179,10 @@ To see it: start a dedicated server with two clients, put two craft in the same 
 
 - Decision: left groups of more than 100 things are looked at every tenth tick.
   Rationale: a store of thousands of things at a station would be gone through in every tick, also while nobody is there. R6 allows 20 ticks.
+  Date/Author: 2026-12-24, implementer.
+
+- Decision: Minecraft's fault in unloading chunks is fixed here, for every dimension, by ending a task whose chunk is no longer to be unloaded.
+  Rationale: R11 rests on stops that finish. Such a task would do nothing when its turn came, so nothing else changes. Waiting before the stop, or limiting the time of `processUnloads`, would leave the lost ticks and the hang of other dimensions.
   Date/Author: 2026-12-24, implementer.
 
 
