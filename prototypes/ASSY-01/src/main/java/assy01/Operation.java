@@ -67,7 +67,14 @@ public final class Operation {
             return Result.refused(e.getMessage());
         }
         Set<ChunkPos> chunks = Mover.chunks(contents);
-        assy01.mods.Modded.check(level, contents);
+        List<Fit.Drop> cut;
+        try {
+            assy01.mods.Modded.check(level, contents);
+            cut = assy01.mods.Modded.cut(level, contents);
+        } catch (RuntimeException e) {
+            LOG.error("assembly refused", e);
+            return Result.refused(e.getMessage());
+        }
         Faults.after("assemble", Step.CHECK, chunks);
         // SAVE: what an unstamped chunk holds on disk is now exactly the state before the operation.
         if (!Crafts.BASELINE) {
@@ -106,11 +113,18 @@ public final class Operation {
             LOG.error("craft {}: its chunks could not be written; the record stays open for recovery", id);
         } else {
             Faults.after("assemble", Step.STORE, chunks);
+        }
+        if (!craft.open && !cut.isEmpty()) {
+            craft.open = !Drops.ensure(level, op, cut, !Crafts.BASELINE);
+            if (!craft.open) {
+                Faults.after("assemble", Step.DROP, chunks);
+            }
+        }
+        if (!craft.open && !Crafts.BASELINE) {
             close(level, crafts, craft, state, chunks, op);
             Faults.after("assemble", Step.CLOSE, chunks);
         }
         Around.update(level, contents);
-        assy01.mods.Modded.assembled(level, contents, id);
         crafts.tick();
         return new Result(true, "craft " + id + " of " + contents.cells().size() + " blocks", id, List.of());
     }
@@ -156,7 +170,8 @@ public final class Operation {
             ServerLevel source = crafts.server.getLevel(craft.contents.dimension());
             Set<ChunkPos> chunks = Mover.chunks(craft.contents);
             Chunks.ready(source, chunks);
-            if (!store(source, chunks, Step.STORE)) {
+            if (!store(source, chunks, Step.STORE)
+                    || !Drops.ensure(source, held.getString("op"), assy01.mods.Modded.cut(source, craft.contents), true)) {
                 return Result.refused("the assembly of this craft cannot be completed: chunks cannot be written");
             }
             close(source, crafts, craft, held, chunks, held.getString("op"));
@@ -208,7 +223,6 @@ public final class Operation {
         Mover.clear(level, plan.plants());
         Mover.place(level, plan.placing(), chunk -> true);
         Stamps.add(level, chunks, op);
-        assy01.mods.Modded.placed(level, craft.contents, plan, id);
         Faults.after("disassemble", Step.CHANGE, chunks);
         // STORE, DROP and CLOSE
         boolean stored = Crafts.BASELINE || store(level, chunks, Step.STORE);

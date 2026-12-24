@@ -209,9 +209,12 @@ public final class Fit {
         List<Contents.Cell> left = cells.entrySet().stream().filter(e -> states.containsKey(e.getKey()))
                 .map(Map.Entry::getValue).toList();
         Set<BlockPos> kept = states.keySet();
+        net.minecraft.nbt.CompoundTag extras = turned.extras().copy();
+        drops.addAll(assy01.mods.Modded.loose(turned.origin(),
+                left.stream().map(Contents.Cell::local).collect(java.util.stream.Collectors.toSet()), extras));
         return new Contents(turned.dimension(), turned.origin(), left,
                 turned.ticks().stream().filter(t -> kept.contains(turned.origin().offset(t.local()))).toList(),
-                turned.events().stream().filter(e -> kept.contains(turned.origin().offset(e.local()))).toList());
+                turned.events().stream().filter(e -> kept.contains(turned.origin().offset(e.local()))).toList(), extras);
     }
 
     private Fit() {}

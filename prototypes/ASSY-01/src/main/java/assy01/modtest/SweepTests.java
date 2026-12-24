@@ -116,15 +116,45 @@ public final class SweepTests {
                     "the control's chunks were not really unloaded");
         }).after(2, () -> {
             report(level, states, seen);
-            // Empty blocks standing side by side may break when they tick. Then they do so where they stayed
-            // too: the moved ones may drop nothing more than the ones that were reloaded.
+            // Blocks standing in the air may break when something near them ticks, where they were moved and
+            // where they were reloaded alike, and which one does is chance. What must hold is that nothing
+            // drops where they were moved beyond what is gone from there, or drops among the reloaded too.
+            Map<String, Integer> broken = broken(seen.get("moved before"), capture(level, target, box));
             Map<String, Integer> there = drops(level, target, "around the moved blocks");
             Map<String, Integer> here = drops(level, stays, "around the reloaded blocks");
-            there.forEach((item, n) -> Check.that(n <= here.getOrDefault(item, 0),
-                    "moved blocks dropped " + n + " " + item + ", reloaded ones " + here.getOrDefault(item, 0)));
+            // Or what a block was holding and has let go of, as a chute does.
+            Map<String, Long> held = inside(level, seen.get("moved before"));
+            Map<String, Long> holds = inside(level, capture(level, target, box));
+            there.forEach((item, n) -> {
+                long gone = broken.getOrDefault(item, 0) + Math.max(0, held.getOrDefault(item, 0L) - holds.getOrDefault(item, 0L));
+                Check.that(n <= here.getOrDefault(item, 0) + gone, "moved blocks dropped " + n + " " + item + " with "
+                        + gone + " gone from them, reloaded ones " + here.getOrDefault(item, 0));
+            });
             Check.that(drops(level, moved, "where the moved blocks were").isEmpty(), "items where nothing is");
             Mover.remove(level, capture(level, target, box), c -> true);
         }).run(helper);
+    }
+
+    /** The items in the blocks' data, by item. */
+    private static Map<String, Long> inside(ServerLevel level, Contents contents) {
+        Map<String, Long> out = new java.util.HashMap<>();
+        new Census().craft(level.registryAccess().lookupOrThrow(Registries.BLOCK), contents.save()).items
+                .forEach((key, n) -> out.merge(key.split("\\{")[0], n, Long::sum));
+        return out;
+    }
+
+    /** Blocks that have since broken, by the item of each. */
+    private static Map<String, Integer> broken(Contents before, Contents after) {
+        Map<BlockPos, String> left = byPlace(after);
+        Map<BlockPos, String> was = byPlace(before);
+        Map<String, Integer> out = new java.util.HashMap<>();
+        Contents zero = Relocate.move(before, before.dimension(), BlockPos.ZERO);
+        zero.cells().forEach(cell -> {
+            if (was.containsKey(cell.local()) && !left.containsKey(cell.local())) {
+                out.merge(BuiltInRegistries.ITEM.getKey(cell.state().getBlock().asItem()).toString(), 1, Integer::sum);
+            }
+        });
+        return out;
     }
 
     private static Map<String, Integer> drops(ServerLevel level, BlockPos plot, String where) {

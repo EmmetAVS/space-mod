@@ -23,7 +23,7 @@ After this work, an operator on a test server can build a structure, type a comm
 - [x] (2026-12-23) Milestone 1: `Mover`, `Contents`, `Relocate`, `census/Census`; six GameTests pass: 26,570 vanilla states left 0 changed 0 dropped 0, 38 of 44 vanilla block entity types (the other 6 are unbreakable).
 - [x] (2026-12-23) Milestone 2: `Choice`, `Checks`, `Operation`, `Around`; refusals leave the world unchanged; open chest with a held stack, a hopper outside and attached entities balance in the census.
 - [x] (2026-12-23) `CraftStore`, `Recovery`, `CraftEntity`, `Fit`, `Turn`, `Turning` written ahead of Milestones 4 and 5 (not yet tested there).
-- [ ] Milestone 3: existing mods.
+- [x] (2026-12-23) Milestone 3: existing mods. Block sweeps against a real reload, the four R11 setups in three copies, Immersive Engineering's wires, and refusal of part of a mod's multi-block object pass, each mod alone and all four together (`tools/mods.py`). The per-mod table goes into the report.
 - [ ] Milestone 4: upright and lying.
 - [ ] Milestone 5: the held craft, its files, the stepwise operations and recovery.
 - [ ] Milestone 6: the restart cases.
@@ -59,6 +59,10 @@ All from planning. The full account is `prototypes/ASSY-01/planning/spike-result
 - Observation: (implementation) Create's redstone links load every other link of their frequency, so a second copy of the sweep kept the control's chunks loaded until the moved copy was removed; `ae2:spatial_anchor` keeps its chunk loaded by design and is left out of the control.
 - Observation: (implementation) Create saves a kinetic network's ID, which is a block position, and its animated values write a one-time `Force` mark that the next save drops. `Relocate` moves the ID; comparisons ignore the mark.
 - Observation: (implementation) block sweeps against a real reload: Create 24,129 states 0 faults, Mekanism 2,480, AE2 3,882, Immersive Engineering 8,500, all four together 39,008, each 0 faults.
+- Observation: (implementation) the R11 setups after a move differ in nothing from the reloaded copy, what each block reports holding included; no mod needed handling of its own for block data beyond the Create network ID. A reloaded copy differs from a never-moved one by a tick or so in AE2, Create, Mekanism and Immersive Engineering, so "moved equals reloaded" is the comparison that means something.
+- Observation: (implementation) Immersive Engineering's wires were the one thing not in blocks, as expected. Its classes that implement `WireType` are not open to other modules; call through the public abstract class.
+- Observation: (implementation) Mekanism keeps a new machine's side settings on the item: placing its blocks with `setBlock` alone gives machines that accept nothing. A test server has no profile cache, so `setPlacedBy` with a stand-in player fails in Mekanism; the setups place with no placer.
+- Observation: (implementation) an item's waiting time never runs out for a `FakePlayer`, which silently stopped Create's belt connector at its second click.
 - Observation: (implementation) a connected choice takes the ground or platform a hull stands on (hull of 75 blocks: 1,398 on natural ground, 244 on a platform, 93 docked corner to corner, 75 with a box that starts above the platform).
 - Observation: (implementation) the GameTest server runs ticks faster than entities load; a test plot must wait for them, or a count misses dropped items now and then.
 - Observation: (implementation) the only saved world times in vanilla block entities are the trial spawner's `cooldown_ends_at` and `next_mob_spawns_at` and the vault's `state_updating_resumes_at`; saved positions are the beehive's `flower_pos`, its bees' positions and the end gateway's `exit_portal`.
@@ -118,6 +122,15 @@ All from planning. The full account is `prototypes/ASSY-01/planning/spike-result
   Date/Author: 2026-12-23, implementer.
 - Decision: (implementation) block events waiting for the next tick are captured with the pending ticks; no empty block entity is made while blocks are placed; `store` marks light as not yet correct in what it writes.
   Rationale: a piston's order to move would otherwise be lost; a chunk that loads never has an empty block entity first; light is worked out in its own time and an abrupt stop could keep a stale one.
+  Date/Author: 2026-12-23, implementer.
+- Decision: (implementation) what a mod keeps outside its blocks travels in `Contents.extras`, taken in `Mover.capture`, removed in `remove`, restored in `place`, and written in `store`; every change can be repeated without effect, so recovery repeats it.
+  Rationale: one path for operations, recovery and tests; no second journal.
+  Date/Author: 2026-12-23, implementer.
+- Decision: (implementation) a wire with both ends on the structure goes with it; one that leaves it is cut at assembly and its coil dropped at the end that was on the structure (step DROP now also in assembly), and it is not reconnected.
+  Rationale: the spec says an outside connection ends and the item is not lost. It is what breaking the connector does.
+  Date/Author: 2026-12-23, implementer.
+- Decision: (implementation) "part of a multi-block object" covers Immersive Engineering's formed multi-blocks, Mekanism's bounding blocks and Create's large water wheel; tanks and the like made of separate blocks are not refused.
+  Rationale: what stayed behind of the former would still drop the whole when broken, a duplicate.
   Date/Author: 2026-12-23, implementer.
 
 ## Outcomes & Retrospective

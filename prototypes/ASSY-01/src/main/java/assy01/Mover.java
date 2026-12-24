@@ -86,11 +86,12 @@ public final class Mover {
             }
         }
         return new Contents(level.dimension(), origin.immutable(), cells, ticks.stream().map(Ordered::tick).toList(),
-                events);
+                events, assy01.mods.Modded.capture(level, origin, taken));
     }
 
     /** Takes the blocks out, in the chunks {@code in} accepts. Only call where the world still holds them. */
     public static void remove(ServerLevel level, Contents contents, Predicate<ChunkPos> in) {
+        assy01.mods.Modded.remove(level, contents);
         Map<BlockPos, Contents.Cell> cells = new LinkedHashMap<>();
         for (Contents.Cell cell : contents.cells()) {
             BlockPos pos = contents.origin().offset(cell.local());
@@ -197,6 +198,7 @@ public final class Mover {
                 level.blockEvent(pos, event.block(), event.id(), event.parameter());
             }
         }
+        assy01.mods.Modded.restore(level, contents);
     }
 
     private static <T> void schedule(LevelTicks<T> to, ServerLevel level, BlockPos pos, T type, Contents.Tick tick) {
@@ -245,6 +247,7 @@ public final class Mover {
             chunk.setUnsaved(true); // Written again by the game, with its light.
         }
         level.getChunkSource().chunkMap.flushWorker();
+        assy01.mods.Modded.flush(level);
         return all && Silent.writeFailures == failures;
     }
 

@@ -153,6 +153,18 @@ public final class Census {
         }
     }
 
+    /** Both counts together. */
+    public Census plus(Census other) {
+        Census out = new Census();
+        for (Census one : new Census[] {this, other}) {
+            one.blocks.forEach((key, n) -> out.blocks.merge(key, n, Long::sum));
+            one.items.forEach((key, n) -> out.items.merge(key, n, Long::sum));
+            one.substances.forEach((key, n) -> out.substances.merge(key, n, Long::sum));
+            one.energy.forEach((key, n) -> out.energy.merge(key, n, Long::sum));
+        }
+        return out;
+    }
+
     /** What {@code after} has more than this count. */
     public Census since(Census after) {
         Census out = new Census();

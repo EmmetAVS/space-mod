@@ -25,7 +25,13 @@ import net.minecraft.world.level.material.Fluid;
  * Cells are in order of y, z, x; ticks in the order they would have run.
  */
 public record Contents(ResourceKey<Level> dimension, BlockPos origin, List<Cell> cells, List<Tick> ticks,
-        List<Event> events) {
+        List<Event> events, CompoundTag extras) {
+    /** Without anything a mod keeps outside the blocks. */
+    public Contents(ResourceKey<Level> dimension, BlockPos origin, List<Cell> cells, List<Tick> ticks,
+            List<Event> events) {
+        this(dimension, origin, cells, ticks, events, new CompoundTag());
+    }
+
     /** {@code data} is the block entity's, without its position; null without one. */
     public record Cell(BlockPos local, BlockState state, CompoundTag data) {}
 
@@ -39,7 +45,7 @@ public record Contents(ResourceKey<Level> dimension, BlockPos origin, List<Cell>
     public Contents only(java.util.function.Predicate<BlockPos> keep) {
         return new Contents(dimension, origin, cells.stream().filter(c -> keep.test(c.local)).toList(),
                 ticks.stream().filter(t -> keep.test(t.local)).toList(),
-                events.stream().filter(e -> keep.test(e.local)).toList());
+                events.stream().filter(e -> keep.test(e.local)).toList(), extras);
     }
 
     public CompoundTag save() {
@@ -93,6 +99,7 @@ public record Contents(ResourceKey<Level> dimension, BlockPos origin, List<Cell>
             eventList.add(one);
         }
         tag.put("events", eventList);
+        tag.put("extras", extras);
         return tag;
     }
 
@@ -133,7 +140,7 @@ public record Contents(ResourceKey<Level> dimension, BlockPos origin, List<Cell>
         ResourceKey<Level> dimension = ResourceKey.create(Registries.DIMENSION,
                 ResourceLocation.parse(tag.getString("dimension")));
         BlockPos origin = NbtUtils.readBlockPos(tag, "origin").orElseThrow();
-        return new Contents(dimension, origin, cells, ticks, events);
+        return new Contents(dimension, origin, cells, ticks, events, tag.getCompound("extras"));
     }
 
     private static <T> T known(net.minecraft.core.Registry<T> registry, String id) {

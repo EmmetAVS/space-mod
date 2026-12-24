@@ -18,10 +18,6 @@ final class Steps {
     java.util.function.Supplier<String> debug = () -> "";
     private int waited;
 
-    private String waiting() {
-        return "";
-    }
-
     Steps after(int ticks, Runnable work) {
         steps.add(new Step(ticks, () -> true, work));
         return this;
@@ -39,7 +35,7 @@ final class Steps {
             }
             Step step = steps.get(next);
             if (helper.getTick() % 1000 == 999) {
-                Check.LOG.info("ASSY01 still waiting for step {}: {} {}", next + 1, waiting(), debug.get());
+                Check.LOG.info("ASSY01 still waiting for step {}: {}", next + 1, debug.get());
             }
             if (waited++ < step.ticks || !step.ready.getAsBoolean()) {
                 return;

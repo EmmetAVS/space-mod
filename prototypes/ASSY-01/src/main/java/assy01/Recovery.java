@@ -94,6 +94,11 @@ public final class Recovery {
                     throw new IOException("the chunks cannot be written; the record stays open");
                 }
                 Faults.after("recover assemble", Operation.Step.STORE, chunks);
+                List<Fit.Drop> cut = assy01.mods.Modded.cut(level, contents);
+                if (!cut.isEmpty() && !Drops.ensure(level, op, cut, true)) {
+                    craft.open = true;
+                    throw new IOException("the dropped items cannot be written; the record stays open");
+                }
                 Operation.close(level, crafts, craft, state, chunks, op);
                 Around.update(level, still);
                 report.completed.add("assembly of " + name + " in " + todo.size() + " chunks");
@@ -121,7 +126,6 @@ public final class Recovery {
                 Contents free = still.only(local -> !taken.contains(local));
                 Mover.place(level, free, chunk -> true);
                 Stamps.add(level, todo, op);
-                assy01.mods.Modded.placed(level, contents, placing, id);
                 Faults.after("recover disassemble", Operation.Step.CHANGE, chunks);
                 if (!Operation.store(level, chunks, Operation.Step.STORE)) {
                     throw new IOException("the chunks cannot be written; the record stays open");
