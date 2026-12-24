@@ -6,7 +6,7 @@ Roadmap node: REGION-03 in `docs/roadmap.md` (type `design`, level `review`). Th
 
 The implementer records the contract revision here, from `git log -1 --format=%H main -- docs/tasks/REGION-03-local-regions.md`:
 
-Contract revision: (not yet approved)
+Contract revision: `a34bebe90622cb7a012aee88d18bfa98d33c096e`
 
 
 ## Purpose / Big Picture
@@ -20,8 +20,8 @@ Three prototypes have tried parts of this. After this work a reader can open `do
 
 - [x] (2026-12-23) Planning: read the three prototype reports, REGION-02's decision, transfer and recovery code, PERSIST-01's spec and code, CORE-02, CORE-04, CORE-07, DR-001, DR-003 and Minecraft's tracking code. Wrote and ran the study in `prototypes/REGION-03/`. Drafted the task spec and this plan.
 - [x] (2026-12-23) Requester's review of the first draft: disabling damage below the world agreed; refusing blocks in flight regions not agreed (building in space must feel like building on Earth). Every decision re-examined for shortcuts; D1, D3, D4, D6, D7 and D9 revised.
-- [ ] Requester approval (`space-agent REGION-03 approve`).
-- [ ] Milestone 1: contract revision recorded; study re-run; facts this plan relies on checked.
+- [x] (2026-12-23) Requester approval (`a34bebe`).
+- [x] (2026-12-23) Milestone 1: contract revision recorded; study re-run, identical but for the timings in H; facts checked against the reports, specs, product code and Minecraft's sources. Gaps found are in the last entries of Surprises & Discoveries and Decision Log.
 - [ ] Milestone 2: decision record written.
 - [ ] Milestone 3: `docs/architecture.md` updated.
 - [ ] Milestone 4: walkthrough against the dependent nodes; candidate C1 committed.
@@ -56,6 +56,18 @@ Three prototypes have tried parts of this. After this work a reader can open `do
 
 - Observation: REGION-02's transfer waits on the server thread for its destination chunks, for up to 2 s.
   Evidence: `prototypes/REGION-02/src/main/java/region02/Chunks.java`, `ready`.
+
+- Observation (implementation): D10's list of superseded statements was incomplete. Also tied to a craft's own region or fixed Minecraft position: FLY-01 R1 (placing or clearing an orbit does not move the craft) and R4 (same Minecraft position after a reload); PERSIST-01 R5 (a player who was not aboard joins where vanilla places them; one whose craft was destroyed joins at their saved position). SPACE-01 R4 forbids mod code to keep chunks loaded, which loading a destination ahead does.
+  Evidence: those specs.
+
+- Observation (implementation): four properties of CORE-07 that D8 and TIME-03 meet. `replace` gives no notice for a pair already inside its bounding spheres. `IMPACT_CANDIDATE` has no matching exit event. A `Watch` applies one distance between centres to every pair. `SURFACE_CONTACT` uses the bounding sphere, which for a structure kilometres long reaches the ground far too early.
+  Evidence: `docs/tasks/CORE-07-event-detection.md` R8, R10.2, R10.3.
+
+- Observation (implementation): a craft's spin is not in its record; a craft entity that has just appeared is still. So a contact speed that included the hull's turning would depend on whether the craft is loaded, against R7.
+  Evidence: `docs/tasks/PERSIST-01-persistent-universe-state.md` R2; `CraftRecord`.
+
+- Observation (implementation): two craft left resting against each other are not predictable (CORE-04 §6), and warp needs every object to be predictable (W2). One such pair, anywhere, would stop warp for the whole server.
+  Evidence: `docs/decisions/CORE-04-trajectory-events-prediction.md` §6.
 
 
 ## Decision Log
@@ -97,6 +109,15 @@ The proposed design is under "Plan of Work". This log says why the main choices 
 - Decision: no in-game prototype in this node. What no prototype has shown is marked as a hypothesis, mostly for REGION-04 to test.
   Rationale: each such point can be tested in the owning node's own game tests, and its failure would change that point, not the rest of the design.
   Date/Author: 2026-12-23, planner.
+
+
+- Decision (implementation): gaps in D1, D2 and D6 filled without changing what they decide. Clearing an orbit takes the craft to the parking area, since a craft without a trajectory has no place in a region; replacing or clearing an orbit takes the players within 128 blocks along, as giving one does. What is left in a region counts as an occupant, with the box around it, or nobody could meet it again. A place in the space dimension that no region covers is plain Minecraft, and a slot with something in it is not free.
+  Rationale: R1 asks for craft that are not orbiting and players who belong to no region; D6 promises that things left behind are found again but gave no rule for finding them.
+  Date/Author: 2026-12-23, implementer.
+
+- Decision (implementation): the contact speed is that of the craft's reference points, without the hull's turning. The resting pair that blocks warp is passed to IMPACT-01 as something its rule must prevent, not solved here.
+  Rationale: see the discoveries above. How a slow contact ends is IMPACT-01's subject.
+  Date/Author: 2026-12-23, implementer.
 
 
 ## Outcomes & Retrospective
