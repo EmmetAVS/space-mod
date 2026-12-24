@@ -1,7 +1,5 @@
 package assy01;
 
-import assy01.spike.RestartSpike;
-import assy01.spike.TestMachine;
 import com.mojang.serialization.Codec;
 import java.util.List;
 import java.util.function.Supplier;
@@ -14,7 +12,6 @@ import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.attachment.AttachmentType;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent;
-import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.registries.DeferredRegister;
 import net.neoforged.neoforge.registries.NeoForgeRegistries;
 
@@ -45,6 +42,5 @@ public final class Assy01 {
             event.registerBlockEntity(Capabilities.FluidHandler.BLOCK, MACHINE_ENTITY.get(), (e, side) -> e.fluid);
             event.registerBlockEntity(Capabilities.EnergyStorage.BLOCK, MACHINE_ENTITY.get(), (e, side) -> e.energy);
         });
-        RestartSpike.register(NeoForge.EVENT_BUS);
     }
 }

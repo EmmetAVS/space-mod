@@ -1,6 +1,5 @@
-package assy01.spike;
+package assy01;
 
-import assy01.Assy01;
 import com.mojang.serialization.MapCodec;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;

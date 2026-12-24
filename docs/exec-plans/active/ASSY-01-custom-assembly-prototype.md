@@ -4,7 +4,7 @@ This ExecPlan is a living document. The sections `Progress`, `Surprises & Discov
 
 It implements roadmap node ASSY-01 (`docs/roadmap.md`), a `research` node at verification level `review`. The binding requirements are in `docs/tasks/ASSY-01-custom-assembly-prototype.md`, cited here as R1 to R12. That file wins over this one. The implementer never edits it; a requirement that proves wrong, ambiguous or infeasible is recorded here as `CR-<n> (proposed)` with evidence, and the work that depends on it stops until the requester decides.
 
-Contract revision: to be filled in at the first implementer start with the output of `git log -1 --format=%H main -- docs/tasks/ASSY-01-custom-assembly-prototype.md`. Name it in every candidate message.
+Contract revision: `824249119787d8fc92212c89b58cd11032261855` (`git log -1 --format=%H main -- docs/tasks/ASSY-01-custom-assembly-prototype.md`). Name it in every candidate message.
 
 
 ## Purpose / Big Picture
@@ -20,7 +20,7 @@ After this work, an operator on a test server can build a structure, type a comm
 - [x] (planning) Task spec and this plan drafted.
 - [x] (2026-12-23, planning) Requester's review: existing mods, two ways of putting back, plants, scripted session. Second round of the spike with four real mods and a count of blocks that can lie sideways.
 - [x] (2026-12-23, planning) Second review: how other mods do it (`prototypes/ASSY-01/planning/other-mods.md`); chunk loading as the standard, with a first control run; no automatic clearing.
-- [ ] Milestone 1: moving blocks, proven by an independent census and the full sweep.
+- [x] (2026-12-23) Milestone 1: `Mover`, `Contents`, `Relocate`, `census/Census`; six GameTests pass: 26,570 vanilla states left 0 changed 0 dropped 0, 38 of 44 vanilla block entity types (the other 6 are unbreakable).
 - [ ] Milestone 2: choosing, checking and refusing; surroundings and players.
 - [ ] Milestone 3: existing mods.
 - [ ] Milestone 4: upright and lying.
@@ -52,6 +52,9 @@ All from planning. The full account is `prototypes/ASSY-01/planning/spike-result
 - Observation: a list saved with the chunk (a NeoForge chunk attachment) always agrees with that chunk's blocks after the process is killed, because both are in one write.
   Evidence: killed with both, one or none of two changed chunks on disk. Each chunk was either changed and stamped or unchanged and unstamped. With one on disk, half of the structure was gone, so a record is needed.
 - Observation: writing only the touched chunks and waiting for the disk is cheap: 25 to 41 ms before and 7 to 8 ms after for 50,000 blocks.
+- Observation: (implementation) what `saveWithId` returns is not a copy. A campfire hands out its own timer array, so "captured" data kept counting. `Mover.capture` deep-copies.
+  Evidence: `differs from one never moved: CookingTimes [I;114,...] expected, [I;74,...] found`, the difference being exactly the 40 ticks of one copy running on.
+- Observation: (implementation) the only saved world times in vanilla block entities are the trial spawner's `cooldown_ends_at` and `next_mob_spawns_at` and the vault's `state_updating_resumes_at`; saved positions are the beehive's `flower_pos`, its bees' positions and the end gateway's `exit_portal`.
 - Observation: blocks in a loaded chunk that does not tick stand still. A test that compares progress must force its chunks to tick, or it reports differences that are not there. This misled the spike twice.
 - Observation: `prototypes/REGION-02` no longer compiles, because it replaces the product's `CraftEntity.java` with an older copy. This prototype therefore uses no product source.
 - Observation: an access transformer of the prototype's own makes the build tool rebuild Minecraft, which fails without network in the planning sandbox. Mixins and mixin invokers need no rebuild.
@@ -102,6 +105,13 @@ All from planning. The full account is `prototypes/ASSY-01/planning/spike-result
 - Decision: test with Create, Mekanism, Applied Energistics 2 and Immersive Engineering, and keep our own machine for the basic tests.
   Rationale: the requester wants existing mods tested. These four are the machinery mods the roadmap means to integrate with (INT-02 to INT-05), and they cover drive trains, multi-block machines, networks and wires. They are downloaded for tests only, so the build needs no third-party mod.
   Date/Author: 2026-12-23, requester (existing mods), planner (which).
+
+- Decision: (implementation) `Blocks` is called `Mover`, since the game has a `Blocks` of its own; turned or moved contents are a new `Contents` with another origin (`Relocate`), so that placing has one path.
+  Rationale: clarity, and the record can hold exactly what will be placed.
+  Date/Author: 2026-12-23, implementer.
+- Decision: (implementation) block events waiting for the next tick are captured with the pending ticks; no empty block entity is made while blocks are placed; `store` marks light as not yet correct in what it writes.
+  Rationale: a piston's order to move would otherwise be lost; a chunk that loads never has an empty block entity first; light is worked out in its own time and an abrupt stop could keep a stale one.
+  Date/Author: 2026-12-23, implementer.
 
 ## Outcomes & Retrospective
 

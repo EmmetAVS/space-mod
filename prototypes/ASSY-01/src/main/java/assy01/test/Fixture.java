@@ -1,4 +1,6 @@
-package assy01.spike;
+package assy01.test;
+
+import assy01.TestMachine;
 
 import assy01.Assy01;
 import java.util.List;
@@ -19,8 +21,8 @@ import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 
 /** A platform carrying one of each kind of block that is awkward to move. */
-final class Fixture {
-    static final int SIZE = 14;
+public final class Fixture {
+    public static final int SIZE = 14;
 
     private final ServerLevel level;
     private final BlockPos origin;
@@ -30,7 +32,7 @@ final class Fixture {
         this.origin = origin;
     }
 
-    static BoundingBox build(ServerLevel level, BlockPos origin) {
+    public static BoundingBox build(ServerLevel level, BlockPos origin) {
         new Fixture(level, origin).build();
         return BoundingBox.fromCorners(origin, origin.offset(SIZE - 1, 3, SIZE - 1));
     }
@@ -80,6 +82,9 @@ final class Fixture {
         fill(5, 0, 0, of(Items.RAW_IRON, 20), of(Items.COAL, 5));
         set(7, 0, Blocks.HOPPER);
         fill(7, 0, 0, of(Items.COBBLESTONE, 10));
+        // A chest above, so that the hopper is passing items on while the structure is taken.
+        set(7, 2, 0, Blocks.CHEST.defaultBlockState());
+        ((Container) level.getBlockEntity(origin.offset(7, 2, 0))).setItem(0, of(Items.IRON_NUGGET, 40));
         set(9, 1, 0, Blocks.LECTERN.defaultBlockState().setValue(LecternBlock.HAS_BOOK, true));
         ((LecternBlockEntity) level.getBlockEntity(origin.offset(9, 1, 0))).setBook(book());
         set(11, 0, Blocks.JUKEBOX);
@@ -157,12 +162,8 @@ final class Fixture {
     }
 
     /** Presses the button, which leaves a scheduled tick to release it 20 ticks later. */
-    static void press(ServerLevel level, BlockPos origin) {
+    public static void press(ServerLevel level, BlockPos origin) {
         BlockPos button = origin.offset(0, 1, 7);
         ((ButtonBlock) Blocks.STONE_BUTTON).press(level.getBlockState(button), level, button, null);
-    }
-
-    static List<BlockPos> corners(BoundingBox box) {
-        return List.of(new BlockPos(box.minX(), box.minY(), box.minZ()), new BlockPos(box.maxX(), box.maxY(), box.maxZ()));
     }
 }
