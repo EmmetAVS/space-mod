@@ -30,6 +30,10 @@ Today it prints a success after about 11 seconds. After the change it prints a f
 - [x] (2026-12-24) Two smoothness defects found by targeted searches and fixed: hyperbolas restart below 0.35 of their start, and the two loss terms are compared one by one. 43 guard cases; every degradation still fails `ThresholdGuardTest`. Candidate C2.
 - [x] (2026-12-24) Report R001 on C2: failed. CORE-11 R3 was still broken on falls toward the Sun (14,255), and three spans no longer succeeded with `maxIterations = 3`. Both fixed for C3, with regression cases. It also failed `final` fields on the solver's working objects and proposed CR-3 and CR-4.
 - [x] (2026-12-24) C3 evidence: clean build (`core` 650, `mod` 130) and slow tests (8) pass; the nine guard degradations still fail; accuracy search with 1,200 climbers in each population at most 0.553; R5 on a quiet machine (load 3 to 4) 479, 480, 483 ns against 464, 465, 465 ns for `f8611f6`, limit 518.8. Candidate C3.
+- [x] (2026-12-24) Report R002 on C3: failed on one point, R4's sentence about fields read literally. It proposed CR-3 and withdrew CR-4. Not run: the held-out set, and the development tests, guard changes and engine benchmark that the requester runs.
+- [x] (2026-12-24) Planner: the requester approved CR-3; written into the spec.
+- [ ] CR-3 published with `space-agent CORE-13 approve`.
+- [ ] A candidate that contains the new contract revision (no source change is expected: R002 says C3 meets the new wording), then the final evaluation.
 
 ## Surprises & Discoveries
 
@@ -98,6 +102,10 @@ Today it prints a success after about 11 seconds. After the change it prints a f
 - Observation (C3): without the second solve, the precise finish diverges on spans of very many revolutions, because its Newton steps have no bracket.
 
 ## Change requests
+
+### CR-3 (approved): R4's sentence about fields
+
+Proposed by the verifier in report R002; approved by the requester on 2026-12-24. The task spec carries the record and the wording. It takes effect when `space-agent CORE-13 approve` publishes it.
 
 ### CR-2 (approved): keep earlier bits only where a correction has no reason to change them
 
