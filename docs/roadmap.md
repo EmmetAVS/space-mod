@@ -584,8 +584,8 @@ flowchart TD
 
     class WORLD_01,CORE_09,CRAFT_05,WORLD_02,WORLD_04,WORLD_05,CORE_05,REND_09,ORB_01,ORB_03,ORB_04,SAT_01,SYS_01,SYS_02,SYS_03,SYS_04,CRAFT_07,IND_01,IND_02,IND_03,IND_04,PLAT_04,INT_01,INT_02,INT_03,INT_04,INT_05,INT_06,API_01,PLAT_05,DATA_01,SOL_01,SOL_02,SOL_03,SOL_04,SOL_05,SOL_06,STAR_01,STAR_02,STAR_03 coarse
     class CORE_01,PLAT_01,PLAT_02,CORE_02,SPACE_01,SPACE_02,VEH_01,VEH_02,REND_04,DEMO_1,PLAT_03,CORE_03,BODY_01,BODY_02,CORE_06,FLY_01,CTRL_01,CTRL_02,UI_02,REND_07,REND_10,REND_12,DEMO_2,REGION_01,VEH_03,VEH_04,REGION_02,REND_05,PERSIST_01,CORE_04,CORE_11,CORE_12,CORE_07,PLAT_06 done
-    class REGION_03,ASSY_01 planning
-    class CORE_13 inprogress
+    class REGION_03 planning
+    class CORE_13,ASSY_01 inprogress
 ```
 
 ## Nodes
@@ -660,7 +660,7 @@ Columns: **Type** and **Coarse** as above; **Depends on** lists every direct dep
 
 | ID | Node | Type | Coarse | Depends on | Status | Level | Tiers (plan / exec / verify) | Done when | Artifacts |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| ASSY-01 | Prototype: assemble a player-built block structure into the flight representation and back, preserving block states, block-entity data and inventories, with machinery suspended while assembled | research | no | VEH-01 | planned | review | advanced / advanced / — | Report: no duplication, loss or overwriting of existing blocks across assembly, disassembly, unload and restart, for vanilla blocks and one standard-interface machine. | [task](tasks/ASSY-01-custom-assembly-prototype.md), [ExecPlan](exec-plans/active/ASSY-01-custom-assembly-prototype.md) |
+| ASSY-01 | Prototype: assemble a player-built block structure into the flight representation and back, preserving block states, block-entity data and inventories, with machinery suspended while assembled | research | no | VEH-01 | in-progress | review | advanced / advanced / — | Report: no duplication, loss or overwriting of existing blocks across assembly, disassembly, unload and restart, for vanilla blocks and one standard-interface machine. | [task](tasks/ASSY-01-custom-assembly-prototype.md), [ExecPlan](exec-plans/active/ASSY-01-custom-assembly-prototype.md) |
 | ASSY-02 | Block assembly and disassembly: player-built craft with seats and passengers; inventories and state preserved; collision bounds from the geometry | impl | no | ASSY-01, VEH-02 | not-started | V1 | advanced / advanced / advanced | Assembly and disassembly are lossless and refuse to overwrite blocks; interrupted operations recover; passengers stay seated. |  |
 | CRAFT-02 | Physical properties from construction: mass and centre of mass from blocks, with data-driven material defaults and fallbacks for unknown blocks | impl | no | ASSY-02 | not-started | V0 | standard / standard / — | A built craft reports mass and centre of mass derived from its blocks; unknown blocks get diagnosed defaults. |  |
 | CRAFT-03 | Engines, tanks and propellant: engine and tank blocks set thrust, specific impulse and propellant; propellant moves through standard fluid interfaces | impl | no | ASSY-02, CORE-06 | not-started | V0 | standard / standard / — | A custom craft's burns use its engines, tanks and mass; insufficient fuel or thrust leads to failed missions. |  |
@@ -800,8 +800,8 @@ Generated from the tables by the launcher; `check-invariants roadmap` (R8) check
 <!-- ready:start -->
 - Ready to plan: SPACE-04, REND-11, CORE-08.
 - Planning: REGION-03.
-- Planned (approved, awaiting execution): ASSY-01.
-- In progress: CORE-13.
+- Planned (approved, awaiting execution): none.
+- In progress: CORE-13, ASSY-01.
 - Blocked: none.
 - Gates ready to check: none.
 <!-- ready:end -->
