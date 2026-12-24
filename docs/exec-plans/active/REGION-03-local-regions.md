@@ -22,9 +22,9 @@ Three prototypes have tried parts of this. After this work a reader can open `do
 - [x] (2026-12-23) Requester's review of the first draft: disabling damage below the world agreed; refusing blocks in flight regions not agreed (building in space must feel like building on Earth). Every decision re-examined for shortcuts; D1, D3, D4, D6, D7 and D9 revised.
 - [x] (2026-12-23) Requester approval (`a34bebe`).
 - [x] (2026-12-23) Milestone 1: contract revision recorded; study re-run, identical but for the timings in H; facts checked against the reports, specs, product code and Minecraft's sources. Gaps found are in the last entries of Surprises & Discoveries and Decision Log.
-- [ ] Milestone 2: decision record written.
-- [ ] Milestone 3: `docs/architecture.md` updated.
-- [ ] Milestone 4: walkthrough against the dependent nodes; candidate C1 committed.
+- [x] (2026-12-23) Milestone 2: decision record written.
+- [x] (2026-12-23) Milestone 3: `docs/architecture.md` updated.
+- [x] (2026-12-23) Milestone 4: walkthrough against the dependent nodes; candidate C1 committed.
 
 
 ## Surprises & Discoveries
@@ -122,7 +122,11 @@ The proposed design is under "Plan of Work". This log says why the main choices 
 
 ## Outcomes & Retrospective
 
-(To be written at completion: what the record settled, tiers used, candidates, requester interventions.)
+The record settles where regions exist, one rule for sharing them, one transfer procedure, what is saved, and that contact speed and not a region decides who resolves a collision. It follows the approved design D1 to D10; the gaps filled during implementation are in the Decision Log. Ten claims stay open, each with a node, a refutation and a fallback, most of them for REGION-04. Nothing about blocks in a region has been tried.
+
+One candidate (C1), at the advanced tier, with no intervention from the requester after approval.
+
+The walkthrough of the dependent rows found three things for the roadmap, which the candidate's message passes on: IMPACT-01's row still speaks of slow contact "in a shared region"; no node owns an item that starts a structure in empty space (drawing structures from afar became REND-13 on `main` meanwhile); DEPLOY-01 does not depend on REGION-04, though the record has REGION-04 build the anchoring that DEPLOY-01 tests.
 
 
 ## Context and Orientation
@@ -343,3 +347,5 @@ Revision note (2026-12-23): first version, from planning.
 Revision note (2026-12-23): after the requester's review. Blocks may be placed in any region and become saved structures in orbit (D7, D1, D5); items and mobs left behind are kept (D6); transfers never hold the server thread (D3); the dimension becomes 1,024 blocks tall (D4). The fallbacks in D9 no longer allow losing a player's property.
 
 Revision note (2026-12-23): the sky is drawn from the player's own position (D6), and structures may be kilometres long (D7), on the requester's question about seeing the planet's angle change along a station.
+
+Revision note (2026-12-23): implementation. Contract revision, checks and gaps recorded; milestones completed; outcomes written.
