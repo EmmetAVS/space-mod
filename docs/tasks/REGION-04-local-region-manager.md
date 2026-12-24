@@ -95,13 +95,14 @@ A test should not depend on cases within 1 m of a distance or 1 s of the 20 s.
 
 ### R6. Things
 
+- **Where they are saved.** Everything that is a thing in `spacemod:space`, in a region or not, is saved in the universe file and in no chunk file. The one exception is a vehicle that Minecraft saves with the player riding it.
 - A thing in a region without a structure, or in a region with one but not at it, moves in a transfer with the nearest craft or floating player.
-- **Things left behind.** When a thing's surroundings unload, it becomes part of a **left group**: a trajectory of its own, or a place in a craft or at a structure by the same rule as for a player (R5), with the things in it at fixed places relative to each other. A thing left within 64 m of an existing group and moving at no more than 1 m/s relative to it may join that group. While left, a thing keeps its place in the group; when it is in the world again it has the velocity relative to the group that it had when it was left.
-- A left group joins a region by R2. A thing in it is in the world again, as it was, within 20 ticks of its chunk running entities.
+- **Things left behind.** When a thing's surroundings unload, it becomes part of a **left group**: a trajectory of its own, or a place in a craft or at a structure by the same rule as for a player (R5), with the things in it at fixed places relative to each other. In the parking area, and in a cell without a region, its place is its Minecraft position. A thing left within 64 m of an existing group and moving at no more than 1 m/s relative to it may join that group. While left, a thing keeps its place in the group; when it is in the world again it has the velocity relative to the group that it had when it was left.
+- A left group with a trajectory or beside a craft or structure joins a region by R2; one at a Minecraft position never does. A thing in a left group is in the world again, as it was, within 20 ticks of the entities of its chunk being loaded.
 - Whatever a thing holds or carries is kept as Minecraft keeps it when a chunk unloads and loads.
-- **Exactly once.** No transfer, unloading, reloading, stop or kill loses or doubles a thing. After a kill, a thing that was in the world from the last completed write of the universe file until the kill exists exactly once.
+- **Exactly once.** While a thing is in the space dimension, no transfer, unloading, reloading, stop or kill loses or doubles it. After a kill, a thing that was in the world from the last completed write of the universe file until the kill exists exactly once.
 - A thing whose entity type no longer exists stays in the universe file.
-- In the parking area, and at a structure, a thing may be saved in chunks as Minecraft does; the previous points apply there too when it moves out.
+- A thing that an earlier build saved in a chunk of the space dimension is taken into the universe file when that chunk loads. It then exists exactly once too, whenever the server is killed.
 
 ### R7. Structures
 
@@ -156,14 +157,14 @@ This node writes no `Dimension` but `spacemod:space`, for craft in the parking a
 | `Structures` | list of compounds | `Id` (UUID), `Trajectory` (compound), `Anchor` (list of 3 doubles), `Blocks` |
 | `Players` | list of compounds | `Player` (UUID) and a place |
 | `Left` | list of compounds | a place without `Offset`, and `Things` |
-| `Taken` | list of UUIDs | entities that a chunk file may still hold but that have moved out of it; one loaded from a chunk does not stay in the world. The same holds for every entity in `Left` |
+| `Taken` | list of UUIDs | things that were taken over from a chunk file which may still hold a copy. A copy loaded from a chunk does not stay in the world; nor does one of a thing in `Left` |
 
-- A **place** is either `Trajectory` (compound), or `With` (UUID of a craft or structure in the file) and `Offset` (list of 3 doubles), never both. An offset is in the craft's own axes from its centre, or in Minecraft's axes from the structure's anchor.
+- A **place** is exactly one of: `Trajectory` (compound); `With` (UUID of a craft or structure in the file) and `Offset` (list of 3 doubles); or, in `Left` only, `Position` (list of 3 doubles), a Minecraft position in the space dimension. An offset is in the craft's own axes from its centre, or in Minecraft's axes from the structure's anchor.
 - `Blocks` is a list of at least one compound with `Min` and `Max` (int arrays of 3), each the box of the blocks in one chunk, with no chunk twice.
-- `Things` is a list of at least one compound with `Offset` (list of 3 doubles, from the point of the place, in the axes above, or Minecraft's axes for a trajectory) and `Entity` (compound, as Minecraft saves the entity, with a string `id`; its velocity is relative to the place, in Minecraft's axes, and its position is not used).
+- `Things` is a list of at least one compound with `Offset` (list of 3 doubles, from the point of the place, in the axes above, or Minecraft's axes for a trajectory or position) and `Entity` (compound, as Minecraft saves the entity, with a string `id`; its velocity is relative to the place, in Minecraft's axes, and its position is not used).
 - `Trajectory` is as in PERSIST-01 R9.
 
-Besides PERSIST-01's conditions, a file is invalid if a craft's record has another combination of `Dimension`, `Position` and `Trajectory` than the two above; if a structure has the ID of another structure or of a craft, retired or not; if two structures' anchors are in one cell, or one is in the parking area; if `Min` exceeds `Max` or a box is not within one chunk; if a player is in `Players` twice or also aboard a craft; or if a number is not finite. What `Entity` holds besides `id` is not checked.
+Besides PERSIST-01's conditions, a file is invalid if a craft's record has another combination of `Dimension`, `Position` and `Trajectory` than the two above; if a structure has the ID of another structure or of a craft, retired or not; if two structures' anchors are in one cell, or one is in the parking area; if `Min` exceeds `Max` or a box is not within one chunk; if a player is in `Players` twice or also aboard a craft; if a place is not of exactly one kind; or if a number is not finite. What `Entity` holds besides `id` is not checked.
 
 ### R11. Stops and kills
 
@@ -200,7 +201,7 @@ The level is V1: a passing final report from an independent suite, authored from
 4. **Players (R5):** disconnecting and restarting in a craft's hull, at a structure (inside its box, and just inside and outside the 5 m) and in the open; the companion moved, destroyed or ended meanwhile.
 5. **Structures (R7):** first and last block by command, visitors, two structures near each other, the box, a week without anyone.
 6. **Waiting (R4, R13):** `holdChunks` with players moving, sitting and disconnecting meanwhile.
-7. **The file (R10):** each new way to be invalid; a craft in the parking area and one in orbit, each saved in its own way; a `Dimension` of a later build, with a valid previous copy; a `Format` 1 world written by the build on `main` at approval.
+7. **The file (R10):** each new way to be invalid; a craft in the parking area and one in orbit, each saved in its own way; a `Dimension` of a later build, with a valid previous copy; a `Format` 1 world written by the build on `main` at approval, with items and a mob with a rider saved in its chunks, killed before, between and after the first writes.
 8. **No state (R12)** and height (R3).
 9. **Recentring interval (R3, R13):** under steady thrust, recentrings are never closer than the interval, at the default and at a shorter and a longer one.
 
@@ -234,7 +235,9 @@ Requester checks before accepting, with a dedicated server and two clients (A an
 - Nobody can touch two structures of different regions at once, and two visitors between them may belong to different ones.
 - Until REND-06, other craft in the region are drawn by blending server positions, which is smooth only at low relative speed, and craft in other regions are not drawn.
 - A structure's far end beyond the loaded chunks is not seen.
-- After a kill, chunks and player data may be newer than the universe file, as PERSIST-01 accepts: an item picked up or dropped since the last write may exist twice or not at all, as in any Minecraft world, and a removed structure's last blocks may remain in a cell that is then not used again.
+- After a kill, chunks and player data may be newer than the universe file, as PERSIST-01 accepts: an item picked up or dropped since the last write may exist twice or not at all, as in any Minecraft world, and a structure whose last blocks were just removed may be back with them.
+- Tools that read entities from the chunk files of the space dimension no longer find any there. All things in the dimension are in one file and in memory; there is no limit on them, as in Minecraft.
+- A thing that is moved to another dimension just before a kill may exist twice or not at all.
 - Blocks more than 40,000 blocks from the anchor are allowed but not supported.
 
 ## Supersedes
@@ -266,5 +269,6 @@ Requester checks before accepting, with a dedicated server and two clients (A an
 | Date | Change | Reason |
 | --- | --- | --- |
 | 2026-12-23 | Before approval: only what is at a structure (5 m) keeps its place there, instead of everything within 32 m of its box. | The requester's review: things apart from a structure orbit separately. |
+| 2026-12-23 | Before approval: every thing in the space dimension is saved in the universe file, not only those away from structures. | A prototype showed that handing things over between chunk files and the universe file can lose them. |
 | 2026-12-23 | Before approval: a craft's record says either a dimension and position or an orbit; transfers take the destination's dimension; the recentring interval is adjustable. | Three criteria that RMAP-5 added to this node's row in the roadmap. |
 | 2026-12-23 | First version. | Planning. Departures from REGION-03's record rest on `prototypes/REGION-04/`; the ExecPlan gives the reasons. |

@@ -10,6 +10,7 @@ import java.util.Locale;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.server.MinecraftServer;
@@ -28,6 +29,7 @@ import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.common.IOUtilities;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import spacemod.bodies.BodyCatalog;
 import spacemod.coast.Bodies;
@@ -63,6 +65,10 @@ public final class Probe {
         space.resetEmptyTime();
         ticks++;
         try {
+            if (CASE.equals("costs-things")) {
+                costsOfThings(server, space);
+                return;
+            }
             if (CASE.equals("costs")) {
                 costs(server, space);
                 return;
@@ -83,6 +89,47 @@ public final class Probe {
             say("error=" + e);
             end(1);
         }
+    }
+
+    @SubscribeEvent
+    static void onJoin(EntityJoinLevelEvent event) {
+        if (AFTER && event.loadedFromDisk() && Held.refuses(event.getEntity().getUUID())) {
+            event.setCanceled(true);
+        }
+    }
+
+    /** What the file costs when it holds everything loose in the dimension, most of it not loaded. */
+    private static void costsOfThings(MinecraftServer server, ServerLevel space) throws Exception {
+        if (ticks < 40) {
+            return;
+        }
+        for (int n : new int[] {1000, 10_000}) {
+            ListTag list = new ListTag();
+            for (int i = 0; i < n; i++) {
+                Entity e = i % 2 == 0 ? EntityType.COW.create(space)
+                        : new ItemEntity(space, i, 128, i, new ItemStack(Items.DIAMOND, 3), 0, 0, 0);
+                e.setPos(i, 128, i);
+                CompoundTag tag = new CompoundTag();
+                e.save(tag);
+                list.add(tag);
+            }
+            StringBuilder build = new StringBuilder();
+            StringBuilder write = new StringBuilder();
+            for (int k = 0; k < 10; k++) {
+                long t = System.nanoTime();
+                ListTag again = new ListTag();
+                again.addAll(list); // Unloaded things are only referred to.
+                CompoundTag root = new CompoundTag();
+                root.put("Things", again);
+                build.append(String.format(Locale.ROOT, " %.2f", (System.nanoTime() - t) / 1e6));
+                t = System.nanoTime();
+                IOUtilities.writeNbtCompressed(root, file(server));
+                write.append(String.format(Locale.ROOT, " %.0f", (System.nanoTime() - t) / 1e6));
+            }
+            say("things=" + n + " file_kB=" + Files.size(file(server)) / 1000 + "\n  server_thread_ms=" + build
+                    + "\n  write_ms=" + write);
+        }
+        end(0);
     }
 
     private static void hold(ServerLevel space, Vec3 at) {
@@ -113,6 +160,19 @@ public final class Probe {
             server.saveEverything(true, true, true);
             write(server, held);
         } else if (ticks == 41) {
+            if (CASE.startsWith("adopt")) {
+                // Saved in chunk A by Minecraft, now taken over.
+                things.forEach(Held::adopt);
+                if (!CASE.equals("adopt-chunk-first")) {
+                    Held.fileFirst = () -> {
+                        try {
+                            write(server, true);
+                        } catch (Exception e) {
+                            throw new IllegalStateException(e);
+                        }
+                    };
+                }
+            }
             if (CASE.equals("block")) {
                 space.setBlockAndUpdate(BlockPos.containing(A), Blocks.STONE.defaultBlockState());
             } else {
@@ -122,9 +182,11 @@ public final class Probe {
                     t.getPassengers().forEach(t::positionRider);
                 });
                 // Who leaves unloads: the source always, the destination in some cases.
-                holdA = false;
+                holdA = CASE.equals("adopt-stale") || CASE.equals("adopt-unwritten");
                 holdB = !CASE.endsWith("both-unload");
             }
+        } else if (CASE.equals("adopt-stale") && ticks == 45) {
+            write(server, true); // Chunk A keeps its old copy until the kill.
         } else if (CASE.endsWith("-saved") && ticks == 200) {
             write(server, held); // The records' own save, in the middle of it all.
         } else if (ticks == 300) {
@@ -149,6 +211,7 @@ public final class Probe {
         if (held) {
             CompoundTag root = new CompoundTag();
             root.put("Things", Held.write());
+            root.put("Taken", Held.taken());
             IOUtilities.writeNbtCompressed(root, file(server));
         }
     }
@@ -164,8 +227,9 @@ public final class Probe {
 
     private static void after(ServerLevel space) throws Exception {
         if (ticks == 1 && Files.exists(file(space.getServer()))) {
-            Held.read(NbtIo.readCompressed(file(space.getServer()), NbtAccounter.unlimitedHeap())
-                    .getList("Things", 10));
+            CompoundTag root = NbtIo.readCompressed(file(space.getServer()), NbtAccounter.unlimitedHeap());
+            Held.read(root.getList("Things", 10));
+            Held.readTaken(root.getList("Taken", 11));
         }
         Held.restore(space);
         if (ticks == 60) {

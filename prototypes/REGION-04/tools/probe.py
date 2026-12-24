@@ -14,7 +14,8 @@ import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 CASES = ["block", "chunks", "chunks-both-unload", "held", "held-saved", "held-both-unload",
-         "held-both-unload-saved", "costs"]
+         "held-both-unload-saved", "adopt", "adopt-stale", "adopt-unwritten", "adopt-chunk-first", "costs",
+         "costs-things"]
 
 
 def server(launch, directory, case, after, out):
@@ -37,7 +38,7 @@ def run(launch, case, port):
         f"online-mode=false\nserver-ip=127.0.0.1\nserver-port={port}\nlevel-type=minecraft\\:flat\n"
         "generate-structures=false\nspawn-monsters=false\nmax-tick-time=-1\n")
     text = []
-    for after in ([False] if case == "costs" else [False, True]):
+    for after in ([False] if case.startswith("costs") else [False, True]):
         out = directory / f"{'after' if after else 'before'}.txt"
         code = server(launch, directory, case, after, out)
         text.append(f"  exit {code}\n" + (out.read_text() if out.exists() else "no result"))

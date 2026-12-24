@@ -40,6 +40,12 @@ To see it: start a dedicated server with two clients, put two craft in the same 
 - Observation: keeping such things out of the chunk files and in the universe file never lost or doubled one.
   Evidence: cases `held`, `held-saved`, `held-both-unload`, `held-both-unload-saved`: exactly one of each after every kill, at the place of the last completed write.
 
+- Observation: taking a thing out of the chunk files is safe only if the universe file is written first.
+  Evidence: case `adopt-chunk-first`: a chunk was unloaded, and so written, after its things had been taken over and before the universe file was written; after a kill all three were gone. In `adopt`, with the file written first, there was one of each. In `adopt-stale` the chunk still held old copies, which were refused by UUID, riders included.
+
+- Observation: holding everything in one file is cheap.
+  Evidence: case `costs-things`: with 10,000 things that are not loaded, 0.6 to 0.7 ms on the server thread and 57 to 88 ms on the writing thread for each write. The things were much alike, so a real file is larger than the 321 kB seen.
+
 - Observation: Minecraft writes blocks to disk long before it writes the universe file.
   Evidence: case `block`: a block placed after the last universe write was on disk after a kill, with nothing in the universe file about it. In `ChunkMap`, chunks are written a few at a time all the while, but entities only at a level save or unload, and the universe file only when the overworld is saved.
 
@@ -64,20 +70,20 @@ To see it: start a dedicated server with two clients, put two craft in the same 
 ## Decision Log
 
 
-- Decision: things in flight are saved in the universe file and kept out of the chunk files. This replaces REGION-03 §3, "Contents are the exception".
-  Rationale: the prototype lost them otherwise. Writing both ends in order, as REGION-03 proposed, needs two forced chunk writes per jump and a duplicate filter, and a thrusting craft can jump every 2.6 s. One file is one moment, so no journal is needed.
+- Decision: the universe file owns every thing in the space dimension, wherever it is; the chunk files there hold blocks only. This replaces REGION-03 §3, "Contents are the exception".
+  Rationale: Minecraft's own saving loses things that jump (case `chunks`), and REGION-03's repair, writing both ends in order, needs two forced chunk writes per jump and a filter for duplicates, while a thrusting craft can jump every 2.6 s. One file is one moment, so no journal is needed. The first draft left things at structures and in the parking area to the chunk files. That created a border that things cross in both directions all the time, with a hand-over at each crossing; reviewing it showed two ways to lose or double a thing. With one owner for the whole dimension there is no border inside it.
   Date/Author: 2026-12-23, planner.
 
-- Decision: only things at a structure (within 5 m of its blocks' box in some chunk), or in the parking area, are saved in chunks. A thing passing from chunks to the universe file has its UUID listed under `Taken` until its old chunk has been written; one passing the other way is dropped from the file only after its new chunk has been written. If both hold it, the file's copy wins and the chunk's is refused, however late that chunk loads: restoring a thing from the file puts its UUID under `Taken` until its chunks have been written.
-  Rationale: at every moment at least one copy is on disk, and a second copy is recognised by its UUID. The prototype covered things held in the file, not this hand-over, so milestone 5 proves it with kills before anything is built on it. Refusing an entity loaded from a chunk is already done for craft in `CraftPresence.onJoin`; stacks of passengers are the untried part.
+- Decision: things that earlier builds left in chunks are taken over once, in one direction. The universe file is always written before any entity chunk is written without a thing that the file on disk does not hold yet, and `Taken` names the UUIDs of which a chunk may still have a copy, which is refused when it loads. A UUID leaves `Taken` when that chunk has been written without it.
+  Rationale: cases `adopt`, `adopt-stale` and `adopt-unwritten` give exactly one of each thing; `adopt-chunk-first`, the same without the order, loses all three.
   Date/Author: 2026-12-23, planner.
 
 - Decision: a region is never saved; a structure has the lasting ID. A region has at most one structure.
   Rationale: with things in the universe file, blocks are the only reason for a region to outlast its players. REGION-03 §5 saved the region because its contents lived in its chunks.
   Date/Author: 2026-12-23, planner.
 
-- Decision: the universe file is written on the server thread in the tick in which a structure begins.
-  Rationale: case `block`. It costs about 15 ms, once per structure, and closes the window in which a block could be on disk without an orbit.
+- Decision: when a structure begins, the universe file is written at once in the background, and no chunk of the space dimension is written until that has finished.
+  Rationale: case `block`. What protects the block is the order, not the moment. The first draft wrote the file on the server thread, which would cost 60 ms or more in a world with 10,000 things. Waiting is needed only if the chunk comes first.
   Date/Author: 2026-12-23, planner.
 
 - Decision: players and things inside a craft's hull or at a structure are saved by their place there, not by an orbit of their own. Everything else gets its own orbit, however near. At a structure means within 5 m of the box of its blocks in some chunk.
@@ -149,9 +155,11 @@ Milestone 3 makes regions live. `RegionManager.tick` replaces the position part 
 
 Milestone 4 adds floating players. Their state is computed on the server from their position and `ServerPlayer.getKnownMovement()`. Their place is recorded in the universe file at each write and at logout, choosing hull, structure or orbit as R5 says, and `CraftPresence.bring` is generalised to bring a player to a place. A message to each player gives the region's ID, anchor and origin. The client uses it for the sky, replacing `CraftAssociation`, and for keeping pace: a mixin on player movement subtracts the velocity of the nearest craft or structure within 32 m before Minecraft's braking and its cut-off of small values, and adds it back afterwards. The arithmetic goes in a plain class with unit tests repeating `keep_pace.py`. When the paced object changes, the player's total velocity must not jump.
 
-Milestone 5 adds things. A mixin on `EntityStorage.storeEntities`, modelled on the prototype's `EntityStorageMixin`, removes from a chunk's list each entity that the universe file holds. `Things` decides which those are, writes them at each universe write with velocities relative to their place, makes left groups when chunks unload, and puts them back once a region's chunk is ready. On load, an entity whose UUID is in `Taken`, in a left group or already in the world is refused; a UUID leaves `Taken` only once the chunk it came from has been written without it. A passenger stack moves and is saved as one. A vehicle with one player on it belongs to that player's data, as in Minecraft, and is left out of the file. A left group starts with the mean state of its first things; each thing's `Motion` is stored relative to it, so velocities come back as they were while places in the group stand still. Start the milestone with the hand-over between file and chunks in both directions, killed before, between and after the writes.
+Milestone 5 adds things. A mixin on `EntityStorage.storeEntities`, modelled on the prototype's `EntityStorageMixin`, keeps every thing in the space dimension out of the chunk's list; craft are already not saved there. `Things` holds one entry per thing, with the entity while it is loaded and its saved compound while it is not. At each write it saves the loaded ones, with velocities relative to their place, and only refers to the compounds of the others. When a chunk unloads, its things join left groups; a left group starts with the mean state of its first things and each thing's `Motion` is stored relative to it, so velocities come back as they were while places in the group stand still. A thing returns when the entities of its chunk are loaded (`areEntitiesLoaded`), as Minecraft's own do; the prototype waited for the chunk to run entities, which would hide item frames between the simulation and the view distance. A passenger stack is one entry. A vehicle with one player on it belongs to that player's data, as in Minecraft, and is left out.
 
-Milestone 6 adds structures. A mixin at the end of `LevelChunk.setBlockState` reports changes in space. The first block in a region without a structure creates the record, re-anchors the region on the block's centre with the origin set so that no position changes, and flushes the universe file in the same tick. A box is kept per chunk and recomputed when a chunk loads. When the last block goes, the region is an ordinary one again and things near it pass from the chunks to the file. The record, with its last box, stays in the file until the emptied chunks have been written, and its cell stays taken; commands no longer list it. A server killed before then finds the structure, sees on loading the chunks that no block is left, and ends it. A region that recentres after its structure has ended goes back to the centre of its cell.
+Entities loaded from a chunk exist only in worlds of earlier builds. In `EntityJoinLevelEvent`, one whose UUID is in the file or in `Taken` is refused; any other is taken over, all UUIDs of its stack go into `Taken`, and the file is marked as due. The mixin writes a due file before it lets any entity chunk of the dimension be written. A UUID leaves `Taken` when the write of its chunk without it has completed (the future that `EntityStorage` passes to `reportSaveFailureIfPresent`). Start with this take-over and repeat the prototype's four `adopt` cases against the product.
+
+Milestone 6 adds structures. A mixin at the end of `LevelChunk.setBlockState` reports changes in space. The first block in a region without a structure creates the record, re-anchors the region on the block's centre with the origin set so that no position changes, and starts a write of the universe file in the background. A second mixin, where `ChunkMap` writes a chunk of the space dimension, waits for that write if it has not finished. A box is kept per chunk and recomputed when a chunk loads. When the last block goes, the region is an ordinary one again and things near it need nothing done, because the universe file has them already. The record, with its last box, stays in the file until the emptied chunks have been written, and its cell stays taken; commands no longer list it. A server killed before then finds the structure, sees on loading the chunks that no block is left, and ends it. A region that recentres after its structure has ended goes back to the centre of its cell.
 
 Milestone 7 proves the hard parts. Add the system properties of R13 (`recentreTicks` can come with milestone 3). Write a restart harness from `prototypes/REGION-02/.../restart/` that starts a real server, kills it at each kind and step, starts it again and counts everything. Run the jump tests at view distances 2, 5, 10 and 32, the waiting tests with `holdChunks`, and eight craft with eight players against the 100 ms limit. Then review the whole change, update `docs/architecture.md` §5 and §9 where they describe the old behaviour, and commit the candidate.
 
@@ -171,7 +179,8 @@ Each must exit 0. Before this work the game test run reported 80 tests complete 
 
     ./gradlew -p prototypes/REGION-04 writeServerLaunch
     python3 prototypes/REGION-04/tools/probe.py --jobs 7 block chunks chunks-both-unload held held-saved held-both-unload held-both-unload-saved
-    python3 prototypes/REGION-04/tools/probe.py costs
+    python3 prototypes/REGION-04/tools/probe.py --jobs 4 adopt adopt-stale adopt-unwritten adopt-chunk-first
+    python3 prototypes/REGION-04/tools/probe.py costs costs-things --jobs 1
     python3 prototypes/REGION-04/keep_pace.py
 
 Commit at each milestone with a message that starts `REGION-04:`, and the candidate as `REGION-04: candidate C1`.
@@ -197,6 +206,9 @@ All steps can be repeated. Tests write only below `build/` and `mod/run/`, which
 The kill cases, from `prototypes/REGION-04/README.md` (things found after the restart):
 
     chunks                    0 at A, 0 at B     lost
+    adopt-chunk-first         0 at A, 0 at B     lost: why the file must be written first
+    adopt, adopt-stale        1 each at B
+    adopt-unwritten           1 each at A        nothing was written after the take-over
     chunks-both-unload        1 each at B
     held                      1 each at A        place of the last write
     held-saved                1 each at B
@@ -227,3 +239,5 @@ Revision note, 2026-12-23: reviewed against the spec and the specs it supersedes
 Revision note, 2026-12-23: the 32 m within which things and players stayed with a structure became 5 m, after the requester's review.
 
 Revision note, 2026-12-23: took in the three criteria that RMAP-5 added to this node (place of a craft, destination dimension, recentring interval), as room for later nodes only.
+
+Revision note, 2026-12-23: soundness review. The universe file now owns every thing in the dimension; the hand-over at structures is gone, and with it two ways to lose or double a thing. A structure's first write is ordered before its chunk instead of blocking the server thread.

@@ -8,7 +8,8 @@ A standalone build of the product with one mixin added. Each case is a real dedi
 
     ./gradlew -p prototypes/REGION-04 writeServerLaunch
     python3 prototypes/REGION-04/tools/probe.py --jobs 7 block chunks chunks-both-unload held held-saved held-both-unload held-both-unload-saved
-    python3 prototypes/REGION-04/tools/probe.py costs        # alone: it measures time
+    python3 prototypes/REGION-04/tools/probe.py --jobs 4 adopt adopt-stale adopt-unwritten adopt-chunk-first
+    python3 prototypes/REGION-04/tools/probe.py --jobs 1 costs costs-things        # alone: they measure time
 
 About a minute, then 25 s. Results, 2026-12-23, Apple M5 Pro, Temurin 21:
 
@@ -20,6 +21,12 @@ About a minute, then 25 s. Results, 2026-12-23, Apple M5 Pro, Temurin 21:
 | `held` | The same move, with the things kept out of the chunk files and in one file of our own | Once each, at A: the place of the last save |
 | `held-saved` | The same, with our file written after the move | Once each, at B |
 | `held-both-unload`, `held-both-unload-saved` | The same two, and B unloaded | Once each, at A; once each, at B |
+| `adopt` | Things that Minecraft had saved in A's chunk were taken over and moved to B; A unloaded, and our file was written just before A's chunk was | Once each, at B |
+| `adopt-stale` | The same, but A stayed loaded, so its chunk file kept the old copies | Once each, at B; the copies at A were refused |
+| `adopt-unwritten` | The same, and our file was not written either | Once each, at A |
+| `adopt-chunk-first` | As `adopt`, without writing our file first | **All three are gone** |
+
+`costs-things`: writing 10,000 things that are not loaded takes 0.6 to 0.7 ms on the server thread and 57 to 88 ms of writing (1,000: under 0.4 ms and 9 to 19 ms). They were much alike, so they compressed unusually well.
 
 `costs`: `Universe.flush` (write the file now, on the server thread) with 1,000 craft: 12 to 36 ms over two runs, mostly 12 to 17. A place never loaded before runs entities 1 to 17 ticks (52 to 816 ms) after being asked for, without the server thread waiting.
 
