@@ -37,7 +37,7 @@ Minecraft 1.21.1, NeoForge 21.1.268, Java 21, the repository's Gradle wrapper ([
 ### R1. Isolation
 
 - The prototype lives in `prototypes/ASSY-01/` as a build of its own that the root build does not include. `core/` and `mod/` are not changed, and nothing of the prototype is in the product's jar.
-- It needs no third-party gameplay mod.
+- It builds and runs without any third-party gameplay mod. The mods of R11 are downloaded for the compatibility runs only, at fixed versions checked by checksum. They are not committed, redistributed or copied from.
 
 ### R2. Assembly and disassembly
 
@@ -45,12 +45,12 @@ Minecraft 1.21.1, NeoForge 21.1.268, Java 21, the repository's Gradle wrapper ([
 - A structure is chosen in two ways: every non-air block in a box; and every block connected to a given block, within a box. A choice above the size limit is refused, never cut short.
 - Each operation completes or changes nothing. A refusal says why.
 - Assembly is refused at least when the structure is empty or too large, is not fully loaded, contains a block that cannot be broken by hand or that is in the common tag `c:relocation_not_supported`, contains only part of a multi-block object (door, bed, tall plant, double chest, extended piston), or contains a block entity whose data cannot be saved and read back unchanged.
-- Disassembly is refused when any position it needs holds anything but air, is outside the world's height or border, or would leave the craft off the block grid. Blocks at positions where the craft has none are not touched. A refused disassembly leaves the craft as it was, and it can be tried again elsewhere.
-- Turning the craft, seats and passengers are out of scope (DEPLOY-01, ASSY-02).
+- Disassembly puts the craft back in one of the two ways of R12. Grass and similar plants never stand in its way: ferns, small and tall flowers, vines and thin snow at the positions it needs are removed, as when a player builds over them, and flowers drop as items. It is refused when any position it needs holds anything else, except as R12 allows for a craft lying on its side, or is outside the world's height or border. Blocks at positions where the craft has none are not touched. A refused disassembly leaves the craft as it was, and it can be tried again elsewhere.
+- Seats and passengers, and putting a craft back at any other angle than R12's, are out of scope (ASSY-02, DEPLOY-01).
 
 ### R3. What is kept
 
-After an assembly and a disassembly, at the same place or another, relative to the structure:
+After an assembly and a disassembly upright and facing as it was built, at the same place or another, relative to the structure:
 
 - every block state is identical;
 - every block entity's saved data is identical, apart from its own position;
@@ -60,7 +60,8 @@ This is shown for:
 
 - every non-air state of every registered vanilla block that R2 does not refuse;
 - every vanilla block entity type, and every vanilla container with items in it, including items with data (names, damage, contents of their own);
-- one standard-interface machine, part-way through its work, holding items, fluid and energy. It is written for the prototype as other mods commonly write one: it drops its items when removed and does not use vanilla's container interface. The report does not claim compatibility with any existing mod from it.
+- one standard-interface machine written for the prototype, part-way through its work, holding items, fluid and energy. It lets the basic tests and the restart cases run without other mods;
+- the existing mods of R11.
 
 Data that is kept identical but means something else afterwards, such as an absolute position or a world time inside a block entity, is found by search and listed in the report with its effect.
 
@@ -73,7 +74,7 @@ While a craft is held, none of its blocks or block entities ticks. After disasse
 - For every operation the census is equal before and after. The census is computed by code that shares nothing with the assembly code.
 - No operation drops an item from the structure or runs a block's own removal or placing behaviour in a way that changes the census.
 - A player who has a container of the structure open, or an item on the cursor, neither gains nor loses an item. The same holds for a hopper outside the structure that is connected to it.
-- Blocks outside the structure are not changed by the operation itself. Those that depended on it then behave as when a player removes their support. The report says what happens to them, to fluids around the structure, and to entities attached to it or standing in it (item frames, paintings, armour stands, minecarts, mobs, players).
+- Blocks outside the structure are not changed by the operation itself, apart from the plants of R2 and the terrain of R12. Those that depended on it then behave as when a player removes their support. The report says what happens to them, to fluids around the structure, and to entities attached to it or standing in it (item frames, paintings, armour stands, minecarts, mobs, players).
 
 ### R6. Unload and restart
 
@@ -85,6 +86,7 @@ While a craft is held, none of its blocks or block entities ticks. After disasse
   - its contents are identical to those before the operation, by R3 and by census;
   - no other block of the affected chunks differs from what it was just before the operation;
   - no unfinished operation remains.
+- The cases include, for each operation, a craft put back lying on its side, and a working machine from each mod of R11.
 - Every case runs automatically against real dedicated servers. All must pass.
 - If the craft's record cannot be written, the operation is refused and nothing changes. If a record cannot be read at start, this is reported, the file is kept, and nothing else is changed.
 - For comparison, the same abrupt stops are run with the craft saved only by the game's ordinary world save, and the report says which of them duplicate or lose the structure.
@@ -109,7 +111,15 @@ The report states each figure as measured, with the hardware, settings and metho
 
 ### R9. Session
 
-The requester carries out a session of at most about 30 minutes from written instructions the candidate provides: build or place a structure with filled chests and running machines, assemble it, see it as a craft, move it, disassemble it elsewhere, look through the inventories, be refused at an occupied place, assemble with a chest open, and stop and restart the server while the craft is held. It needs one game window.
+The requester carries out a session of at most about 30 minutes in one game window. It is scripted from end to end, like those of REGION-02 and REND-05:
+
+- one command builds everything, starts the server and the game, with the R11 mods, and joins;
+- the script performs every step, including building the structure, moving the craft and stopping and restarting the server, after which the game rejoins by itself. The requester types no command and builds nothing;
+- a panel on the screen says what is happening, what to look at and, where the requester must act (open a chest, look through an inventory), exactly what to do. Keys mark "I noticed something", rate, take a note, pause, repeat and skip;
+- it ends by itself, collects its logs and writes its own analysis. A step can be repeated later by its number;
+- the candidate has rehearsed every step without a window, and the instructions fit on one page and say what to do if something is wrong.
+
+It shows: a structure with filled chests and running vanilla and modded machines, assembled, seen as a craft, moved, and put back upright; the inventories afterwards; grass on the landing place; a refusal at an occupied place; an assembly with a chest open; a fallen craft put back lying on its side on uneven ground; and a restart while the craft is held.
 
 ### R10. Report
 
@@ -117,18 +127,52 @@ The report is `docs/decisions/ASSY-01-assembly-procedure.md`. It:
 
 - answers the "Done when" and says under which conditions the answer was obtained;
 - states the procedure step by step for both operations and for recovery, with what is written when and why that order is needed;
+- gives, for each mod of R11, its version, what was tested, what was kept, what is refused and what is lost or goes wrong, and claims nothing for other versions or mods;
 - compares the ways of taking out and putting back blocks that were tried, and why the others fail;
 - recommends for ASSY-02 how a structure should be chosen, which blocks to refuse, the size limit, and how the craft's contents should be stored next to the product's craft records (PERSIST-01);
 - lists the defects found, the cases that failed, what was not tested, and what ASSY-02 and DEPLOY-01 may reuse and must rewrite.
 
 `docs/architecture.md` is not changed by this node.
 
+### R11. Existing mods
+
+The mods are those the roadmap plans to integrate with: **Create**, **Mekanism**, **Applied Energistics 2** and **Immersive Engineering**, in their releases for Minecraft 1.21.1 and NeoForge. The versions are fixed in the ExecPlan and stated in the report. This tests that assembly keeps their blocks; it is not an integration (INT-02 to INT-05).
+
+- Every block of each mod, in up to 200 of its states, is taken out and put back, and compared by R3.
+- At least one working setup of each mod, with contents and part-way through its work, is assembled, held, put back somewhere else and compared by R3, R4 and the census with an identical one that never moved. Together the setups cover at least:
+  - Mekanism: a powered machine processing items, fed by a cable, and a formed multi-block tank holding fluid;
+  - Create: a running drive train with a machine and a belt carrying items, and a fluid tank of several blocks;
+  - Applied Energistics 2: a powered network with a drive whose storage cells hold items;
+  - Immersive Engineering: a formed multi-block machine at work, and connectors joined by wires.
+- Nothing may be duplicated or lost by any of them. A block that cannot be kept is refused at assembly with its name and the reason, not moved and broken; the prototype keeps such blocks in a list. An item or connection that a mod stores outside its blocks counts as part of the setup.
+- A difference in saved data that remains is listed and explained, and shown to have no effect on contents or behaviour; otherwise the block is refused.
+- The mods are tested one at a time, and all four together at least once.
+
+### R12. Upright or lying on its side
+
+A held craft can be tilted by command. It is put back in one of two ways, chosen from its tilt; a command can also force either. The remaining angle is ignored: the craft is set exactly upright or exactly flat.
+
+- **Upright**, when its own up direction is nearer to vertical than to horizontal: as it was built, facing the nearest of the four compass directions.
+- **Lying**, when it has fallen over, or is upside down: turned exactly 90° onto its side, along the nearest of the four compass directions.
+
+In both cases it is brought straight down until it rests on something.
+
+For a craft lying on its side:
+
+- Every block keeps its place in the turned craft. It takes the matching turned state if the block has one, and otherwise the nearest state it can have there, for example a chest or stairs that stay level. Its data and contents are kept.
+- A block that cannot exist there in any state, such as a door, a bed or a torch without its wall, becomes its item. These items are kept safe in the wreck, also across an abrupt stop, and not scattered.
+- Natural terrain that would prop the craft up may be broken to bring it down flat: soil, stone, sand, gravel, snow, ice, plants and trees, up to a stated number of blocks, dropped as items. Anything else, and always any block with a block entity, is never broken: the craft then comes to rest on top of it, or is refused.
+- The census is equal before and after, counting a block and its item as the same thing.
+
+The report lists what becomes of each vanilla block and of the R11 setups when laid on its side, and upright after a quarter turn, and what is no longer as built when a craft that lay on its side is assembled again and stood up.
+
 ## Acceptance
 
-The requester reviews the report and the candidate's summary against R1 to R10. The candidate's message names the test commands, their results and the number of restart cases passed.
+The requester reviews the report and the candidate's summary against R1 to R12. The candidate's message names the test commands, their results and the number of restart cases passed.
 
 ## Change history
 
 | Date | Change | Reason |
 | --- | --- | --- |
 | 2026-12-23 | First version | Planning |
+| 2026-12-23 | R11 (existing mods) and R12 (upright or lying) added; plants no longer block disassembly; the session is fully scripted | Requester's review before approval |

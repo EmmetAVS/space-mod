@@ -45,6 +45,41 @@ Blocks that cannot be broken by hand: bedrock, moving_piston, nether_portal, end
 end_gateway, the three command blocks, barrier, light, structure_block, jigsaw. NeoForge's tag
 `c:relocation_not_supported` is empty in vanilla.
 
+## Existing mods (second round)
+
+Create 6.0.10, Mekanism 10.7.20.86, Applied Energistics 2 19.2.20 (with GuideME 21.1.22) and Immersive
+Engineering 12.4.2-194, each alone in a server with the prototype. Up to 200 states of each of its blocks,
+empty, side by side, taken out and put back elsewhere. Changed blocks / dropped items:
+
+| | Create | Mekanism | AE2 | Immersive Engineering |
+| --- | --- | --- | --- | --- |
+| States placed / present before removal | 24,141 / 24,129 | 2,480 / 2,480 | 3,901 / 3,883 | 8,518 / 8,517 |
+| Data loaded into the block entity in the world | 48 / 474 | 0 / 0 | 2,538 / 0 | 65 / 0 |
+| Block entity filled first, then added, as when a chunk loads | 961 / 953 | 0 / 0 | 0 / 0 | 1 / 0 |
+| The same, and `onChunkUnloaded` called before every removal | 48 / 0 | 0 / 0 | 0 / 0 | 1 / 0 |
+
+Why: AE2 and Immersive Engineering update the world while data is loaded into a block entity that is already
+in it. Create's redstone link updates its neighbours when removed, but not when its chunk unloads. So: take
+blocks out as a chunk unloads, put them back as a chunk loads. With this, vanilla still shows no difference
+and the abrupt-stop results are the same.
+
+Not explained: the 48 in Create (brass tunnels, redstone links, deployers among them), the one in Immersive
+Engineering (its sorter), and the few blocks missing before the first removal. Not tried: anything with
+contents, working machines, blocks connected on purpose, the mods together. The time figures below are from
+before this change; one run after its first half took about 50 ms to place 50,000 blocks.
+
+## Lying on its side
+
+Of 1,044 vanilla blocks that can be broken by hand, tipped a quarter turn so that up becomes south:
+
+| | Blocks | Examples |
+| --- | --- | --- |
+| Every state has an exact sideways equivalent | 417 | planks, logs, glass, pistons, dispensers |
+| The shape fits but the block cannot face that way | 46 | furnace, bookshelf, trapdoors, glazed terracotta |
+| At least one state has no such shape | 581 | stairs, chests, doors, beds, torches, rails, signs |
+
+Judged by outline shape and facing only, by each block's worst state; not by whether it can stay there.
+
 ## An open chest
 
 With a player's chest screen open while the chest is taken out: `stillValid` turns false, so vanilla refuses

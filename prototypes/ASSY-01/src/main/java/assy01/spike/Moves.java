@@ -99,7 +99,7 @@ public final class Moves {
             BlockPos pos = origin.offset(cell.local);
             if (method != Removal.ORDINARY && cell.data != null) {
                 // Not the level's method, which also tells neighbouring comparators.
-                level.getChunkAt(pos).removeBlockEntity(pos);
+                unload(level, pos);
             }
         }
         for (Tick tick : captured.ticks) {
@@ -128,11 +128,20 @@ public final class Moves {
             }
         });
         for (Cell cell : captured.cells) {
-            BlockEntity entity = cell.data == null ? null : level.getBlockEntity(origin.offset(cell.local));
-            if (entity != null) {
-                entity.loadWithComponents(cell.data, level.registryAccess());
-                // Not setChanged(): it tells neighbouring comparators, whose updates then spread.
-                level.getChunkAt(origin.offset(cell.local)).setUnsaved(true);
+            if (cell.data != null) {
+                BlockPos pos = origin.offset(cell.local);
+                CompoundTag data = cell.data.copy();
+                data.putInt("x", pos.getX());
+                data.putInt("y", pos.getY());
+                data.putInt("z", pos.getZ());
+                // As the game loads a chunk: filled before it is in the world. Many mods update the
+                // world when data is loaded into a block entity that is already there.
+                BlockEntity entity = BlockEntity.loadStatic(pos, cell.state, data, level.registryAccess());
+                if (entity != null) {
+                    unload(level, pos); // The empty one that came with the block state.
+                    level.getChunkAt(pos).addAndRegisterBlockEntity(entity);
+                }
+                level.getChunkAt(pos).setUnsaved(true);
             }
         }
         for (Tick tick : captured.ticks) {
@@ -144,6 +153,16 @@ public final class Moves {
     private static <T> void schedule(LevelTicks<T> to, ServerLevel level, BlockPos origin, Tick tick) {
         to.schedule(new ScheduledTick<>((T) tick.type, origin.offset(tick.local), level.getGameTime() + tick.delay,
                 tick.priority, level.nextSubTickCount()));
+    }
+
+    /** As when a chunk unloads: many mods undo their connections, with updates, only when a block is really removed. */
+    private static void unload(ServerLevel level, BlockPos pos) {
+        LevelChunk chunk = level.getChunkAt(pos);
+        BlockEntity entity = chunk.getBlockEntity(pos, LevelChunk.EntityCreationType.CHECK);
+        if (entity != null) {
+            entity.onChunkUnloaded();
+        }
+        chunk.removeBlockEntity(pos);
     }
 
     private static void write(boolean silent, Runnable work) {

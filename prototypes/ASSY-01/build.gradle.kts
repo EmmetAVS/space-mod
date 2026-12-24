@@ -57,11 +57,11 @@ tasks.processResources {
     filesMatching("META-INF/neoforge.mods.toml") { expand(values) }
 }
 // What a restart run needs to start a server itself, many times, without Gradle.
-tasks.register("writeServerLaunch") {
-    dependsOn("classes", "prepareServerRun")
-    val run = tasks.named<JavaExec>("runServer")
-    val out = layout.buildDirectory.file("server-launch.json")
-    val copies = layout.buildDirectory.dir("server-launch-args")
+for (kind in listOf("Server", "GameTestServer")) tasks.register("write${kind}Launch") {
+    dependsOn("classes", "prepare${kind}Run")
+    val run = tasks.named<JavaExec>("run$kind")
+    val out = layout.buildDirectory.file(if (kind == "Server") "server-launch.json" else "gametest-launch.json")
+    val copies = layout.buildDirectory.dir("launch-args-$kind")
     doLast {
         val task = run.get()
         // The run's argument files are rewritten by every other Gradle run, a session's among them.

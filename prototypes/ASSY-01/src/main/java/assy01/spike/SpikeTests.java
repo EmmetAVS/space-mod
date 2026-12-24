@@ -48,13 +48,37 @@ import org.slf4j.Logger;
 public final class SpikeTests {
     private static final Logger LOG = LogUtils.getLogger();
 
-    static boolean traced;
+    /** With -Dassy01.only=<batch>, the other batches do nothing. */
+    private static boolean skip(GameTestHelper helper, String batch) {
+        String only = System.getProperty("assy01.only");
+        if (only == null ? batch.equals("mods") : !only.equals(batch)) {
+            helper.succeed();
+            return true;
+        }
+        return false;
+    }
+
+    /** What caused drops and neighbour updates during an operation: the calls that led there, counted. */
+    static final java.util.Map<String, Integer> CAUSES = new java.util.HashMap<>();
+    static boolean tracing;
+
+    private static void trace(String what) {
+        if (tracing) {
+            // From our own code outwards: where the chain starts, not where it ends.
+            List<String> calls = new ArrayList<>(java.util.Arrays.stream(new Throwable().getStackTrace())
+                    .takeWhile(f -> !f.getClassName().endsWith("SpikeTests") || f.getMethodName().contains("trace") || f.getMethodName().contains("lambda$static"))
+                    .map(f -> f.getClassName().replaceAll(".*[.]", "") + "." + f.getMethodName()).toList());
+            java.util.Collections.reverse(calls);
+            calls = calls.stream().limit(11).toList();
+            CAUSES.merge(what + ": " + String.join(" > ", calls), 1, Integer::sum);
+        }
+    }
 
     static {
+        net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.level.BlockEvent.NeighborNotifyEvent event) -> trace("update"));
         net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener((net.neoforged.neoforge.event.entity.EntityJoinLevelEvent event) -> {
-            if (event.getEntity() instanceof ItemEntity && Silent.on && !traced) {
-                traced = true;
-                LOG.info("ASSY01 a drop during a silent change", new Throwable());
+            if (event.getEntity() instanceof ItemEntity) {
+                trace("drop");
             }
         });
     }
@@ -66,6 +90,9 @@ public final class SpikeTests {
 
     @GameTest(template = "empty", batch = "removal", timeoutTicks = 200)
     public static void removal(GameTestHelper helper) {
+        if (skip(helper, "removal")) {
+            return;
+        }
         ServerLevel level = helper.getLevel();
         for (Removal method : Removal.values()) {
             BlockPos origin = helper.absolutePos(new BlockPos(4, 20 + 20 * method.ordinal(), 4));
@@ -87,6 +114,9 @@ public final class SpikeTests {
     /** What differs right after putting back, and 60 ticks on against a copy that never moved. */
     @GameTest(template = "empty", batch = "trip", timeoutTicks = 300)
     public static void roundTrip(GameTestHelper helper) {
+        if (skip(helper, "trip")) {
+            return;
+        }
         ServerLevel level = helper.getLevel();
         BlockPos control = helper.absolutePos(new BlockPos(4, 20, 4));
         // A block in a chunk that does not tick waits, which would look like a difference.
@@ -135,6 +165,9 @@ public final class SpikeTests {
     /** A player with the chest open: what a click gives them after the chest has been taken. */
     @GameTest(template = "empty", batch = "menu")
     public static void openMenu(GameTestHelper helper) {
+        if (skip(helper, "menu")) {
+            return;
+        }
         ServerLevel level = helper.getLevel();
         BlockPos pos = helper.absolutePos(new BlockPos(1, 3, 1));
         level.setBlock(pos, Blocks.CHEST.defaultBlockState(), Block.UPDATE_ALL);
@@ -161,6 +194,9 @@ public final class SpikeTests {
 
     @GameTest(template = "empty", batch = "timing", timeoutTicks = 400)
     public static void timing(GameTestHelper helper) {
+        if (skip(helper, "timing")) {
+            return;
+        }
         ServerLevel level = helper.getLevel();
         int[][] sizes = {{10, 10, 20}, {25, 20, 20}, {25, 25, 80}};
         for (int i = 0; i < sizes.length; i++) {
@@ -213,6 +249,9 @@ public final class SpikeTests {
     /** Every block state of every registered block, taken out and put back somewhere else. */
     @GameTest(template = "empty", batch = "sweep", timeoutTicks = 400)
     public static void everyState(GameTestHelper helper) {
+        if (skip(helper, "sweep")) {
+            return;
+        }
         ServerLevel level = helper.getLevel();
         BlockPos origin = helper.absolutePos(new BlockPos(4, 20, 4));
         List<net.minecraft.world.level.block.state.BlockState> states = new ArrayList<>();
@@ -252,6 +291,113 @@ public final class SpikeTests {
         // Nothing of this may fall into another test's plot.
         level.getEntitiesOfClass(ItemEntity.class, AABB.of(box).inflate(200)).forEach(net.minecraft.world.entity.Entity::discard);
         helper.succeed();
+    }
+
+    /** As everyState, one mod at a time, for whatever mods are loaded. */
+    @GameTest(template = "empty", batch = "mods", timeoutTicks = 400)
+    public static void everyMod(GameTestHelper helper) {
+        if (skip(helper, "mods")) {
+            return;
+        }
+        ServerLevel level = helper.getLevel();
+        java.util.Map<String, List<net.minecraft.world.level.block.state.BlockState>> mods = new java.util.TreeMap<>();
+        for (Block block : net.minecraft.core.registries.BuiltInRegistries.BLOCK) {
+            String mod = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(block).getNamespace();
+            if (mod.equals(System.getProperty("assy01.mod"))) {
+                // Some blocks have thousands of states; the first 200 of each will do here.
+                block.getStateDefinition().getPossibleStates().stream().limit(200)
+                        .forEach(state -> mods.computeIfAbsent(mod, m -> new ArrayList<>()).add(state));
+            }
+        }
+        mods.forEach((mod, states) -> {
+            BlockPos origin = helper.absolutePos(new BlockPos(4, 20, 4));
+            int side = 32;
+            BoundingBox box = BoundingBox.fromCorners(origin, origin.offset(side - 1, states.size() / (side * side), side - 1));
+            List<Moves.Cell> cells = new ArrayList<>();
+            for (int i = 0; i < states.size(); i++) {
+                cells.add(new Moves.Cell(new BlockPos(i % side, i / (side * side), i / side % side), states.get(i), null));
+            }
+            String at = "place";
+            tracing = true;
+            try {
+                Moves.place(level, origin, new Captured(cells, List.of()), Placing.SILENT);
+                at = "capture";
+                Captured first = Moves.capture(level, box);
+                at = "remove";
+                Moves.remove(level, origin, first, Removal.SILENT);
+                int left = Moves.capture(level, box).cells().size();
+                BlockPos target = origin.offset(5, 90, 3);
+                at = "place again";
+                Moves.place(level, target, first, Placing.SILENT);
+                Captured second = Moves.capture(level, box.moved(5, 90, 3));
+                Set<String> b = second.describe();
+                List<String> changed = first.describe().stream().filter(x -> !b.contains(x)).toList();
+                LOG.info("ASSY01 mod {} states {} captured {} types {} left {} changed {} drops {} {}", mod, states.size(), first.cells().size(),
+                        first.cells().stream().filter(c -> c.data() != null).map(c -> c.data().getString("id")).distinct().count(),
+                        left, changed.size(), drops(level, box).size() + drops(level, box.moved(5, 90, 3)).size(),
+                        changed.stream().limit(4).map(x -> x.substring(0, Math.min(300, x.length()))).toList());
+                CAUSES.entrySet().stream().sorted((x, y) -> y.getValue() - x.getValue()).limit(8)
+                        .forEach(e -> LOG.info("ASSY01 cause {} x {}", e.getValue(), e.getKey()));
+                Moves.remove(level, target, second, Removal.SILENT);
+            } catch (RuntimeException e) {
+                Silent.on = false;
+                LOG.info("ASSY01 mod {} FAILED at {}", mod, at, e);
+            }
+        });
+        helper.succeed();
+    }
+
+    /** How many vanilla blocks can be tipped a quarter turn about x: up becomes south. */
+    @GameTest(template = "empty", batch = "tip")
+    public static void tipping(GameTestHelper helper) {
+        if (skip(helper, "tip")) {
+            return;
+        }
+        ServerLevel level = helper.getLevel();
+        java.util.Map<String, List<String>> kinds = new java.util.TreeMap<>();
+        for (Block block : net.minecraft.core.registries.BuiltInRegistries.BLOCK) {
+            if (block.defaultDestroyTime() < 0 || block.defaultBlockState().isAir()
+                    || !net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(block).getNamespace().equals("minecraft")) {
+                continue;
+            }
+            String worst = "a exact";
+            for (var state : block.getStateDefinition().getPossibleStates()) {
+                String kind = tip(level, state);
+                worst = kind.compareTo(worst) > 0 ? kind : worst;
+            }
+            kinds.computeIfAbsent(worst, k -> new ArrayList<>()).add(net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(block).getPath());
+        }
+        kinds.forEach((kind, blocks) -> LOG.info("ASSY01 tip {}: {} {}", kind, blocks.size(), blocks));
+        helper.succeed();
+    }
+
+    private static String tip(ServerLevel level, net.minecraft.world.level.block.state.BlockState state) {
+        boolean facingLost = false;
+        for (var property : state.getProperties()) {
+            if (state.getValue(property) instanceof net.minecraft.core.Direction d) {
+                facingLost |= !property.getPossibleValues().contains(switch (d) {
+                    case UP -> net.minecraft.core.Direction.SOUTH;
+                    case SOUTH -> net.minecraft.core.Direction.DOWN;
+                    case DOWN -> net.minecraft.core.Direction.NORTH;
+                    case NORTH -> net.minecraft.core.Direction.UP;
+                    default -> d;
+                });
+            }
+        }
+        Set<String> wanted = new TreeSet<>();
+        for (AABB b : state.getShape(level, BlockPos.ZERO).toAabbs()) {
+            wanted.add(box(b.minX, 1 - b.maxZ, b.minY, b.maxX, 1 - b.minZ, b.maxY));
+        }
+        boolean shape = state.getBlock().getStateDefinition().getPossibleStates().stream().anyMatch(other -> {
+            Set<String> found = new TreeSet<>();
+            other.getShape(level, BlockPos.ZERO).toAabbs().forEach(b -> found.add(box(b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ)));
+            return found.equals(wanted);
+        });
+        return !shape ? "c shape impossible" : facingLost ? "b facing impossible" : "a exact";
+    }
+
+    private static String box(double... edges) {
+        return java.util.Arrays.stream(edges).mapToObj(e -> String.format("%.3f", e + 0.0)).collect(Collectors.joining(","));
     }
 
     private static String ms(long[] t, int i) {
