@@ -4,6 +4,8 @@ import com.mojang.serialization.Codec;
 import java.util.List;
 import java.util.function.Supplier;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
@@ -25,6 +27,12 @@ public final class Assy01 {
     private static final DeferredRegister<AttachmentType<?>> ATTACHMENTS =
             DeferredRegister.create(NeoForgeRegistries.ATTACHMENT_TYPES, MOD_ID);
 
+    private static final DeferredRegister<EntityType<?>> ENTITIES =
+            DeferredRegister.create(Registries.ENTITY_TYPE, MOD_ID);
+    public static final Supplier<EntityType<CraftEntity>> CRAFT = ENTITIES.register("craft",
+            () -> EntityType.Builder.<CraftEntity>of(CraftEntity::new, MobCategory.MISC).noSave().noSummon()
+                    .sized(1, 1).clientTrackingRange(16).updateInterval(1).build("craft"));
+
     public static final Supplier<Block> MACHINE =
             BLOCKS.register("machine", () -> new TestMachine(BlockBehaviour.Properties.of()));
     public static final Supplier<BlockEntityType<TestMachine.Entity>> MACHINE_ENTITY = BLOCK_ENTITIES.register("machine",
@@ -35,6 +43,8 @@ public final class Assy01 {
 
     public Assy01(IEventBus modBus) {
         BLOCKS.register(modBus);
+        ENTITIES.register(modBus);
+        Server.register();
         BLOCK_ENTITIES.register(modBus);
         ATTACHMENTS.register(modBus);
         modBus.addListener((RegisterCapabilitiesEvent event) -> {

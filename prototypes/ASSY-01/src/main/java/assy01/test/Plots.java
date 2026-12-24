@@ -34,6 +34,8 @@ public final class Plots {
 
     public static void force(ServerLevel level, List<ChunkPos> chunks) {
         chunks.forEach(c -> level.setChunkForced(c.x, c.z, true));
+        // The framework runs ticks as fast as it can, and entities load in their own time.
+        assy01.Chunks.ready(level, chunks);
     }
 
     public static List<BlockPos> positions(BoundingBox box) {

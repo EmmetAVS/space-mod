@@ -35,6 +35,13 @@ public record Contents(ResourceKey<Level> dimension, BlockPos origin, List<Cell>
     /** A block event waiting for the next tick. */
     public record Event(BlockPos local, Block block, int id, int parameter) {}
 
+    /** The cells, ticks and events at the local positions {@code keep} accepts. */
+    public Contents only(java.util.function.Predicate<BlockPos> keep) {
+        return new Contents(dimension, origin, cells.stream().filter(c -> keep.test(c.local)).toList(),
+                ticks.stream().filter(t -> keep.test(t.local)).toList(),
+                events.stream().filter(e -> keep.test(e.local)).toList());
+    }
+
     public CompoundTag save() {
         CompoundTag tag = new CompoundTag();
         tag.putString("dimension", dimension.location().toString());

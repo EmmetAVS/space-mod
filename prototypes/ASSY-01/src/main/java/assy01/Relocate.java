@@ -22,15 +22,25 @@ import net.minecraft.world.level.Level;
 public final class Relocate {
     /** The same contents, taken to begin at {@code origin} in {@code dimension}. */
     public static Contents move(Contents contents, ResourceKey<Level> dimension, BlockPos origin) {
+        return move(contents, dimension, origin, Turn.NONE);
+    }
+
+    /** The same, turned about the origin: cells, states, ticks, events and positions inside data. */
+    public static Contents move(Contents contents, ResourceKey<Level> dimension, BlockPos origin, Turn turn) {
         Set<BlockPos> structure = new HashSet<>();
         contents.cells().forEach(cell -> structure.add(contents.origin().offset(cell.local())));
         UnaryOperator<BlockPos> moved = pos -> structure.contains(pos)
-                ? origin.offset(pos.subtract(contents.origin())) : null;
+                ? origin.offset(turn.apply(pos.subtract(contents.origin()))) : null;
         String from = contents.dimension().location().toString();
         String to = dimension.location().toString();
-        List<Contents.Cell> cells = contents.cells().stream().map(cell -> cell.data() == null ? cell
-                : new Contents.Cell(cell.local(), cell.state(), positions(cell.data(), moved, from, to))).toList();
-        return new Contents(dimension, origin.immutable(), cells, contents.ticks(), contents.events());
+        List<Contents.Cell> cells = contents.cells().stream().map(cell -> new Contents.Cell(turn.apply(cell.local()),
+                Turning.turn(cell.state(), turn),
+                cell.data() == null ? null : positions(cell.data(), moved, from, to))).toList();
+        List<Contents.Tick> ticks = contents.ticks().stream()
+                .map(t -> new Contents.Tick(turn.apply(t.local()), t.type(), t.delay(), t.priority())).toList();
+        List<Contents.Event> events = contents.events().stream()
+                .map(e -> new Contents.Event(turn.apply(e.local()), e.block(), e.id(), e.parameter())).toList();
+        return new Contents(dimension, origin.immutable(), cells, ticks, events);
     }
 
     /** A copy of the data with every position {@code moved} gives another one replaced. */

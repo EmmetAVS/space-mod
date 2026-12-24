@@ -21,7 +21,8 @@ After this work, an operator on a test server can build a structure, type a comm
 - [x] (2026-12-23, planning) Requester's review: existing mods, two ways of putting back, plants, scripted session. Second round of the spike with four real mods and a count of blocks that can lie sideways.
 - [x] (2026-12-23, planning) Second review: how other mods do it (`prototypes/ASSY-01/planning/other-mods.md`); chunk loading as the standard, with a first control run; no automatic clearing.
 - [x] (2026-12-23) Milestone 1: `Mover`, `Contents`, `Relocate`, `census/Census`; six GameTests pass: 26,570 vanilla states left 0 changed 0 dropped 0, 38 of 44 vanilla block entity types (the other 6 are unbreakable).
-- [ ] Milestone 2: choosing, checking and refusing; surroundings and players.
+- [x] (2026-12-23) Milestone 2: `Choice`, `Checks`, `Operation`, `Around`; refusals leave the world unchanged; open chest with a held stack, a hopper outside and attached entities balance in the census.
+- [x] (2026-12-23) `CraftStore`, `Recovery`, `CraftEntity`, `Fit`, `Turn`, `Turning` written ahead of Milestones 4 and 5 (not yet tested there).
 - [ ] Milestone 3: existing mods.
 - [ ] Milestone 4: upright and lying.
 - [ ] Milestone 5: the held craft, its files, the stepwise operations and recovery.
@@ -54,6 +55,8 @@ All from planning. The full account is `prototypes/ASSY-01/planning/spike-result
 - Observation: writing only the touched chunks and waiting for the disk is cheap: 25 to 41 ms before and 7 to 8 ms after for 50,000 blocks.
 - Observation: (implementation) what `saveWithId` returns is not a copy. A campfire hands out its own timer array, so "captured" data kept counting. `Mover.capture` deep-copies.
   Evidence: `differs from one never moved: CookingTimes [I;114,...] expected, [I;74,...] found`, the difference being exactly the 40 ticks of one copy running on.
+- Observation: (implementation) a connected choice takes the ground or platform a hull stands on (hull of 75 blocks: 1,398 on natural ground, 244 on a platform, 93 docked corner to corner, 75 with a box that starts above the platform).
+- Observation: (implementation) the GameTest server runs ticks faster than entities load; a test plot must wait for them, or a count misses dropped items now and then.
 - Observation: (implementation) the only saved world times in vanilla block entities are the trial spawner's `cooldown_ends_at` and `next_mob_spawns_at` and the vault's `state_updating_resumes_at`; saved positions are the beehive's `flower_pos`, its bees' positions and the end gateway's `exit_portal`.
 - Observation: blocks in a loaded chunk that does not tick stand still. A test that compares progress must force its chunks to tick, or it reports differences that are not there. This misled the spike twice.
 - Observation: `prototypes/REGION-02` no longer compiles, because it replaces the product's `CraftEntity.java` with an older copy. This prototype therefore uses no product source.

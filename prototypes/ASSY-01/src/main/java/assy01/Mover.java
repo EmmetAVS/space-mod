@@ -102,6 +102,8 @@ public final class Mover {
         cells.forEach((pos, cell) -> unload(level, pos));
         for (ChunkPos c : chunks(cells.keySet())) {
             LevelChunk chunk = level.getChunk(c.x, c.z);
+            // A chunk that has not ticked since it loaded still keeps its ticks apart.
+            chunk.unpackTicks(level.getGameTime());
             for (Object container : List.of(chunk.getBlockTicks(), chunk.getFluidTicks())) {
                 removeTicks((LevelChunkTicks<?>) container, cells.keySet());
             }
@@ -113,6 +115,21 @@ public final class Mover {
             for (BlockPos pos : cells.keySet()) {
                 level.setBlock(pos, Blocks.AIR.defaultBlockState(), REMOVE);
                 level.invalidateCapabilities(pos);
+                level.getChunkAt(pos).setUnsaved(true);
+            }
+        } finally {
+            Silent.on = was;
+        }
+    }
+
+    /** Takes the plants out that give way to a craft; nothing drops and nothing around them reacts yet. */
+    public static void clear(ServerLevel level, Collection<BlockPos> plants) {
+        boolean was = Silent.on;
+        Silent.on = true;
+        try {
+            for (BlockPos pos : plants) {
+                unload(level, pos);
+                level.setBlock(pos, Blocks.AIR.defaultBlockState(), REMOVE);
                 level.getChunkAt(pos).setUnsaved(true);
             }
         } finally {
