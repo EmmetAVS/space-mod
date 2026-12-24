@@ -1,5 +1,7 @@
 # SPACE-01: Space dimension and debug entry
 
+> **Superseded in part by [REGION-04](REGION-04-local-region-manager.md), in force once that node is `done`:** R4, "No mod code forces, pre-generates or keeps chunks in the space dimension"; R8, "The mod stores no extra world data for this; vanilla player data is enough".
+
 Roadmap node: **SPACE-01** in [the roadmap](../roadmap.md), which holds this node's status, dependencies and artifacts. Node type: `impl`.
 
 Verification level: V0

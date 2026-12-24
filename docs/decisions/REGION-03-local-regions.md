@@ -1,5 +1,7 @@
 # REGION-03: Local regions, and which collision path owns which contact
 
+> **Superseded in part by [REGION-04](../tasks/REGION-04-local-region-manager.md), in force once that node is `done`:** §1, that a region exists while it has contents, and its two kinds of region; §3, "Contents are the exception" (contents are saved in the universe file instead of being moved between chunk files); §5, that a region with contents is saved and keeps its UUID (a structure has the lasting ID); §6, "Disconnecting, restart" for players inside a craft or beside a structure, "Keeping pace" (how a player is braked) and "Left behind, they stay in their chunk"; §7, that a new structure moves with the player who placed its first block.
+
 Roadmap node **REGION-03** in [the roadmap](../roadmap.md). Requirements: [task spec](../tasks/REGION-03-local-regions.md) (R1 to R11), contract revision `a34bebe`. Design history: [ExecPlan](../exec-plans/active/REGION-03-local-regions.md).
 
 Craft that meet in space must share a patch of Minecraft, and craft that part must not. This record settles when, how and with what consequences, so that REGION-04, REND-06, IMPACT-01, DEPLOY-01 and TIME-03 can be specified from it. No product code changes here.

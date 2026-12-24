@@ -1,5 +1,7 @@
 # SPACE-02: Weightlessness in the space dimension
 
+> **Superseded in part by [REGION-04](REGION-04-local-region-manager.md), in force once that node is `done`:** R3 and R8, for the change of a thing's Minecraft velocity when the origin it is measured from changes, and the known limitation "one that drifts beyond that stops until a player comes near".
+
 Roadmap node: **SPACE-02** in [the roadmap](../roadmap.md), which holds this node's status, dependencies and artifacts. Node type: `impl`.
 
 Verification level: V0

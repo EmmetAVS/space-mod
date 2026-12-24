@@ -1,5 +1,7 @@
 # PERSIST-01: Persistent universe state
 
+> **Superseded in part by [REGION-04](REGION-04-local-region-manager.md), in force once that node is `done`:** R2, second bullet, and R3, third bullet, "its craft entity appears when its chunk is loaded", for orbiting craft (the position is the one in its region); R2, fourth bullet, and R6, "load no chunk" for `orbit`, where a transfer or a returning player needs the chunks; R4, "position (same doubles)", for orbiting craft; R5, the last two bullets, for a craft that was orbiting and for a player who was floating in a region; R6, the refusal of `seat` for an orbiting craft that is not loaded, and `position` in `record`; R8, "greater than `1`", and R9, `Format`, `Dimension` and `Position`; R10, second bullet, "position", for a craft that was orbiting.
+
 Roadmap node: **PERSIST-01** in [the roadmap](../roadmap.md), which holds this node's status, dependencies and artifacts. Node type: `impl`.
 
 Verification level: V1
