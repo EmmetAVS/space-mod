@@ -22,11 +22,12 @@ Today it prints a success after about 11 seconds. After the change it prints a f
 - [x] (2026-12-23) Milestone 3: accuracy, with three changes to the prototype (Decision Log).
 - [x] (2026-12-23) Milestone 4: 38 guard cases; every degradation fails `ThresholdGuardTest` (Artifacts and Notes).
 - [x] (2026-12-23) Milestone 5: documentation, final probes, full build, candidate C1.
-- [x] (2026-12-24) R5 measured on C2 with JMH (`envelope`, average time, 3 forks of 5 warm-up and 10 measured iterations), old and new engine in turn. Nearly idle (load 3 to 5 of 15 cores): new 485, 512, 486 ns, old 487, 491, 473 ns. Under load 5 to 9: new 531, 544, 521 ns, old 519, 507, 513 ns. The limit is 518.8 ns. Earlier runs under load 20 to 29 were too noisy to read.
+- [x] (2026-12-24) R5 measured on the final C2 engine with JMH (`envelope`, average time, 3 forks of 5 warm-up and 10 measured iterations), old and new engine in turn, nearly idle (load 2 to 6 of 15 cores): new 499, 471, 471 ns; old 466, 465, 465 ns (one old run with error 22 ns discarded). The limit is 518.8 ns. Under load 5 to 9 an earlier C2 build read 521 to 544 ns and the old engine 507 to 519 ns, so the margin is only there on an idle machine.
 - [x] (2026-12-23) Planner: CR-2 written into the spec at the requester's instruction.
 - [x] (2026-12-23) Planner: CR-2 narrowed after the requester objected to moving bodies without need.
 - [x] (2026-12-23) CR-2 approved: cause review on `main` (`docs/decisions/CORE-13-cause-review.md`), then `space-agent CORE-13 approve` (`90899fd`). It is part of the spec.
-- [x] (2026-12-23) Milestone 6: CR-2 applied, the sub-ulp correction added for restarted hyperbolic legs, new reference rows and smoothness cases, evidence rerun, candidate C2.
+- [x] (2026-12-23) Milestone 6: CR-2 applied, the sub-ulp correction added for restarted hyperbolic legs, new reference rows and smoothness cases, evidence rerun.
+- [x] (2026-12-24) Two smoothness defects found by targeted searches and fixed: hyperbolas restart below 0.35 of their start, and the two loss terms are compared one by one. 43 guard cases; every degradation still fails `ThresholdGuardTest`. Candidate C2.
 
 ## Surprises & Discoveries
 
@@ -82,6 +83,12 @@ Today it prints a success after about 11 seconds. After the change it prints a f
 
 - Observation (C2): searches larger than those for C1 found restarted hyperbolic legs far closer to the limit: 0.63 of it with 90 climbers, 0.82 with 1,200, 0.93 with 4,000, and 0.958 climbing from those cases. C1 has the same code. None was over.
   Evidence: the error was all along the track, 50 to 80 ulp of the duration. The restarted leg's solve ended because its bracket had shrunk to two adjacent doubles, and that exit skipped the sub-ulp correction (D20) of the other exit. At a hyperbolic anomaly of 41, 1 ulp of χ moves the time by about 80 roundings, and the allowance there is about 100. The loss check did not see it, because it runs only when there was no restart. With the correction the same cases use at most 0.16.
+
+- Observation (C2): CORE-11 R3 was broken on `main` for a hyperbola too, at `t ≥ 0`, and C1 and the first form of C2 had the same number. This replaces the earlier note that 1,972 was the worst forward in time.
+  Evidence: a targeted search (climbing S1 over shape and instant) found 2,232 about the Moon, `rp = 0.524 R`, `e = 1.0082`, ending at 0.284 of the start with the Lagrange sums cancelling by 21: above the quarter where the restart began and below the 64 of `RESTART_CANCELLATION`. The engine at `f8611f6` reads the same 2,232. With hyperbolas restarting below 0.3, 0.35 and 0.45 of the start, three seeds read at most 1,583, 1,623 and 1,504.
+
+- Observation (C2): the loss check itself could break CORE-11 R3, a defect CORE-13 introduced (C1 has it). The check added the cancellation term and the Kepler-residual term and compared the sum with the target. The residual is rounding noise, so a cancellation just under the target made the double-double finish switch on and off between neighbouring microseconds, and S1 then shows twice the error of the `double` path.
+  Evidence: a Sun hyperbola (`rp = 0.535 R`, `e = 1.0065`, 0.456 of the start, cancellation 18.5) had terms 0.875 and 0.07 to 0.38 on three neighbouring microseconds and read 1,951, where `f8611f6` reads 1,383. None over 2048 was found. Comparing the terms one by one removes the noise from the decision: the cancellation changes smoothly, and in this regime the residual term is about 0.4 of the cancellation term, so it cannot reach the target alone before the other has.
 
 ## Change requests
 
@@ -173,7 +180,17 @@ No extension point is added now: none of these nodes has a design that would use
   Rationale: the old sample has few such ellipses. Both new hashes, and the Earth's and Moon's, were computed by running the test against the engine sources of `f8611f6`.
   Date/Author: 2026-12-23, implementer.
 
+- Decision: hyperbolas restart below 0.35 of their starting distance (`HYPERBOLA_RESTART_RATIO`); ellipses stay at a quarter.
+  Rationale: CORE-13 R3 requires CORE-11 R3 to hold, and it did not. No bit that R3 keeps is a hyperbola's, so no change request is needed. The restart is the existing cure for this cancellation. 0.45 gained little over 0.35 and restarts more spans. The task spec lists "CORE-11's restart at a quarter of the starting distance" as out of scope; that is read as not requiring this node to change or guard it, and the requester should know that it was changed for hyperbolas. `DeterminismTest` has a new fingerprint, `2c6dca9e…`; the worst envelope case still uses 0.10 of its limit.
+  Date/Author: 2026-12-24, implementer.
+
+- Decision: `losesTarget` compares the cancellation term and the residual term with the target one by one, not their sum.
+  Rationale: see the observation above. The room in `LEG_LOSS` and the factor `LATE_LOSS` leave enough margin for both losses together; the accuracy searches were rerun. Replacing the measured residual by a smooth bound would also have worked but changes which spans are finished far more.
+  Date/Author: 2026-12-24, implementer.
+
 ## Outcomes & Retrospective
+
+Candidate C2, continued (2026-12-24): searching CORE-11 R3 the way accuracy had been searched found two breaks of smoothness that its sampled test had passed, one older than CORE-13 and one made by its loss check. A decision that switches between two computations needs a quantity that changes smoothly, and a bound from samples needs a search that climbs.
 
 Candidate C2 (2026-12-23): CR-2 is in. The wider searches it prompted showed that random sampling and 1,260 short searches had still understated the restarted legs; the margin was 4 % and the cause was one missing correction. Searches of a given size only give a lower bound on the worst case.
 
@@ -342,7 +359,7 @@ What fails `ThresholdGuardTest`, as the worst multiple of its tolerance:
     velocity comparison off          8.4
     shipped                          0.77
 
-Candidate C2, on the final engine, with seeds not used before. `Sweep` (seed 92013, 13.1 million spans): none above 0.5. `Climb`, worst share of the limit over all populations: 0.505 with 90 climbers (seed 92017), 0.539 with 1,200 (seed 92019), and 0.570 with 4,000 climbers of 20,000 steps on `flyout-corner` (seed 81031, which had reached 0.93 without the correction). Climbing from the cases that had reached 0.93, with moves that also rescale whole orbits: 0.30; from extreme flybys (scratch probes, not committed): 0.41. Drifts, 90 searches in each population: energy at most 0.354 of its limit, angular momentum 0.020. Eleven million more spans with `e ≤ 0.59` about the three bodies, periapses out to the edge of the range, give the same bits as `f8611f6`.
+Candidate C2, on the final engine, with seeds not used before. `Sweep` (seed 94013, 13.1 million spans): none above 0.5. `Climb`, worst share of the limit over all populations: 0.502 with 90 climbers (seed 94017), 0.553 with 1,200 (seed 94019), and 0.570 with 4,000 climbers of 20,000 steps on `flyout-corner` (seed 81031, which had reached 0.93 without the correction). Climbing from the cases that had reached 0.93, with moves that also rescale whole orbits, and from extreme flybys (scratch probes, not committed): 0.30. Drifts, 90 searches in each population: energy at most 0.339 of its limit, angular momentum 0.021. CORE-11 R3 S1 for `t >= 0` (scratch probe, 900 climbers of 30,000 steps for each body and family, seeds 101, 303 and 505): hyperbolas at most 1,762 of 2,048, ellipses of `e` 0.6 to 0.999 at most 771. Twelve million more spans with `e <= 0.59` about the three bodies, periapses out to the edge of the range, give the same bits as `f8611f6`, and `Bits` gives the same failure hashes; its ellipse hashes differ from `main` where `e > 0.59`, except `near1`.
 
 With the correction removed, the guard group `restarted root` uses 2.17 of its tolerance (0.36 as shipped); the other degradations fail as listed above.
 

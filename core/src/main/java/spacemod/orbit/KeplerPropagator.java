@@ -41,7 +41,7 @@ public final class KeplerPropagator {
     /**
      * The same for hyperbolas, whose sums cancel several times more at the same distance: one
      * falling toward the Moon read 2,232 of CORE-11 R3's 2048 at 0.284 of its start. At 0.35
-     * searches read at most about 1,600. No bit that CORE-13 R3 keeps is a hyperbola's.
+     * searches read at most about 1,800. No bit that CORE-13 R3 keeps is a hyperbola's.
      */
     private static final double HYPERBOLA_RESTART_RATIO = 0.35;
     /**
