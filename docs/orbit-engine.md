@@ -70,7 +70,7 @@ Numerical care, each choice justified in the ExecPlan:
 - D4: whole periods are removed with a fused multiply-add before solving.
 - D5: `StrictMath` for every transcendental function.
 - D18: z = αχ² and √|z| are carried with their rounding errors.
-- D20: a sub-ulp final correction.
+- D20: a sub-ulp final correction. CORE-13 also applies it when a restarted hyperbolic leg's bracket shrinks to two adjacent doubles. χ could otherwise miss by 1 ulp, which moves the time by about |H| roundings, H being the hyperbolic anomaly (41 in the worst flyby found, 0.96 of the position limit).
 - D21: an anomaly form of g and r for hyperbolic spans that swing through periapsis, used when the universal form cancels more than 4 times as much. χ is corrected once in that form.
 - D23: an increment form of the final state for short spans.
 - D24, D31: a restart from periapsis when the span ends at less than a quarter of its starting distance, or when it passes a periapsis and the Lagrange sums cancel by more than 64. The quarter is CORE-11's (it was 1/1000): the cancelling sums made positions at neighbouring microseconds scatter. The time and direction of periapsis are formed without cancellation. The end is timed from the periapsis passage nearest to it, not nearest the start: a whole period earlier, the rounding of that long time alternates between neighbouring microseconds.
@@ -114,7 +114,7 @@ The evidence is samples, not a proof. Every row of these fixtures meets its limi
 - `near_radial_boundary.csv`: 2500 spans placed at the near-radial boundary, for classification;
 - `near_radial_fraction.csv`: 1000 spans with a minimum-distance fraction close to 1, for classification;
 - `apse_arrivals.csv`: 62 ellipses from apoapsis to near periapsis, of eccentricity 0.6 to 0.98 and the two cases of the CORE-13 task spec;
-- `threshold_guards.csv`: 38 spans that lose the most precision when a threshold below is degraded.
+- `threshold_guards.csv`: 43 spans that lose the most precision when a threshold below, or the correction of a restarted leg (D20), is degraded.
 
 Earlier versions of this document said accuracy was verified for the whole range; the requirements audit (finding C4) showed that near-radial flybys inside the range failed the drift limits. Those spans, and long near-parabolic spans found later by the success checks, were fixed and are covered by fixtures above (ExecPlan D31, D34). The PLAT-06 audit (finding 4) then found spans over the limit about heavy bodies from small starting distances, and CORE-13 found more: up to 4.3 times the limit, in hyperbolas that fly past periapsis or start near it and end very far out or very fast, and in ellipses that are barely bound or complete very many revolutions. The double-double finish corrects them.
 
@@ -124,7 +124,7 @@ CORE-13 tested the whole range, and separately μ ≥ 1e18 with |r₀| ≤ 1 km,
 - 1260 targeted searches, each starting from the worst of 1000 random spans and keeping every small change that made it worse: at most 0.55 of the limit. Random sampling alone misses such peaks.
 - The same kind of search on the drifts: at most 0.36 of the energy limit and 0.03 of the angular-momentum limit.
 
-Ellipses of eccentricity at most 0.59 about the Sun, the Earth and the Moon that start and end at least half a mean radius from the centre, for up to 30 days, have the bits they had before CORE-13, and so do the Earth's and the Moon's catalog states at every instant. `UnchangedSpansTest` repeats a sample of each. More eccentric ellipses can differ by the rounding of their timing (below a millimetre in the spans compared), and `apse_arrivals.csv` checks the accuracy of those that run from apoapsis to periapsis.
+Ellipses of eccentricity at most 0.59 about the Sun, the Earth and the Moon that start and end at least half a mean radius from the centre, for up to 30 days, have the bits they had before CORE-13, and so do the Earth's and the Moon's catalog states at every instant. `UnchangedSpansTest` repeats a sample of each. More eccentric ellipses can differ by the rounding of their timing (by less than the accuracy limits), and `apse_arrivals.csv` checks the accuracy of those that run from apoapsis to periapsis.
 
 Inputs outside the range are still propagated when they are mathematically valid, with `accuracyGuaranteed` false. Durations longer than 30 days are never rejected; errors at ±1 year are reported by `./gradlew :core:slowTest`.
 
@@ -140,7 +140,7 @@ These numbers in `KeplerPropagator` decide which form is used, and accuracy rest
 | `LATE_LOSS` | 4 | Derived: χ's error in time, times the speed, is a position error, so 4 keeps it below a quarter of the target. On the ellipses whose bits are kept the whole estimate stays below a third of the target (sampled) | Set to 0: at least 70 roundings lost |
 | `PHASE_LOSS` | 1e4 | Lower bound derived: at most 8194 for orbits from half a radius out about the Sun, Earth and Moon, so none of those whose bits are kept is affected. Upper bound from the range tested: at 1e6 searches reached 4.95 times the limit | Switched off: 2.8 times the accuracy limit |
 
-The number that ended the refinement of the anomaly form (2 ulp) no longer exists: one correction does the same work. `RESTART_RATIO` (a quarter) serves smoothness, and `SmoothnessTest` guards it.
+The number that ended the refinement of the anomaly form (2 ulp) no longer exists: one correction does the same work. `RESTART_RATIO` (a quarter) serves smoothness, and `SmoothnessTest` guards it. The correction of a restarted leg (D20) has no threshold of its own; without it five guard cases, the group `restarted root`, lose over twice their tolerance.
 
 ### Reference values
 

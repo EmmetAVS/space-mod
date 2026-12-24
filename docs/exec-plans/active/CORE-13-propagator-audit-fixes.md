@@ -79,6 +79,9 @@ Today it prints a success after about 11 seconds. After the change it prints a f
 
 - Observation (implementation): results whose bits change are rare enough that `UnchangedSpansTest` can miss them. A first form of the cure for CR-2 changed 99 of 1.14 million sampled ellipses and passed that test. `Bits` noticed it.
 
+- Observation (C2): searches larger than those for C1 found restarted hyperbolic legs far closer to the limit: 0.63 of it with 90 climbers, 0.82 with 1,200, 0.93 with 4,000, and 0.958 climbing from those cases. C1 has the same code. None was over.
+  Evidence: the error was all along the track, 50 to 80 ulp of the duration. The restarted leg's solve ended because its bracket had shrunk to two adjacent doubles, and that exit skipped the sub-ulp correction (D20) of the other exit. At a hyperbolic anomaly of 41, 1 ulp of χ moves the time by about 80 roundings, and the allowance there is about 100. The loss check did not see it, because it runs only when there was no restart. With the correction the same cases use at most 0.16.
+
 ## Change requests
 
 ### CR-2 (approved): keep earlier bits only where a correction has no reason to change them
@@ -161,7 +164,17 @@ No extension point is added now: none of these nodes has a design that would use
   Rationale: see the observation above. 32 lies between the 5 of the shipped engine and the 73 of the mildest degradation.
   Date/Author: 2026-12-23, planner.
 
+- Decision: apply the D20 correction when a restarted hyperbolic leg's bracket closes, and nowhere else.
+  Rationale: it removes the cause, costs nothing measurable and needs no new threshold. Finishing such legs in double-double also cured the cases, but would need a tuned condition and a guard for it. A first leg's miss is already caught by `losesTarget`, and first legs include the ellipses whose bits R3 fixes; an elliptic leg has no large anomaly to amplify the miss. The restarted leg is marked by an argument, not by `σ₀ = 0`, which a first leg from an apse also has.
+  Date/Author: 2026-12-23, implementer.
+
+- Decision: `UnchangedSpansTest` keeps its old sample for the failures, with the same hash, and takes the bit-identical ellipses from a new sample up to `e = 0.59`.
+  Rationale: the old sample has few such ellipses. Both new hashes, and the Earth's and Moon's, were computed by running the test against the engine sources of `f8611f6`.
+  Date/Author: 2026-12-23, implementer.
+
 ## Outcomes & Retrospective
+
+Candidate C2 (2026-12-23): CR-2 is in. The wider searches it prompted showed that random sampling and 1,260 short searches had still understated the restarted legs; the margin was 4 % and the cause was one missing correction. Searches of a given size only give a lower bound on the worst case.
 
 Implementation (2026-12-23): the prototype's design held. Targeted searches paid off twice more: they showed that a tuned factor would have let rare orbits about the Sun change their bits, and that one half of a new test was unguarded. Checking a claim before writing it into a comment showed that it was false and replaced it by a derivation.
 
