@@ -28,7 +28,7 @@ After this work a developer can run one script, sit in a craft, and watch others
 - [x] (2026-12-23) `main` with PERSIST-01 merged by the launcher and the prototype ported (`cff47d7`). 123 GameTests (two new: a saved craft with no entity, a discarded entity), unit tests, 9 analysis tests and the root `./gradlew build` pass. Headless rehearsal: 27 of 27 steps, with the same distances, merges, splits, record counts and traffic as at `c23f5c9`.
 - [x] (2026-12-23) Requester's session (R6): all 27 steps, at `ae763dd`.
 - [x] (2026-12-23) Analysis (two faults of it fixed, with tests), nozzle depth fix, report.
-- [ ] Requester looks at the engine once more (`session.sh --step 3`), then candidate C1.
+- [x] (2026-12-23) Requester's second look at the engine (`session.sh --step 3`, at `2d841fb`): looked good. Candidate C1.
 
 
 ## Surprises & Discoveries

@@ -78,7 +78,8 @@ Step 14 drew one craft in 84 frames beyond the 100 km within which it was expect
 
 | Report | Finding |
 | --- | --- |
-| "splotches/flashes of white" in the other craft's engine, "in all of these" | The throat disc of the engine bell is 3 cm behind the rear of the hull, which the depth buffer cannot tell apart from about 150 m. A fault of the product's geometry that only shows at a distance. The prototype now draws the nozzles with a depth offset; **not yet checked by eye**. |
+| "splotches/flashes of white" in the other craft's engine, "in all of these" | The throat disc of the engine bell is 3 cm behind the rear of the hull, which the depth buffer cannot tell apart from about 150 m. A fault of the product's geometry that only shows at a distance. The prototype now draws the nozzles with a depth offset. The requester looked again at `2d841fb` and reported that everything looked good. |
+| A white ring where the engine cone meets its flat end, "in all engines", "a problem for a while" | A fault of the product at any distance, not changed here. In `NozzleGeometry.bellLining` the throat disc has radius 0.95 × the throat's (about 0.40 m), but sits 3 cm down the cone, where the lining's radius is about 0.44 m. The hull can be seen through that gap at an angle. Widening the disc to about 0.45 m should close it (from reading the geometry; not tried). |
 | In third person the watched craft left the view; the view jittered | The session's automatic view aims from the seat, not from the third-person camera. A fault of the session tool; the jitter was not examined. |
 | "hard to see when it leaves" | The point is 2 device pixels, which is one logical pixel on this display. REND-06 should size it by the display's scale. |
 | The view of the Earth changed and changed back; a flicker | The floating player's sky, and perhaps the split's 5 frames, both above. |
@@ -86,7 +87,7 @@ Step 14 drew one craft in 84 frames beyond the 100 km within which it was expect
 
 ## Evidence without a window (spec R5)
 
-From the repository's root. The headless run was at `cff47d7`; later changes are to the client's drawing and the analysis. `core/`, `mod/` and the other prototypes are unchanged, and the prototype is a build of its own, so none of it is in the product's jar.
+From the repository's root. All were run again for candidate C1, on the code of `2d841fb`. `core/`, `mod/` and the other prototypes are unchanged, and the prototype is a build of its own, so none of it is in the product's jar.
 
 | Command | Result |
 | --- | --- |
@@ -110,4 +111,4 @@ The analysis was corrected twice after the session, each with a test: it could n
 
 - **Reuse:** the game-free logic in `rend05.view` (history, placement, choice, send rule) with its tests and the hand-over simulation.
 - **Rewrite:** the server table (read PERSIST-01's records and the region registry directly), the messages, the drawing's place in the product's `CraftDrawing`, and the floating viewer's frame and sky.
-- **Fix in the product:** the engine bell's depth tie, and the 100 ms by which entities lag, or else draw from state as above.
+- **Fix in the product:** the engine's throat gap and its depth tie with the hull, and the 100 ms by which entities lag, or else draw from state as above.
