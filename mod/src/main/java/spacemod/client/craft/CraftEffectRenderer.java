@@ -55,12 +55,18 @@ final class CraftEffectRenderer {
         RenderSystem.depthMask(true);
         RenderSystem.disableBlend();
         RenderSystem.disableCull();
+        // The throat disc is 3 cm from the hull's rear face, which the depth buffer cannot separate
+        // from far away; the offset lets the nozzles win (REND-12).
+        RenderSystem.enablePolygonOffset();
+        RenderSystem.polygonOffset(-1, -4);
         draw(hardware, modelView, projection, GameRenderer.getPositionColorShader());
         // Cold metal, through dull red, to a subdued orange at full power.
         RenderSystem.setShaderColor(0.11f + 0.62f * heat, 0.12f + 0.20f * heat * heat,
                 0.14f + 0.06f * heat * heat * heat, 1);
         draw(lining, modelView, projection, GameRenderer.getPositionColorShader());
         RenderSystem.setShaderColor(1, 1, 1, 1);
+        RenderSystem.polygonOffset(0, 0);
+        RenderSystem.disablePolygonOffset();
         RenderSystem.enableCull();
     }
 
