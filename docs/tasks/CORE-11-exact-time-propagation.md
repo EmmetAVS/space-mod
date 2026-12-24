@@ -1,5 +1,7 @@
 # CORE-11: Exact-time propagation
 
+> **Superseded in part by [CORE-13](CORE-13-propagator-audit-fixes.md), in force once that node is `done`:** R4, first bullet (bit-identical results for spans ending at `0.3 |r₀|` or more); R4, third bullet (no input that succeeded before fails now); R4, fourth bullet (only results of spans ending closer than `0.3 |r₀|` may differ); R5.5, second sentence (states of a hop coast at whole hops).
+
 Roadmap node: **CORE-11** in [the roadmap](../roadmap.md), which holds this node's status, dependencies and artifacts. Node type: `impl`. Background: [DR-002](../decisions/DR-002-exact-time-propagation.md) and its amendment.
 
 Verification level: V1
