@@ -30,6 +30,7 @@ To see it: start a dedicated server with two clients, put two craft in the same 
 - [x] (2026-12-24) Candidate C1.
 - [x] (2026-12-24) The verifier found a server that never finishes stopping, before its report on C1. Cause found, fixed in `ChunkMapMixin`, with a game test and `stop+<ticks>` cases in `tools/region/restarts.py`; for candidate C2.
 - [x] (2026-12-24) Candidate C2.
+- [x] (2026-12-24) Report R001 on C1: F1 is that hang, and F2, a returning player who gets no region, has the same cause. Cases `again+<ticks>` added; candidate C3, whose product code is C2's.
 - [ ] The verifier's reports and the requester's checks in the game.
 
 
@@ -88,6 +89,9 @@ To see it: start a dedicated server with two clients, put two craft in the same 
 
 - Observation: a server may never finish stopping if chunks that a player has just left are wanted again at once. It is a fault of Minecraft 1.21.1 that the build before this node has too.
   Evidence: `ChunkMap.scheduleUnload` puts its task back into the queue while the chunk is being generated, even if the chunk is no longer to be unloaded. `processUnloads` works through that queue until its time is up, and a stop gives it no limit; the generating waits for the same thread. In a server that hung, all 529 chunks of one generation were held and none was waiting to be unloaded. What wanted them again was the second player's own view, with nothing of this mod on the stack, and it was seen in the overworld as well. With the second player 3 ticks behind the first, `main`'s mod code hung in 3 of 18 stops and C1's in 5 of 18; with 20 ticks neither did in 18. The height of the dimension makes no difference: leftover tasks in 14 of 24 runs with 1,024 blocks and in 14 of 24 with 384. In play the loop only uses up the rest of a tick, and it had passed after 200 ticks.
+
+- Observation: the same fault kept returning players without a region (R001, F2).
+  Evidence: in a sprint no tick has time to spare, so the chunks around a player who has left stay in the queue; when the player comes back at once, the tasks left over use up the time in which the chunks they wait for would load. The report's sequence, the player joining 0 or 1 ticks after the sprint: without the fix no region after 100 ticks in 15 of 18 runs, with it in none of 18.
 
 
 ## Decision Log

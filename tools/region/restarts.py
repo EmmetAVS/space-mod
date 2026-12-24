@@ -8,7 +8,8 @@ spacemod.gametest.RestartCases.
 A case is <what>:<step>, killed by -Dspacemod.region.haltAt; <what>+<ticks>, killed that many ticks after
 it began, with saves in between; or old+<ticks>, the same for a world whose things are in chunk files.
 ~<ticks> at its end has both servers hold back chunks that long. stop+<ticks> kills nothing: a server that
-players have just come to and left must stop. The case cost measures instead.
+players have just come to and left must stop. again+<ticks> kills nothing either: a floating player who
+comes back must get a region. The case cost measures instead.
 Needs JAVA_HOME. GRADLE names another Gradle command than ./gradlew. Writes only below mod/build/restarts.
 """
 import argparse
@@ -38,6 +39,8 @@ CASES += [case + "~60" for case in ["merge:done", "split:moving", "leave:done", 
                                     "command+20", "command:done", "clear+20", "none+5"]]
 # A stop as usual, 30 ticks after two players have come and gone with so many ticks between their steps.
 CASES += [f"stop+{ticks}" for ticks in range(1, 9)]
+# A floating player back so many ticks after a sprint, in which chunks had no time to be unloaded.
+CASES += [f"again+{ticks}" for ticks in range(4)]
 CASES += ["old+2", "old+6", "old+12", "old+60", "old:adopted"]
 
 
@@ -78,9 +81,10 @@ def run(command, case, port):
         shutil.copytree(WORK / "new", directory)
         code, text = serve(command, directory, port, "cost")
         return case, text if code == 0 else f"exit {code}, {text}"
-    if case.startswith("stop+"):
+    if case.startswith(("stop+", "again+")):
         directory.mkdir()
-        code, text = serve(command, directory, port, "stop", f"-Dspacemod.restart.stepTicks={case[5:]}", view=10)
+        phase, _, ticks = case.partition("+")
+        code, text = serve(command, directory, port, phase, f"-Dspacemod.restart.stepTicks={ticks}", view=10)
         return case, text if code == 0 else f"exit {code}, {text}"
     case, _, hold = case.partition("~")
     held = [f"-Dspacemod.region.holdChunks={hold}"] if hold else []

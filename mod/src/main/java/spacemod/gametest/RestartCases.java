@@ -81,6 +81,7 @@ import spacemod.universe.Universe;
  * that began. {@code check} counts everything. {@code old} turns the world into one of the build
  * before, with its things in chunk files. {@code cost} measures ticks and writes with many things.
  * {@code stop} stops the server while chunks that players have just left are being unloaded.
+ * {@code again} has a floating player come back to such chunks.
  */
 @EventBusSubscriber(modid = SpaceMod.MOD_ID)
 public final class RestartCases {
@@ -129,6 +130,7 @@ public final class RestartCases {
                     case "check" -> check(server);
                     case "cost" -> cost(server);
                     case "stop" -> stop(server);
+                    case "again" -> again(server);
                     default -> throw new IllegalArgumentException(PHASE);
                 }
             }
@@ -686,6 +688,39 @@ public final class RestartCases {
             watch.setDaemon(true);
             watch.start();
             finish(server, List.of());
+        }
+    }
+
+    /** R5: back in a region within 100 ticks of joining, also when the server had no time until then. */
+    private static void again(MinecraftServer server) {
+        Universe universe = Universe.of(server);
+        if (stage == 0) {
+            craft(universe, A, Vector3.ZERO);
+            command(server, "tick freeze");
+            command(server, "tp " + join(server, "one").getScoreboardName() + " 0.5 64 0.5");
+            universe.craft(A).orElseThrow().aboard().put(id("one"), 0);
+            next();
+        } else if (stage == 1 && seated("one", A)) {
+            players.get("one").stopRiding();
+            next();
+        } else if (stage == 2 && since > 20) {
+            server.getPlayerList().remove(players.remove("one"));
+            RegionManager.of(server).destroy(universe.craft(A).orElseThrow());
+            command(server, "tick sprint 100");
+            next();
+        } else if (stage == 3 && !server.tickRateManager().isSprinting()) {
+            stage++;
+            since = 0;
+        }
+        if (stage == 4 && since == STEP_TICKS) {
+            join(server, "one");
+            began = System.nanoTime();
+            next();
+        } else if (stage == 5 && since == 100) {
+            ServerPlayer player = players.get("one");
+            boolean back = RegionManager.of(server).regionOf(player) != null;
+            finish(server, back ? List.of() : List.of("no region after 100 ticks in "
+                    + (System.nanoTime() - began) / 1_000_000 + " ms, at " + player.position()));
         }
     }
 
