@@ -53,6 +53,7 @@ import spacemod.bodies.BodyCatalog;
 import spacemod.coast.Bodies;
 import spacemod.coast.CoastingOrbit;
 import spacemod.craft.CraftEntity;
+import spacemod.craft.math.Vec;
 import spacemod.frames.AstroState;
 import spacemod.orbit.StateVector;
 import spacemod.orbit.Vector3;
@@ -62,7 +63,9 @@ import spacemod.region.Region;
 import spacemod.region.RegionManager;
 import spacemod.space.SpaceDimension;
 import spacemod.universe.CraftRecord;
+import spacemod.universe.LeftGroup;
 import spacemod.universe.Location;
+import spacemod.universe.Place;
 import spacemod.universe.StructureRecord;
 import spacemod.universe.Universe;
 
@@ -74,7 +77,7 @@ import spacemod.universe.Universe;
  * transfer named by {@code -Dspacemod.restart.do} happen and expects to be killed by
  * {@code -Dspacemod.region.haltAt}, or kills itself {@code -Dspacemod.restart.killAfter} ticks after
  * that began. {@code check} counts everything. {@code old} turns the world into one of the build
- * before, with its things in chunk files.
+ * before, with its things in chunk files. {@code cost} measures ticks and writes with many things.
  */
 @EventBusSubscriber(modid = SpaceMod.MOD_ID)
 public final class RestartCases {
@@ -121,6 +124,7 @@ public final class RestartCases {
                     case "make", "old" -> make(server);
                     case "run" -> run(server);
                     case "check" -> check(server);
+                    case "cost" -> cost(server);
                     default -> throw new IllegalArgumentException(PHASE);
                 }
             }
@@ -410,7 +414,11 @@ public final class RestartCases {
         }
         universe.left().forEach(group -> group.things().forEach(thing -> count(thing.entity(), found)));
         for (String thing : OLD ? THINGS.subList(5, 7) : THINGS) {
-            expect(wrong, thing, found.getOrDefault(id(thing), 0));
+            int copies = found.getOrDefault(id(thing), 0);
+            // A frame falls off when the block it hangs on is removed, and is another entity then.
+            if (!(copies == 0 && thing.equals("frame") && WHAT.contains("end"))) {
+                expect(wrong, thing, copies);
+            }
         }
         for (String rider : OLD ? List.of("parked chicken") : RIDERS.keySet()) {
             expect(wrong, rider, found.getOrDefault(id(rider), 0));
@@ -548,6 +556,92 @@ public final class RestartCases {
         } catch (IOException failure) {
             throw new UncheckedIOException(failure);
         }
+    }
+
+    // What many things cost.
+
+    private static final int[] MANY = {0, 10_000, 100_000};
+    private static final int WRITES = 6;
+    private static final java.util.Random RANDOM = new java.util.Random(4);
+    private static long began;
+    private static double ticking;
+    private static final List<String> costs = new ArrayList<>();
+    private static final List<Double> onThread = new ArrayList<>();
+    private static final List<Double> inAll = new ArrayList<>();
+    private static long started;
+    private static java.util.concurrent.CompletableFuture<Boolean> writing;
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    static void before(ServerTickEvent.Pre event) {
+        began = System.nanoTime();
+    }
+
+    /** Half of them beside one craft that is not in the world, half spread over the parking area. */
+    private static void cost(MinecraftServer server) {
+        Universe universe = Universe.of(server);
+        if (writing != null) {
+            if (writing.isDone()) {
+                inAll.add((System.nanoTime() - started) / 1e6);
+                writing = null;
+            }
+            return; // To within a tick.
+        }
+        if (since == 1) {
+            universe.left().clear();
+            universe.left().add(new LeftGroup(new Place.With(D, Vec.ZERO), List.of()));
+            for (int i = 0; i < MANY[stage]; i++) {
+                LeftGroup.Thing thing = new LeftGroup.Thing(new Vec(RANDOM.nextDouble(), i % 50, 0), someThing(server));
+                if (i % 2 == 0) {
+                    universe.left().getFirst().things().add(thing);
+                } else if (i % 80 == 1) {
+                    universe.left().add(new LeftGroup(new Place.At(new Vec(
+                            RANDOM.nextInt(40_000), 64, 5000 + RANDOM.nextInt(40_000))), List.of(thing)));
+                } else {
+                    universe.left().getLast().things().add(thing);
+                }
+            }
+            ticking = 0;
+        } else if (since > 40 && since <= 140) {
+            ticking += (System.nanoTime() - began) / 1e6 / 100;
+        } else if (since > 140 && onThread.size() < WRITES) {
+            started = System.nanoTime();
+            writing = universe.write(server);
+            onThread.add((System.nanoTime() - started) / 1e6);
+        } else if (since > 140) {
+            // The first of them warm Java up.
+            costs.add(String.format(java.util.Locale.ROOT, "%d things: %.2f ms a tick; a write takes %.1f ms on the "
+                    + "server thread and %.0f ms in all, at worst; %d kB", MANY[stage], ticking,
+                    worst(onThread), worst(inAll), server.getWorldPath(LevelResource.ROOT)
+                            .resolve("data/spacemod_universe.dat").toFile().length() / 1000));
+            onThread.clear();
+            inAll.clear();
+            next();
+            if (stage == MANY.length) {
+                finish(server, costs);
+            }
+        }
+    }
+
+    private static double worst(List<Double> times) {
+        return times.stream().skip(2).mapToDouble(time -> time).max().orElseThrow();
+    }
+
+    /** Unlike each other, as a player's things are. */
+    private static CompoundTag someThing(MinecraftServer server) {
+        ServerLevel space = space(server);
+        Entity entity;
+        if (RANDOM.nextInt(4) == 0) {
+            entity = EntityType.COW.create(space);
+        } else {
+            ItemStack stack = new ItemStack(net.minecraft.core.registries.BuiltInRegistries.ITEM
+                    .byId(1 + RANDOM.nextInt(1000)), 1 + RANDOM.nextInt(16));
+            stack.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME,
+                    net.minecraft.network.chat.Component.literal(Long.toHexString(RANDOM.nextLong())));
+            entity = new ItemEntity(space, 0, 64, 0, stack);
+        }
+        CompoundTag tag = new CompoundTag();
+        entity.save(tag);
+        return tag;
     }
 
     // Results.

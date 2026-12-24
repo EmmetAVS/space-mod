@@ -81,8 +81,9 @@ public final class FlightControlsGameTests {
                     check(helper, craft.board(passenger[0], 1) == null, "could not seat the passenger");
                     check(helper, !attempt.handle(passenger[0]), "passenger flew the craft");
                     CraftEntity other = s.craftAt(96);
-                    place(s, other);
+                    // Before it is put in orbit: the players may have gone with the first craft by now.
                     check(helper, other.board(s.player, 0) == null, "could not seat pilot in other craft");
+                    place(s, other);
                     check(helper, !attempt.handle(s.player), "pilot of another craft flew this craft");
                     check(helper, craft.board(s.player, 0) == null, "could not seat the pilot");
                     check(helper, !new PilotInput(craft.getId(), 64, 1, true).handle(s.player), "unknown steering bit");

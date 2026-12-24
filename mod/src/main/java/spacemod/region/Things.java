@@ -57,6 +57,9 @@ public final class Things {
     private final RegionManager manager;
     private final ServerLevel space;
     private final Universe universe;
+    /** Things in a left group that is looked at in every tick. */
+    private static final int FEW = 100;
+
     /** Left groups that are in a region but not all in the world. */
     private final Map<UUID, Region> joined = new HashMap<>();
     /** Moved into a chunk that is not loaded, where Minecraft keeps them without showing them. */
@@ -320,8 +323,8 @@ public final class Things {
         leave(hidden.stream().map(Entity::getRootVehicle).filter(root -> isHidden(root)).distinct().toList());
         hidden.clear();
         for (LeftGroup group : List.copyOf(universe.left())) {
-            // Those in the world's own places are many and come back with their chunks.
-            if (group.place() instanceof Place.At && !manager.seldom(group.id())) {
+            // Those at Minecraft's own places are many, and so is a store of things at a station.
+            if ((group.place() instanceof Place.At || group.things().size() > FEW) && !manager.seldom(group.id())) {
                 continue;
             }
             bringBack(group);

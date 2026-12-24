@@ -17,6 +17,8 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.player.ChatVisiblity;
+import net.minecraft.world.entity.player.Player;
 import spacemod.craft.CraftEntity;
 import spacemod.space.SpaceDimension;
 
@@ -37,9 +39,13 @@ final class TestSupport {
         return join(server(helper), helper.getLevel(), profile);
     }
 
+    /** Minecraft's own default asks for a view distance of 2, whatever the server's is. */
+    private static final ClientInformation SEES_AS_FAR_AS_THE_SERVER_SHOWS = new ClientInformation(
+            "en_us", 32, ChatVisiblity.FULL, true, 0, Player.DEFAULT_MAIN_HAND, false, false);
+
     static ServerPlayer join(MinecraftServer server, ServerLevel level, GameProfile profile) {
         ServerPlayer player = new ServerPlayer(
-                server, level, profile, ClientInformation.createDefault());
+                server, level, profile, SEES_AS_FAR_AS_THE_SERVER_SHOWS);
         Connection connection = new Connection(PacketFlow.SERVERBOUND);
         CHANNELS.put(profile.getId(), new EmbeddedChannel(connection));
         server.getPlayerList().placeNewPlayer(

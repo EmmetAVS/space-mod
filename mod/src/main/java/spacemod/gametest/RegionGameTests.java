@@ -118,6 +118,21 @@ public final class RegionGameTests {
             return universe.craft(id).orElseThrow();
         }
 
+        /** The craft's state now, with this much more velocity, in Minecraft's axes and m/s. */
+        void push(UUID id, double x, double y, double z) {
+            AstroState state = ((CoastingOrbit.At) record(id).orbit().stateAt(now())).state();
+            record(id).setLocation(new Location.Orbiting(new CoastingOrbit(new AstroState(state.body(), state.t(),
+                    new StateVector(state.state().position(), state.state().velocity().plus(new Vector3(x, -z, y)))),
+                    Bodies.CATALOG)));
+        }
+
+        /** Between the hulls' bounding spheres. */
+        double gap(UUID one, UUID other) {
+            return ((CoastingOrbit.At) record(one).orbit().stateAt(now())).state().state().position()
+                    .minus(((CoastingOrbit.At) record(other).orbit().stateAt(now())).state().state().position()).norm()
+                    - 2 * CraftPresenceRadius.VALUE;
+        }
+
         CraftEntity entity(UUID id) {
             CraftEntity entity = CraftPresence.loaded(record(id));
             check(helper, entity != null, "craft " + id + " has no entity");
@@ -274,9 +289,27 @@ public final class RegionGameTests {
             };
         }
 
+        /**
+         * As {@link #until}, at nearly the pace of a real server: these ticks follow each other at
+         * once, and chunks, which load in real time, would come after craft have passed each other.
+         */
+        Runnable slowlyUntil(Runnable condition) {
+            return until(() -> {
+                TestClient.runChunkTasks(level, () -> false);
+                condition.run();
+            });
+        }
+
         void close() {
             watches.forEach(TestClient::unwatch);
-            craft.forEach(id -> universe.craft(id).ifPresent(regions::destroy));
+            // As the remove command does it: the record, then what stands for it in the world.
+            craft.forEach(id -> universe.craft(id).ifPresent(record -> {
+                CraftEntity entity = CraftPresence.loaded(record);
+                regions.destroy(record);
+                if (entity != null) {
+                    entity.discard();
+                }
+            }));
             things.forEach(thing -> {
                 universe.left().forEach(group -> group.things()
                         .removeIf(left -> left.entity().getUUID("UUID").equals(thing.getUUID())));
@@ -290,7 +323,7 @@ public final class RegionGameTests {
     }
 
     // R2, R3, R4: two craft meet, share a region, and part again.
-    @GameTest(template = "empty", timeoutTicks = 20000)
+    @GameTest(template = "empty", timeoutTicks = 8000)
     public static void craftMeetAndPart(GameTestHelper helper) {
         Orbiters o = new Orbiters(helper, 1);
         UUID a = o.craft(Vector3.ZERO, Vector3.ZERO);
@@ -328,7 +361,7 @@ public final class RegionGameTests {
                             "the player beside A is not in its region");
                     for (ServerPlayer pilot : pilots) {
                         TestClient.of(pilot).read();
-                        TestClient.of(pilot).removed.clear();
+                        TestClient.of(pilot).forgetRemoved();
                     }
                     check(helper, TestClient.of(pilots[1]).visible.contains(things[0].getId())
                             && TestClient.of(pilots[1]).visible.contains(things[2].getId()), "B does not see its things");
@@ -352,10 +385,10 @@ public final class RegionGameTests {
                     o.keepsItsState("the floating player", () -> o.regions.regionOf(pilots[2]),
                             pilots[2]::position, () -> TestClient.of(pilots[2]).velocity);
                 }))
-                .thenWaitUntil(o.until(() -> check(helper, o.regions.regionOf(o.record(a)) == o.regions.regionOf(o.record(b)),
+                .thenWaitUntil(o.slowlyUntil(() -> check(helper, o.regions.regionOf(o.record(a)) == o.regions.regionOf(o.record(b)),
                         "not one region yet")))
                 .thenExecute(o.step(() -> {
-                    merged[0] = o.now();
+                    merged[0] = server(helper).getTickCount();
                     double gap = o.entity(a).position().distanceTo(o.entity(b).position())
                             - 2 * CraftPresenceRadius.VALUE;
                     check(helper, gap <= 112 && gap > 105, "they came to share a region at a gap of " + gap);
@@ -374,10 +407,18 @@ public final class RegionGameTests {
                     for (ServerPlayer pilot : pilots) {
                         TestClient client = TestClient.of(pilot);
                         client.read();
-                        check(helper, client.removed.isEmpty(), "a client was told to forget " + client.removed);
+                        check(helper, client.removed.isEmpty(), "a client was told to forget " + client.how + "; merged in tick " + merged[0]);
                     }
                     check(helper, o.seated(pilots[0], a) && o.seated(pilots[1], b), "someone lost their seat");
-                    check(helper, TestClient.of(pilots[0]).visible.contains(o.entity(b).getId()), "A does not see B");
+                }))
+                // They share a region from farther than Minecraft shows entities at this view distance.
+                .thenWaitUntil(o.until(() -> check(helper, o.gap(a, b) < 50, "still far apart")))
+                .thenIdle(2)
+                .thenExecute(o.step(() -> {
+                    check(helper, TestClient.of(pilots[0]).visible.contains(o.entity(b).getId()), "A does not see B, "
+                            + o.entity(b).getId() + " at " + o.entity(b).position() + ", from " + pilots[0].position()
+                            + " at view distance " + server(helper).getPlayerList().getViewDistance() + ", but "
+                            + TestClient.of(pilots[0]).visible + ", forgot " + TestClient.of(pilots[0]).removed);
                     check(helper, TestClient.of(pilots[1]).visible.contains(o.entity(a).getId()), "B does not see A");
                 }))
                 .thenWaitUntil(o.until(() -> check(helper, o.regions.regionOf(o.record(a)) != o.regions.regionOf(o.record(b)),
@@ -407,13 +448,13 @@ public final class RegionGameTests {
     }
 
     // R1: a region is there for connected players, and its cell is free afterwards.
-    @GameTest(template = "empty", timeoutTicks = 20000)
+    @GameTest(template = "empty", timeoutTicks = 8000)
     public static void aRegionEndsWithItsLastPlayer(GameTestHelper helper) {
         Orbiters o = new Orbiters(helper, 2);
         UUID a = o.craft(Vector3.ZERO, Vector3.ZERO);
         UUID empty = o.craft(new Vector3(0, 0, 40), Vector3.ZERO);
         ServerPlayer[] pilot = new ServerPlayer[1];
-        Cells.Cell[] cell = new Cells.Cell[1];
+        Region[] region = new Region[1];
         helper.startSequence()
                 .thenIdle(5)
                 .thenExecute(o.step(() -> {
@@ -425,15 +466,14 @@ public final class RegionGameTests {
                         && o.regions.regionOf(o.record(empty)) != null, "not seated, or the other has not joined")))
                 .thenIdle(20)
                 .thenExecute(o.step(() -> {
-                    Region region = o.regions.regionOf(o.record(a));
-                    check(helper, region == o.regions.regionOf(o.record(empty)), "not one region");
+                    region[0] = o.regions.regionOf(o.record(a));
+                    check(helper, region[0] == o.regions.regionOf(o.record(empty)), "not one region");
                     o.entity(empty);
-                    cell[0] = region.cell();
                     o.s.leave(pilot[0]);
                 }))
                 .thenIdle(20)
                 .thenExecute(o.step(() -> {
-                    check(helper, o.regions.regions().stream().noneMatch(r -> r.cell().equals(cell[0])), "still there");
+                    check(helper, !o.regions.regions().contains(region[0]), "still there");
                     for (UUID id : List.of(a, empty)) {
                         check(helper, o.regions.regionOf(o.record(id)) == null
                                 && CraftPresence.loaded(o.record(id)) == null, "a craft is still in the world");
@@ -553,7 +593,7 @@ public final class RegionGameTests {
     }
 
     // R5: where players come back to.
-    @GameTest(template = "empty", timeoutTicks = 20000)
+    @GameTest(template = "empty", timeoutTicks = 8000)
     public static void playersComeBackWhereTheirCompanyIs(GameTestHelper helper) {
         Orbiters o = new Orbiters(helper, 5);
         UUID a = o.craft(Vector3.ZERO, Vector3.ZERO);
@@ -669,7 +709,7 @@ public final class RegionGameTests {
     }
 
     // R6: things leave the world with their surroundings and come back as they were.
-    @GameTest(template = "empty", timeoutTicks = 20000)
+    @GameTest(template = "empty", timeoutTicks = 8000)
     public static void thingsAreLeftAndComeBack(GameTestHelper helper) {
         Orbiters o = new Orbiters(helper, 7);
         UUID a = o.craft(Vector3.ZERO, Vector3.ZERO);
@@ -731,7 +771,7 @@ public final class RegionGameTests {
     }
 
     // R7, and R5 at a structure.
-    @GameTest(template = "empty", timeoutTicks = 20000)
+    @GameTest(template = "empty", timeoutTicks = 8000)
     public static void aStructureBeginsGrowsAndEnds(GameTestHelper helper) {
         Orbiters o = new Orbiters(helper, 8);
         UUID a = o.craft(Vector3.ZERO, Vector3.ZERO);
@@ -807,7 +847,7 @@ public final class RegionGameTests {
                     who[3] = o.pilot(visitor[0]);
                 }))
                 .thenWaitUntil(o.until(() -> check(helper, who[3].getVehicle() instanceof CraftEntity, "visitor not seated")))
-                .thenWaitUntil(o.until(() -> check(helper, o.regions.regionOf(who[3]) == o.regions.regionOf(who[1]), "apart")))
+                .thenWaitUntil(o.slowlyUntil(() -> check(helper, o.regions.regionOf(who[3]) == o.regions.regionOf(who[1]), "apart")))
                 .thenExecute(o.step(() -> {
                     Region region = o.regions.regionOf(who[3]);
                     check(helper, region.structure() == structure[0], "the structure went to the visitor");
@@ -828,7 +868,7 @@ public final class RegionGameTests {
     }
 
     // R9.
-    @GameTest(template = "empty", timeoutTicks = 20000)
+    @GameTest(template = "empty", timeoutTicks = 8000)
     public static void theCommandsReport(GameTestHelper helper) {
         Orbiters o = new Orbiters(helper, 9);
         UUID a = o.craft(Vector3.ZERO, Vector3.ZERO);

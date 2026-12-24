@@ -8,6 +8,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundBundlePacket;
 import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
@@ -16,12 +18,18 @@ import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.RelativeMovement;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import spacemod.craft.CraftEntity;
+import spacemod.region.RegionChunks;
+import spacemod.space.SpaceDimension;
 
 /**
  * As much of a client as the server notices: answers teleports and chunks, floats on at its velocity
@@ -38,6 +46,8 @@ final class TestClient {
     private final EmbeddedChannel channel;
     final Set<Integer> visible = new HashSet<>();
     final List<Integer> removed = new ArrayList<>();
+    /** The circumstances of each, as found when the message was read. */
+    final List<String> how = new ArrayList<>();
     /** Blocks per tick. */
     Vec3 velocity = Vec3.ZERO;
     Vec3 position;
@@ -66,9 +76,38 @@ final class TestClient {
                         || event.getServer().getPlayerList().getPlayer(client.player.getUUID()) != client.player);
                 CLIENTS.values().forEach(TestClient::tick);
             });
+            NeoForge.EVENT_BUS.addListener(ServerTickEvent.Pre.class, event -> giveChunksTime(event.getServer()));
             // Registered after the mod's own listener of the same priority, and so called after it.
             NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, ServerTickEvent.Post.class,
                     event -> List.copyOf(WATCHES).forEach(Runnable::run));
+        }
+    }
+
+    /**
+     * Ticks follow each other at once here, while chunks load in real time as ever. Ahead of a craft
+     * that somebody flies they get some of the 50 ms that a tick lasts on any other server.
+     */
+    private static void giveChunksTime(MinecraftServer server) {
+        ServerLevel space = server.getLevel(SpaceDimension.KEY);
+        for (ServerPlayer rider : space.players()) {
+            if (!(rider.getVehicle() instanceof CraftEntity craft)) {
+                continue;
+            }
+            Vec3 ahead = craft.position().add(craft.position().subtract(craft.xo, craft.yo, craft.zo).scale(20));
+            if (!RegionChunks.runsEntities(space, BlockPos.containing(ahead))) {
+                runChunkTasks(space, () -> RegionChunks.runsEntities(space, BlockPos.containing(ahead)));
+                return;
+            }
+        }
+    }
+
+    /** What a server does in the rest of a tick's 50 ms, for 10 ms or until there is no need. */
+    static void runChunkTasks(ServerLevel level, BooleanSupplier enough) {
+        long end = System.nanoTime() + 10_000_000;
+        while (System.nanoTime() < end && !enough.getAsBoolean()) {
+            if (!level.getChunkSource().pollTask()) {
+                Thread.onSpinWait();
+            }
         }
     }
 
@@ -79,6 +118,11 @@ final class TestClient {
 
     static void unwatch(Runnable watch) {
         WATCHES.remove(watch);
+    }
+
+    void forgetRemoved() {
+        removed.clear();
+        how.clear();
     }
 
     /** Reads what has been sent, which also happens every tick. */
@@ -96,6 +140,11 @@ final class TestClient {
             case ClientboundRemoveEntitiesPacket remove -> remove.getEntityIds().forEach(id -> {
                 visible.remove((int) id);
                 removed.add(id);
+                Entity gone = player.serverLevel().getEntity(id);
+                how.add("tick " + player.server.getTickCount() + ": " + (gone == null ? id + ", which is not there" : gone.getType()
+                        .toShortString() + " " + id + " in chunk " + gone.chunkPosition() + (player.connection.chunkSender
+                        .isPending(gone.chunkPosition().toLong()) ? ", which is not sent," : "") + " "
+                        + gone.distanceTo(player) + " blocks away in chunk " + player.chunkPosition()));
             });
             case ClientboundLevelChunkWithLightPacket chunk -> chunks++;
             case ClientboundSetEntityMotionPacket motion -> {
@@ -129,7 +178,10 @@ final class TestClient {
         if (player.isPassenger()) {
             position = player.position();
             velocity = Vec3.ZERO;
-        } else if (velocity.lengthSqr() > 4e-8 && player.isAlive()) {
+            // As a rider's client does every tick. Minecraft then looks again at what they see.
+            player.connection.handleMovePlayer(new ServerboundMovePlayerPacket.Rot(
+                    player.getYRot(), player.getXRot(), false));
+        } else if (player.isAlive() && (velocity.lengthSqr() > 4e-8 || player.tickCount % 20 == 0)) {
             position = position.add(velocity);
             send();
         }

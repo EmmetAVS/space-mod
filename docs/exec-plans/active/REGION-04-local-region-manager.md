@@ -22,13 +22,11 @@ To see it: start a dedicated server with two clients, put two craft in the same 
 - [x] (2026-12-23) Task spec drafted.
 - [x] (2026-12-23) This plan drafted.
 - [x] (2026-12-23) Merged `main` with RMAP-5 and took in its three criteria for this node.
-- [ ] Milestone 1: the rule and the mapping, without Minecraft.
-- [ ] Milestone 2: universe file `Format` 2.
-- [ ] Milestone 3: regions, transfers and commands for craft and riders.
-- [ ] Milestone 4: floating players, keeping pace and the sky.
-- [ ] Milestone 5: things.
-- [ ] Milestone 6: structures.
-- [ ] Milestone 7: kills, waiting, view distances, load; candidate.
+- [x] (2026-12-23) Milestone 1: the rule and the mapping, without Minecraft (`2a7a381`).
+- [x] (2026-12-23) Milestones 2 to 6, the server's side in one step (`7895567`): file, regions, transfers, commands, floating players' places, things, structures. The tests of earlier nodes that rested on superseded behaviour were adapted; the commit names them.
+- [x] (2026-12-23) Milestone 4, the client's side: keeping pace and the sky (`2def899`).
+- [x] (2026-12-24) Game tests of regions with simulated clients, and the harness that kills real servers, `tools/region/restarts.py` (`4e52237`).
+- [ ] Milestone 7: every kill case, waiting, view distances, load, write cost; review; candidate.
 
 
 ## Surprises & Discoveries
@@ -63,6 +61,15 @@ To see it: start a dedicated server with two clients, put two craft in the same 
 
 - Observation: the universe file already names a craft's dimension, although `CraftRecord` does not.
   Evidence: `UniverseFile.write(CraftRecord)` always writes `Dimension` as `spacemod:space`, for orbiting craft too, and `readCraft` calls any other value damage. A build that finds a craft of a later build on a surface would thus go back to the previous copy without saying that a newer build wrote it.
+
+- Observation: a craft that enters a chunk which does not run entities misses a tick, and that cuts its engine.
+  Evidence: `fuelInfiniteLongBurnDoesNotDrain` stopped early on the game test server, whose ticks run back to back, while chunks load in real time. Minecraft loads chunks around a rider only once the rider is there.
+
+- Observation: Minecraft's shared I/O threads have ended when `ServerStoppedEvent` is sent.
+  Evidence: the harness's `old` world was made there, and `join()` on a chunk write never returned.
+
+- Observation: a dedicated server with `spawn-animals=false` removes every animal at its first tick, wherever it came from.
+  Evidence: the harness's first runs lost all cows, and what rode them, in every case; without that setting none.
 
 - Observation: costs are small. `Universe.flush` with 1,000 craft took 12 to 36 ms, mostly 12 to 17; a place never loaded before was ready 1 to 17 ticks after being asked for, without the server thread waiting.
 
@@ -126,6 +133,38 @@ To see it: start a dedicated server with two clients, put two craft in the same 
 - Decision: alternatives rejected. A saved registry with a journal: nothing is left to journal. Never moving contents (REGION-03's fallback): one dropped item would pin a region and stop recentring. Waiting for chunks on the server thread: freezes everyone. An origin that follows a member, or turning axes: rejected by REGION-03, and no new evidence for them.
   Rationale: as stated.
   Date/Author: 2026-12-23, planner.
+
+- Decision: whether a gap stays within the merge distance for 20 s is looked at once a second instead of with `core`'s `EventSearch.crossings`.
+  Rationale: `EventSearch` handles distances between centres about one body; boxes and different bodies are needed too. Between two looks the distance leaves the straight line by less than 0.25 m, and the spec excludes tests within 1 m.
+  Date/Author: 2026-12-23, implementer.
+
+- Decision: milestones 2 to 6 were built together on the server's side.
+  Rationale: `Format` 2 has no craft position in orbit, so nothing works between milestone 2 and the regions; places and things use the same transfer.
+  Date/Author: 2026-12-23, implementer.
+
+- Decision: all craft of a file are looked through for a later build's `Dimension` before anything else in it is judged.
+  Rationale: R10 has the server refuse such a file whatever else is in it; judging craft one by one would have called a file damaged for an earlier craft and gone back to the previous copy.
+  Date/Author: 2026-12-23, implementer.
+
+- Decision: chunks are loaded up to 2 s ahead of a craft with riders.
+  Rationale: the first observation above. They are kept no longer than R13 allows.
+  Date/Author: 2026-12-23, implementer.
+
+- Decision: a floating player's pace is the difference between the companion's mapped positions at two readings of the display clock, both in the present region frame.
+  Rationale: a transfer or a change of companion then changes only what the player is braked towards, never their velocity (`PaceTest`). The server's copy of a floating player's movement follows their real motion, so that knockback and the like start from it.
+  Date/Author: 2026-12-23, implementer.
+
+- Decision: chunk files of entities in the space dimension are written only after a started write of the universe file has ended, while things taken over from chunks may still be in them.
+  Rationale: a write that has started may not have finished when the chunk is written; a kill between the two lost the thing.
+  Date/Author: 2026-12-23, implementer.
+
+- Decision: of two craft ordered into orbit one after the other near the same players, the players go with the first. The second gets its entity again when someone is near it.
+  Rationale: R8 takes along whoever is within 128 blocks, and they are gone by the second command.
+  Date/Author: 2026-12-23, implementer.
+
+- Decision: left groups of more than 100 things are looked at every tenth tick.
+  Rationale: a store of thousands of things at a station would be gone through in every tick, also while nobody is there. R6 allows 20 ticks.
+  Date/Author: 2026-12-24, implementer.
 
 
 ## Outcomes & Retrospective

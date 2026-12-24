@@ -7,6 +7,7 @@ spacemod.gametest.RestartCases.
 
 A case is <what>:<step>, killed by -Dspacemod.region.haltAt; <what>+<ticks>, killed that many ticks after
 it began, with saves in between; or old+<ticks>, the same for a world whose things are in chunk files.
+~<ticks> at its end has both servers hold back chunks that long. The case cost measures instead.
 Needs JAVA_HOME. GRADLE names another Gradle command than ./gradlew. Writes only below mod/build/restarts.
 """
 import argparse
@@ -31,6 +32,9 @@ CASES += [f"{what}+{ticks}" for what, ticks in [
     ("merge,join,anchor", 3), ("merge,join,anchor", 31), ("merge,join,anchor", 90), ("merge,join,anchor", 171),
     ("split,end", 57), ("split,end", 333), ("clear", 2), ("clear", 33), ("leave", 1), ("leave", 40),
     ("command,recentre", 64), ("none", 26)]]
+# Again with chunks that come late, some killed while everything waits for them.
+CASES += [case + "~60" for case in ["merge:done", "split:moving", "leave:done", "recentre:done", "return:done",
+                                    "command+20", "command:done", "clear+20", "none+5"]]
 CASES += ["old+2", "old+6", "old+12", "old+60", "old:adopted"]
 
 
@@ -67,6 +71,12 @@ def serve(command, directory, port, phase, *properties):
 def run(command, case, port):
     directory = WORK / re.sub(r"\W", "-", case)
     shutil.rmtree(directory, ignore_errors=True)
+    if case == "cost":
+        shutil.copytree(WORK / "new", directory)
+        code, text = serve(command, directory, port, "cost")
+        return case, text if code == 0 else f"exit {code}, {text}"
+    case, _, hold = case.partition("~")
+    held = [f"-Dspacemod.region.holdChunks={hold}"] if hold else []
     old = case.startswith("old")
     shutil.copytree(WORK / ("old" if old else "new"), directory)
     what, step, ticks = re.fullmatch(r"([\w,]+)(?::(\w+))?(?:\+(\d+))?", case).groups()
@@ -78,11 +88,11 @@ def run(command, case, port):
             return case, f"first start: exit {code}, {text}"
     else:
         kill = f"-Dspacemod.region.haltAt={what}:{step}" if step else f"-Dspacemod.restart.killAfter={ticks}"
-        code, text = serve(command, directory, port, "run", kill, f"-Dspacemod.restart.do={do}")
+        code, text = serve(command, directory, port, "run", kill, f"-Dspacemod.restart.do={do}", *held)
         if code != KILLED:
             return case, f"was not killed: exit {code}, {text}"
-    code, text = serve(command, directory, port, "check", f"-Dspacemod.restart.do={do}")
-    return case, text if code == 0 else f"exit {code}, {text}"
+    code, text = serve(command, directory, port, "check", f"-Dspacemod.restart.do={do}", *held)
+    return case + (f"~{hold}" if hold else ""), text if code == 0 else f"exit {code}, {text}"
 
 
 def main():
@@ -102,8 +112,10 @@ def main():
             if result.result() != (0, "fine"):
                 sys.exit(f"could not make the {world} world: {result.result()}; see {WORK / world}/server.log")
         failed = 0
-        for case, text in pool.map(lambda c: run(command, c[1], 25910 + c[0]), enumerate(cases)):
-            failed += text != "fine"
+        runs = [pool.submit(run, command, case, 25910 + i) for i, case in enumerate(cases)]
+        for done in concurrent.futures.as_completed(runs):
+            case, text = done.result()
+            failed += text != "fine" and case != "cost"
             print(f"{case:28} {text}".replace("\n", "\n" + " " * 29), flush=True)
     print(f"{len(cases) - failed} of {len(cases)} cases are fine")
     sys.exit(1 if failed else 0)
