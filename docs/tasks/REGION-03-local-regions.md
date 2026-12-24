@@ -47,7 +47,7 @@ The record states what identifies a region, which regions are saved, which regio
 
 The record covers seated players, unseated players (including where they are after a transfer, a disconnection and a restart, and where their sky comes from), other entities, and placed blocks.
 
-Players can build in space as they do on Earth: a block can be placed wherever a region is, and stays in orbit where it was built, across departures and restarts. The record says what another player experiences whose course leads to a structure, finished or being built, with or without its builder present: seeing it from afar, arriving, passing and hitting it. It says what happens where two structures come close to each other, and what the dimension's height limits. Nothing a player builds or leaves behind is deleted for the region manager's convenience. Where Minecraft makes the seamless behaviour impossible, the record says so.
+Players can build in space as they do on Earth: a block can be placed wherever a region is, and stays in orbit where it was built, across departures and restarts. The record says what another player experiences whose course leads to a structure, finished or being built, with or without its builder present: seeing it from afar, arriving, passing and hitting it. It says what happens where two structures come close to each other, and what the dimension's height limits. It allows structures several kilometres wide, along which a player sees the planet from where they stand. Nothing a player builds or leaves behind is deleted for the region manager's convenience. Where Minecraft makes the seamless behaviour impossible, the record says so.
 
 ### R7. Which collision path owns which event
 
@@ -91,3 +91,4 @@ The level is `review`: the requester reviews the record and the candidate's summ
 | --- | --- | --- |
 | 2026-12-23 | First version. | Planning. |
 | 2026-12-23 | Before approval: building in space and meeting structures (terms, R6); no lost property (R6, R8); no waiting on the server thread (R3); the origin of each constant (R9). | Requester's review of the first draft. |
+| 2026-12-23 | Before approval: structures several kilometres wide, with the view from the player's own place (R6). | Requester's question on the second draft. |
