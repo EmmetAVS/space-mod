@@ -1,19 +1,20 @@
 # REGION-04 acceptance suite — freeze record
 
-Suite revision: acceptance/REGION-04/v3
+Suite revision: acceptance/REGION-04/v4
 Contract revision: 07acada5c678b8cdfa0a07256f04f420ddab2e1d
 
 - Node: REGION-04 (local-region manager). Spec: `docs/tasks/REGION-04-local-region-manager.md`,
   with the contract documents it lists. Verification level V1.
-- Tag `acceptance/REGION-04/v3` on commit `e47c8a97d14eadb0d5f95113e95bcb8005c245cc`.
+- Tag `acceptance/REGION-04/v4` on commit `004eed4fad9bd7ede5d567105e89f078cef4ad11`.
+  v3 is tag `acceptance/REGION-04/v3` on `e47c8a97d14eadb0d5f95113e95bcb8005c245cc`.
   v2 is tag `acceptance/REGION-04/v2` on `470ae94b22202410b347e77cf63a3af86ea037ef`.
   v1 is tag `acceptance/REGION-04/v1` on `1db4a692fb848bf1772aaa9a6f1d1714bd5eed01`.
 - Sources: `acceptance/region04/` (27 files). The shared `acceptance/build.gradle.kts` is unchanged;
   the suite adds its tasks by init script.
 - Manifest: `acceptance/REGION-04.MANIFEST.sha256`, SHA-256 of the manifest file
-  `7086c4584b70b0a9d8c03644513d317256a163a36e068e471ebabc4b3e9ebf17`.
+  `0a7d14aee30c989f2c743fbff9b0194e5fc99c19834012832bd94ec6e4c5ce2c`.
 - v1 was frozen by the verification agent (session verify-REGION-04) before any candidate existed;
-  v2 and v3 after earlier versions had run on candidate C1 (below).
+  v2 to v4 after earlier versions had run on candidate C1 (below).
 
 How to run it, and how it observes the mod: `acceptance/region04/README.md`.
 
@@ -48,6 +49,13 @@ added after seeing C1 fail that way.** They ask only for what the contract alrea
 - `KillTest.aStopFinishesAfterPlayersCameAndWent`: R11, a stop finishes. The control build finished 80
   of 80 such stops.
 - `PlayerTest.joiningAgainWorksEveryTime`: R5, whoever joins again is at their place within 100 ticks.
+
+## Changes in v4
+
+The two ticks that v3 added to `PreservationTest` let its craft coast about 750 m, and the case then
+placed its linking craft from the state before them, out of reach of a merge (4 cases). They are now
+placed from the present state. The evidence is the arithmetic: 7546 m/s for 0.1 s. No other file of the
+suite but the manifest changes.
 
 ## Coverage
 
@@ -113,6 +121,6 @@ SPACE-02 specs; CORE-02 §3 (in part), §5, §6, §8; the RMAP-5 REGION-04 row;
 the Gradle settings and mod build file; names of source files; public signatures (`javap`) of the
 classes the suite calls; subjects of commits on `main`. No ExecPlan or development test.
 
-No implementation source before v1 was frozen. Before v2 and v3: of C1, the message of the candidate
+No implementation source before v1 was frozen. Before v2 to v4: of C1, the message of the candidate
 commit and, for the reading that R4 asks for, `Transfer.java`, `Destination.java` and the lines of
 `RegionChunks.java` and `RegionManager.java` that use them.
