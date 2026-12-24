@@ -1,15 +1,15 @@
 # CORE-13 acceptance suite — freeze record
 
-Suite revision: acceptance/CORE-13/v2
-Contract revision: 90899fd3742cb5fdc5532f9b207322b8d88ba125
+Suite revision: acceptance/CORE-13/v3
+Contract revision: a324d3fcf2c795dbfd17f6bfdf5dc2d124355b36
 
 - Node: CORE-13. Spec: `docs/tasks/CORE-13-propagator-audit-fixes.md`. Contract documents:
   `docs/tasks/001-orbital-simulator.md`, `docs/tasks/CORE-11-exact-time-propagation.md`,
   `docs/tasks/BODY-01-body-catalog.md`. Verification level V1.
-- Commit `00f012bc4915f7ebd238e0b733afb99069deb2ef`, tagged `acceptance/CORE-13/v2` and
-  `acceptance/CORE-11/v3`.
-- Frozen 2026-12-23 by the verification agent (session verify-CORE-13), after CR-2. Candidate C1
-  (`d14c142`) existed; it predates CR-2 and was neither read nor evaluated.
+- Commit `331b0c1b278b4149ac9901625d16143bfd1187ab`, tagged `acceptance/CORE-13/v3`. CORE-11's suite stays
+  at `acceptance/CORE-11/v3` (commit `00f012bc4915f7ebd238e0b733afb99069deb2ef`).
+- Frozen 2026-12-24 by the verification agent (session verify-CORE-13), after CR-3. Candidate C4
+  (`dbbf86e`) was committed while v3 was being validated; it was neither read nor run before the freeze.
 
 ## Manifests
 
@@ -18,7 +18,7 @@ SHA-256 of each manifest file at the tagged commit; verify with
 
 | Manifest | SHA-256 | Files | Change |
 | --- | --- | --- | --- |
-| `CORE-13.MANIFEST.sha256` | `963516b8db00fc5cc437e634f8b559082432b063e969459db28b81fe5143a28d` | 23 | was `a921e003f9ab1b960611dc63f9efa836e18edc448a77253158d25de182f60343` in v1 |
+| `CORE-13.MANIFEST.sha256` | `8ace7c2a3c4aa75035b4c687ceacea9e4bb9f5bc6ce7645003fe4e67c3fa731f` | 24 | was `963516b8db00fc5cc437e634f8b559082432b063e969459db28b81fe5143a28d` in v2 and `a921e003f9ab1b960611dc63f9efa836e18edc448a77253158d25de182f60343` in v1 |
 | `CORE-11.MANIFEST.sha256` (CORE-11 v3) | `0b2c5274bceb480e66ddbad12b173d042e0737fd99d596cf76182772ada13ab4` | 23 | was `81e9c7c22de38461096ede60a0810761359ed2f6e0ba4ee66ff1b5fbfa505c11` in v2 and `26b99c82e6469a6db40dff31f9f400acb043ae6c2277e789ba6b2c6309a6c1e7` in v1 |
 
 The manifests of CORE-01, CORE-03, CORE-06, CORE-07 and PERSIST-01 are unchanged and verify.
@@ -42,7 +42,8 @@ See `acceptance/core13/README.md`.
 | CORE-11 R5.5 as replaced | `KeepTest.hopCoastsAtWholeHops` |
 | CORE-11 R3 | `SmoothTest`: CR-2's two cases; fast motion and starts below `R / 2`; apoapsis to periapsis; all ellipses, inbound ones that travel for days among them; the ellipses R3 keeps; hop coasts. Each family is sampled, scanned where agreement with the earlier propagator starts or stops, and searched from its 100 least smooth instants. CORE-11's suite for burns, bodies and the rest |
 | R4 guard cases against each listed change | `developer-checks.sh`, run by the requester; the verifier writes the patches and judges the results |
-| R4 final fields | `FinalFieldsTest` |
+| R4 final fields: static ones, and `KeplerPropagator`'s own | `FinalFieldsTest` |
+| R4, nothing that outlives a call can be changed so that a result changes | `LongLivedStateTest`: writes everything writable that is reachable from the package's static fields or a `KeplerPropagator`, and compares about 3,300 spans and their exact-time propagation |
 | R4 and R6 documentation | reading `docs/orbit-engine.md` at evaluation, against the source for names and values |
 | R5 | `developer-checks.sh` (engine benchmark); `core11Performance` (stand-in, ratio only) |
 | R5 `envelope.csv` unchanged | its blob in the candidate is still `3ae3344fcf54d51aa7cfa3520f6046c3a7d76bc5` |
@@ -93,7 +94,13 @@ identified in the other accepted suites; that rests on a text search, not on rea
 - Accuracy is required of every success in the supported range, whether or not it is flagged.
 - A call counts as slow if the shortest of up to four runs is over 0.5 s. A call still running after
   2 s is abandoned and fails.
-- R4's "no field can be reassigned" is applied to every class of package `spacemod.orbit`.
+- R4's "the propagator's classes" are those of package `spacemod.orbit`, nested ones included. Fields
+  and tables that the compiler generates are left out.
+- R4's "can be changed" means that code with access to the object could write it, whether or not any
+  code does. CR-3 says this of a tuning value in a `static final` array, "would pass and still be
+  writable", so an array whose elements affect a result fails even if it is private.
+- State that outlives a call and was written without any result changing (a counter, say) does not
+  fail the test. It is listed in `long-lived.txt`, and the evaluation judges it from the source.
 - `maxIterations` below 64 may turn a success into a failure (CORE-01 allows it), so that is not
   held against R2.
 - An end within a millionth of `R / 2`, or an eccentricity within 1e-15 of 0.59, is not compared bit
@@ -132,6 +139,13 @@ the first freeze and concern files or families that v2 did not change.
 - **`developer-checks.sh`.** Dry run without development tests, and its checkout change on a toy
   repository. It has not been run in full.
 
+- **R4's new sentence (v3).** With C3's engine, `FinalFieldsTest` passes and `LongLivedStateTest`
+  fails for three tables: `StumpffFunctions.SERIES`, `PreciseLeg.INVERSE_FACTORIAL` and
+  `NearRadialClassifier.PRECISIONS`. With those tables made unmodifiable lists both tests pass, so the
+  requirement can be met. A field changed inside an object held by a `static final` field, a
+  modifiable list and a static field that is not final were each detected. `main` fails both tests; its
+  calls near the boundary run past the second test's limit of 30 s.
+
 Not run before the freeze: the accepted CORE-01, CORE-03, CORE-06 and CORE-07 tests, whose files are
 unchanged, and any performance measurement.
 
@@ -156,8 +170,10 @@ unchanged, and any performance measurement.
   fields, the method signatures of `KeplerPropagator` and `MicrosecondPropagation` with a few
   condition lines that a search printed, and two lines of `ExactPropagation`.
 - `core/build.gradle.kts`.
+- For the reports on C2 and C3 and for v3: parts of the engine's sources in those candidates, among
+  them the declarations of their constants and tables.
 
-Not read: the ExecPlan, other implementation sources, development tests, reference tooling, the
+Not read: the ExecPlan, C4, development tests, reference tooling, the
 node worktree.
 
 ## Change log
@@ -168,3 +184,6 @@ node worktree.
   family "catalog" added. The files in `acceptance/src/test` are unchanged.
   While v2 was being written, two of the new smoothness families paired a start state with the wrong
   body's `μ`. That was corrected before the freeze.
+- v3: CR-3 (contract `a324d3f`). `FinalFieldsTest` narrowed to static fields and `KeplerPropagator`'s
+  own; `LongLivedStateTest` added. Nothing else changed but a line of the README, so v2's validation
+  stands. R001 and R002 used v2.
