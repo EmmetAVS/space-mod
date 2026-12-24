@@ -6,7 +6,7 @@ Roadmap node: CORE-13 (status in `docs/roadmap.md`). Task spec: `docs/tasks/CORE
 
 `core` contains a propagator: a function that says where an object will be some seconds from now, when a single heavy body pulls on it. Everything that moves in the mod depends on it. An audit found that it is wrong in two situations the contract covers, and that a third weakness could become a defect without any test noticing.
 
-After this change the propagator refuses every span it must refuse, and quickly; it meets its accuracy targets everywhere it promises them; and a test fails if someone later loosens one of the numbers that the accuracy rests on. Bodies and orbiting craft in the game do not move by a single bit.
+After this change the propagator refuses every span it must refuse, and quickly; it meets its accuracy targets everywhere it promises them; and a test fails if someone later loosens one of the numbers that the accuracy rests on. The Earth, the Moon and craft on orbits of eccentricity up to 0.59 that stay at least half a radius out do not move by a single bit.
 
 You can see it from the command line. This asks for half an orbit about the Earth, starting 20,000 km out at the highest point, and says that coming closer than 0.99999 of the starting distance is not allowed:
 
@@ -24,6 +24,7 @@ Today it prints a success after about 11 seconds. After the change it prints a f
 - [x] (2026-12-23) Milestone 5: documentation, final probes, full build, candidate C1.
 - [ ] R5's absolute limit on an idle machine. The load average stayed near 20 during this session. The old and new engines are equal within noise (fastest iterations 470 and 473 ns), but a P9 run could not be made.
 - [x] (2026-12-23) Planner: CR-2 written into the spec at the requester's instruction.
+- [x] (2026-12-23) Planner: CR-2 narrowed after the requester objected to moving bodies without need.
 - [ ] CR-2 (proposed) is not yet in force. It needs a cause review on `main` (`docs/decisions/CORE-13-cause-review.md`, from a roadmap session, because CR-1 already changed CORE-11 R5.5), then `space-agent CORE-13 approve`.
 - [ ] Milestone 6: candidate C2, after approval.
 
@@ -81,31 +82,29 @@ Today it prints a success after about 11 seconds. After the change it prints a f
 
 ## Change requests
 
-### CR-2 (proposed): require accuracy and smoothness of catalog ellipses, not the bits of an earlier version
+### CR-2 (proposed): keep earlier bits only where a correction has no reason to change them
 
 - Requirement: CORE-13 R3, first bullet (ellipses about a catalog body are bit-identical to the earlier propagator's), and this spec's replacement for the second sentence of CORE-11 R5.5 (the same for hop coasts). The first bullet and R3's last sentence (CORE-11 R3 continues to hold) cannot both be met: the engine at `f8611f6` already breaks CORE-11 R3 on some of those ellipses.
 - Evidence: Earth, `r₀ = (4.7104952181961095E8, 0, 0)`, `v₀ = (0, 106.63523979016021, 0)`, `t = 574549709531` µs through `ExactPropagation.propagate`: every distance is above half a radius, `accuracyGuaranteed` is true, and S1 reads 20,751 ε·distance where 2048 is allowed (7 µm). Sun, `r₀ = (4.362810256459337E10, 0, 0)`, `v₀ = (0, 6973.910425279687, 0)`, `t = 889256938529`: 10,324 (0.4 mm). Old and new engine give the same numbers. Of 20,000 orbits per body that start at apoapsis, 20 to 80 radii out, with periapsis between half a radius and one radius, at least 16 to 30 % break the limit within 3 µs of periapsis.
 - Cause: two causes, one in the code and one in the contract.
   - Code: the engine times the end of the span from the periapsis passage nearest the start. For a start near apoapsis that can be the passage before it, `tp ≈ −P/2`. Then `dt − tp ≈ P` lies in a higher power of two than `dt`, and its rounding alternates from one microsecond to the next.
-  - Contract: R3 fixes the bits of an earlier version, so any correction to an ellipse needs a change request. CR-1 had the same origin (CORE-11 R4). Verification policy section 2 already says that bit-for-bit equality is required only between callers of one shared function.
+  - Contract: R3 fixed the bits of every catalog ellipse to an earlier version, including ones that version gets wrong, so this correction needs a change request. CR-1 had the same origin (CORE-11 R4). Verification policy section 2 already says that bit-for-bit equality is required only between callers of one shared function.
 - Where the cause is: `KeplerPropagator.propagate` in `core` (CORE-01, `done`), and R3 of this spec. CORE-11's samples did not start at apoapsis.
-- Fix at the source: proposed, in both places. In the code, move to the passage nearest the end before subtracting:
+- Fix at the source: proposed, in both places. In the code, where the restart computes the time from periapsis, choose the passage nearest the end before subtracting, and leave `tp` itself as it is:
 
+      double nearest = tp;
       if (alpha > 0.0 && Math.abs(dt - tp) > 0.5 * period) {
-          tp += Math.copySign(period, dt - tp);
+          nearest += Math.copySign(period, dt - tp);
       }
+      double tau = dt - nearest;
 
-  In the contract, state what the results must satisfy instead of which bits they have (wording below).
-- Tried on a copy: S1 falls from 20,751 to 4 on the orbits above, and the wider search over ellipses reads at most 1,566. The accuracy searches do not change. It changes 109 of 1.14 million sampled ellipses. Among 189,543 spans chosen near apoapsis it moved 7,469, by at most 0.18 mm, and the worst error fell from 0.43 to 0.37 mm. 582 of 583 `core` tests pass; the one failure is the bit hash of `UnchangedSpansTest`.
-- Inherited by: none.
+  In the contract, keep earlier bits only where this line cannot be reached (the task spec carries the wording and governs).
+- Why 0.59: the engine restarts when the end is closer than a quarter of the starting distance, or when the final sums cancel by more than 64. The nearest and farthest distances of an ellipse are in the ratio `(1 − e)/(1 + e)`, which is 0.258 at `e = 0.59`, so the first cannot happen. For `e ≤ 0.6` the position sum cancels by at most 23 and the velocity sum by at most 29, so neither can the second. 0.6 itself puts the ratio exactly on the trigger, where rounding decides.
+- Tried on a copy (2026-12-23), comparing `main`, C1 and C1 with the lines above: the two cases read 3 and 2 instead of 20,751 and 10,324. The Earth's and the Moon's catalog states (500,000 instants a minute apart and a million over the whole clock, each) and a million random ellipses with `e ≤ 0.6` about the three bodies hash the same in all three. A million random ellipses with `e` from 0.6 to 0.99 hash the same on `main` and C1, and differently with the correction. Of a million spans on an Earth orbit of 400 by 35,786 km, 155 change, by at most 37 nm. Compare builds on inputs that are identical bit for bit: an orbit rebuilt by propagating with the build under test differs before the comparison starts.
+- Also tried, with the lines moving `tp` itself: the wider search over ellipses reads at most 1,566 and the accuracy searches do not change. Among 189,543 spans chosen near apoapsis it moved 7,469, by at most 0.18 mm, and the worst error fell from 0.43 to 0.37 mm.
+- Inherited by: CORE-14 (see the task spec).
 
-**Proposed wording.** The task spec on this branch now carries it, with the record of CR-2; where the two differ, the spec governs. R3's first bullet becomes:
-
-> For an ellipse, the result meets R2 and CORE-11 R3. Equality with the results of an earlier version is not required. Equality between callers of the same function (CORE-11 R5.1 to R5.3) is.
-
-The replacement for CORE-11 R5.5, second sentence, becomes: "The state a hop coast computes at a whole hop may differ from an earlier version's. Each hop meets R2. Stored anchors are still not rewritten." Acceptance criterion 3 drops the bit comparison and adds ellipses that start near apoapsis. The rule on failures (R3, second bullet) stays.
-
-**Why not a narrower exception.** An exception for these ellipses alone would be enough for this defect. But CORE-14 (after this node) removes whole periods from elapsed time at higher than double precision, which changes the bits of nearly every span longer than half a period. With the bits frozen it would need the next change request on the same rule.
+**Why not drop bit equality altogether.** The first wording of CR-2 did, so that CORE-14 would need no further change request. That reason was wrong: a later node replaces a `done` node's statements in its own spec, under `## Supersedes`. And it allowed movement that nothing needs.
 
 **What later CORE nodes need**, checked against their roadmap rows:
 
@@ -122,6 +121,10 @@ No extension point is added now: none of these nodes has a design that would use
 - Decision: CR-2 proposes choosing the passage nearest the end, not splitting the subtraction around half a period, which was the first form tried.
   Rationale: both give the same smoothness and accuracy in every search. This one states the cause directly and has no special arithmetic to explain.
   Date/Author: 2026-12-23, implementer, after the requester's review.
+
+- Decision: CR-2 keeps earlier bits for `e ≤ 0.59` and the catalog's Earth and Moon, and the correction changes only the time `tau`.
+  Rationale: the requester does not want bodies to move without need. The bound follows from the restart's two triggers, not from samples. Applying the correction only where the jitter breaks the limit would leave the rest unmoved too, but needs a new tuned threshold.
+  Date/Author: 2026-12-23, planner, after the requester's review.
 
 - Decision: CR-2 names CORE-11 R5.5 as a requirement it changes, although rewording could avoid the overlap with CR-1 that calls for a cause review.
   Rationale: it does change that replacement again, and both requests come from the same freeze of earlier bits. That is what the review is for.
@@ -234,11 +237,15 @@ Then run `./gradlew build` and commit `CORE-13: candidate C1` as `CLAUDE.md` des
 
 ### Milestone 6: CR-2, candidate C2
 
-Start this only once the spec on `main` contains CR-2. Then the requirement that ellipses keep the bits of `f8611f6` is gone: the statements about it in Purpose, Milestone 1, Milestone 3 and "Validation and Acceptance" describe candidate C1 only. Failures still keep their reasons.
+Start this only once the spec on `main` contains CR-2. Earlier bits are then kept only for what R3 names: ellipses of eccentricity at most 0.59 that start and end at least half a radius out, the catalog's Earth and Moon, and the reasons of failures. Where Purpose, Milestone 1, Milestone 3 and "Validation and Acceptance" speak of all ellipses, they describe candidate C1.
 
-In `KeplerPropagator.propagate`, move to the periapsis passage nearest the end before subtracting it from the duration, with the three lines shown under CR-2. In `SmoothnessTest`, add ellipses that start near apoapsis and end near periapsis, including the Earth and Sun cases given under CR-2; they must read at most 2048 ε·distance, and they fail without the correction. In `UnchangedSpansTest`, keep the hash of failures and replace the hash of ellipses with checks of accuracy and smoothness. In the source, rewrite the reasons given for `RESTART_RATIO`, `LATE_LOSS` and `PHASE_LOSS` so that they no longer cite frozen bits; their values stay. Update `docs/orbit-engine.md` where it promises earlier bits.
+In `KeplerPropagator.propagate`, add the lines shown under CR-2 where `tau` is computed. In `SmoothnessTest`, add ellipses that start near apoapsis and end near periapsis, including the two cases in the task spec's CR-2; they must read at most 2048 ε·distance, and they fail without the correction.
 
-If `DeterminismTest` fails with a new fingerprint, confirm the accuracy on the envelope and record the new one in the Decision Log. Measure how far the catalog's Earth and Moon move between C1 and C2, and state it in the candidate's message. Rerun the sweeps and searches of Milestone 5, then `./gradlew build`, and commit `CORE-13: candidate C2`.
+In `UnchangedSpansTest`, restrict the sampled ellipses to `e ≤ 0.59`, with many close to that value, and add a hash of the Earth's and the Moon's catalog states. Both new hashes must come from the engine at `f8611f6`, obtained as "Idempotence and Recovery" describes, never from the current one. Keep the hash of failures. For the ellipses no longer compared bit for bit, check accuracy and smoothness.
+
+In the source, correct the reasons given for `RESTART_RATIO`, `LATE_LOSS` and `PHASE_LOSS`: they cite frozen bits of all catalog ellipses. `RESTART_RATIO` is still fixed by R3, because the bound of 0.59 rests on it. The values stay. Update `docs/orbit-engine.md` where it promises earlier bits.
+
+If `DeterminismTest` fails with a new fingerprint, confirm the accuracy on the envelope and record the new one in the Decision Log. Rerun the sweeps and searches of Milestone 5 (`Bits` may now differ for ellipses above 0.59), then `./gradlew build`, and commit `CORE-13: candidate C2`.
 
 ## Concrete Steps
 
