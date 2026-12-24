@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import org.joml.Matrix4f;
 import org.junit.jupiter.api.Test;
@@ -122,6 +124,45 @@ class CraftEffectsTest {
     void nozzleGeometryIsWholeQuads() {
         assertEquals(0, NozzleGeometry.hardware().size() % 4);
         assertEquals(0, NozzleGeometry.bellLining().size() % 4);
+    }
+
+    /** REND-12: a smaller disc leaves a gap through which the hull behind the bell shows. */
+    @Test
+    void throatDiscRimLiesOnTheLining() {
+        List<NozzleGeometry.Vertex> lining = NozzleGeometry.bellLining();
+        List<Vec> disc = new ArrayList<>();
+        List<Vec> firstRing = new ArrayList<>();
+        for (int i = 0; i < lining.size(); i += 4) {
+            List<Vec> quad = lining.subList(i, i + 4).stream().map(NozzleGeometry.Vertex::position).toList();
+            // The bell points along -z from the hull's rear face. Only the disc's quads are flat across it.
+            if (quad.stream().allMatch(v -> Math.abs(v.z() - quad.get(0).z()) < 1e-9)) {
+                disc.addAll(quad);
+            } else if (quad.stream().anyMatch(v -> Math.abs(v.z() + CraftDesign.CENTRE.z()) < 1e-9)) {
+                firstRing.addAll(quad);
+            }
+        }
+        assertFalse(disc.isEmpty(), "no throat disc");
+        assertFalse(firstRing.isEmpty(), "no ring of lining starting at the hull");
+
+        double z = disc.get(0).z();
+        Vec near = firstRing.stream().max(Comparator.comparingDouble(Vec::z)).orElseThrow();
+        Vec far = firstRing.stream().min(Comparator.comparingDouble(Vec::z)).orElseThrow();
+        assertTrue(z <= near.z() && z >= far.z(), "disc outside the lining's first ring, at z " + z);
+        double along = (near.z() - z) / (near.z() - far.z());
+        double liningRadius = offAxis(near) + along * (offAxis(far) - offAxis(near));
+
+        for (Vec v : disc) {
+            assertEquals(z, v.z(), 1e-9, "disc is not flat");
+            // Every other vertex of the fan is its centre, on the axis.
+            if (offAxis(v) > 1e-9) {
+                assertEquals(liningRadius, offAxis(v), 0.001, "disc rim against lining");
+            }
+        }
+        assertTrue(disc.stream().anyMatch(v -> offAxis(v) > 1e-9), "disc has no rim");
+    }
+
+    private static double offAxis(Vec v) {
+        return Math.hypot(v.x(), v.y());
     }
 
     private static void assertJets(Vec steering, String... names) {

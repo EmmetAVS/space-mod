@@ -12,11 +12,11 @@ After this change a player looking into the engine from close range sees a close
 
 - [x] (2026-12-23) Read `PLANS.md`, `docs/verification/README.md` section 5, the REND-12 roadmap row, `NozzleGeometry.java`, `CraftEffectRenderer.drawNozzles`, the REND-05 report and its prototype's depth offset.
 - [x] (2026-12-23) Worked out the geometry from the code (see Surprises & Discoveries) and drafted the task spec and this ExecPlan.
-- [ ] Requester approves the spec and plan with `space-agent REND-12 approve`. Implementation does not start before that.
-- [ ] Milestone 1: write the development test for R3 and watch it fail on the current code. Record the failing output in the candidate.
-- [ ] Milestone 2: fix the throat disc radius and position in `NozzleGeometry.bellLining()`; the R3 test passes.
-- [ ] Milestone 3: productise the depth offset in `CraftEffectRenderer.drawNozzles`.
-- [ ] Milestone 4: run `./gradlew :mod:test` and `./gradlew build`; write the candidate commit `REND-12: candidate C1` with the commands and results.
+- [x] (2026-12-23) Requester approved the spec and plan.
+- [x] (2026-12-23) Milestone 1: `throatDiscRimLiesOnTheLining` in `CraftEffectsTest` fails on the old code: rim 0.399, lining 0.4415.
+- [x] (2026-12-23) Milestone 2: fix the throat disc radius and position in `NozzleGeometry.bellLining()`; the R3 test passes.
+- [x] (2026-12-23) Milestone 3: productise the depth offset in `CraftEffectRenderer.drawNozzles`.
+- [x] (2026-12-23) Milestone 4: run `./gradlew :mod:test` and `./gradlew build`; write the candidate commit `REND-12: candidate C1` with the commands and results.
 - [ ] Requester check by eye in the game (R1 at close range and at an angle; R2 at 150 m or more with zoom). Recorded in the roadmap, not by the implementer.
 
 ## Surprises & Discoveries
@@ -36,7 +36,13 @@ After this change a player looking into the engine from close range sees a close
 - Observation: `BELL_THROAT_RADIUS` and `BELL_EXIT_RADIUS` are used only in `NozzleGeometry` and, for the exit radius, in `Plume.java`. Changing the throat disc does not move the plume.
   Evidence: `grep` of `mod/src` and `prototypes`.
 
+- Observation: between ring vertices the lining mesh is straight, not the sine curve, so at the disc it is 0.4415 m while `bellRadius × 0.95` is 0.4419 m. The disc therefore reaches 0.4 mm past the lining: inside R3's 1 mm, and on the side that leaves no gap.
+  Evidence: the failing test's expected value, 0.441488.
+
 ## Decision Log
+
+- Decision: `THROAT_DISC_OFFSET` is private, not public as planned. The R3 test reads the disc's position from the vertices, so nothing outside `NozzleGeometry` needs it.
+  Date/Author: 2026-12-23, implementer.
 
 - Decision: the throat disc takes its radius from the lining at its own position: `bellRadius(DISC_OFFSET / depth) × 0.95`, about 0.442 m, rather than a hard-coded 0.45 m.
   Rationale: the disc then meets the lining exactly by construction, and the R3 test can assert the same relation the code uses. 0.45 would close the gap too but would be a number that only happens to be close. The roadmap says "about 0.45 m", and 0.442 is within that.
@@ -56,7 +62,7 @@ After this change a player looking into the engine from close range sees a close
 
 ## Outcomes & Retrospective
 
-Not started. This section will be filled after the implementation and the requester's check.
+Both fixes are in and the development tests and build pass. Nothing has been looked at in the running game; R1 and R2 await the requester's check.
 
 ## Context and Orientation
 
@@ -105,6 +111,8 @@ The game check is done by the requester. Do not write it as a passing result in 
 
 Commit on the node branch, starting each message with the node ID. Commit each milestone. The candidate commit is `REND-12: candidate C1` with a message that states the contract revision (the task spec at `docs/tasks/REND-12-main-engine-bell-drawing.md` as it stands at approval), the exact test commands, their results, the decisions (the four in the Decision Log), and the limitations (no game check has been run by the implementer).
 
+In the implementer sandbox `~/.gradle` is not writable. These ran with `JAVA_HOME` at `/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home`, `GRADLE_USER_HOME="$TMPDIR/gradle-home"` seeded from `~/.gradle` (`wrapper/dists`, `caches/{modules-2,jars-9,neoformruntime}`, lock files removed), `-Djava.io.tmpdir=$TMPDIR` in `JAVA_TOOL_OPTIONS`, and `--no-daemon --offline`.
+
 ## Validation and Acceptance
 
 Acceptance is the roadmap's "Done when", in two parts.
@@ -139,6 +147,6 @@ The offset from the REND-05 prototype, `CraftDrawing.java`:
 
 No new dependencies. The change uses the existing `spacemod.craft.math.Vec`, `NozzleGeometry`, `CraftEffects` and `CraftDesign`, and in the client, `com.mojang.blaze3d.systems.RenderSystem` (already imported by `CraftEffectRenderer`). The simulation core in `core/` is not touched, and the change is entirely in the `mod` module.
 
-After Milestone 2, `NozzleGeometry` has these public constants: `BELL_EXIT_RADIUS` (unchanged), `BELL_THROAT_RADIUS` (unchanged, 0.42), `JET_EXIT_RADIUS` (unchanged) and the new `THROAT_DISC_OFFSET` (0.03). `bellLining()` keeps its signature.
+After Milestone 2, `NozzleGeometry` has these public constants: `BELL_EXIT_RADIUS` (unchanged), `BELL_THROAT_RADIUS` (unchanged, 0.42), `JET_EXIT_RADIUS` (unchanged) and a new private `THROAT_DISC_OFFSET` (0.03). `bellLining()` keeps its signature.
 
 After Milestone 3, `CraftEffectRenderer.drawNozzles(Matrix4f, Matrix4f, float)` keeps its signature and sets and restores the polygon offset around its two draws.
