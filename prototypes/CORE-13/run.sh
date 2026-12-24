@@ -1,8 +1,9 @@
 #!/bin/sh
 # CORE-13 probes. Run from the repository root after ./gradlew :core:testClasses:
 #   prototypes/CORE-13/run.sh [-DNAME=value ...] <main class> [arguments]
-# OLD=1 runs the engine as it is in core/src; otherwise core.patch is applied to a temporary copy.
-# In the copy, the thresholds named below can be set with -DNAME=value. Product code is not changed.
+# By default it runs the prototype: core.patch applied to a temporary copy of the engine at f8611f6, the
+# commit before CORE-13, in which the thresholds named below can be set with -DNAME=value.
+# CORE=1 runs the engine in core/src as it is. Product code is not changed.
 set -eu
 : "${JAVA_HOME:=/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home}"
 root=$(pwd)
@@ -10,9 +11,14 @@ here=$root/prototypes/CORE-13
 out=$(mktemp -d "${TMPDIR:-/tmp}/core13.XXXXXX")
 trap 'rm -rf "$out"' EXIT
 mkdir "$out/src" "$out/classes"
-cp core/src/main/java/spacemod/orbit/*.java "$out/src"
-[ -n "${OLD:-}" ] || patch -s -d "$out/src" -p1 < "$here/core.patch"
-python3 -I - "$out/src/KeplerPropagator.java" <<'P'
+if [ -n "${CORE:-}" ]; then
+    cp core/src/main/java/spacemod/orbit/*.java "$out/src"
+else
+    git archive f8611f6 core/src/main/java/spacemod/orbit | tar -x -C "$out"
+    cp "$out"/core/src/main/java/spacemod/orbit/*.java "$out/src"
+    patch -s -d "$out/src" -p1 < "$here/core.patch"
+fi
+[ -n "${CORE:-}" ] || python3 -I - "$out/src/KeplerPropagator.java" <<'P'
 import re, sys
 s = open(sys.argv[1]).read()
 fields = []
@@ -36,7 +42,7 @@ anchor = 'public final class KeplerPropagator {\n'
 open(sys.argv[1], 'w').write(s.replace(anchor, anchor + ''.join(fields)))
 P
 probes=$(ls "$here"/*.java)
-[ -z "${OLD:-}" ] || probes=$(grep -L "LEG_LOSS\|Guard\." $probes)
+[ -z "${CORE:-}" ] || probes=$(grep -L "LEG_LOSS\|Guard\." $probes)
 tests="$root/core/build/classes/java/test:$root/core/build/resources/test"
 "$JAVA_HOME/bin/javac" -nowarn -cp "$tests" -d "$out/classes" "$out"/src/*.java $probes 2>&1 | grep -v '^Picked up' || true
 "$JAVA_HOME/bin/java" -cp "$out/classes:$tests" "$@"

@@ -115,8 +115,8 @@ public final class Sweep {
         KeplerPropagator k = new KeplerPropagator();
         String dump = System.getProperty("dump");
         java.io.PrintWriter out = dump == null ? null : new java.io.PrintWriter(dump);
-        for (String pop : System.getProperty("pops", "general,radial,hyp,flyout,ell,near1,"
-                + "general-corner,radial-corner,hyp-corner,flyout-corner,ell-corner,near1-corner").split(",")) {
+        for (String pop : System.getProperty("pops", "general,radial,hyp,flyout,away,ell,near1,"
+                + "general-corner,radial-corner,hyp-corner,flyout-corner,away-corner,ell-corner,near1-corner").split(",")) {
             ConcurrentLinkedQueue<Hit> hits = new ConcurrentLinkedQueue<>();
             java.util.concurrent.atomic.LongAdder n = new java.util.concurrent.atomic.LongAdder();
             java.util.concurrent.atomic.LongAdder fail = new java.util.concurrent.atomic.LongAdder();

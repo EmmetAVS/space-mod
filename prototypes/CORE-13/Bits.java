@@ -6,7 +6,7 @@ import java.util.stream.IntStream;
 
 /**
  * Hashes of results about the Sun, Earth and Moon from outside half a radius, by outcome, to compare
- * the engine in core/src (OLD=1) with the patched one bit for bit. -Dcount per population, -Dseed.
+ * the engine in core/src (CORE=1) with the patched one bit for bit. -Dcount per population, -Dseed.
  */
 public final class Bits {
     public static void main(String[] a) {

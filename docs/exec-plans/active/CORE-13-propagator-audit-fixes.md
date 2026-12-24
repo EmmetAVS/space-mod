@@ -1,0 +1,228 @@
+# Fix the propagator's near-radial rule and accuracy, and guard them with tests
+
+Roadmap node: CORE-13 (status in `docs/roadmap.md`). Task spec: `docs/tasks/CORE-13-propagator-audit-fixes.md`, which is binding where this plan differs. This ExecPlan is a living document. The sections `Progress`, `Surprises & Discoveries`, `Decision Log` and `Outcomes & Retrospective` must be kept up to date as work proceeds. It is maintained in accordance with `PLANS.md` at the repository root.
+
+## Purpose / Big Picture
+
+`core` contains a propagator: a function that says where an object will be some seconds from now, when a single heavy body pulls on it. Everything that moves in the mod depends on it. An audit found that it is wrong in two situations the contract covers, and that a third weakness could become a defect without any test noticing.
+
+After this change the propagator refuses every span it must refuse, and quickly; it meets its accuracy targets everywhere it promises them; and a test fails if someone later loosens one of the numbers that the accuracy rests on. Bodies and orbiting craft in the game do not move by a single bit.
+
+You can see it from the command line. This asks for half an orbit about the Earth, starting 20,000 km out at the highest point, and says that coming closer than 0.99999 of the starting distance is not allowed:
+
+    ./gradlew -q :core:run --args="--mu 3.98600435507e14 --r 20000000,0,0 --v 0,3156.7,0 --dt 7600 --min-distance-fraction 0.99999"
+
+Today it prints a success after about 11 seconds. After the change it prints a failure with `UNSUPPORTED_MIN_DISTANCE` at once.
+
+## Progress
+
+- [x] (2026-12-23) Planning: defects reproduced, causes found, prototype built and measured (`prototypes/CORE-13/`), task spec and this plan drafted.
+- [ ] Milestone 1: bits that must not change recorded from the engine as it is.
+- [ ] Milestone 2: near-radial rule.
+- [ ] Milestone 3: accuracy.
+- [ ] Milestone 4: guard cases.
+- [ ] Milestone 5: benchmark, documentation, final probes, candidate C1.
+
+## Surprises & Discoveries
+
+"Share of the limit" below means the error divided by the contract's accuracy limit, so more than 1 is a violation. "u" is 2^-53, the relative rounding error of one `double` operation.
+
+- Observation: finding 4 is wider than the audit says.
+  Evidence: one million random spans in each of 12 populations gave 3,702 over the limit, the worst 3.54, with start distances up to 625 km and μ down to 2.0e15. The audit had seen 1.70. Ellipses also fail, on velocity: 4.28 on spec case F, 3.35 on case G. The 80-digit reference confirms all four spec cases.
+
+- Observation: there are three separate losses. The sums that form the end state cancel, by factors of 4 to 64 that lie below the engine's restart trigger. The universal anomaly χ is one `double`, which is too coarse for very fast motion. The rounding of an ellipse's period is multiplied by the number of revolutions, or by a large factor when the orbit is barely bound.
+
+- Observation: lowering the restart trigger does not cure the first loss.
+  Evidence: at 4 instead of 64, 3 of the 3,702 spans were still over, because Kepler's equation itself cancels too.
+
+- Observation: raising the audit's 9.8 bound to π² does not cure finding 2. Answers were right, but some calls took seconds: the bracket's starting guess, a `double`, is clipped at half a period.
+  Evidence: measuring from the nearer apse instead gives the right answer on 14,500 of 14,500 spans, with 1 − f from 2^-53 to 0.5 in 12,000 of them, in at most 26 ms.
+
+- Observation: random sampling misses the worst inputs. A search that starts from bad cases and keeps small changes that make them worse is needed.
+  Evidence: with the prototype's constant `PHASE_LOSS` at 1e6, 6.5 million random spans were all below half the limit, yet 6 of 1,200 searches passed it, the worst reaching 4.95. At 1e4, 3,600 such searches reached at most 0.52, and the last search over all 14 populations at most 0.59.
+
+- Observation: the loss check must run after the restart from periapsis. Run before it, it changed about 2 % of ordinary results about the Earth and the Moon.
+
+- Observation: the loop that refines the hyperbolic form no longer matters.
+  Evidence: with its stop at 2, 4 or 16 ulp, or replaced by a single correction, the sweeps show no difference.
+
+- Observation: with the loss check in place, doubling the hyperbolic-form threshold or the restart trigger no longer takes any sampled result over the limit. Tests against the limit therefore cannot guard them. Measured in roundings of the end distance or speed, the loss is plain. (Switching the hyperbolic form off altogether still can: 1.75 on one guard case. So the form is needed, not only for smoothness.)
+  Evidence: on the chosen guard cases the shipped engine loses at most about 5 u beyond the allowance 8κ. Doubling the hyperbolic-form threshold loses at least 340 u, doubling the restart trigger at least 220 u, and each check added here, switched off, at least 73 u.
+
+- Observation: ellipses keep their bits.
+  Evidence: 4.67 million elliptic spans about the Sun, Earth and Moon hash the same as `main`, and a further 17.5 million show no change when the new checks are switched on and off.
+
+- Observation: with the prototype applied, 578 of 580 `core` tests pass. The two failures are the bit fingerprints of `DeterminismTest` and `UnchangedSpansTest`. `SmoothnessTest` reads at most 255, where 2048 is allowed.
+
+- Observation: the cost is close to its limit.
+  Evidence: alternating runs of the benchmark on the same machine read 464 to 475 ns for `main` and 496 to 503 ns for the prototype. The limit is 518.8 ns. Earlier the same day both engines read about 1.5 times as much, so compare only runs taken in turn.
+
+## Decision Log
+
+- Decision: finish doubtful spans in double-double arithmetic, instead of loosening the limit or adding more special forms.
+  Rationale: a double-double number is an unevaluated sum of two `double`s and carries about 31 digits. One short finish in it removes all three losses at once. The requester ruled out a looser limit. Changing the restart alone, or the period reduction alone, was tried and left cases over the limit.
+  Date/Author: 2026-12-23, planner; the limit decided by the requester in the roadmap.
+
+- Decision: decide by an estimate of the loss, compared with the accuracy target, for the end of a span; and by the orbit alone, never the duration, for the period.
+  Rationale: the first makes the threshold follow from the target. The second avoids a jump between neighbouring instants of the same orbit, which would harm CORE-11's smoothness.
+  Date/Author: 2026-12-23, planner.
+
+- Decision: `PHASE_LOSS` = 1e4.
+  Rationale: for a state at least half a radius from the centre of the Sun, the Earth or the Moon the measured quantity is at most about 8,200. It is largest for the densest body, the Earth, on an orbit whose highest point is at half a radius. So no such orbit is affected, and the searches leave a factor of two below the limit.
+  Date/Author: 2026-12-23, planner.
+
+- Decision: keep the hyperbolic form and both restarts, and drop only its refinement loop.
+  Rationale: they keep ordinary hyperbolas precise far below the limit, which smoothness needs, and the restarted computation has no loss check of its own. The loop's stop is one of the three tuned numbers of finding 5, and a single correction does the same work.
+  Date/Author: 2026-12-23, planner.
+
+- Decision: guard cases are compared at 32 u plus 8κ, not at the limit.
+  Rationale: see the observation above. 32 lies between the 5 of the shipped engine and the 73 of the mildest degradation.
+  Date/Author: 2026-12-23, planner.
+
+## Outcomes & Retrospective
+
+Planning (2026-12-23): all three findings can be fixed at their source. No limit is loosened, and nothing in the game's elliptical orbits changes. The main risk left is the cost, which has about 4 % of room.
+
+## Context and Orientation
+
+`core` is a plain Java 21 project with no game classes. The files that matter are in `core/src/main/java/spacemod/orbit/`:
+
+- `KeplerPropagator.java`: the propagator. `propagate(state, mu, duration)` returns a `PropagationResult`, which is a `Success` or a `Failure` with a `FailureReason`.
+- `NearRadialClassifier.java`: decides, before anything is solved, whether the path comes too close to the centre.
+- `MicrosecondPropagation.java`: calls the propagator for integer microseconds. It does not change.
+
+The propagator works as follows. It solves one equation, Kepler's equation in its universal form, for one unknown called χ (the universal anomaly). From χ it forms two pairs of factors, the Lagrange coefficients, that combine the starting position and velocity into the final ones. Those sums can cancel: two large numbers nearly cancel, and their rounding remains. When they cancel by more than 64, or the span ends at less than a quarter of its starting distance, the engine restarts from periapsis, the closest point of the orbit, where nothing cancels. For hyperbolas it can use another form of Kepler's equation, the anomaly form (called D21 in comments), chosen when that form cancels at least 4 times less. For ellipses it first removes whole revolutions.
+
+The classifier must decide whether the span comes closer than c = fraction × starting distance. It computes τ, the time the object needs from periapsis to distance c, in interval arithmetic: every number is a pair of bounds that surely contains the true value. If the bounds are too wide to decide, it repeats with 50 to 3200 digits. The anomaly from periapsis to c approaches half a period when c is just below apoapsis, the farthest point of the orbit. There no bracket can be certified at any precision, all attempts give up, and the result is taken as "outside". That is finding 2.
+
+κ (kappa) is the change in the exact answer when one input moves to the next `double`. The contract allows 8κ on top of its fixed targets.
+
+Tests are in `core/src/test/java/spacemod/orbit/`, and reference data in `core/src/test/resources/reference/*.csv`. `tools/reference/generate_reference.py` writes most of that data with 80-digit arithmetic and an independent formulation. `ReferenceFixtures.java` loads it and `AccuracyLimits.java` applies the contract's limits. `UnchangedSpansTest` and `DeterminismTest` compare hashes of result bits.
+
+`prototypes/CORE-13/` holds this plan's prototype. `core.patch` is the complete change to the three source files. `README.md` there describes the probes. The patch is a working reference: read it before each milestone. You may restructure it, but then rerun the probes of Milestone 5.
+
+## Plan of Work
+
+### Milestone 1: record what must not change
+
+Do this before touching the engine, because the hash must come from the old one. In `UnchangedSpansTest`, change what is hashed from "ends at 0.3 of the start or more" to the statement of spec R3: ellipses about the three bodies whose span starts and ends at least half a radius out. Add inbound ellipses that pass periapsis and travel for days (population `ellout` in `prototypes/CORE-13/Sweep.java`). Keep the counters that prove the test sampled enough. Run it once on the unchanged engine, copy the hash from the failure message, and run it again. Update the class comment: the hash comes from the engine at `f8611f6` and must not be regenerated from a later one. Commit this alone.
+
+At the end the test passes on the old engine, and it must keep passing, unedited, in every later milestone.
+
+### Milestone 2: the near-radial rule
+
+In `NearRadialClassifier`, add the method `timeToRadius` of the patch: the time from an apse (periapsis or apoapsis) to a given radius, as a certified interval. Use it for both the starting point and the distance c. For an ellipse where c is beyond the semi-major axis, measure from apoapsis and subtract from half a period. Form the gaps `r_a − c`, `r_a − |r₀|` and `|r₀| − r_p` in interval arithmetic, not as differences of `double`s, which vanish next to an apse.
+
+Add a fixture `core/src/test/resources/reference/near_radial_fraction.csv` and its generator beside `tools/reference/near_radial_boundary.py`, starting from `prototypes/CORE-13/near_one.py`: about 1,000 spans with 1 − fraction from 2^-53 to 0.5, just inside and just outside, for all conic types and both signs of duration, classified at 80 digits. Add a test beside `NearRadialBoundaryTest` that checks every row, the three spec cases A to C, and that no call takes more than 0.5 s after a warm-up.
+
+At the end the new test passes. On the old engine it fails, with successes that take about 11 seconds each, so run it there on a few rows only. `UnchangedSpansTest`, `NearRadialBoundaryTest` and `NearRadialClassifierTest` still pass.
+
+### Milestone 3: accuracy
+
+Add `core/src/main/java/spacemod/orbit/PreciseLeg.java` from the patch, a package-private class. It takes the starting state, μ, the duration as two `double`s and an approximate χ. It evaluates Kepler's equation in double-double arithmetic, corrects χ, brings the functions to the corrected χ to first order, and forms the final sums. If the first correction is not already tiny it evaluates again, at most 8 times. It also computes the duration minus whole periods.
+
+In `KeplerPropagator`:
+
+1. Make `restartCancellation` a `private static final double RESTART_CANCELLATION`.
+2. Replace the refinement loop of the anomaly form by one correction.
+3. Before removing whole periods, decide from the orbit alone whether the period's rounding could matter (`PHASE_LOSS`). If so, remove the periods in double-double arithmetic, skip the restart and finish with `PreciseLeg`.
+4. After the restart block, if no restart was used, estimate the loss (`losesTarget`): a constant times u times the cancellation times the end distance, plus a constant times the time by which χ misses the root times the end speed; and likewise for velocity. If the estimate exceeds the accuracy target, finish with `PreciseLeg`.
+
+Both decisions apply only when the result would report `accuracyGuaranteed`. The success checks that follow stay as they are and see the new state.
+
+`DeterminismTest` now fails with a new hash. Check with the probe `Bits` (see "Validation and Acceptance") that ellipses and failures kept their bits, then record the new hash and note it in the Decision Log. In the prototype 100 of the 2,000 envelope results changed, and the worst share of the limit fell from 0.253 to 0.096.
+
+At the end all `core` tests pass, including `UnchangedSpansTest` unedited and `SmoothnessTest`.
+
+### Milestone 4: guard cases
+
+Add a function to `tools/reference/generate_reference.py` that writes `core/src/test/resources/reference/threshold_guards.csv` in the common format. Its inputs are the rows of `prototypes/CORE-13/guard_cases.csv` (without repeats) and the spec's cases D to G; its note column names what the row guards. The generator must own the inputs, so copy them into it. Generate only this file, or confirm with `git diff` that every other fixture is unchanged.
+
+Add `ThresholdGuardTest`. For each row the position error must be at most `32·2^-53·|r_ref| + 8·κ_pos`, and the velocity error likewise; where that is more than the contract's limit, the limit applies. It prints the worst loss of each group.
+
+Then prove that the cases guard. Make each of these changes to the source in turn, run `./gradlew :core:test --tests '*ThresholdGuardTest'`, see it fail, and undo the change with Git: 4.0 to 8.0 in the anomaly-form switch; `RESTART_CANCELLATION` to 128; `LEG_LOSS` to 0; `LATE_LOSS` to 0; `PHASE_LOSS` to 1e300. Put the five results in this plan.
+
+If you changed the design in Milestone 3, the cases may no longer guard. The probes `Guard`, `Climb` and `Cases` show how these were chosen; they run on the prototype, so update `core.patch` first.
+
+### Milestone 5: evidence, documentation and candidate
+
+Run the probes in "Validation and Acceptance" with seeds not used here. Run the benchmark in turn with the old engine. Update `docs/orbit-engine.md`: the notes D21, D24 and D31; the double-double finish; the evidence for the whole range; the near-radial section, with the new slowest time; the sentence that results ending at 0.3 of the start keep their bits; the performance table; and a table of thresholds with name, value, basis and the change that is detected (spec R4). `DocumentationTest` reads this page.
+
+Then run `./gradlew build` and commit `CORE-13: candidate C1` as `CLAUDE.md` describes.
+
+## Concrete Steps
+
+Run everything from the repository root of the node's worktree. Read the patch, then apply it as a starting point if you want it:
+
+    patch -d core/src/main/java/spacemod/orbit -p1 < prototypes/CORE-13/core.patch
+
+It changes `KeplerPropagator.java` and `NearRadialClassifier.java` and creates `PreciseLeg.java`. To keep one milestone per commit, apply it by parts.
+
+Tests:
+
+    ./gradlew :core:test
+    ./gradlew build
+
+The reference tools need Python with the version of `mpmath` in `tools/reference/requirements.txt`; the comment at the top of `generate_reference.py` shows how to run them.
+
+Benchmark, on an otherwise idle machine, once for a jar built before the change and once for the new one, in turn, at least three times:
+
+    ./gradlew :core:jmhJar
+    java -jar core/build/libs/core-<version>-jmh.jar 'PropagatorBenchmark.envelope$' -f 3 -wi 5 -i 10 -prof gc
+
+If JMH cannot create its lock file in a sandbox, add `-Djava.io.tmpdir=<a writable directory>` before `-jar`.
+
+## Validation and Acceptance
+
+The command in "Purpose / Big Picture" prints a failure with `UNSUPPORTED_MIN_DISTANCE` at once.
+
+The probes run against `core/src` when `CORE=1` is set, and against the prototype otherwise. Give `Sweep` and `Climb` a new seed, and leave `Bits` at its own:
+
+    ./gradlew :core:testClasses
+    CORE=1 prototypes/CORE-13/run.sh -Dseed=<n> spacemod.orbit.Sweep
+    CORE=1 prototypes/CORE-13/run.sh -Dseed=<n> -Dclimbers=90 spacemod.orbit.Climb
+    CORE=1 prototypes/CORE-13/run.sh spacemod.orbit.Bits
+
+Expect no numeric failure and nothing over the limit. The prototype's sweeps had nothing above 0.5 and its searches at most 0.6; a search well above that deserves a look at the case even if it is under 1. The `elliptic` and `failure` hashes that `Bits` prints must equal those of `main`:
+
+    general | elliptic 391488 a4989642d51aa140 | failure 7 b87532577a7aaad1
+    radial  | elliptic 388577 2e148731c2f5b8e5 | failure 56407 73c08a13d4507e30
+    ell     | elliptic 596935 7419d80ec85afc1f | failure 0
+    near1   | elliptic 298952 8ce3a2927e6ffb74 | failure 0
+
+`envelope` must average at most 518.8 ns. If it does not, look first at how often `PreciseLeg` runs on that workload (100 of 2,000 spans in the prototype) and at the cost of its series. Do not change `envelope.csv` or raise the loss thresholds to gain speed. If the limit cannot be met, stop and record a change request with the measurements.
+
+Acceptance is a passing final report from the verification agent, who also reruns CORE-01's suite and held-out cases.
+
+## Idempotence and Recovery
+
+Every step can be repeated. The one that cannot be redone later is Milestone 1: its hash must come from the old engine. If it is lost, check out `f8611f6`'s version of `core/src/main/java/spacemod/orbit/` temporarily, compute it again, and restore the current files with Git. Undo deliberate source changes from Milestone 4 with `git checkout -- core/src/main` after committing your own work.
+
+## Artifacts and Notes
+
+The final search of the prototype, 90 searches in each population (error as a share of the limit):
+
+    hyp            0.428      hyp-corner     0.486
+    flyout         0.495      flyout-corner  0.594
+    away           0.307      away-corner    0.375
+    ell            0.442      ell-corner     0.210
+    near1          0.433      near1-corner   0.489
+    general-corner 0.508      radial-corner  0.398
+
+What each added check prevents, from searches with that check switched off: `LEG_LOSS` 4.9, `PHASE_LOSS` 18.9, `LATE_LOSS` 0.86. The last stays under the limit, but only just, so the check is kept as margin and guarded at 32 u.
+
+## Interfaces and Dependencies
+
+No public type or method changes, and no dependency is added. New, package-private in `spacemod.orbit`:
+
+    final class PreciseLeg {
+        static double[] withoutPeriods(Vector3 r, Vector3 v, double mu, double dt, double periods);
+        static PreciseLeg solve(Vector3 r, Vector3 v, double mu, double[] dt, double guess);
+        Vector3 position;
+        Vector3 velocity;
+        double chi;
+        double radius;
+        double sigma;
+    }
+
+Arithmetic uses only `+`, `-`, `*`, `/`, `Math.fma` and `Math.sqrt`, which are correctly rounded everywhere, so results stay deterministic.

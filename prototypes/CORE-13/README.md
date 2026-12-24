@@ -2,7 +2,7 @@
 
 Evidence for the CORE-13 task spec and ExecPlan. Nothing here is product code or part of the Gradle build.
 
-`core.patch` is the whole change, as a patch against `core/src/main/java/spacemod/orbit/`. `run.sh` applies it to a temporary copy and runs a probe against that copy. With `OLD=1` it runs the engine in `core/src` unchanged. Thresholds named in `run.sh` can be set with `-DNAME=value`.
+`core.patch` is the whole change, as a patch against `core/src/main/java/spacemod/orbit/` at commit `f8611f6`, before CORE-13. `run.sh` applies it to a temporary copy of that commit and runs a probe against the copy. Thresholds named in `run.sh` can then be set with `-DNAME=value`. With `CORE=1` it runs the engine in `core/src` as it is; `Diff`, `Fixtures`, `Guard` and `Cases` need the prototype and are not available there.
 
 Build once with `./gradlew :core:testClasses`, then from the repository root:
 
@@ -10,10 +10,10 @@ Build once with `./gradlew :core:testClasses`, then from the repository root:
 
 | Probe | What it shows | Time |
 | --- | --- | --- |
-| `Sweep` | Share of random spans over the accuracy limit, by population | 30 s at the default count |
+| `Sweep` | Share of random spans over the accuracy limit, by population | about a minute at the default count |
 | `Climb` | Worst error a targeted search can reach. Finds peaks that `Sweep` misses | 15 s at the default size |
-| `Fractions <file>` | Near-radial rule against the 80-digit answers of `near_one.py` | seconds; `OLD=1` stops after 50 s |
-| `Bits` | Hashes of results about the Sun, Earth and Moon; compare with `OLD=1` | 10 s |
+| `Fractions <file>` | Near-radial rule against the 80-digit answers of `near_one.py` | seconds; it stops after 50 s if calls are slow |
+| `Bits` | Hashes of results about the Sun, Earth and Moon; compare with `CORE=1` | 10 s |
 | `Diff` | Which results change, where, and by how much | 5 s |
 | `Guard`, `Cases <files>` | Effect of each degraded threshold; choice of the guard cases | 15 s |
 | `Fixtures` | Committed fixtures and a rough cost | 5 s |
