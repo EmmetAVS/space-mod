@@ -336,6 +336,40 @@ public final class SpikeTests {
                         first.cells().stream().filter(c -> c.data() != null).map(c -> c.data().getString("id")).distinct().count(),
                         left, changed.size(), drops(level, box).size() + drops(level, box.moved(5, 90, 3)).size(),
                         changed.stream().limit(4).map(x -> x.substring(0, Math.min(300, x.length()))).toList());
+                // Control: what the game itself changes when it loads the same data at the same place.
+                Set<String> reloaded = new TreeSet<>();
+                for (Moves.Cell cell : first.cells()) {
+                    if (cell.data() != null) {
+                        BlockPos pos = origin.offset(cell.local());
+                        var data = cell.data().copy();
+                        data.putInt("x", pos.getX());
+                        data.putInt("y", pos.getY());
+                        data.putInt("z", pos.getZ());
+                        var entity = net.minecraft.world.level.block.entity.BlockEntity.loadStatic(pos, cell.state(), data, level.registryAccess());
+                        if (entity == null || !entity.saveWithId(level.registryAccess()).equals(cell.data())) {
+                            reloaded.add(cell.local().toShortString() + " " + cell.state() + " " + cell.data());
+                        }
+                    }
+                }
+                LOG.info("ASSY01 mod {} control: reload alone changes {}, of the {} changed by the move {} are among them", mod, reloaded.size(),
+                        changed.size(), changed.stream().filter(reloaded::contains).count());
+                java.util.Map<String, String> after = new java.util.HashMap<>();
+                second.cells().forEach(c -> after.put(c.local().toShortString(), c.state() + " " + c.data()));
+                first.cells().stream().filter(c -> changed.contains(c.local().toShortString() + " " + c.state() + " " + c.data()))
+                        .collect(Collectors.groupingBy(c -> c.state().getBlock(), Collectors.counting()))
+                        .forEach((block, n) -> LOG.info("ASSY01 mod {} changed {} x {}", mod, n, block));
+                Set<net.minecraft.world.level.block.Block> shown = new java.util.HashSet<>();
+                first.cells().stream().filter(c -> changed.contains(c.local().toShortString() + " " + c.state() + " " + c.data()))
+                        .filter(c -> shown.add(c.state().getBlock())).limit(6).forEach(c -> {
+                            String x = c.state() + " " + c.data(), y = String.valueOf(after.get(c.local().toShortString()));
+                            int i = 0;
+                            while (i < Math.min(x.length(), y.length()) && x.charAt(i) == y.charAt(i)) {
+                                i++;
+                            }
+                            int from = Math.max(0, i - 60);
+                            LOG.info("ASSY01 mod {} differs {} WAS ..{} NOW ..{}", mod, c.state().getBlock(),
+                                    x.substring(from, Math.min(x.length(), i + 90)), y.substring(Math.min(from, y.length()), Math.min(y.length(), i + 90)));
+                        });
                 CAUSES.entrySet().stream().sorted((x, y) -> y.getValue() - x.getValue()).limit(8)
                         .forEach(e -> LOG.info("ASSY01 cause {} x {}", e.getValue(), e.getKey()));
                 Moves.remove(level, target, second, Removal.SILENT);

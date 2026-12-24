@@ -19,6 +19,7 @@ After this work, an operator on a test server can build a structure, type a comm
 - [x] (2026-12-23, planning) Read VEH-01, PERSIST-01 and REGION-02, the game's block, save and tick code; wrote and ran a planning spike; committed it with its results.
 - [x] (planning) Task spec and this plan drafted.
 - [x] (2026-12-23, planning) Requester's review: existing mods, two ways of putting back, plants, scripted session. Second round of the spike with four real mods and a count of blocks that can lie sideways.
+- [x] (2026-12-23, planning) Second review: how other mods do it (`prototypes/ASSY-01/planning/other-mods.md`); chunk loading as the standard, with a first control run; no automatic clearing.
 - [ ] Milestone 1: moving blocks, proven by an independent census and the full sweep.
 - [ ] Milestone 2: choosing, checking and refusing; surroundings and players.
 - [ ] Milestone 3: existing mods.
@@ -41,7 +42,12 @@ All from planning. The full account is `prototypes/ASSY-01/planning/spike-result
   Evidence: 3,607 item entities dropped in the sweep with both, 1,804 with the second only, none with neither.
 - Observation: existing mods react to being moved unless it looks to them like a chunk unloading and loading.
   Evidence: with data loaded into block entities already in the world, 2,538 AE2 blocks changed; filled first and then added, none. Create's redstone link updated its neighbours on removal and 956 items dropped; with `onChunkUnloaded` called first, none. Mekanism never differed.
-- Observation: 48 of 24,129 Create blocks and one of 8,517 Immersive Engineering blocks still come back with different data or state. Not explained yet.
+- Observation: 48 of 24,129 Create blocks and one of 8,517 Immersive Engineering blocks come back with different data, and every one of them does so too when the game merely loads its data again where it stands.
+  Evidence: `ASSY01 mod create control: reload alone changes 48, of the 48 changed by the move 48 are among them`. The first version of R2 would have refused them for this.
+- Observation: Mekanism tags its cables and pipes `c:relocation_not_supported`, and Immersive Engineering its connectors, though R11 requires them to work.
+  Evidence: `data/c/tags/block/relocation_not_supported.json` in both jars.
+- Observation: no comparable mod checks for blocks in the way, and only Create can put a structure back on its side. A Eureka ship on its side could not be turned back at all.
+  Evidence: `prototypes/ASSY-01/planning/other-mods.md`.
 - Observation: most vanilla blocks have no sideways form. Of 1,044, 417 turn exactly in every state, 46 cannot face up or down, and 581 have a state whose shape cannot be had sideways.
 - Observation: a list saved with the chunk (a NeoForge chunk attachment) always agrees with that chunk's blocks after the process is killed, because both are in one write.
   Evidence: killed with both, one or none of two changed chunks on disk. Each chunk was either changed and stamped or unchanged and unstamped. With one on disk, half of the structure was gone, so a record is needed.
@@ -81,11 +87,17 @@ All from planning. The full account is `prototypes/ASSY-01/planning/spike-result
 - Decision: two ways of putting back, upright and flat on its side, with any other angle forced to one of them.
   Rationale: the requester's choice, for simplicity. "Upright" may face any of the four compass directions, since a craft seldom lands facing as it was built.
   Date/Author: 2026-12-23, requester (the two ways), planner (compass directions).
-- Decision: only natural terrain without block entities may be broken to bring a fallen craft down, at most one block for every ten of its footprint and never fewer than eight; the pieces drop.
-  Rationale: the requester wants blocks propping it up removed. Limited to a list of natural blocks, that cannot cost anyone a building or a chest, which the roadmap's "no overwriting of existing blocks" forbids.
-  Date/Author: 2026-12-23, requester (removal), planner (the limits).
-- Decision: blocks that cannot exist sideways become items in a barrel, placed where one of them was.
-  Rationale: dropped items are saved in another file than the blocks and despawn after five minutes. A barrel is saved in the same write as the rest of its chunk, and its place is free by construction.
+- Decision: nothing but plants is broken to make room. Blocks in the way are marked, and the player breaks them.
+  Rationale: the requester's decision. It also keeps "no overwriting of existing blocks" free of exceptions, and needs no guess about what is terrain and what a player built.
+  Date/Author: 2026-12-23, requester.
+- Decision: blocks that cannot exist sideways drop as items where they were.
+  Rationale: the requester asked for what other mods do. Create, the only one that handles this case, drops them; none uses a container. A fallen craft stays a craft until a player turns it back, so someone is there to pick them up. Dropped items are saved in another file than the blocks, hence the step DROP in "Plan of Work".
+  Date/Author: 2026-12-23, requester (follow other mods), planner (which).
+- Decision: the game's own unloading and loading of a chunk is the standard for what must be kept, and refusing needs a control that fails too.
+  Rationale: the requester's rule. The first control run supports it: assembly changed nothing that a reload does not change. What a reload does not cover is a change of place and direction; saved positions and directions are therefore ours to correct, not a reason to refuse.
+  Date/Author: 2026-12-23, requester.
+- Decision: do not refuse by the tag `c:relocation_not_supported`; log the tagged blocks of a structure.
+  Rationale: the tag warns block movers in general and covers ordinary cables. The report recommends to ASSY-02 how to treat it for mods nobody has tested.
   Date/Author: 2026-12-23, planner.
 - Decision: test with Create, Mekanism, Applied Energistics 2 and Immersive Engineering, and keep our own machine for the basic tests.
   Rationale: the requester wants existing mods tested. These four are the machinery mods the roadmap means to integrate with (INT-02 to INT-05), and they cover drive trains, multi-block machines, networks and wires. They are downloaded for tests only, so the build needs no third-party mod.
@@ -120,13 +132,15 @@ Reusable from other prototypes, by copying: `prototypes/VEH-01/src/main/java/veh
 
 ### The procedure
 
-Both operations run inside one server tick, on the server thread. Each has six steps; a test can stop the process after any of them.
+Both operations run inside one server tick, on the server thread. Each has six steps, and a disassembly that drops items a seventh; a test can stop the process after any of them.
 
-Assembly. CHECK: run every refusal check that needs only positions and states; close every open container screen of players in the level, apart from their own inventory, which returns cursor items to them; capture the contents; check that the block entities' data survives saving and reading. A refusal at this last check has closed screens but changed nothing else. SAVE: save all players and the touched chunks and wait for the disk. RECORD: write the contents file, then the state file with phase `ASSEMBLING`, a new operation ID, the dimension, the origin and the touched chunks. Writing the state file is the commit point: before it, nothing has happened; after it, the operation will be completed. CHANGE: remove the blocks silently and add the operation ID to each touched chunk's stamps. STORE: save the touched chunks and wait. CLOSE: rewrite the state file with phase `HELD`, then drop the stamps in memory. Then spawn the craft entity, and update the blocks around the hole, which now react as they would to a player breaking the structure.
+Assembly. CHECK: run every refusal check that needs only positions and states; close every open container screen of players in the level, apart from their own inventory, which returns cursor items to them; capture the contents. If saving a block entity throws an exception, refuse; this has closed screens but changed nothing else. SAVE: save all players and the touched chunks and wait for the disk. RECORD: write the contents file, then the state file with phase `ASSEMBLING`, a new operation ID, the dimension, the origin and the touched chunks. Writing the state file is the commit point: before it, nothing has happened; after it, the operation will be completed. CHANGE: remove the blocks silently and add the operation ID to each touched chunk's stamps. STORE: save the touched chunks and wait. CLOSE: rewrite the state file with phase `HELD`, then drop the stamps in memory. Then spawn the craft entity, and update the blocks around the hole, which now react as they would to a player breaking the structure.
 
-Disassembly is the mirror image. CHECK works out the way of putting back and the resting place (Milestone 4) and requires every target position to be air, a plant, or terrain that may be broken. The record holds the turned contents, and the removed plants and terrain, so that recovery repeats exactly the same change. SAVE saves the target chunks. RECORD sets phase `PLACING` with a new operation ID and the target. CHANGE discards the entity, places the blocks silently, loads the block entities, schedules the pending ticks with their remaining delays, and stamps. STORE saves the chunks. CLOSE deletes the state file, then the contents file. Then flowers and terrain drop as items and the blocks around are updated; the craft's own blocks are not.
+Disassembly is the mirror image. CHECK works out the way of putting back and the resting place (Milestone 4) and requires every target position to be air or a plant; otherwise it returns the positions in the way. The record holds the turned contents, the blocks that become items, and the removed plants, so that recovery repeats exactly the same change. SAVE saves the target chunks. RECORD sets phase `PLACING` with a new operation ID and the target. CHANGE discards the entity, places the blocks silently, loads the block entities, schedules the pending ticks with their remaining delays, and stamps. STORE saves the chunks. CLOSE deletes the state file, then the contents file. Then the blocks around are updated; the craft's own blocks are not.
 
-Recovery runs when the server has started and before its first tick. For each state file in phase `ASSEMBLING` or `PLACING` it loads the recorded chunks, repeats CHANGE in those without the stamp, and goes on with STORE and CLOSE. When repeating an assembly it removes a block only where the world still holds the captured state; when repeating a disassembly it places only where the world holds air or the recorded plant or terrain block. Any other finding is logged as a conflict and that block is left alone. Doing recovery twice is harmless, because stamped chunks are skipped. A contents file without a state file is from before an assembly's commit point or after a disassembly closed; either way the blocks are in the world, so it is deleted. An unreadable state file is reported and kept.
+A disassembly that has items to drop (flowers, and blocks that cannot lie sideways) has one more step, DROP, between STORE and CLOSE. The game saves items lying in the world in other files than blocks, so an abrupt stop could lose or double them. Each dropped item therefore carries the operation's ID in its persistent data; DROP creates the items and stores the entity files of the chunks concerned, waiting for them; and recovery, once those entities are loaded, creates only the items that are not there. Nobody can pick one up in between, because everything up to CLOSE happens in one tick. This has not been tried in planning: try it first in Milestone 5.
+
+Recovery runs when the server has started and before its first tick. For each state file in phase `ASSEMBLING` or `PLACING` it loads the recorded chunks, repeats CHANGE in those without the stamp, and goes on with STORE, DROP if the record lists items, and CLOSE. For DROP it also loads the entities of the chunks concerned and waits for them, so that it sees which items already exist. When repeating an assembly it removes a block only where the world still holds the captured state; when repeating a disassembly it places only where the world holds air or the recorded plant. Any other finding is logged as a conflict and that block is left alone. Doing recovery twice is harmless, because stamped chunks are skipped. A contents file without a state file is from before an assembly's commit point or after a disassembly closed; either way the blocks are in the world, so it is deleted. An unreadable state file is reported and kept.
 
 If SAVE or RECORD fails, the operation is refused and leftovers are deleted. If STORE fails, the record stays open, an error is logged, and recovery finishes the work at the next start.
 
@@ -144,7 +158,7 @@ Acceptance: `runGameTestServer` passes; the sweep's log line reports 0 left, 0 c
 
 ### Milestone 2: choosing, refusing, surroundings
 
-At the end every R2 refusal and R5 situation has a test. `assy01.Choice` returns the positions of a box or of the blocks connected (through faces, edges and corners) to a start block within a box, and fails above the limit of 50,000 blocks or 256 blocks along an axis. `assy01.Checks` returns the reasons for refusing. "Data cannot be saved and read back unchanged" is checked by loading the captured data into a new block entity that is not in the world, saving it, and comparing.
+At the end every R2 refusal and R5 situation has a test. `assy01.Choice` returns the positions of a box or of the blocks connected (through faces, edges and corners) to a start block within a box, and fails above the limit of 50,000 blocks or 256 blocks along an axis. `assy01.Checks` returns the reasons for refusing. There is no check of block data beyond this: if saving a block entity throws an exception, the operation is refused with the block and the exception, and that is a defect to look into under R11.
 
 Tests compare the world before and after each refusal: they must be equal. Others cover: a chest open with an item on the cursor; a click sent straight to the old menu after assembly; a hopper outside pulling from a chest inside; a torch, ladder and rail outside that depended on the structure; water beside it; an item frame, armour stand, chest minecart, animal and player on or in it. Whatever happens is described in the report; the census must balance.
 
@@ -155,22 +169,30 @@ Acceptance: `runGameTestServer` passes, and each refusal prints its reason.
 
 ### Milestone 3: existing mods
 
-At the end there is a table for each mod of what is kept, refused or wrong. The versions, by Modrinth version ID, are in `tools/fetch_mods.py`: Create 6.0.10 (`UjX6dr61`), Mekanism 10.7.20.86 (`FySlQ9qE`), Applied Energistics 2 19.2.20 (`7Ac6mXbf`), Immersive Engineering 12.4.2-194 (`uNRARSH2`), and GuideME 21.1.22 (`QeYKsstN`), which AE2 needs. The script now takes the newest GuideME; fix its version and all checksums in the script. The prototype does not compile against the mods: setups are built from block names, or from structure files saved once in a game with the mod.
+At the end the setups of all four mods work after a move, and there is a table for each mod. The versions, by Modrinth version ID, are in `tools/fetch_mods.py`: Create 6.0.10 (`UjX6dr61`), Mekanism 10.7.20.86 (`FySlQ9qE`), Applied Energistics 2 19.2.20 (`7Ac6mXbf`), Immersive Engineering 12.4.2-194 (`uNRARSH2`), and GuideME 21.1.22 (`QeYKsstN`), which AE2 needs. The script checks each file against the checksum Modrinth states; write the checksums into the script as well. The prototype does not compile against the mods: setups are built from block names, or from structure files saved once in a game with the mod.
 
-First explain the remaining differences: the 48 Create blocks and the Immersive Engineering sorter, and the few blocks that are gone before the first removal. The mod sweep's `ASSY01 cause` lines name the calls that led to an update. A list saved in a different order is not a difference; compare it as a set and say so.
+The rule for this milestone is R11's: what survives the game's own unloading and loading of a chunk must survive assembly. First build the control. For each setup make three equal copies: one stays, one has its chunks really unloaded and loaded by the game, and one is assembled and put back. The spike's control only loads the data into a new block entity; keep it for the sweep. Compare the second and third copies with the first, and the third with the second. A difference between the second and third is a defect to fix. Also explain the few blocks that are gone before the first removal.
 
-Then build the R11 setups. Expect trouble in three places, none of them tried in planning. Multi-block tanks and belts may save the absolute position of their first block, which is wrong after a move; look for positions in the saved data by searching it for the structure's own coordinates. Immersive Engineering keeps its wires in a world-wide network rather than in its blocks. AE2's network is rebuilt when its blocks load. For each, prefer a general rule; then the mod's own public way of moving its blocks, called without a compile-time dependency; and otherwise refuse the block through the block tag `assy01:refused`. Refusing is an acceptable result and goes in the report. Spend at most about a day on any one mod before refusing what is left.
+Then build the R11 setups. When one fails, find the cause in this order, writing down what was seen:
 
-Acceptance: `python3 prototypes/ASSY-01/tools/mods.py` prints for each mod 0 left and 0 dropped, no unexplained change, and each setup equal to the copy that never moved, and does the same for all four mods together.
+1. Put it back at the very place it came from. If it fails there, taking out or putting back differs from what the game does when a chunk unloads and loads: compare the calls and their order (`onChunkUnloaded`, `setRemoved`, `clearRemoved`, `onLoad`, the chunk load and unload events, capabilities), and do the same as the game.
+2. If it works there but not elsewhere, something saved holds an absolute position or a direction. Find it by searching the saved data for the structure's own coordinates, in every form the game and the mod write them. Correct it: positions inside the structure move with it. A general rule comes first, a rule for one mod's field second.
+3. If the data is not in the blocks at all, it is in a list the mod keeps for the world. Move those entries with the structure through the mod's own public methods, called without a compile-time dependency. Immersive Engineering's wires are expected here.
+
+Expect also: multi-block tanks and belts that save the position of their first block (Create's tank notices by itself that it has moved, from `LastKnownPos`), and AE2's network, which is rebuilt when its blocks load. None of this was tried in planning.
+
+Refusing a block is not a way to finish this milestone. It needs a control that fails as well, recorded for the report. A block that still fails after these three steps goes into the candidate's message as an open failure with its cause and what was tried; if it is one of the R11 setups, stop and propose a requirement change, as `docs/verification/README.md` describes. "Risky", "unsupported" or the mod's tag are not causes.
+
+Acceptance: `python3 prototypes/ASSY-01/tools/mods.py` prints for each mod 0 left and 0 dropped, no change that the control does not show as well, and each setup working and equal to its reloaded copy, and does the same for all four mods together.
 
 
 ### Milestone 4: upright and lying
 
-At the end a craft can be put back facing any compass direction, or flat on its side. `assy01.Turn` is one of the 24 right-angled turns of a cube: it turns positions and directions. `assy01.Turning` turns a block state. For a quarter turn about the vertical use the game's own `BlockState.rotate`. For a tip onto the side, turn each property that is a direction, an axis or a set of connected sides; if the block does not allow the result, keep the nearest state it allows (a furnace that would face up faces a compass direction instead; stairs and slabs stay level). Then, with all blocks in place and none updated, ask each block whose state changed `canSurvive`. Those that cannot become items, repeated until nothing changes. Two-part blocks such as doors and beds count as one item. The items go into barrels at the places they left.
+At the end a craft can be put back facing any compass direction, or flat on its side. `assy01.Turn` is one of the 24 right-angled turns of a cube: it turns positions and directions. `assy01.Turning` turns a block state. For a quarter turn about the vertical use the game's own `BlockState.rotate`. For a tip onto the side, turn each property that is a direction, an axis or a set of connected sides; if the block does not allow the result, keep the nearest state it allows (a furnace that would face up faces a compass direction instead; a slab stays level; stairs can often be matched by changing both direction and half, as Create does). Then, with all blocks in place and none updated, ask each block whose state changed `canSurvive`. Those that cannot become items, repeated until nothing changes. Two-part blocks such as doors and beds count as one item. A block with contents never becomes an item; if one cannot survive where it is, put it there all the same and do not update it. The items drop where the blocks were, made with `BlockEntity.saveToItem` where there is a block entity, so that a sign keeps its text and a banner its pattern.
 
-The resting place: start where the craft is, move straight down while every position is free, and stop at the first height where it would meet something. Lying, continue down while everything in the way is natural terrain and within the limit from the Decision Log. If the starting place is itself blocked, look up to eight blocks above it before refusing.
+The place, as in R12: turn the craft exactly upright or flat about its centre, and put its lowest point level with the lowest point of the tilted craft. If every position is free but nothing is directly below, move it straight down until something is. If a position is not free, refuse and return all positions in the way; the command marks them with particles for the player who asked, for 30 seconds, and says how many there are. The player breaks them and tries again. There are no physics here: that the craft sinks by itself while its props are being removed is for the later flight nodes, and the report says so.
 
-Tests: the sweep of all vanilla states tipped each way, with the census counting a block and its item as the same; four quarter turns give back every state, or the exceptions are listed; the fixture and each mod's setups, laid down; a craft over a slope, over a boulder, against a tree, on top of a house with a chest (which must be untouched), and upside down; grass, flowers and snow below an upright one. Mods keep directions in their own data, which this cannot turn: record what happens, and refuse to lay down what would lose something.
+Tests: the sweep of all vanilla states tipped each way, with the census counting a block and its item as the same; four quarter turns give back every state, or the exceptions are listed; the fixture and each mod's setups, laid down; a craft leaning on a boulder, on a slope and against a house: refused, the reported blocks are exactly those in the way, the world is unchanged, and after a simulated player has broken them it lies flat; upside down; held tilted across a restart; grass, flowers and snow below an upright one. Mods keep directions in their own data, which this cannot turn: a pipe or cable may point the wrong way afterwards, which is listed. Contents must be kept all the same, and Milestone 3's rule on refusing applies here too.
 
 Acceptance: `runGameTestServer` passes, and the counts of blocks kept exactly, kept level and turned into items are printed for the report.
 
@@ -188,7 +210,7 @@ Acceptance: `runGameTestServer` passes.
 
 At the end one command runs every R6 case against real servers and writes `results/restarts.md`. Adapt `restarts.py` and `Harness`: the first server builds a structure across at least four chunks, with the fixture, the machine and a few hundred plain blocks, and writes a census and a dump of the affected chunks. It performs the operation and halts at the named step with `Runtime.getRuntime().halt(17)`. The second server recovers, then checks the R6 invariant against that dump and writes one line per part.
 
-Cases: both operations, each halted after each of the six steps; for CHANGE, also with one, two or three of the four chunks stored before the halt; for each operation, a recovery halted after its own CHANGE and started a third time; held and just disassembled, with an orderly and an abrupt stop. In addition, one interrupted CHANGE of each operation for a craft put back on its side, and for a working machine of each mod. That is about 40 cases. Run six at a time.
+Cases: both operations, each halted after each of its steps, including DROP; for CHANGE, also with one, two or three of the four chunks stored before the halt; for each operation, a recovery halted after its own CHANGE and started a third time; held and just disassembled, with an orderly and an abrupt stop. In addition, one interrupted CHANGE of each operation for a craft put back on its side, and for a working machine of each mod. That is about 40 cases. Run six at a time.
 
 Then the baseline: the same halts with `CraftFiles` replaced by the game's ordinary saved data, writing nothing at once. Expect losses and duplicates; if there are none, the harness is not testing what it claims, and that must be resolved first. Last, the players' items: an item moved from a simulated player's inventory into a chest of the structure just before assembly, with an abrupt stop after CLOSE, with and without saving players in SAVE.
 
@@ -203,7 +225,7 @@ Commands, for operators: `/assy01 fixture`, `/assy01 assemble box <from> <to>`, 
 
 The session must ask as little of the requester as REGION-02's and REND-05's did. Copy and adapt from `prototypes/REND-05/`: `tools/session.sh` (one command that builds, starts the server and the game, and tidies up), `session/SessionRunner.java` and `SessionSteps.java` (the server performs each step), `client/SessionHud.java` (panel and keys: M mark, 1 to 5 rate, T note, K pause, J repeat, N skip), and from `prototypes/REGION-02/` the automatic rejoin after a restart (`client/AutoRejoin.java`). They were written against product classes; take only what does not need them. No delay proxy and no second window are needed. The four mods are loaded in both server and game.
 
-Steps, each set up, performed and checked by the server, with the panel saying what to look at: (1) the picture check, one plain craft, so that a drawing fault is found in the first minute; (2) a hull with filled chests and running vanilla and modded machines is assembled, flies a short way and is put back upright on grass; (3) open the marked chests and machines and look; (4) the craft is refused above a house; (5) open a chest, and it is assembled under the player's hands; (6) the craft falls over on a slope and is put back lying; walk round it and open the barrel; (7) the server stops with the craft held, starts again, and the game rejoins; (8) a last look and overall rating. The server runs the census at every step and shows a green or red line on the panel, so the requester never has to count.
+Steps, each set up, performed and checked by the server, with the panel saying what to look at: (1) the picture check, one plain craft, so that a drawing fault is found in the first minute; (2) a hull with filled chests and running vanilla and modded machines is assembled, flies a short way and is put back upright on grass; (3) open the marked chests and machines and look; (4) the craft is refused above a house; (5) open a chest, and it is assembled under the player's hands; (6) the craft falls over against a boulder; it cannot be put back, and the blocks in the way are marked; the requester breaks them, and it is put back lying; walk round it and pick up what dropped; (7) the server stops with the craft held, starts again, and the game rejoins; (8) a last look and overall rating. The server runs the census at every step and shows a green or red line on the panel, so the requester never has to count.
 
 `tools/session.sh --headless` runs all of it with a simulated player, and must pass before the requester is asked. `TEST-SESSION.md` is one page in the form of REND-05's: how to start, the keys, what to mark, what to do if something is wrong, and `--step N` to go on after a fault.
 
@@ -237,7 +259,8 @@ A run takes under a minute. For the mods (the first command needs network access
     python3 prototypes/ASSY-01/tools/fetch_mods.py
     ./gradlew -p prototypes/ASSY-01 writeGameTestServerLaunch
     python3 prototypes/ASSY-01/tools/mods.py [mod ...]
- From Milestone 6:
+
+From Milestone 6:
 
     ./gradlew -p prototypes/ASSY-01 writeServerLaunch
     python3 prototypes/ASSY-01/tools/restarts.py
@@ -287,7 +310,7 @@ No libraries beyond NeoForge. The four mods are present only at run time in the 
     }
 
     public final class Operation {
-        enum Step { CHECK, SAVE, RECORD, CHANGE, STORE, CLOSE }
+        enum Step { CHECK, SAVE, RECORD, CHANGE, STORE, DROP, CLOSE }
         static Result assemble(ServerLevel level, Collection<BlockPos> positions);
         static Result disassemble(HeldCraft craft);
     }
@@ -301,3 +324,4 @@ The predicate in `remove` and `place` limits the change to the chunks recovery h
 
 Revision note (2026-12-23): first version, written at planning.
 Revision note (2026-12-23): after the requester's review, added existing mods (Milestone 3) and the two ways of putting back (Milestone 4), let plants give way, and scripted the session; later milestones renumbered. A second spike round supports the first two.
+Revision note (2026-12-23): after the requester's second review, chunk loading became the standard for keeping blocks and refusing was ruled out as a way out (Milestone 3); the player, not the prototype, clears blocks in the way, and blocks that cannot lie sideways drop as items instead of going into a barrel (Milestone 4, step DROP). Based on `planning/other-mods.md` and a control run.

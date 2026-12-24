@@ -63,8 +63,17 @@ in it. Create's redstone link updates its neighbours when removed, but not when 
 blocks out as a chunk unloads, put them back as a chunk loads. With this, vanilla still shows no difference
 and the abrupt-stop results are the same.
 
-Not explained: the 48 in Create (brass tunnels, redstone links, deployers among them), the one in Immersive
-Engineering (its sorter), and the few blocks missing before the first removal. Not tried: anything with
+The 48 in Create (24 redstone links, 12 deployers, 12 brass tunnels) and the one in Immersive Engineering (its
+sorter) are not caused by the move. Control: the same data loaded into a new block entity at the same place and
+saved again, as when a chunk loads. It changes exactly the same 49 blocks and no others. In the one of each kind
+that was looked at, the block writes out empty fields that a never-loaded one leaves out, or, in the sorter, the
+same sides in another order.
+
+Some mods tag blocks `c:relocation_not_supported`: Mekanism all its cables and pipes, Immersive Engineering its
+connectors, transformers and others, Create its train track. Refusing by that tag would refuse ordinary bases.
+Empty, these blocks came through like the rest.
+
+Not explained: the few blocks missing before the first removal. Not tried: anything with
 contents, working machines, blocks connected on purpose, the mods together. The time figures below are from
 before this change; one run after its first half took about 50 ms to place 50,000 blocks.
 
