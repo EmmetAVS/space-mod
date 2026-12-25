@@ -1,7 +1,7 @@
 # REGION-04 acceptance suite — freeze record
 
 Suite revision: acceptance/REGION-04/v5
-Contract revision: 07acada5c678b8cdfa0a07256f04f420ddab2e1d
+Contract revision: b0e576f60479182987c8bcacd7d463f9ed475d17
 
 - Node: REGION-04 (local-region manager). Spec: `docs/tasks/REGION-04-local-region-manager.md`,
   with the contract documents it lists. Verification level V1.
@@ -18,6 +18,16 @@ Contract revision: 07acada5c678b8cdfa0a07256f04f420ddab2e1d
   v2 to v5 after earlier versions had run on candidate C1 (below).
 
 How to run it, and how it observes the mod: `acceptance/region04/README.md`.
+
+## Contract revision
+
+The suite was written from `07acada5c678b8cdfa0a07256f04f420ddab2e1d`, and "the contract revision" below
+and in its sources means that one. It is also the build that the suite uses as the earlier one.
+
+The approval of CORE-14 (`b0e576f`) changed three of the spec's contract documents: CORE-02's record,
+FLY-01 and PERSIST-01 each gained a note that CORE-14 supersedes parts of them "once that node is
+`done`". It is not done, so nothing that REGION-04 has to meet has changed, and neither has its own spec.
+The suite needs no change and stays v5.
 
 ## Changes in v2
 
