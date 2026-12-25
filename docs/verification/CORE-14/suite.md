@@ -1,27 +1,46 @@
 # CORE-14 acceptance suite — freeze record
 
-Suite revision: acceptance/CORE-14/v5
+Suite revision: acceptance/CORE-14/v6
 Contract revision: 53a399bada33d27155789690d25900f2cb45613d
 
 - Node: CORE-14 (long-duration coasting accuracy). Spec:
   `docs/tasks/CORE-14-long-duration-coasting.md`, with the contract documents it lists.
   Verification level V1.
-- Tag `acceptance/CORE-14/v5` on commit `770bbd4c602cd165a5e07dee931226fcea7f96a1`. v1 was frozen before the first evaluation, on
+- Tag `acceptance/CORE-14/v6` on commit `3ae10477afed9d8b68108606adff798544e105d1`. v1 was frozen before the first evaluation, on
   commit `3564ee05beedee0f49af65130dc005c2e591518b`; see "Versions".
 - Sources: `acceptance/src/test/java/core14/`, `acceptance/src/test/resources/core14/`,
   `acceptance/core14/`, and the changed assertions of four accepted suites (below). The shared
   `acceptance/build.gradle.kts` is unchanged; the rest is wired by an init script.
-- Manifest: `acceptance/CORE-14.MANIFEST.sha256`, SHA-256 of the manifest file `7b90d7752e4daa395b9c6ae30d65a2e9accf8937e64eaa9f72bfe88366972023`.
+- Manifest: `acceptance/CORE-14.MANIFEST.sha256`, SHA-256 of the manifest file `11cd187f018b5f370dec51478d57d2a80506539f06620b35d4edadd264e2461b`.
 - v1 frozen 2026-12-25 by the verification agent (session verify-CORE-14). Candidate C1 (`814ac80`) had
   been committed by then. It had not been built or run, and neither its diff nor its message had
   been read.
 - v5 frozen 2026-12-25. Candidate C3 (`24a5a56`) had been committed by then. It had not been built or
   run, and neither its diff nor its message had been read; the subject lines of it and of the commit
   before it were seen just after the tag.
+- v6 frozen 2026-12-25, after C3's message (which proposes CR-2) had been read and while C3's v5 run had
+  only started its first task. That run was stopped and nothing from it is used.
 
 How to run it: `acceptance/core14/README.md`. Restore all of `acceptance/` from the tag.
 
 ## Versions
+
+**v6 (2026-12-25)** corrects v5 and CORE-06's suite, which both allowed wider limits after exhaustion than the
+contract does. The spec's "Supersedes" lists "R6, the limits for `t` after an exhaustion inside the interval", and
+the statement that replaces them names none, so R6's table applies after `T`, up to 6 h after the start of the
+interval. v5's interpretation to the contrary, and its sentence that CORE-06 v3's limits stay, were wrong. C3's
+message, with its CR-2, is what led the author to read the passage again; the reason is the spec's text.
+
+- CORE-06 v4: `C.assertWithinR6` has one set of limits.
+- New `core06/AfterExhaustionTest` (2 cases), in CORE-14's manifest and in that package for CORE-06's reference:
+  R6 after `T` where the time scale is at least 100 s, and on dives to 500 km, 50 km and 6.6 km from the
+  Earth's centre, where it is shorter. Inputs are found by the reference alone.
+- Validation, on `main` at `53a399b` with `standin=quick` and `users=true`: CORE-06 v4 and the first case pass
+  (1,064 tests run, with the dependency check failing as before). The dive case fails there at 6.6 km
+  (1.68 × 10⁻⁵ m/s against 1.02 × 10⁻⁵): that stand-in integrates burns as `main` does.
+- That 6.6 km case can be met: the exact state at `T`, rounded to `double` and coasted exactly, is off by at
+  most 6.4 × 10⁻⁷ m/s there (20 neighbouring burns). Deeper it cannot: the same floor is 2.8 × 10⁻⁵ m/s at 1 km
+  and 5.6 × 10⁻⁴ m/s at 200 m, against limits of 1.1 and 1.2 × 10⁻⁵. No case goes that deep.
 
 **v5 (2026-12-25)** follows the requirement change CR-1, approved at contract revision `53a399b`: after the tank
 runs dry inside a burn interval, the rest is a coast interval that starts at `T = propellantExhaustedAt()` from the
@@ -108,6 +127,7 @@ not repeated. The other four suites are as tagged with v1.
 | `TrajectoryTest` | 26 |
 | `UsersTest` | 13 |
 | `DryTankTest` | 7 |
+| `core06/AfterExhaustionTest` (in CORE-06's test tree) | 2 |
 | `CoastTest` | 13 |
 | `ReferenceTest` (384 fixtures) | 4 |
 | `EarlierTest`, `ShippedClassesTest` (`core14Test`) | 7 |
@@ -122,10 +142,11 @@ A case is a JUnit test; most cover thousands of coasts. The build runs the first
 
 Only assertions of statements that the spec lists under "Supersedes", each to CORE-14's text.
 
-**CORE-06**, tag `acceptance/CORE-06/v3`, manifest `555972e5638e71f579e6e0c627c4d07f7d2018ecb534058237788456d3e19f9c`
+**CORE-06**, tag `acceptance/CORE-06/v4`, manifest `c33ccf7f8da956c90c238a36be066358896b4faf63bfef20edd9bf7e7a852525`
 
 - `CoastTest.assertIsCore01` and `MultiIntervalTest.checkInterval`: a coast interval is that of `Coast` with the state at
   the boundary as its anchor, instead of `ExactPropagation` (R5).
+- `C.assertWithinR6` (v4): after exhaustion, R6's table limits and not `1 m` and `1e-3 m/s` (R6, superseded).
 - `RangeFlagTest.coastsFollowCore01`: the expected flags follow R3 and are written out; a circular coast of 40 days is
   guaranteed now.
 
@@ -166,8 +187,8 @@ suites of CORE-11 and CORE-13, which must be compiled with it applied.
   The suite only requires the right instant there, to a relative 10⁻⁶.
 - At `T` itself the flag of a path whose state there is unsupported may be either: the coast from it has not
   begun.
-- CORE-06 R6 after `T`, up to 6 h from the start of the interval, keeps the wider limits it had after exhaustion
-  (CORE-06 suite). CR-1 promises that nothing is weakened and names no tighter figure.
+- CORE-06 R6 after `T`, up to 6 h from the start of the interval, has the table's limits; the wider ones are
+  superseded.
 - Without gravity the 30 days run from `T` for the coast after exhaustion, and from the burn's end for the arc
   after it. CORE-06 R7's margin of 1 % leaves 29.7 to 30 days open.
 - CORE-07 R5.6 (at most 64 evaluations for each segment where nothing is near the threshold) is applied to two
