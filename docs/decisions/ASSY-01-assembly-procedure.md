@@ -33,8 +33,9 @@ ASSY-02 has to decide this; see the recommendations.
 
 A held craft is also solid to players (R13): they stand and walk on it and in it, are carried when it moves,
 and are held back from falling while their game does not yet have it. The requester walked on one in a game
-and found it working; their session also showed the server pulling them back while the craft turned. That is
-fixed, and **the fix has not been tried in a game**. See "Walking on a held craft".
+and found it working; their session also showed the server pulling them back while the craft turned. That was
+fixed, and in a later run of the walking step in a game the server rejected no movement. See "Walking on a held
+craft".
 
 What was not tested is listed at the end.
 
@@ -297,8 +298,8 @@ test's player climbed; at 80 it could not. ASSY-02 has to decide whether that is
   collision in the craft's own frame (below).
 - While a game has not caught up with a craft, the server does not check its player against it: a changed
   client could walk through a craft while it turns or moves, and for up to 100 ticks by never answering.
-- Movement the server rejects is still logged and corrected by the game. None was seen in the tests or the
-  rehearsal since the fix; no game window has run it.
+- Movement the server rejects is still logged and corrected by the game. None was seen since the fix, in the
+  tests, the rehearsal or the requester's run of the walking step.
 - Other players see a rider move with the usual smoothing, the craft with its own, so the two can part by a
   little while it moves. Not measured.
 
@@ -316,7 +317,7 @@ test's player climbed; at 80 it could not. ASSY-02 has to decide whether that is
 
 ## The requester's session
 
-Two sessions, both on an Apple M5 Pro.
+Three sessions, all on an Apple M5 Pro; the third ran the last three steps only.
 
 **First, before R13:** 2026-12-24, at commit `e5acfef`. All 11 steps ran, with 18 of 18 automatic checks and no
 failure. Seen to be right: the chest's contents after putting back, the furnace still smelting, belts and
@@ -353,8 +354,16 @@ the other steps were not rated. What was wrong:
 
 Also said, outside this node: a fallen craft should fall with physics, not be set down a block lower.
 
-Neither fix has been tried in a game: the implementing agent's sandbox cannot open a window. Step 10 alone
-can be run again with `python3 prototypes/ASSY-01/tools/session.py --step 10`.
+**Third, after the fixes:** 2026-12-25, at commit `abb7ac2`, from step 10: walking, the restart and afterwards.
+10 of 10 automatic checks, no failure, and no movement rejected while the craft leaned, was turned on its side,
+turned back and flew. Walking and afterwards were each rated 5; the note on walking was "looks good". The log
+records one fall from the craft, while it leaned 20 degrees, and does not say how it happened. Nothing was
+said about the test machine, so that it is now drawn has not been confirmed by a person. An attempt just
+before it was closed during the walking step with nothing marked.
+
+The server log of each session has four "POI data mismatch" errors. In the third they come while the session
+builds its structure, at the fermenter, whose cauldrons are a point of interest, before that structure had
+been assembled.
 
 ## Measurements
 
@@ -469,8 +478,9 @@ session and the measurement, so "upright" laid a craft down.
 
 No restart case fails, and no R11 comparison fails. No open failure is known besides the laid multi-block above.
 
-Not tested: the fixes that followed the requester's second session, in a real game; the client's hooks for
-riding (`client/Riding.java`), which no automatic test runs; real latency; mods' blocks as ground;
+Not tested: the client's hooks for
+riding (`client/Riding.java`), which no automatic test runs; whether points of interest (job sites, beds) are
+recorded correctly after blocks are taken out and put back; real latency; mods' blocks as ground;
 two players on one craft seen by each other; power loss and a failing disk (only process death and injected write failures); other mods and
 versions; a dimension other than the overworld for restarts; real players holding containers through a network;
 two players operating at once; chunk unloading during an operation (operations are within one tick);
