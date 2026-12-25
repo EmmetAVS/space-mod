@@ -1,0 +1,51 @@
+// The parts of CORE-14's acceptance suite that ./gradlew build does not run, and its validation.
+// An init script, so that no shared build file changes. See README.md.
+//
+//   ./gradlew -I acceptance/core14/core14.init.gradle :acceptance:core14Search --continue
+//   ./gradlew -I acceptance/core14/core14.init.gradle :acceptance:core14Test --continue
+//
+// -Pcore14.seed=<n> changes the seed (default 14), -Pcore14.effort=<x> multiplies the samples.
+// -Pcore14.standin=exact|hops|period|... compiles the verifier's own Coast into the suite, to
+// validate the suite on a tree that has none; -Pcore14.users=true adds its KeplerCoast, Apsides and
+// ExactPropagation in front of core's. Both are refused where core has a Coast.
+
+gradle.projectsEvaluated {
+    def p = gradle.rootProject.findProject(':acceptance')
+    if (p == null) return
+    def root = gradle.rootProject.projectDir
+    def build = p.layout.buildDirectory.get().asFile
+    def standin = p.findProperty('core14.standin')
+
+    if (standin != null) {
+        if (new File(root, 'core/src/main/java/spacemod/motion/Coast.java').exists()) {
+            throw new GradleException('core14.standin: this tree has its own Coast; the stand-in only validates the suite')
+        }
+        p.sourceSets.test.java.srcDir(new File(root, 'acceptance/core14/standin/coast'))
+        if (p.findProperty('core14.users') == 'true') {
+            p.sourceSets.test.java.srcDir(new File(root, 'acceptance/core14/standin/users'))
+        }
+    }
+
+    p.tasks.withType(org.gradle.api.tasks.testing.Test).configureEach {
+        ['seed', 'effort', 'standin'].each { name ->
+            def value = p.findProperty('core14.' + name)
+            if (value != null) systemProperty('core14.' + name, value)
+        }
+    }
+
+    // The tests of the build, with more samples: the evaluation's search.
+    p.tasks.register('core14Search', org.gradle.api.tasks.testing.Test) {
+        testClassesDirs = p.sourceSets.test.output.classesDirs
+        classpath = p.sourceSets.test.runtimeClasspath
+        useJUnitPlatform()
+        filter { includeTestsMatching('core14.*') }
+        maxHeapSize = '4g'
+        outputs.upToDateWhen { false }
+        systemProperty('core14.effort', p.findProperty('core14.effort') ?: '10')
+        systemProperty('core14.reportDir', new File(build, 'reports/core14').absolutePath)
+        testLogging {
+            events('passed', 'failed', 'skipped')
+            exceptionFormat = 'full'
+        }
+    }
+}
