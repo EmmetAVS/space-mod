@@ -66,7 +66,7 @@ final class CraftDrawing {
             Vec3 at = craft.getPosition(partialTick).subtract(camera);
             Vector3f middle = craft.look().middle();
             Matrix4f place = new Matrix4f().translate((float) at.x, (float) at.y, (float) at.z)
-                    .rotate(craft.attitude()).translate(-middle.x, -middle.y, -middle.z);
+                    .rotate(craft.drawnAttitude(partialTick)).translate(-middle.x, -middle.y, -middle.z);
             mesh.draw(new Matrix4f(event.getModelViewMatrix()).mul(place), event.getProjectionMatrix(), translucent);
             if (!translucent) {
                 entities(mesh, place, partialTick);

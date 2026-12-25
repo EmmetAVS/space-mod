@@ -204,14 +204,40 @@ of a structure: ASSY-02 has to decide whether an item frame or painting on a hul
 ## The craft as clients see it
 
 One entity, which carries the block states once, when a client starts to see it, and after that only its
-position and attitude. Of block entity data it sends only what signs, banners, heads and pots show, and only
-for vanilla blocks; container contents are never sent (tested). Blocks that the game draws through their
+position and attitude, which the client blends over three ticks. Of block entity data it sends only what
+signs, banners, heads and pots show, and where in its machine a part of an Immersive Engineering multi-block
+is; container contents are never sent (tested). Blocks that the game draws through their
 block entity are drawn by the game's own renderers for vanilla blocks: chests, signs, beds, heads, banners,
-shulker boxes (upright whichever way they face) and pots. Not drawn: liquids, and whatever other mods draw
-through their block entities or model data. ASSY-02 needs, for those, a per-mod decision about which data may
-be sent, and a level of the craft's own for renderers that look at their neighbours.
+shulker boxes (upright whichever way they face) and pots. Models are asked for their model data as the game's
+chunk builder asks them. Not drawn: liquids, what other mods draw through their block entity renderers, and
+whatever a model takes from block entity data that is not sent. ASSY-02 needs, for those, a per-mod decision
+about which data may be sent, and a level of the craft's own for renderers that look at their neighbours.
 
-No one has looked at it yet: the drawing is exercised by the requester's session and by nothing else.
+A held craft has no collision: players and other things pass through it, and it cannot be pointed at. No
+requirement here asks for it, and no roadmap node names collision between a player and a craft's blocks
+(ASSY-02 names collision bounds). The requester noticed its absence; see below.
+
+## The requester's session
+
+2026-12-24, at commit `e5acfef`, on an Apple M5 Pro. All 11 steps ran, with 18 of 18 automatic checks and no
+failure. Seen to be right: the chest's contents after putting back, the furnace still smelting, belts and
+wheels running, flowers dropped as items, the refusals, the craft after the restart. Ratings given: assembly
+with a chest open 1 (no fault was named), the held craft 4, afterwards 4, after the restart 5; the other steps
+were not rated. What was wrong:
+
+- **A machine flickered, "cycling through different orientations"** (screenshots). It was the fermenter: an
+  Immersive Engineering multi-block is one model of which each block draws the piece its block entity names,
+  and the craft drawing gave the models no model data, so each of its 19 blocks drew the whole machine. Fixed;
+  a test on the mod's own method fails without the fix. Only the fermenter is tested.
+- **Movement was steppy.** The client moved the craft in jumps of one tick. Fixed (tested without a window).
+- **Some blocks might be higher than they should be.** The session built the fermenter and the Mekanism tank
+  one block above the deck. They now stand on it; what is put back is compared with what was taken, and
+  matched.
+- **The fallen tower's chest could not be found.** It was shut inside the hollow tower. There is now a hole
+  in the wall that ends up on top of it.
+- **No collision with the held craft.** Recorded above; not changed.
+
+The drawing as fixed has not been seen: the implementing agent's sandbox cannot open a game window.
 
 ## Measurements
 
@@ -299,7 +325,8 @@ No restart case fails, and no R11 comparison fails. No open failure is known bes
 Not tested: power loss and a failing disk (only process death and injected write failures); other mods and
 versions; a dimension other than the overworld for restarts; real players holding containers through a network;
 two players operating at once; chunk unloading during an operation (operations are within one tick);
-performance on other machines; the client drawing, which no one has seen; multi-blocks other than the
+performance on other machines; the client drawing after the fixes that followed the requester's session, and
+of mods' cables and other parts shaped by block entity data that is not sent; multi-blocks other than the
 setups' and Create's vault (Mekanism's boiler and turbine, say) broken after a turn; a laid craft's machines at work.
 
 ASSY-02 and DEPLOY-01 may reuse the procedure and its order, `Mover`'s way of taking out and putting back, the

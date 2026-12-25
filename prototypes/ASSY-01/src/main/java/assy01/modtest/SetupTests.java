@@ -13,6 +13,11 @@ import assy01.Turning;
 import assy01.Fit;
 import assy01.Checks;
 import assy01.Contents;
+import assy01.CraftLook;
+import io.netty.buffer.Unpooled;
+import net.minecraft.core.Vec3i;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import assy01.Crafts;
 import assy01.Faults;
 import assy01.HeldCraft;
@@ -77,6 +82,54 @@ public final class SetupTests {
     @GameTest(template = "empty", batch = "immersive", timeoutTicks = 3000)
     public static void immersiveengineering(GameTestHelper helper) {
         run(helper, "immersiveengineering", Immersive.SETUP, 39);
+    }
+
+    /**
+     * R7: each block of a held multi-block machine draws the same piece of the machine's model as it did in
+     * the world. Without that each drew the whole machine, over its neighbours.
+     */
+    @GameTest(template = "empty", batch = "drawn", timeoutTicks = 3000)
+    public static void immersivedrawn(GameTestHelper helper) {
+        if (!SweepTests.mods().contains("immersiveengineering")) {
+            helper.succeed();
+            return;
+        }
+        ServerLevel level = helper.getLevel();
+        BlockPos site = Plots.plot(level, 49);
+        new Steps().after(Plots.READY, () -> Immersive.SETUP.place(
+                new Build(level, site, FakePlayerFactory.get(level, new GameProfile(BUILDER, "builder"))))
+        ).after(10, () -> {
+            Contents contents = Mover.capture(level, site, Plots.positions(BoundingBox.fromCorners(site, site.offset(Immersive.SETUP.size))).stream()
+                    .filter(pos -> !level.getBlockState(pos).isAir()).toList());
+            FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
+            CraftLook.of(contents).write(buffer);
+            Set<Object> pieces = new HashSet<>();
+            int parts = 0;
+            for (CraftLook.Cell cell : CraftLook.read(buffer).cells()) {
+                BlockPos at = site.offset(cell.local());
+                Object placed = piece(level.getBlockEntity(at), cell.state());
+                if (placed == null) {
+                    continue;
+                }
+                parts++;
+                pieces.add(placed);
+                Object held = piece(CraftLook.standIn(cell, at.above(100), level.registryAccess()), cell.state());
+                Check.that(placed.equals(held), cell.local() + " draws piece " + held + " held, " + placed
+                        + " in the world");
+            }
+            Check.that(parts > 1 && pieces.size() == parts, parts + " parts, " + pieces.size() + " pieces");
+        }).run(helper);
+    }
+
+    /** The piece of its machine's model that a block draws, as Immersive Engineering asks for it; or null. */
+    private static Object piece(BlockEntity entity, BlockState state) {
+        try {
+            Class<?> provider = Class.forName("blusunrize.immersiveengineering.api.client.IModelOffsetProvider");
+            return provider.isInstance(entity) ? provider.getMethod("getModelOffset", BlockState.class, Vec3i.class)
+                    .invoke(entity, state, new Vec3i(3, 3, 3)) : null;
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /** A wire from the structure to a connector outside it: cut at assembly, and its coil not lost. */

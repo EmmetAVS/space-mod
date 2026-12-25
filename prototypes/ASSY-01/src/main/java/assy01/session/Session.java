@@ -680,7 +680,7 @@ public final class Session {
                             () -> Operation.disassemble(crafts(), tower[0], null));
                     log("check", "the tower came down " + (plan.turn().lying() ? "on its side ok" : "DIFFERS upright"));
                 }),
-                say("Look at it lying there. Open its chest if you like."),
+                say("Look at it lying there. Its chest is under the hole on top: open it if you like."),
                 wait(30)));
     }
 

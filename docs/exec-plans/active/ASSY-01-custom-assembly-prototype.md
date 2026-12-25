@@ -28,7 +28,9 @@ After this work, an operator on a test server can build a structure, type a comm
 - [x] (2026-12-23) Milestone 5: the held craft, its files, unload and reload, write failures at every write, and recovery after each step of both operations (assembly, upright and lying disassembly, recovery cut off in its turn, a cut wire). 22 vanilla and 9 Immersive Engineering tests pass. The all-four-together mod run is to be repeated; the prototype README still describes the planning spike.
 - [x] (2026-12-23) Milestone 6: restart harness (`restart/Harness`, `tools/restarts.py`): 42 of 42 cases pass with real servers; the baseline loses or duplicates as expected (`results/restarts.md`). 
 - [x] (2026-12-23) Milestone 7: drawing (`CraftLook`, `client/`), `/assy01` commands, the session (`session/`, `tools/session.py`, `TEST-SESSION.md`), rehearsed headless with all 11 steps and 18 of 18 checks. The drawing and the panel have not been seen: no window was opened.
-- [x] (2026-12-24) Milestone 8: measurements (`results/measurements.md`), report and candidate C1. The requester's session is still to be carried out.
+- [x] (2026-12-24) Milestone 8: measurements (`results/measurements.md`), report and candidate C1.
+- [x] (2026-12-24) The requester's session, at C1. Its findings on drawing, movement and layout fixed for candidate C2; see the report. Collision with a held craft is not in the spec and was not added.
+- [ ] The fixed drawing seen by the requester (`session.py --step 4`).
 
 
 ## Surprises & Discoveries
@@ -73,6 +75,7 @@ All from planning. The full account is `prototypes/ASSY-01/planning/spike-result
 - Observation: (implementation) the force flag of disassembly means "stand it", and the command, the session's fallen craft and the measurement had it the other way round. The measurement's failure showed it; the session had been logging "lying" for a tower it stood up. Fixed; `CommandTests` types the commands, and the session checks which way the tower came down.
 - Observation: (implementation) a block told of its unloading may look a neighbour up after that neighbour's block entity is gone, which makes a new one; with `onRemove` skipped it stays behind in the air. Create's fluid tank does this. Found by the session's rehearsal, when a later assembly was refused; `Mover.remove` now clears a second time once all blocks are air, and `SetupTests` checks that nothing is left.
 - Observation: (implementation) a pending tick that has run does not by itself mark its chunk to be saved, so a restart can bring back a tick that had already run. This is the game's way, with or without this mod; the restart harness writes every chunk afresh before its operation so that it compares like with like.
+- Observation: (requester's session) a model may be one machine cut into pieces chosen by model data (Immersive Engineering's split models): drawn with no model data, every block draws the whole. A drawing that asks models for quads must ask for their model data first, and a craft must be sent what that needs.
 - Observation: (implementation) a finished operation's stamp stays on disk after an abrupt stop if the chunk was not saved again after CLOSE. It is inert, since stamps are random and only read for operations that have a record.
 - Observation: (implementation) a connected choice takes the ground or platform a hull stands on (hull of 75 blocks: 1,398 on natural ground, 244 on a platform, 93 docked corner to corner, 75 with a box that starts above the platform).
 - Observation: (implementation) the GameTest server runs ticks faster than entities load; a test plot must wait for them, or a count misses dropped items now and then.
@@ -150,7 +153,7 @@ All from planning. The full account is `prototypes/ASSY-01/planning/spike-result
 
 ## Outcomes & Retrospective
 
-Written at candidate C1. Implemented at the advanced tier; one candidate so far. The requester launched the implementation and, after a usage limit stopped it, asked it to continue; no other intervention. The requester's session has not been carried out, so the node's acceptance is not complete by this plan's own standard.
+Written at candidate C1, revised at C2. Implemented at the advanced tier. The requester launched the implementation and, after a usage limit stopped it, asked it to continue, and carried out the session at C1. The session found what no test without a window could: the drawing of one mod's multi-block, unsmoothed movement, and two faults of the scripted scene. It found nothing lost or duplicated.
 
 The procedure meets R6 in every case run, and the block handling planned at the spike held up. What the plan did not foresee lay around it: data a mod keeps outside its blocks, and what a turned multi-block does when it is broken later. Comparing states, data and censuses at the time of a move passed all of those; only acting on the result afterwards (pouring in after the last save, breaking a part) found them. ASSY-02 and the integrations should test that way from the start. One hazard is left open, a multi-block laid on its side (see Surprises).
 
@@ -379,3 +382,4 @@ Revision note (2026-12-23): first version, written at planning.
 Revision note (2026-12-23): after the requester's review, added existing mods (Milestone 3) and the two ways of putting back (Milestone 4), let plants give way, and scripted the session; later milestones renumbered. A second spike round supports the first two.
 Revision note (2026-12-23): after the requester's second review, chunk loading became the standard for keeping blocks and refusing was ruled out as a way out (Milestone 3); the player, not the prototype, clears blocks in the way, and blocks that cannot lie sideways drop as items instead of going into a barrel (Milestone 4, step DROP). Based on `planning/other-mods.md` and a control run.
 Revision note (2026-12-23): implementation to candidate C1: progress, discoveries, decisions and outcomes recorded; milestone 8 done except the requester's session.
+Revision note (2026-12-24): after the requester's session, candidate C2: drawing uses model data, movement is smoothed, the scene's machines stand on the deck and the tower's chest is visible.

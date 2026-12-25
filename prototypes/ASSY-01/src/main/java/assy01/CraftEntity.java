@@ -9,6 +9,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.entity.IEntityWithComplexSpawn;
 import org.joml.Quaternionf;
 
@@ -23,6 +24,13 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
     private int craft;
     private CraftLook look = CraftLook.NOTHING;
     private double radius = 1;
+    // Client: where it is drawn goes to what was last received over a few ticks, as VEH-01's does.
+    private static final int SMOOTHING = 3;
+    private final Quaternionf rotation = new Quaternionf();
+    private final Quaternionf previousRotation = new Quaternionf();
+    private Vec3 target;
+    private int steps;
+    private int turningSteps;
 
     public CraftEntity(EntityType<?> type, Level level) {
         super(type, level);
@@ -64,9 +72,74 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
         return entityData.get(ATTITUDE);
     }
 
+    /** The attitude to draw, between the last tick's and this one's. */
+    public Quaternionf drawnAttitude(float partialTick) {
+        return new Quaternionf(previousRotation).slerp(rotation, partialTick);
+    }
+
+    @Override
+    public void tick() {
+        if (level().isClientSide) {
+            smooth();
+        } else {
+            super.tick();
+        }
+    }
+
+    /** One tick's part of the way to what was last received. */
+    public void smooth() {
+        previousRotation.set(rotation);
+        if (steps > 0) {
+            setPos(position().lerp(target, 1.0 / steps));
+            steps--;
+        }
+        if (turningSteps > 0) {
+            rotation.slerp(attitude(), 1.0F / turningSteps);
+            turningSteps--;
+        }
+    }
+
+    @Override
+    public void lerpTo(double x, double y, double z, float yRot, float xRot, int ignored) {
+        target = new Vec3(x, y, z);
+        steps = SMOOTHING;
+    }
+
+    // A packet that only turns passes these back to lerpTo: a move still under way goes on.
+    @Override
+    public double lerpTargetX() {
+        return steps > 0 ? target.x : getX();
+    }
+
+    @Override
+    public double lerpTargetY() {
+        return steps > 0 ? target.y : getY();
+    }
+
+    @Override
+    public double lerpTargetZ() {
+        return steps > 0 ? target.z : getZ();
+    }
+
+    @Override
+    public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
+        super.onSyncedDataUpdated(key);
+        if (!ATTITUDE.equals(key) || !level().isClientSide) {
+            return;
+        }
+        // A craft seen for the first time is already as it lies.
+        if (tickCount == 0) {
+            rotation.set(attitude());
+            previousRotation.set(rotation);
+        } else {
+            turningSteps = SMOOTHING;
+        }
+    }
+
     @Override
     public AABB getBoundingBoxForCulling() {
-        return new AABB(position(), position()).inflate(radius);
+        // It is drawn anywhere between the last tick's place and this one's.
+        return new AABB(position(), new Vec3(xo, yo, zo)).inflate(radius);
     }
 
     @Override

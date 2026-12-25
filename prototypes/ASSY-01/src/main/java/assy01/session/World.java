@@ -87,13 +87,19 @@ final class World {
             }
             BlockPos at = switch (setup.mod) {
                 case "mekanism" -> HOME.offset(17, 1, 1);
-                // These two begin one block above their origin.
+                // All of these begin one block above their origin, or stand on stone at it.
                 case "create" -> HOME.offset(17, 0, 7);
                 case "ae2" -> HOME.offset(29, 0, 1);
-                default -> HOME.offset(17, 1, 15);
+                default -> HOME.offset(17, 0, 15);
             };
             Build build = new Build(level, at, FakePlayerFactory.get(level, BUILDER));
             setup.place(build);
+            if (setup.mod.equals("mekanism")) {
+                // The tank is built a block up; give it something to stand on.
+                for (BlockPos pos : BlockPos.betweenClosed(at.offset(5, 0, 0), at.offset(7, 0, 2))) {
+                    level.setBlock(pos, Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS);
+                }
+            }
             loads.add(() -> setup.load(build));
         }
         return loads;
@@ -104,7 +110,8 @@ final class World {
         for (int y = 0; y < 9; y++) {
             for (int x = 0; x < 3; x++) {
                 for (int z = 0; z < 3; z++) {
-                    BlockState state = x == 1 && z == 1 && y > 0 && y < 8 ? null
+                    // A hollow, and a hole in the wall that is on top of the chest once the tower lies.
+                    BlockState state = x == 1 && z == 1 && y > 0 && y < 8 || x == 0 && z == 1 && y == 1 ? null
                             : y % 4 == 0 ? Blocks.SMOOTH_STONE.defaultBlockState()
                                     : Blocks.IRON_BLOCK.defaultBlockState();
                     if (state != null) {

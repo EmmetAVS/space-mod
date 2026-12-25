@@ -2,6 +2,7 @@ package assy01.test;
 
 import assy01.Assy01;
 import assy01.Contents;
+import assy01.CraftEntity;
 import assy01.CraftLook;
 import assy01.Mover;
 import io.netty.buffer.Unpooled;
@@ -15,6 +16,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Container;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -51,6 +53,21 @@ public final class LookTests {
             Check.that(read.equals(look), "what is read differs from what was written");
             Check.LOG.info("ASSY01 look: {} blocks, {} bytes", look.cells().size(), size);
         }).thenSucceed();
+    }
+
+    /** A move that is received is made over the next ticks, not all at once. */
+    @GameTest(template = "empty", batch = "look", timeoutTicks = 200)
+    public static void movesSmoothly(GameTestHelper helper) {
+        CraftEntity craft = new CraftEntity(Assy01.CRAFT.get(), helper.getLevel());
+        craft.setPos(0, 0, 0);
+        craft.lerpTo(3, 6, 9, 0, 0, 3);
+        for (int tick = 1; tick <= 4; tick++) {
+            craft.smooth();
+            int part = Math.min(tick, 3);
+            Check.that(craft.position().distanceTo(new Vec3(part, 2 * part, 3 * part)) < 1e-9,
+                    "after " + tick + " ticks at " + craft.position());
+        }
+        helper.succeed();
     }
 
     private LookTests() {}

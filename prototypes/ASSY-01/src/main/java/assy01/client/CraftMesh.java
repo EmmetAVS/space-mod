@@ -31,7 +31,6 @@ import net.minecraft.world.level.ColorResolver;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.Biomes;
-import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -43,7 +42,8 @@ import org.slf4j.Logger;
 
 /**
  * A craft's geometry, after VEH-01's: one vertex buffer per chunk render layer, built once, and stand-in
- * block entities for the vanilla blocks that the game draws through theirs. Liquids are not drawn.
+ * block entities for the blocks whose look depends on theirs. Models are asked as the game's chunk builder
+ * asks them, with their model data. Liquids are not drawn.
  */
 final class CraftMesh implements AutoCloseable {
     private static final Logger LOG = LogUtils.getLogger();
@@ -62,33 +62,35 @@ final class CraftMesh implements AutoCloseable {
         Map<RenderType, ByteBufferBuilder> memory = new LinkedHashMap<>();
         Map<RenderType, BufferBuilder> builders = new LinkedHashMap<>();
         PoseStack pose = new PoseStack();
+        // All before any model is asked: a model may look at its neighbours.
+        look.cells().forEach(cell -> standIn(cell, level, view));
         for (CraftLook.Cell cell : look.cells()) {
             BlockState state = cell.state();
             BlockPos pos = cell.local();
-            standIn(cell, level);
             if (state.getRenderShape() != RenderShape.MODEL) {
                 continue;
             }
             BakedModel model = dispatcher.getBlockModel(state);
             long seed = state.getSeed(pos);
+            ModelData data = modelData(model, view, pos, state);
             random.setSeed(seed);
-            for (RenderType type : model.getRenderTypes(state, random, ModelData.EMPTY)) {
+            for (RenderType type : model.getRenderTypes(state, random, data)) {
                 BufferBuilder builder = builders.computeIfAbsent(type, t -> new BufferBuilder(
                         memory.computeIfAbsent(t, unused -> new ByteBufferBuilder(t.bufferSize())),
                         VertexFormat.Mode.QUADS, DefaultVertexFormat.BLOCK));
                 pose.pushPose();
                 pose.translate(pos.getX(), pos.getY(), pos.getZ());
                 random.setSeed(seed);
-                dispatcher.renderBatched(state, pos, view, pose, builder, true, random, ModelData.EMPTY, type);
+                dispatcher.renderBatched(state, pos, view, pose, builder, true, random, data, type);
                 pose.popPose();
             }
         }
         builders.forEach((type, builder) -> {
-            MeshData data = builder.build();
-            if (data != null) {
+            MeshData mesh = builder.build();
+            if (mesh != null) {
                 VertexBuffer buffer = new VertexBuffer(VertexBuffer.Usage.STATIC);
                 buffer.bind();
-                buffer.upload(data);
+                buffer.upload(mesh);
                 buffers.put(type, buffer);
             }
         });
@@ -97,25 +99,28 @@ final class CraftMesh implements AutoCloseable {
         buildNanos = System.nanoTime() - began;
     }
 
-    private void standIn(CraftLook.Cell cell, ClientLevel level) {
-        BlockState state = cell.state();
-        if (!(state.getBlock() instanceof EntityBlock block)
-                || !BuiltInRegistries.BLOCK.getKey(state.getBlock()).getNamespace().equals("minecraft")) {
+    private void standIn(CraftLook.Cell cell, ClientLevel level, View view) {
+        BlockEntity entity = CraftLook.standIn(cell, cell.local().above(ABOVE), level.registryAccess());
+        if (entity == null) {
             return;
         }
-        BlockEntity entity = block.newBlockEntity(cell.local().above(ABOVE), state);
-        if (entity == null || Minecraft.getInstance().getBlockEntityRenderDispatcher().getRenderer(entity) == null) {
-            return;
+        view.standIns.put(cell.local(), entity);
+        // Only vanilla's are drawn by their own renderers: a mod's may expect a block in the world.
+        if (BuiltInRegistries.BLOCK.getKey(cell.state().getBlock()).getNamespace().equals("minecraft")
+                && Minecraft.getInstance().getBlockEntityRenderDispatcher().getRenderer(entity) != null) {
+            entity.setLevel(level);
+            entities.add(entity);
         }
-        entity.setLevel(level);
-        if (cell.data() != null) {
-            try {
-                entity.loadWithComponents(cell.data(), level.registryAccess());
-            } catch (RuntimeException e) {
-                LOG.warn("cannot read what {} shows", state, e);
-            }
+    }
+
+    private static ModelData modelData(BakedModel model, View view, BlockPos pos, BlockState state) {
+        try {
+            BlockEntity entity = view.getBlockEntity(pos);
+            return model.getModelData(view, pos, state, entity == null ? ModelData.EMPTY : entity.getModelData());
+        } catch (RuntimeException e) {
+            LOG.warn("cannot ask the model of {} what to draw", state, e);
+            return ModelData.EMPTY;
         }
-        entities.add(entity);
     }
 
     /** Where a stand-in is in the craft. */
@@ -153,6 +158,7 @@ final class CraftMesh implements AutoCloseable {
     /** The craft's blocks as a little world of their own, in full sky light. */
     private static final class View implements BlockAndTintGetter {
         private final Map<BlockPos, BlockState> states = new HashMap<>();
+        private final Map<BlockPos, BlockEntity> standIns = new HashMap<>();
         private final ClientLevel level;
         private final Biome biome;
 
@@ -189,7 +195,7 @@ final class CraftMesh implements AutoCloseable {
 
         @Override
         public BlockEntity getBlockEntity(BlockPos pos) {
-            return null;
+            return standIns.get(pos);
         }
 
         @Override
