@@ -3,14 +3,15 @@ package core14;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 
-/** Binary floating point with 256 significant bits (77 decimal digits), truncated. */
+/** Binary floating point with 384 significant bits (115 decimal digits), truncated. */
 final class Big implements Comparable<Big> {
-    static final int BITS = 256;
+    static final int BITS = 384;
     static final Big ZERO = new Big(BigInteger.ZERO, 0);
     static final Big ONE = of(1.0);
     static final Big TWO = of(2.0);
     static final Big PI = of(new BigDecimal(
-        "3.14159265358979323846264338327950288419716939937510582097494459230781640628620899862803482534211706798"));
+        "3.1415926535897932384626433832795028841971693993751058209749445923078164062862089986280348"
+        + "253421170679821480865132823066470938446096"));
     static final Big TWO_PI = PI.shift(1);
 
     private final BigInteger m;
@@ -250,7 +251,8 @@ final class Big implements Comparable<Big> {
     }
 
     static final Big LN2 = of(new BigDecimal(
-        "0.693147180559945309417232121458176568075500134360255254120680009493393621969694715605863326996418687542"));
+        "0.6931471805599453094172321214581765680755001343602552541206800094933936219696947156058633"
+        + "2699641868754200148102057068573368552023576"));
 
     /** The angle of (x, y), from -pi to pi. */
     static Big atan2(Big y, Big x) {

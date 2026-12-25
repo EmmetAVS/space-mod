@@ -47,7 +47,7 @@ the limit, by elapsed time; margins of S1 and S2; search evaluations; and the me
 ## Validating the suite
 
 `-Pcore14.standin=<mode>`, on a tree without `spacemod.motion.Coast` only, compiles the verifier's
-own `Coast` into the suite. `exact` rounds the 77-digit reference. The others are wrong on purpose:
+own `Coast` into the suite. `exact` rounds the 115-digit reference. The others are wrong on purpose:
 `hops` (30-day hops), `period` (the period in double precision), `seconds` (elapsed time in double
 seconds), `flag30` (the guarantee ends after 30 days), `late`, `wrap` and `rough`; see
 `standin/coast/core14/StandInMath.java`. `-Pcore14.users=true` adds a `KeplerCoast`, `Apsides` and

@@ -216,21 +216,29 @@ class TrajectoryTest {
 
     // Apsides
 
-    private record Apsis(EventKind kind, Big micros, Big distance) {}
+    /** R1's 1 ms, and a microsecond because instants are whole ones. In seconds. */
+    private static final Big ALLOWANCE = Orbit.seconds(BigInteger.valueOf(1001));
 
-    /** The apsides with exact times in [from, to] and a state, in microseconds from the anchor. */
+    /** {@code optional}: due so soon after the path comes too close that R1 lets a state exist there or not. */
+    private record Apsis(EventKind kind, Big micros, Big distance, boolean optional) {}
+
+    /**
+     * The apsides with exact times in [from, to] and a state, in microseconds from the anchor. The
+     * failure starts within 1 ms of the instant the path comes too close (R1), so for that long an
+     * apsis may have a state; if it has one, reporting it is right.
+     */
     private static List<Apsis> apsides(Orbit o, long from, long to) {
         List<Apsis> out = new ArrayList<>();
         Big close = o.tooClose(1);
         Big end = Orbit.seconds(BigInteger.valueOf(to));
         Big start = Orbit.seconds(BigInteger.valueOf(from));
-        if (close != null && close.compareTo(end) < 0) {
-            end = close;
+        if (close != null && close.add(ALLOWANCE).compareTo(end) < 0) {
+            end = close.add(ALLOWANCE);
         }
         if (o.period == null) {
             Big t = o.periapsis(0);
             if (t.compareTo(start) >= 0 && t.compareTo(end) <= 0) {
-                out.add(new Apsis(EventKind.PERIAPSIS, t.mul(1_000_000), o.q));
+                out.add(new Apsis(EventKind.PERIAPSIS, t.mul(1_000_000), o.q, close != null && t.compareTo(close) >= 0));
             }
             return out;
         }
@@ -239,7 +247,8 @@ class TrajectoryTest {
         for (Big t = o.periapsis(0).add(half.mul(k)); t.compareTo(end) <= 0; t = t.add(half), k++) {
             if (t.compareTo(start) >= 0) {
                 boolean low = Math.floorMod(k, 2) == 0;
-                out.add(new Apsis(low ? EventKind.PERIAPSIS : EventKind.APOAPSIS, t.mul(1_000_000), low ? o.q : o.apoapsis()));
+                out.add(new Apsis(low ? EventKind.PERIAPSIS : EventKind.APOAPSIS, t.mul(1_000_000), low ? o.q : o.apoapsis(),
+                    close != null && t.compareTo(close) >= 0));
             }
         }
         return out;
@@ -283,6 +292,9 @@ class TrajectoryTest {
     }
 
     private static void missing(Apsis a, long from, long to, Checks.Failures bad, String where) {
+        if (a.optional) {
+            return;
+        }
         // Within 10 us of an end the event may fall on either side of it.
         if (Big.of(from).add(Big.of(10)).compareTo(a.micros) < 0 && a.micros.compareTo(Big.of(to).sub(Big.of(10))) < 0) {
             bad.add("missing " + a.kind + " at " + a.micros + where);
@@ -363,7 +375,10 @@ class TrajectoryTest {
             var c = coast(1, 0, s);
             long fails = o.tooClose(1).mul(1_000_000).rint().longValueExact();
             var events = search.apsides(new Subject("object", c, 0), 0, Paths.LIMIT);
-            assertEquals(List.of(EventKind.APOAPSIS), events.stream().map(Event::kind).toList(), "falls at " + fails);
+            // The periapsis is due within 1 ms of the failure, so it may still have a state (R1).
+            assertEquals(EventKind.APOAPSIS, events.get(0).kind(), "falls at " + fails);
+            assertTrue(events.size() == 1 || events.size() == 2 && events.get(1).kind() == EventKind.PERIAPSIS
+                && position(c, events.get(1).instant()) != null, "falls at " + fails + ": " + events);
             assertEquals(List.of(), search.apsides(new Subject("object", c, 0), fails + 2000, Paths.LIMIT));
         }
     }

@@ -174,7 +174,8 @@ final class Paths {
         };
         double ratio;               // r / q
         if (family == Family.NEAR_RADIAL) {
-            ratio = log(g, 101, g.nextInt(4) == 0 ? 1e9 : 0.999e6);
+            // Up to paths so straight that the angular momentum is lost in the rounding of a double.
+            ratio = log(g, 101, g.nextInt(4) == 0 ? 1e18 : 0.999e6);
         } else if (f > 0) {
             double top = (2 - f) / f;                           // apoapsis / periapsis
             ratio = switch (g.nextInt(4)) {

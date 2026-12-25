@@ -301,7 +301,11 @@ class UsersTest {
             for (int k = 0; k < 2000; k++) {
                 long elapsed = 1 + (long) (k % 2 == 0 ? g.nextDouble() * (span - 1) : Paths.log(g, 1, span - 1));
                 var got = assertInstanceOf(FlightResult.Success.class, path.at(dry + elapsed));
-                assertTrue(got.accuracyGuaranteed(), "R3 after exhaustion, at " + elapsed);
+                // CORE-06 R7 limits a burn interval to 6 h. Whether that still counts once the tank is dry
+                // is ambiguous (R5 against "Other intervals keep their limits"), so beyond it either will do.
+                if (dry + elapsed - (11 + 7 * S) < 21_600 * S * 0.99) {
+                    assertTrue(got.accuracyGuaranteed(), "R3 after exhaustion, at " + elapsed);
+                }
                 assertEquals(0.0, got.state().propellant());
                 double[] x = Paths.six(got.state().state());
                 Orbit.State exact = o.after(Orbit.seconds(BigInteger.valueOf(elapsed)).mul(factor));

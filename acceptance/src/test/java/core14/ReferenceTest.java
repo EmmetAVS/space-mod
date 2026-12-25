@@ -57,7 +57,7 @@ class ReferenceTest {
         return Orbit.norm(new Big[] {a[0].sub(b[0]), a[1].sub(b[1]), a[2].sub(b[2])}).div(scale).value();
     }
 
-    /** 1e-40 is 24 orders below R2's limits, and leaves the Java reference its 77 digits less conditioning. */
+    /** 1e-40 is 24 orders below R2's limits, and leaves the Java reference its 115 digits less conditioning. */
     @Test
     void javaReferenceAgreesWithTheGenerator() throws Exception {
         double worst = 0;

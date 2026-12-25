@@ -2,7 +2,7 @@ package core14;
 
 /**
  * The exact motion of CORE-14: the two-body path through the doubles of a state, taken as exact
- * numbers, in 77-digit arithmetic. States come from universal variables, times of a given distance
+ * numbers, in 115-digit arithmetic. States come from universal variables, times of a given distance
  * from the classical anomalies. The generator in {@code acceptance/core14/reference} uses other
  * formulas and more digits; {@code ReferenceTest} compares the two.
  */
@@ -192,6 +192,13 @@ final class Orbit {
         return sigma * chi * chi * c2 + (1 - alpha * r0) * chi * chi * chi * c3 + r0 * chi;
     }
 
+    /** sqrt(mu) t at universal anomaly chi. */
+    private Big kepler(Big chi, Big sig, Big curve) {
+        Big chi2 = chi.sq();
+        Big[] k = stumpff(alpha.mul(chi2));
+        return sig.mul(chi2).mul(k[2]).add(curve.mul(chi2).mul(chi).mul(k[3])).add(r0.mul(chi));
+    }
+
     State at(long anchor, long t) {
         return at(java.math.BigInteger.valueOf(t).subtract(java.math.BigInteger.valueOf(anchor)));
     }
@@ -240,9 +247,18 @@ final class Orbit {
         }
         Big low = Big.ZERO;
         Big high = Big.of(top).mul(4);
+        // The guess is made in doubles, which a deep passage can defeat, so the bracket is checked here.
+        for (int i = 0; kepler(high, sig, curve).compareTo(goal) < 0; i++) {
+            if (i > 100) {
+                throw new IllegalStateException("reference found no bracket");
+            }
+            low = high;
+            high = high.shift(1);
+        }
         Big chi = Big.of(0.5 * (lo + hi));
         Big[] k = null;
         Big chi2 = null;
+        Big last = null;
         for (int i = 0; ; i++) {
             if (i > 2000) {
                 throw new IllegalStateException("reference did not converge");
@@ -260,8 +276,14 @@ final class Orbit {
             if (step.signum() == 0 || step.size() < chi.size() - 200) {
                 break;
             }
+            // Newton while it stays in the bracket and its steps halve; otherwise the middle.
             Big next = chi.sub(step);
-            chi = next.compareTo(low) < 0 || next.compareTo(high) > 0 ? low.add(high).shift(-1) : next;
+            if (next.compareTo(low) < 0 || next.compareTo(high) > 0
+                || last != null && step.abs().shift(1).compareTo(last) > 0) {
+                next = low.add(high).shift(-1);
+            }
+            last = next.sub(chi).abs();
+            chi = next;
         }
         Big a = chi2.mul(k[2]);
         Big distance = a.add(sig.mul(chi).mul(k[1])).add(r0.mul(k[0]));
