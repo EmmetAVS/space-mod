@@ -21,7 +21,10 @@ You can see it in the game. Place a craft with `/spacemod craft orbit <id> earth
 - [x] (2026-12-24) Milestone 4: cost, documentation, slow tests, full build, 82 game tests, dedicated-server checks, candidate C1.
 - [x] (2026-12-25) Independent verification of C1: report R001, fail, defects D1 to D4.
 - [x] (2026-12-25) D1 to D4 fixed, each with a regression test that fails on C1; candidate C2.
-- [ ] Independent verification of C2.
+- [x] (2026-12-25) Independent verification of C2: report R002, incomplete. No defect; P9 and the development tests are left to the requester, and CR-1 was open.
+- [x] (2026-12-25) CR-1 approved by the requester and written into the task spec.
+- [ ] Milestone 5: CR-1 in `FlightPath`; candidate C3.
+- [ ] Independent verification of C3.
 
 ## Surprises & Discoveries
 
@@ -67,7 +70,14 @@ In this section "u" is 2^-53, the relative rounding error of one `double` operat
 - Observation: a periapsis inside the near-radial limit can round to the last microsecond that still has a state, and was then reported as an apsis.
   Evidence: found by `CoastUsersTest.boundsAndApsidesOfFastNearlyRadialCoasts`; not in R001.
 
+- Observation (planner, 2026-12-25, by reading, not measured): CR-1's approved wording leaves two points open in CORE-06, both for the requester.
+  Evidence: (a) CORE-06 R6 still limits the position after exhaustion to 1 m + 10^-12·|r|, measured from the start of the interval, wherever the flag is true. Rounding the exhaustion state to `double` alone moves a low Earth orbit by about 3·δv·t = 3 × 4.5e-13 m/s × 4.6e12 s = 6 m by the clock limit. R5 measures from the exhaustion state instead, but does not say that it replaces R6. (b) Without gravity (`μ = 0`) no limit on the coast after exhaustion remains, whereas an ordinary coast without gravity is limited to 30 days.
+
 ## Decision Log
+
+- Decision: CR-1 (approved). When the tank runs dry inside a burn interval, CORE-06 R7's conditions on that interval, including its length, apply up to exhaustion only. This settles the decision below to leave the guarantee as in C1.
+  Rationale: the requester's decision on the verifier's proposal in R001. The record is in the task spec, "Change requests".
+  Date/Author: 2026-12-25, requester; recorded by the planner.
 
 - Decision: a coast with k above about 10^24 is calculated as the straight line r₀ + v₀·t.
   Rationale: gravity then changes less than 10^-17 of anything, so the line is the exact motion to far below a rounding, and |v₀|² is not needed. The choice depends on the anchor only, so no jump can appear along a coast.
@@ -186,6 +196,10 @@ Add tests: a saved world with `Clock` 2^62 and `Time` 0 loads and ticks; a file 
 
 Measure cost with JMH beside `PropagatorBenchmark`: preparing, and queries within 30 days and at 100,000 years. Run CORE-01's `envelope` benchmark as well, to show that P9 has not moved. Update the four documents of R11 and `motion/package-info.java`. Run a targeted search like the prototype's `Climb` against the real class. Then commit `CORE-14: candidate C1`.
 
+### Milestone 5: the guarantee after the tank runs dry (CR-1)
+
+In `FlightPath`, the evaluation of a burn interval tests CORE-06 R7's table with the length and turn of the whole interval (`micros`, `turn * elapsed`), and tests distance, speed and time scale again for the coast after exhaustion. Apply all of them up to exhaustion only; after it, with `μ > 0`, the flag also needs R3 for the exhaustion state. Add a regression test that fails on C2: a tank that is dry after a minute of a burn command lasting years keeps the flag, and a burn that thrusts for more than 6 h still loses it. Update "Supported range" in `docs/powered-flight.md`. Then commit `CORE-14: candidate C3`.
+
 ## Concrete Steps
 
 Work in the node's worktree, from its root. If `java` is not found, set `JAVA_HOME` to a JDK 21, for example `/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home`.
@@ -249,3 +263,5 @@ Later nodes that build on this: TIME-02 (warp uses these coasts and the clock li
 ---
 
 Revision 2026-12-24 (planning): first version.
+
+Revision 2026-12-25 (planning): CR-1 approved and written into the task spec; Milestone 5 added for it.

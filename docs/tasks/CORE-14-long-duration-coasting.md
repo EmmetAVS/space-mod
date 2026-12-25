@@ -176,11 +176,11 @@ CORE-01's held-out set need not be rerun if `KeplerPropagator` and the classes i
 - `docs/decisions/CORE-04-trajectory-events-prediction.md`: §3 P3, "the Kepler coast names its 30-day hops"
 - `docs/decisions/CORE-04-trajectory-events-prediction.md`: §4, "Kepler coast (CORE-01)"
 - `docs/tasks/CORE-06-initial-powered-flight.md`: R4, first bullet, as replaced by CORE-11 R5.2
-- `docs/tasks/CORE-06-initial-powered-flight.md`: R7, the condition for a coast interval with `μ > 0` and for the coast after exhaustion
+- `docs/tasks/CORE-06-initial-powered-flight.md`: R7, the condition for a coast interval with `μ > 0` and for the coast after exhaustion, and "throughout `[b, t]`" for a burn interval in which the tank runs dry
 - `docs/tasks/CORE-07-event-detection.md`: R3.1 (states, hop limit, segments and bounds of `KeplerCoast`)
 - `docs/tasks/CORE-07-event-detection.md`: R7 (apsides for each hop, and at hop boundaries)
 - `docs/tasks/CORE-07-event-detection.md`: acceptance criteria, items 3, 6 and 9, where they mention hops or the rule in R3.1
-- `docs/tasks/CORE-11-exact-time-propagation.md`: R3, table row for `FlightPath.at`, the 30-day limit on coast intervals
+- `docs/tasks/CORE-11-exact-time-propagation.md`: R3, table row for `FlightPath.at`, the 30-day limit on coast intervals, and CORE-06 R7's conditions after the tank runs dry
 - `docs/tasks/CORE-11-exact-time-propagation.md`: R5.2, first two sentences
 - `docs/tasks/CORE-11-exact-time-propagation.md`: R5.4
 - `docs/tasks/FLY-01-craft-in-orbit.md`: R2, first bullet, "re-anchored as CORE-02 §3 requires"
@@ -234,6 +234,10 @@ Replaced by R5. The rest of CORE-11 R5.2 stands.
 
 In both, "CORE-01 reports" now means R3 for the coast from that state. There is no limit on its length.
 
+> For any other burn interval, throughout `[b, t]`:
+
+When the tank runs dry inside a burn interval, CORE-06 R7's conditions on that interval, including its length, apply up to exhaustion only (CR-1).
+
 **CORE-07 R3.1:**
 
 > The state at `t` is that of `HopCoast.stateAt(anchor, mu, t)` (CORE-11 R5.1), bit for bit, which is also what `mod`'s `CoastingOrbit` returns for the same anchor. Its failure is a `Failure` whose reason names the `FailureReason`; `accuracyGuaranteed` is true only if `accuracyLost` is false and `HopCoast.stateAt` reports it. More than 2²⁰ hops from the anchor (about 86,000 years) `at` may return a `Failure` instead. Segments are the hops `[anchor.t + k·HOP_MICROS, anchor.t + (k+1)·HOP_MICROS)`; the first has cause `ANCHOR`, later ones `REANCHOR`; […] `bound` follows CORE-04 §4 […]
@@ -254,7 +258,7 @@ There is one conic, that of the anchor, and each apsis is reported exactly once 
 
 > every interval from the anchor to `t` meets CORE-06 R7's conditions, except that an interval may last up to 30 days.
 
-A coast interval with `μ > 0` may last up to the clock limit. Other intervals keep their limits.
+A coast interval with `μ > 0` may last up to the clock limit. Other intervals keep their limits; those of a burn interval in which the tank runs dry apply up to exhaustion only, as under CORE-06 R7 above.
 
 **CORE-11 R5.4:**
 
@@ -301,8 +305,19 @@ The limit is now the clock limit, `2^62` µs. PLAT-03 R4's exception applies to 
 - Moving the Earth or the Moon, more precise rotation angles, and wider ranges for burns.
 - Repairing states that earlier builds already replaced.
 
+## Change requests
+
+### CR-1: the guarantee once the tank is dry inside a long burn
+
+- Requirement: R5, with the replacements for CORE-06 R7 and CORE-11 R3 under "Replaced statements".
+- Cause: the spec gave two answers for a burn interval longer than 6 h in which the tank runs dry. R5 says that the coast after exhaustion also meets R2 and R3, so its guarantee does not depend on time. But CORE-06 R7 limits the whole burn interval to 6 h, coast included, and this spec said that other intervals keep their limits.
+- Where the cause is: this spec, "Replaced statements", CORE-06 R7 and CORE-11 R3. It replaced the condition on the coast after exhaustion but not the limits on the interval that contains it.
+- Fix at the source: proposed, and it is this change: the interval's conditions apply up to exhaustion only. The code needs a small change, because candidates C1 and C2 apply the 6 h to the whole interval. The coast itself is accurate: after exhaustion C2 used at most 1.4 × 10⁻⁵ of R2's position limit over 8,000 states (report R002). Keeping the limit on the whole interval was rejected: a craft whose burn command outlasts its fuel would lose the guarantee, and with it warp, 6 h after ignition.
+- Inherited by: none.
+
 ## Change history
 
 | Date | Change | Reason |
 | --- | --- | --- |
 | 2026-12-24 | First version. | Planning. |
+| 2026-12-25 | CR-1: when the tank runs dry inside a burn interval, CORE-06 R7's conditions on that interval, including its length, apply up to exhaustion only (Supersedes; Replaced statements, CORE-06 R7 and CORE-11 R3). Approved by the requester as proposed. | R5 and CORE-06 R7 gave different flags for such an interval longer than 6 h. Verification reports R001 and R002. |
