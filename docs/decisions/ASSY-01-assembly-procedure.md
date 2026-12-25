@@ -357,9 +357,9 @@ Also said, outside this node: a fallen craft should fall with physics, not be se
 **Third, after the fixes:** 2026-12-25, at commit `abb7ac2`, from step 10: walking, the restart and afterwards.
 10 of 10 automatic checks, no failure, and no movement rejected while the craft leaned, was turned on its side,
 turned back and flew. Walking and afterwards were each rated 5; the note on walking was "looks good". The log
-records one fall from the craft, while it leaned 20 degrees, and does not say how it happened. Nothing was
-said about the test machine, so that it is now drawn has not been confirmed by a person. An attempt just
-before it was closed during the walking step with nothing marked.
+records one fall from the craft, while it leaned 20 degrees; asked, the requester said they had walked off.
+Asked about the test machine, they believed they had seen it as a block and that nothing was missing. An
+attempt just before this run was closed during the walking step with nothing marked.
 
 The server log of each session has four "POI data mismatch" errors. In the third they come while the session
 builds its structure, at the fermenter, whose cauldrons are a point of interest, before that structure had
