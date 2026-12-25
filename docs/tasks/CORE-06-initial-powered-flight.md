@@ -1,6 +1,6 @@
 # CORE-06: Powered flight
 
-> **Superseded in part by [CORE-14](CORE-14-long-duration-coasting.md), in force once that node is `done`:** R4, first bullet, as replaced by CORE-11 R5.2; R7, the condition for a coast interval with `μ > 0` and for the coast after exhaustion.
+> **Superseded in part by [CORE-14](CORE-14-long-duration-coasting.md), in force once that node is `done`:** R4, first bullet, as replaced by CORE-11 R5.2; R4, the paragraph on a burn interval in which exhaustion occurs; R6, the limits for `t` after an exhaustion inside the interval; R7, the condition for a coast interval with `μ > 0` and for the coast after exhaustion, and "throughout `[b, t]`" for a burn interval in which the tank runs dry.
 
 > **Superseded in part by [CORE-11](CORE-11-exact-time-propagation.md), in force once that node is `done`:** "Contract documents", the CORE-01 line (coasting as a call to `KeplerPropagator`); R4, first bullet (coasting as a direct `KeplerPropagator` call); R7, the condition for a coast interval with `μ > 0` (which call reports `accuracyGuaranteed`); acceptance criteria item 4 (bit-identity with CORE-01).
 
