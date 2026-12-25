@@ -12,7 +12,7 @@ import spacemod.orbit.Vector3;
 import spacemod.trajectory.KeplerCoast;
 import spacemod.trajectory.TrajectoryResult;
 
-/** CORE-07 R3.1: {@code KeplerCoast} returns bit for bit what {@code CoastingOrbit} returns. */
+/** CORE-14 R5: {@code KeplerCoast} returns bit for bit what {@code CoastingOrbit} returns. */
 class KeplerCoastEquivalenceTest {
     private static final BodyCatalog CATALOG = new BodyCatalog();
     private static final double MU = CATALOG.body(BodyCatalog.EARTH).mu();
@@ -23,22 +23,22 @@ class KeplerCoastEquivalenceTest {
     }
 
     @Test
-    void sameStatesAtManyInstantsAcrossHops() {
+    void sameStatesAtManyInstants() {
         double rp = 6_771_000;
         double ra = 12_000_000;
         double a = (rp + ra) / 2;
         AstroState anchor = new AstroState(BodyCatalog.EARTH, 987_654_321L, new StateVector(
                 new Vector3(0, rp * 0.6, rp * 0.8),
                 new Vector3(-Math.sqrt(MU * (2 / rp - 1 / a)), 0, 0)));
-        CoastingOrbit old = new CoastingOrbit(anchor, CATALOG);
-        KeplerCoast now = new KeplerCoast(CATALOG, anchor, false);
+        CoastingOrbit flown = new CoastingOrbit(anchor, CATALOG);
+        KeplerCoast predicted = new KeplerCoast(CATALOG, anchor, false);
         long[] offsets = {0, 1, 1_000_000, 30 * DAY - 1, 30 * DAY, 30 * DAY + 1, 60 * DAY,
-                60 * DAY + 123, 95 * DAY, 400 * DAY + 7};
+                60 * DAY + 123, 95 * DAY, 400 * DAY + 7, 1L << 62};
         for (long offset : offsets) {
             long t = anchor.t() + offset;
-            AstroState expected = assertInstanceOf(At.class, old.stateAt(t)).state();
+            AstroState expected = assertInstanceOf(At.class, flown.stateAt(t)).state();
             TrajectoryResult.Success actual =
-                    assertInstanceOf(TrajectoryResult.Success.class, now.at(t));
+                    assertInstanceOf(TrajectoryResult.Success.class, predicted.at(t));
             assertEquals(expected.body(), actual.state().body());
             assertEquals(expected.t(), actual.state().t());
             for (int i = 0; i < 3; i++) {
@@ -49,7 +49,6 @@ class KeplerCoastEquivalenceTest {
                         where + " velocity");
             }
         }
-        assertEquals(CoastingOrbit.HOP_MICROS, KeplerCoast.HOP_MICROS);
     }
 
     private static double c(Vector3 v, int i) {

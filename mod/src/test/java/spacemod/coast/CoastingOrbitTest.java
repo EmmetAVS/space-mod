@@ -10,14 +10,15 @@ import spacemod.bodies.BodyCatalog;
 import spacemod.coast.CoastingOrbit.At;
 import spacemod.coast.CoastingOrbit.Failed;
 import spacemod.frames.AstroState;
+import spacemod.motion.Coast;
 import spacemod.motion.CoastResult;
-import spacemod.motion.HopCoast;
 import spacemod.orbit.StateVector;
 import spacemod.orbit.Vector3;
 
 class CoastingOrbitTest {
     private static final BodyCatalog CATALOG = new BodyCatalog();
     private static final long DAY = 86_400_000_000L;
+    private static final long LIMIT = 1L << 62;
     private static final double MU = 3.98600435507e14;
     private static final double R = 6_771_008.8;
 
@@ -53,51 +54,27 @@ class CoastingOrbitTest {
         }
     }
 
+    // CORE-14 R4: a reload is a new object from the exposed anchor, whenever it happens.
     @Test
-    void theAnchorMovesOnlyByWholeHops() {
-        long t0 = 7_000_000L;
-        CoastingOrbit orbit = circular(t0, 30);
-        assertFalse(orbit.advanceTo(t0 + CoastingOrbit.HOP_MICROS));
-        assertTrue(orbit.advanceTo(t0 + CoastingOrbit.HOP_MICROS + 1));
-        assertEquals(t0 + CoastingOrbit.HOP_MICROS, orbit.anchor().t());
-        assertTrue(orbit.advanceTo(t0 + 5 * CoastingOrbit.HOP_MICROS + 99));
-        assertEquals(t0 + 5 * CoastingOrbit.HOP_MICROS, orbit.anchor().t());
-    }
-
-    @Test
-    void theStateDoesNotDependOnWhenItWasAskedForOrReanchored() {
-        long t0 = 42_000_000L;
+    void theStateDependsOnlyOnTheAnchor() {
         java.util.Random random = new java.util.Random(1);
+        long t0 = 42_000_000L;
+        CoastingOrbit busy = circular(t0, 51.6);
+        AstroState anchor = busy.anchor();
         for (int k = 0; k < 200; k++) {
-            long target = t0 + (long) (random.nextDouble() * 400 * DAY);
-            AstroState direct = at(circular(t0, 51.6), target);
-
-            CoastingOrbit busy = circular(t0, 51.6);
-            long earlier = t0 + (long) (random.nextDouble() * (target - t0));
-            busy.advanceTo(t0 + (earlier - t0) / 3);
-            busy.stateAt(earlier);
-            busy.advanceTo(earlier);
-            assertEquals(direct, at(busy, target));
-
-            // As after a save and reload: a new object from the exposed anchor.
-            CoastingOrbit reloaded = new CoastingOrbit(busy.anchor(), CATALOG);
-            assertEquals(direct, at(reloaded, target));
-            reloaded.advanceTo(target);
-            assertEquals(direct, at(reloaded, target));
+            long target = t0 + (long) (random.nextDouble() * (LIMIT - t0));
+            AstroState shown = at(busy, target);
+            assertEquals(shown, at(circular(t0, 51.6), target));
+            assertEquals(shown, at(new CoastingOrbit(busy.anchor(), CATALOG), target));
+            assertEquals(anchor, busy.anchor());
         }
     }
 
     @Test
-    void askingAboutTheFutureDoesNotMoveTheAnchor() {
-        CoastingOrbit orbit = circular(0, 0);
-        AstroState anchor = orbit.anchor();
-        orbit.stateAt(100 * DAY);
-        assertEquals(anchor, orbit.anchor());
-    }
-
-    @Test
-    void keepsCoastingForAYear() {
-        assertInstanceOf(At.class, circular(0, 10).stateAt(365 * DAY));
+    void keepsCoastingWithGuaranteedAccuracyUpToTheClockLimit() {
+        for (long t : new long[] {30 * DAY + 1, 365 * DAY, 36_525_000 * DAY, LIMIT}) {
+            assertTrue(assertInstanceOf(At.class, circular(0, 10).stateAt(t)).accuracyGuaranteed());
+        }
     }
 
     @Test
@@ -106,50 +83,33 @@ class CoastingOrbitTest {
                 new StateVector(new Vector3(R, 0, 0), new Vector3(100, 0, 0)));
         CoastingOrbit orbit = new CoastingOrbit(radial, CATALOG);
         assertInstanceOf(Failed.class, orbit.stateAt(1_000_000));
-        assertFalse(orbit.advanceTo(3 * CoastingOrbit.HOP_MICROS));
         assertEquals(radial, orbit.anchor());
     }
 
     @Test
-    void theStateAndTheAnchorAreHopCoasts() {
+    void theStateIsThatOfCoast() {
         CoastingOrbit orbit = circular(5, 63.4);
-        AstroState anchor = orbit.anchor();
-        for (long t : new long[] {5, 6, CoastingOrbit.HOP_MICROS + 5, 75 * DAY + 1}) {
-            assertEquals(((CoastResult.Success) HopCoast.stateAt(anchor, MU, t)).state(), at(orbit, t));
+        Coast coast = Coast.of(orbit.anchor(), MU);
+        for (long t : new long[] {0, 5, 6, 30 * DAY + 5, 75 * DAY + 1, LIMIT}) {
+            assertEquals(((CoastResult.Success) coast.at(t)).state(), at(orbit, t));
         }
-        assertTrue(orbit.advanceTo(75 * DAY + 1));
-        assertEquals(((CoastResult.Success) HopCoast.reanchor(anchor, MU, 75 * DAY + 1)).state(),
-                orbit.anchor());
     }
 
-    // PERSIST-01 R7. Eccentricity 15 is outside core's guaranteed range.
+    // CORE-14 R7: only a burn changes it. Eccentricity 15 is outside core's guaranteed range.
     @Test
-    void accuracyLostIsSetByAnUnguaranteedHopAndSticks() {
+    void askingForAnUnguaranteedStateDoesNotLoseAccuracy() {
         CoastingOrbit orbit = new CoastingOrbit(new AstroState(BodyCatalog.EARTH, 0, new StateVector(
                 new Vector3(R, 0, 0), new Vector3(0, 4 * Math.sqrt(MU / R), 0))), CATALOG);
         assertFalse(((At) orbit.stateAt(DAY)).accuracyGuaranteed());
-        assertFalse(orbit.accuracyLost(), "asking does not move the anchor");
-        assertFalse(orbit.advanceTo(DAY));
+        assertFalse(((At) orbit.stateAt(200 * DAY)).accuracyGuaranteed());
         assertFalse(orbit.accuracyLost());
-        assertTrue(orbit.advanceTo(31 * DAY));
-        assertTrue(orbit.accuracyLost());
-        orbit.advanceTo(200 * DAY);
-        assertTrue(orbit.accuracyLost());
-    }
-
-    @Test
-    void aGuaranteedHopKeepsAccuracy() {
-        CoastingOrbit orbit = circular(0, 10);
-        assertTrue(orbit.advanceTo(100 * DAY));
-        assertFalse(orbit.accuracyLost());
-        assertEquals(3 * CoastingOrbit.HOP_MICROS, orbit.anchor().t());
     }
 
     // A saved anchor time may be any long.
     @Test
-    void aTimeTooFarFromTheAnchorIsAFailureNotAnException() {
-        CoastingOrbit orbit = circular(Long.MIN_VALUE, 0);
-        assertInstanceOf(Failed.class, orbit.stateAt(1_000_000));
+    void anyDistanceInTimeFromTheAnchorIsAccepted() {
+        assertInstanceOf(At.class, circular(Long.MIN_VALUE, 0).stateAt(Long.MAX_VALUE));
+        assertInstanceOf(At.class, circular(Long.MAX_VALUE, 0).stateAt(Long.MIN_VALUE));
     }
 
     // The universe file cannot hold -0.0, so the anchor in use must not hold it either.
@@ -159,10 +119,5 @@ class CoastingOrbitTest {
                 new Vector3(R, -0.0, -0.0), new Vector3(-0.0, Math.sqrt(MU / R), -0.0))), CATALOG);
         assertEquals(new Vector3(R, 0.0, 0.0), orbit.anchor().state().position());
         assertEquals(0.0, orbit.anchor().state().velocity().x());
-        orbit.advanceTo(100 * DAY);
-        StateVector hopped = orbit.anchor().state();
-        for (double value : new double[] {hopped.position().z(), hopped.velocity().z()}) {
-            assertEquals(Double.doubleToLongBits(value + 0.0), Double.doubleToLongBits(value));
-        }
     }
 }

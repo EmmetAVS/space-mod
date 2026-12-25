@@ -2,7 +2,7 @@ package spacemod.flight;
 
 /** Why a {@link FlightPath} returned no state. */
 public enum FlightFailure {
-    /** A coast could not be propagated by {@link spacemod.orbit.KeplerPropagator}. */
+    /** The state of a coast could not be computed; the message names the reason. */
     COAST_FAILED,
     /** The evaluation would take more work than the implementation is willing to spend. */
     WORK_LIMIT,

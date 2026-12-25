@@ -53,6 +53,9 @@ import spacemod.universe.UniverseStartup;
 @GameTestHolder(SpaceMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class PersistGameTests {
+    /** The last instant of the universe clock (CORE-14 R7). */
+    private static final long LIMIT = 1L << 62;
+
     // R8, R9.
     @GameTest(template = "empty")
     public static void universeFileIsReadStrictly(GameTestHelper helper) {
@@ -145,7 +148,7 @@ public final class PersistGameTests {
             refuses(helper, dir, null, null);
             check(helper, Files.readString(oldClock).equals("junk"), "the old clock file changed");
             CompoundTag clock = new CompoundTag();
-            for (long outside : new long[] {-1, (1L << 53) + 1}) {
+            for (long outside : new long[] {-1, LIMIT + 1}) {
                 clock.putLong("micros", outside);
                 write(oldClock, clock);
                 refuses(helper, dir, null, null);
@@ -445,11 +448,14 @@ public final class PersistGameTests {
         for (long time : new long[] {0, clock, clock + 50_000}) {
             UniverseFile.read(timed(clock, time));
         }
-        UniverseFile.read(timed(1L << 53, 1L << 53));
+        for (long time : new long[] {0, LIMIT, LIMIT + 50_000}) {
+            UniverseFile.read(timed(LIMIT, time));
+        }
+        invalid(helper, timed(LIMIT, LIMIT + 50_001), "Time past the clock limit");
         for (long time : new long[] {Long.MIN_VALUE, -9_000_000_000_000_000_000L, -1, clock + 50_001, Long.MAX_VALUE}) {
             invalid(helper, timed(clock, time), "Time " + time);
         }
-        for (long late : new long[] {(1L << 53) + 1, Long.MAX_VALUE}) {
+        for (long late : new long[] {LIMIT + 1, Long.MAX_VALUE}) {
             invalid(helper, timed(late, late), "Clock " + late);
         }
         helper.succeed();
@@ -458,11 +464,42 @@ public final class PersistGameTests {
     // R9.
     @GameTest(template = "empty")
     public static void theClockStopsAtItsLimit(GameTestHelper helper) {
-        long limit = 1L << 53;
-        Universe universe = UniverseFile.read(sample(limit - 70_000));
-        for (long expected : new long[] {limit - 20_000, limit, limit}) {
+        Universe universe = UniverseFile.read(sample(LIMIT - 70_000));
+        for (long expected : new long[] {LIMIT - 20_000, LIMIT, LIMIT}) {
             universe.advanceClock();
             check(helper, universe.micros() == expected, "the clock is at " + universe.micros());
+        }
+        helper.succeed();
+    }
+
+    // CORE-14 R4, R7 and R8: however far the clock has run from the saved states, they are what the
+    // file held, nothing moves them, and computing from them takes no longer.
+    @GameTest(template = "empty")
+    public static void anyTimeSinceTheSavedStateIsAccepted(GameTestHelper helper) {
+        for (long clock : new long[] {40 * 86_400_000_000L, 1L << 53, LIMIT - 5 * 50_000}) {
+            CompoundTag data = sample(clock);
+            trajectory(data).putLong("Time", 0);
+            trajectory(data).putBoolean("AccuracyLost", false);
+            ListTag crafts = data.getList("Craft", 10);
+            for (int i = 1; i < 100; i++) {
+                CompoundTag another = craft(data).copy();
+                another.putUUID("Id", UUID.randomUUID());
+                another.put("Aboard", new ListTag());
+                crafts.add(another);
+            }
+            long started = System.nanoTime();
+            Universe universe = UniverseFile.read(data);
+            for (int tick = 0; tick < 5; tick++) {
+                universe.advanceClock();
+                for (CraftRecord record : universe.crafts()) {
+                    check(helper, record.orbit().stateAt(universe.micros()) instanceof CoastingOrbit.At at
+                            && at.accuracyGuaranteed(), "no guaranteed state at " + universe.micros());
+                }
+            }
+            long millis = (System.nanoTime() - started) / 1_000_000;
+            check(helper, millis < 1000, "100 craft took " + millis + " ms at " + clock);
+            data.putLong("Clock", clock + 5 * 50_000);
+            check(helper, UniverseFile.write(universe, new CompoundTag()).equals(data), "a saved number changed");
         }
         helper.succeed();
     }
