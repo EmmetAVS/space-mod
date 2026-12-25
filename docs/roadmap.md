@@ -627,8 +627,8 @@ flowchart TD
     REND_10 --> REND_14
 
     class ORB_01,ORB_03,ORB_04,SAT_01,SYS_01,SYS_02,SYS_03,SYS_04,CRAFT_07,IND_01,IND_02,IND_03,IND_04,PLAT_04,INT_01,INT_02,INT_03,INT_04,INT_05,INT_06,API_01,PLAT_05,DATA_01,SOL_01,SOL_02,SOL_03,SOL_04,SOL_05,SOL_06,STAR_01,STAR_02,STAR_03 coarse
-    class CORE_01,PLAT_01,PLAT_02,CORE_02,SPACE_01,SPACE_02,VEH_01,VEH_02,REND_04,DEMO_1,PLAT_03,CORE_03,BODY_01,BODY_02,CORE_06,FLY_01,CTRL_01,CTRL_02,UI_02,REND_07,REND_10,REND_12,DEMO_2,REGION_01,VEH_03,VEH_04,REGION_02,REND_05,REGION_03,PERSIST_01,CORE_04,CORE_11,CORE_12,CORE_13,CORE_07,PLAT_06,RMAP_5 done
-    class REGION_04,ASSY_01,CORE_14 inprogress
+    class CORE_01,PLAT_01,PLAT_02,CORE_02,SPACE_01,SPACE_02,VEH_01,VEH_02,REND_04,DEMO_1,PLAT_03,CORE_03,BODY_01,BODY_02,CORE_06,FLY_01,CTRL_01,CTRL_02,UI_02,REND_07,REND_10,REND_12,DEMO_2,REGION_01,VEH_03,VEH_04,REGION_02,REND_05,REGION_03,PERSIST_01,CORE_04,CORE_11,CORE_12,CORE_13,CORE_07,PLAT_06,ASSY_01,RMAP_5 done
+    class REGION_04,CORE_14 inprogress
 ```
 
 ## Nodes
@@ -705,7 +705,7 @@ Columns: **Type** and **Coarse** as above; **Depends on** lists every direct dep
 
 | ID | Node | Type | Coarse | Depends on | Status | Level | Tiers (plan / exec / verify) | Done when | Artifacts |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| ASSY-01 | Prototype: assemble a player-built block structure into the flight representation and back, preserving block states, block-entity data and inventories, with machinery suspended while assembled | research | no | VEH-01 | in-progress | review | advanced / advanced / — | Report: no duplication, loss or overwriting of existing blocks across assembly, disassembly, unload and restart, for vanilla blocks and one standard-interface machine. | [task](tasks/ASSY-01-custom-assembly-prototype.md), [ExecPlan](exec-plans/active/ASSY-01-custom-assembly-prototype.md) |
+| ASSY-01 | Prototype: assemble a player-built block structure into the flight representation and back, preserving block states, block-entity data and inventories, with machinery suspended while assembled | research | no | VEH-01 | done | review | advanced / advanced / — | Report: no duplication, loss or overwriting of existing blocks across assembly, disassembly, unload and restart, for vanilla blocks and one standard-interface machine. | [task](tasks/ASSY-01-custom-assembly-prototype.md), [ExecPlan](exec-plans/completed/ASSY-01-custom-assembly-prototype.md) |
 | ASSY-02 | Block assembly and disassembly: player-built craft with seats and passengers; inventories and state preserved; collision bounds from the geometry | impl | no | ASSY-01, VEH-02 | not-started | V1 | advanced / advanced / advanced | Assembly and disassembly are lossless and refuse to overwrite blocks; interrupted operations recover; passengers stay seated. A craft's blocks are available for terrain collision (CRAFT-05), and its contents can be divided between two craft (CRAFT-08). |  |
 | CRAFT-02 | Physical properties from construction: mass and centre of mass from blocks, with data-driven material defaults and fallbacks for unknown blocks | impl | no | ASSY-02 | not-started | V0 | standard / standard / — | A built craft reports mass and centre of mass derived from its blocks; unknown blocks get diagnosed defaults. It also reports a drag area derived from its hull (CORE-09). |  |
 | CRAFT-03 | Engines, tanks and propellant: engine and tank blocks set thrust, specific impulse and propellant; propellant moves through standard fluid interfaces | impl | no | ASSY-02, CORE-06 | not-started | V0 | standard / standard / — | A custom craft's burns use its engines, tanks and mass; insufficient fuel or thrust leads to failed missions. Engine and tank figures are realistic: chemical exhaust velocities up to about 4,400 m/s, with staging (CRAFT-08) making the lunar mission possible ([RMAP-5 record](decisions/RMAP-5-planetary-missions.md) §6). |  |
@@ -849,10 +849,10 @@ These nodes were removed in the 2026-12-14 revision. They have no status and the
 Generated from the tables by the launcher; `check-invariants roadmap` (R8) checks it.
 
 <!-- ready:start -->
-- Ready to plan: SPACE-04, REND-11, REND-14, REND-06, CORE-08, BODY-03, WORLD-01, WORLD-02.
+- Ready to plan: SPACE-04, REND-11, REND-14, REND-06, ASSY-02, CORE-08, BODY-03, WORLD-01, WORLD-02.
 - Planning: none.
 - Planned (approved, awaiting execution): none.
-- In progress: REGION-04, ASSY-01, CORE-14.
+- In progress: REGION-04, CORE-14.
 - Blocked: none.
 - Gates ready to check: none.
 <!-- ready:end -->
