@@ -52,7 +52,7 @@ The dependency direction points towards the core. The core never imports game ty
 - **Units.** SI units internally and double precision for local calculations. Never represent block-scale detail in one global double-precision position across astronomical distances (§5). Units and conversions at the Minecraft boundary: [CORE-02](decisions/CORE-02-coordinate-time-identity.md) §1.
 - **Coasting and powered flight.** Coasting craft propagate analytically (CORE-01; [method decision](decisions/CORE-01-orbital-propagation-method.md)). Powered flight (CORE-06) integrates thrust and mass flow; actual flight and prediction use the same model, so a planned burn does what the plan showed.
 - **Several physics models, without replacing the efficient one.** Keep CORE-01's analytical two-body propagator as the fast path wherever its assumptions suffice. Consumers should depend on trajectory predictions (state at a requested instant, support/validity and predictability), not on Keplerian elements being available for every path. CORE-04 defines this boundary and CORE-07 the interval event searches. Patched conics can compose two-body arcs while preserving position and velocity at a transition instant (CORE-05). A restricted three-body model is a candidate for Lagrange-point gameplay; numerical multi-body propagation is considered only when gameplay evidence warrants its cost. This is a compatibility direction, not a requirement for a general propagator framework now.
-- **Bodies.** Bodies start with documented constants and simple on-rails motion (BODY-01). Patched conics for Earth–Moon travel come with planetary missions (CORE-05); higher fidelity only where gameplay justifies it (SOL-06).
+- **Bodies.** Bodies start with documented constants and simple on-rails motion (BODY-01). A body's orbit is to use the sum of its own and its parent's gravity parameters (BODY-03, [RMAP-5](decisions/RMAP-5-planetary-missions.md) §4). Patched conics for Earth–Moon travel come with planetary missions (CORE-05); higher fidelity only where gameplay justifies it (SOL-06).
 - **Body rotation.** A body's orientation is a pure function of universe time and catalog data (spin axis, constant rate, reference direction, angle at epoch) in the body-fixed frames of [CORE-02](decisions/CORE-02-coordinate-time-identity.md) §4 (BODY-02). It is not integrated, saved or synchronized separately, so server, clients, restarts and time warp agree as long as they agree on the clock and the data. Synchronous rotation is a constant rate equal to the mean orbital rate; the resulting optical libration on an eccentric orbit is intended. Celestial rendering consumes a body's orientation at a given universe time and does not evaluate the constant-rate formula, so another rotational model can be added without rewriting rendering. There is no precession, no coupling back into orbital propagation, and Minecraft terrain does not rotate.
 - **Attitude.** Attitude starts as commanded rotation, without rigid-body dynamics (CTRL-01).
 - **Atmosphere and heat.** Atmosphere, drag and heat are simplified and arrive with planetary missions.
@@ -76,27 +76,17 @@ CORE-02's current Sun-rooted body tree is the convention for the initial Sun–E
 - The native world never spans the solar system.
 - There are no dimensions per craft, player, station or encounter. A small number of dimensions for planetary surfaces is acceptable.
 
-**Local regions (hypothesis, to be validated before generalising).** [CORE-02](decisions/CORE-02-coordinate-time-identity.md) §6 describes a region and its coordinate mapping; its §9 lists what remains a hypothesis (H1–H8) and what would refute each. The entries below are still hypotheses.
-- **Shared space dimension.** One void space dimension holds dynamically allocated regions made of ordinary chunks.
-- **Moving origin.** A flight region's origin follows the common astronomical motion of its occupants. Two craft moving at 7.7 km/s relative to Earth but 2 m/s relative to each other share an ordinary local environment in which only their relative motion appears.
-- **Region lifecycle.** Temporary flight regions are allocated, reassigned, recentred and reclaimed.
-- **Anchored regions.** A deployed station anchors a persistent region; incoming craft move into its environment, and the station's blocks never move.
-- **Reference trajectory compatibility.** The origin state `O(t)` need not always be a two-body coast: it may follow any trajectory supported by the selected physics model, evaluated at the same instant as occupants. The initial mapping follows translation using position and velocity. Keep fixed axes for the first implementation; if a future orbit model needs rotating axes, define their orientation and angular velocity explicitly, and add non-inertial interaction effects only if gameplay needs them. A Minecraft region can follow an orbit while its blocks remain fixed in its own coordinates.
+**Local regions (decided by [REGION-03](decisions/REGION-03-local-regions.md)).** [CORE-02](decisions/CORE-02-coordinate-time-identity.md) §6 describes a region and its coordinate mapping. In brief:
+- **Shared space dimension.** One void space dimension holds dynamically allocated regions made of ordinary chunks, 100,000 blocks apart.
+- **Where regions exist.** Only where a connected player is, or where blocks or things have been left. Craft with nobody near them are records without a region. A craft that is not orbiting stays in a parking area with plain Minecraft coordinates.
+- **Moving origin.** A flight region's origin is a coasting trajectory, taken from the common motion of its occupants and not tied to a craft. Two craft moving at 7.7 km/s relative to Earth but 2 m/s relative to each other share an ordinary local environment in which only their relative motion appears. Axes are fixed. Any trajectory supported by the selected physics model can serve, evaluated at the same instant as the occupants; only coasts have been tried. If a future orbit model needs rotating axes, define their orientation and angular velocity explicitly, and add non-inertial interaction effects only if gameplay needs them.
+- **Merging and splitting.** Craft share a region when the gap between their hulls is within a distance derived from the server's view distance and coasting keeps it there for 20 s. They part 128 m farther out.
+- **Transfers.** Merging, splitting, recentring, joining and leaving are one procedure: a jump of any length in one tick, made once the destination's chunks are loaded, without holding the server thread. It changes no astronomical state or identity.
+- **Structures (hypothesis; DEPLOY-01).** Blocks can be placed in any region. The first one anchors it: the blocks never move, and together they are a structure, a record with an orbit like a craft's. Visitors move into its region.
+
+What is still to be shown, and what to do if it fails, is listed in the record's §9. Proximity checks are direct; add spatial indexing only when measured need appears.
 
 **Weightlessness (SPACE-02).** In the space dimension everything but players is weightless, through mixins (code NeoForge splices into Minecraft's classes) in `spacemod.mixin`, decided from the current dimension each time and never stored on an entity. NeoForge has no events for gravity, drag or falling blocks, and `setNoGravity` would be saved with the entity and follow it out of space. Hooking Minecraft's shared code covers other mods' ordinary entities without their help; a server configuration list exempts types that should not float. Each target is tied to Minecraft 1.21.1 and must be revisited when porting; `defaultRequire` makes a target that stops matching fail at startup.
-
-Start with simple allocation and direct proximity checks; add spatial indexing only when measured need appears. The prototypes REGION-01 and REGION-02 (and DEPLOY-01 for anchored regions) must address:
-- coordinate and build-height limits;
-- chunk-loading and entity-tracking costs;
-- region boundaries and buffers;
-- players crossing between unrelated regions;
-- several craft approaching at once;
-- merge and split with hysteresis;
-- preserving identity, position, velocity and occupants through transfers;
-- restarts and interrupted transfers;
-- third-party teleportation and chunk loading.
-
-REGION-03 records the decision.
 
 ## 6. Spacecraft representation and operational states
 
@@ -108,6 +98,7 @@ REGION-03 records the decision.
 
 - **Assembly and disassembly** preserve blocks, block-entity data and inventories, with no duplication, loss or overwriting of existing structures, including across interruptions and restarts (ASSY-02, V1).
 - **Leaving a safe orbit.** A deployed structure that leaves its safe orbit stops its ordinary machinery and has its trajectory resolved: reassembly if manageable, otherwise a simpler emergency or destruction outcome. This edge case does not justify general moving-block simulation.
+- **Stages.** A decoupler splits an assembled craft in flight into two craft (CRAFT-08). With realistic engines a lunar mission needs it ([RMAP-5](decisions/RMAP-5-planetary-missions.md) §6).
 - **Physical properties.** Mass, centre of mass, thrust, propellant and collision bounds are derived from the blocks, using data-driven material defaults and fallbacks for unknown blocks.
 - **Implementation references.** Study Create's contraptions (its code is MIT-licensed; its assets are not) and existing aircraft mods as references; do not adopt their code or depend on them.
 
@@ -116,9 +107,9 @@ REGION-03 records the decision.
 Three separate responsibilities:
 
 - **Visibility.** Craft are drawn at their actual relative astronomical positions even outside the viewer's interaction region, with a lightweight representation for distant or fast objects (REND-05, REND-06). Rendered-only and interactive representations refer to the same persistent object; a transition never shows two copies or none.
-- **Local interaction.** Objects close and slow enough relative to each other share an ordinary region. Relative speed alone is not the criterion; separation, size, projected motion, acceleration and region capacity also count (REGION-03). EVA, docking and moving between structures later build on this.
-- **Collision.** Two simplified paths:
-  - *Slow contact in a shared region:* simple stopping, damage or docking rules.
+- **Local interaction.** Objects close and slow enough relative to each other share an ordinary region. The criterion is the gap between their hulls, and a prediction that coasting keeps it small for 20 s ([REGION-03](decisions/REGION-03-local-regions.md) §2). EVA, docking and moving between structures later build on this.
+- **Collision.** Two simplified paths. The speed at contact decides between them, never whether the craft share a region or are loaded (REGION-03 §8):
+  - *Slow contact:* simple stopping, damage or docking rules, applied to the records.
   - *Astronomical impacts:* predicted over time intervals from coarse bounds and confirmed well enough to avoid unreasonable false impacts, then resolved by destruction or a similarly simple consequence. These need no loaded chunks; an explosion is shown only if someone is watching.
 
   Nothing passes through craft or planets during warp. Each event is resolved by exactly one path. There is no structural deformation, fragmentation or contact simulation.
@@ -138,23 +129,27 @@ Constraints for visual polish (REND-07 to REND-09). Techniques are decided by th
 - **One prediction and event mechanism** (CORE-04 design, CORE-07 implementation) serves navigation displays, manoeuvre planning, autopilot, warp, collision detection, rendezvous and region preparation, using the same physics as actual flight. Consumers ask for trajectory state and events rather than requiring orbital elements. Event searches work over intervals; apsides are model-specific where they exist, while closest approach, encounter, atmosphere and surface entry, impacts, and manoeuvre events are defined from the relevant trajectory and body conditions. No supported event may be skipped by a large step. The trajectory contract, the detection method and the predictability rules are in [CORE-04](decisions/CORE-04-trajectory-events-prediction.md). The implementation, its usage and its limitations are in [event-detection](event-detection.md).
 - **Predictability.** A coasting craft is predictable under its selected model. A craft following a validated, previously planned sequence of burns becomes predictable later (TIME-04); the simulation actually executes those burns, consuming fuel and processing events, and never teleports a craft to its planned destination. Warp is limited to intervals the provider can safely predict; adding a model does not make it warp-eligible automatically.
 - **Warp stages.** Coasting warp comes first (TIME-02), then warp to events with encounter preparation (TIME-03), then planned powered-flight warp (TIME-04). New launches and changed trajectories invalidate the predictions they affect, and interrupt warp only when intervention is needed or prediction is no longer safe.
-- **Outside warp, initially:** landing, proximity operations, EVA and manual flight. Bounded physics acceleration or assisted ascent for launches is an open question for phase 6.
+- **Outside warp, initially:** landing, proximity operations, EVA and manual flight. Launches run at normal speed, 8 to 9 minutes to orbit in most cases studied ([RMAP-5](decisions/RMAP-5-planetary-missions.md) §9); `/tick` speeds up testing, and acceleration can be added later because `core` runs on universe time.
 - **Multiplayer warp** uses the sleeping model and one authoritative clock (DR-001 decision 10). Astronomical time is separate from Minecraft ticks and, where practical, the day/night cycle; Minecraft systems are not accelerated. The authoritative clock is defined in [CORE-02](decisions/CORE-02-coordinate-time-identity.md) §2.
 
 ## 9. Persistence and multiplayer
 
 - **Independent records.** Craft, satellites and stations persist independently of players and of Minecraft entities (PERSIST-01). Unloaded craft keep propagating. Stations keep moving; their machinery follows Minecraft's normal chunk-ticking rules. Keep persisted trajectory data versioned and separable from the model implementation, so a saved state can identify its model-specific parameters or state/epoch without assuming every path is a Keplerian element set; the first schema need only support the models in gameplay then.
 - **Disconnect and reconnect.** A disconnecting pilot stops giving manual input and the craft continues on its trajectory. An authorized flight plan continues. Reconnection restores the player's association with the craft and their location, or death and respawn if it was destroyed.
-- **Restarts.** A restart preserves astronomical time, identities, states, and deployment and region ownership. Astronomical time does not advance while the server is stopped (current default; DR-001). Time, pause and identity rules: [CORE-02](decisions/CORE-02-coordinate-time-identity.md) §2 and §8.
+- **Restarts.** A restart preserves astronomical time, identities, states, and deployment and region ownership. Regions that hold blocks or other things left behind are saved with their identity; the others are made again as players return ([REGION-03](decisions/REGION-03-local-regions.md) §3, §5). Astronomical time does not advance while the server is stopped (current default; DR-001). Time, pause and identity rules: [CORE-02](decisions/CORE-02-coordinate-time-identity.md) §2 and §8.
 - **Schemas.** Version persistent scientific data and migrate as schemas evolve. Never derive persisted state from client or rendering coordinates.
 - **Server authority.** The server owns state. Each feature synchronizes what it needs; there is no separate generic sync framework.
 
 ## 10. Planetary surfaces, launch and landing
 
-- **Surfaces** are ordinary Minecraft terrain, in a small number of surface dimensions. Vehicles flying near a surface use normal chunks and are visible to nearby players.
-- **Space and orbit.** Space starts at a physical flight threshold, never the build limit; an elytra with fireworks does not reach orbit. Reaching space is not orbit: a craft without enough horizontal speed falls back.
-- **Simplified transition.** Surfaces and space use separate representations with a deliberately simplified transition. A physically valid descent within the craft's propulsion and fuel limits is required. The player then chooses the surface region to approach, and must actually land; terrain, occupancy, orientation and impact speed are checked, and failure or destruction is possible. Mapping the entry point to global geography is not required.
-- **Phase 6.** The details (WORLD-01 onward) are coarse and are detailed by RMAP-5.
+Decided by [RMAP-5](decisions/RMAP-5-planetary-missions.md), from studies outside the game; WORLD-01 tests it with a prototype.
+
+- **Surfaces** are ordinary Minecraft terrain, in a small number of surface dimensions. Near a surface a craft's true state is its Minecraft position and velocity, it uses normal chunks, and nearby players see it.
+- **Three separate heights.** The handover between a surface dimension and the space dimension is at about 3 km, because terrain cannot load at the speeds a launch reaches higher up. The atmosphere, and drag, end at 100 km. Orbit is a property of the path, not a height: a craft without enough horizontal speed falls back, and an elytra does not reach orbit. The build limit has no meaning here.
+- **Handover.** Height, velocity, attitude, identity, fuel, contents, occupants and seats are kept. Each surface dimension has one site on its body, and blocks from its origin are metres from the site, so craft launched side by side stay so.
+- **Landing.** The player picks the place in the surface dimension; where the craft came down on the globe is not kept. It must be slow enough by the handover, then actually land: speed and tilt at touchdown decide between landed, lying on its side and destroyed.
+- **Failure on entry** follows from drag and a load limit. Heat and shields stay in SYS-03.
+- **Working on a surface** needs no deployment mechanism: the landed craft becomes ordinary blocks, and any part of it can be assembled again.
 
 ## 11. Interoperability and standalone gameplay
 
@@ -191,12 +186,11 @@ Release claims rest on tests of the claimed feature, version and integration; te
 
 ## 14. Open decisions
 
-- Local-region allocation, interaction criteria, merge and split, and transfer procedure (REGION-01 to REGION-03).
 - The assembly procedure (ASSY-01). The flight representation and its synchronization were settled for two players by VEH-01 ([report](decisions/VEH-01-flight-representation.md), §6); what remains open from it is behaviour with more players, a real network and slower frame rates, and how riders are moved when a craft's pose is set in one step (docking, teleporting).
 - Event-location tolerances, the search margin and its work limit (CORE-07). The prediction interface, detection method and predictability rules for warp are settled by [CORE-04](decisions/CORE-04-trajectory-events-prediction.md), which lists what else remains open.
 - The safe-orbit margin and what happens to deployed structures that leave a safe orbit (DEPLOY-02).
 - How a deployed structure's attitude is reconciled with the block grid (DEPLOY-01; [CORE-02](decisions/CORE-02-coordinate-time-identity.md), open questions).
-- Surface/space transition, landing-region selection and launch duration (RMAP-5, WORLD-01).
+- How visible the change between surface and space is, and its exact height and speed limits (WORLD-01).
 - Gameplay questions listed in DR-001.
 
 Resolve these with small prototypes, measurements and explicit trade-offs.

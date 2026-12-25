@@ -1,5 +1,7 @@
 # CTRL-01: Basic flight controls
 
+> **Superseded in part by [REGION-04](REGION-04-local-region-manager.md), in force once that node is `done`:** Attitude, "The Minecraft centre stays fixed", and the game test of it, as far as a craft's motion in its region goes; turning alone still does not move the centre.
+
 Roadmap node: **CTRL-01** in [the roadmap](../roadmap.md), which holds this node's status, dependencies and artifacts. Node type: `impl`.
 
 Verification level: V0
