@@ -18,10 +18,12 @@ import spacemod.orbit.Vector3;
  *
  * <p>The path is evaluated interval by interval between <em>boundaries</em>: the anchor's time and
  * every burn's start and end. Each interval starts from the doubles that {@link #at} returns for
- * its starting boundary, so a path re-anchored at a boundary continues bit for bit. A coast about a
- * body is the {@link PreparedCoast} from the boundary, the same function that flies a coasting
- * craft, accurate for any length (CORE-14 R5); burns are integrated numerically. Both are evaluated
- * at the exact duration, not at its nearest {@code double} (CORE-11 R5.2).
+ * its starting boundary, so a path re-anchored at a boundary continues bit for bit. If the tank runs
+ * dry inside a burn, the rest of that interval is a coast from the doubles that {@link #at} returns
+ * at {@link #propellantExhaustedAt}, so it starts a new arc too (CORE-14 CR-1). A coast about a
+ * body is the {@link PreparedCoast} from its start, the same function that flies a coasting craft,
+ * accurate for any length (CORE-14 R5); burns are integrated numerically. Both are evaluated at the
+ * exact duration, not at its nearest {@code double} (CORE-11 R5.2).
  *
  * <p>Thread-safe. See {@code docs/powered-flight.md}.
  */
@@ -47,10 +49,10 @@ public final class FlightPath {
 
     // Made on first use, one for each interval.
     private final BurnIntegrator[] integrators;
-    /** The coast from the interval's start. */
+    /** The interval's coast: from its start, or from where the tank ran dry inside its burn. */
     private final PreparedCoast[] coasts;
-    /** The coast from where the propellant ran out inside the interval's burn. */
-    private final PreparedCoast[] coastsWhenEmpty;
+    /** The craft at the first microsecond at which the tank is dry inside the interval's burn. */
+    private final Outcome[] whenEmpty;
 
     /**
      * @param mu gravitational parameter of the central body, m³/s²; 0 for no gravity
@@ -100,7 +102,7 @@ public final class FlightPath {
         this.guaranteedTo = new boolean[last + 1];
         this.integrators = new BurnIntegrator[last + 1];
         this.coasts = new PreparedCoast[last + 1];
-        this.coastsWhenEmpty = new PreparedCoast[last + 1];
+        this.whenEmpty = new Outcome[last + 1];
         stateAt[0] = anchor.state();
         propellantAt[0] = anchor.propellant();
         guaranteedTo[0] = true;
@@ -164,21 +166,26 @@ public final class FlightPath {
             long to = boundaries[i + 1];
             double atEnd = flow.propellantAt(seconds(from, to));
             if (atEnd == 0.0) {
-                long withFuel = from;
-                long empty = to;
-                while (empty - withFuel > 1) {
-                    long middle = withFuel + (empty - withFuel) / 2;
-                    if (flow.propellantAt(seconds(from, middle)) == 0.0) {
-                        empty = middle;
-                    } else {
-                        withFuel = middle;
-                    }
-                }
-                return OptionalLong.of(empty);
+                return OptionalLong.of(firstEmpty(flow, from, to));
             }
             propellant = atEnd;
         }
         return OptionalLong.empty();
+    }
+
+    /** The first microsecond after {@code from} with no propellant, given that {@code to} has none. */
+    private static long firstEmpty(MassFlow flow, long from, long to) {
+        long withFuel = from;
+        long empty = to;
+        while (empty - withFuel > 1) {
+            long middle = withFuel + (empty - withFuel) / 2;
+            if (flow.propellantAt(seconds(from, middle)) == 0.0) {
+                empty = middle;
+            } else {
+                withFuel = middle;
+            }
+        }
+        return empty;
     }
 
     private boolean thrusting(int interval, double propellant) {
@@ -200,6 +207,50 @@ public final class FlightPath {
 
     /** Evaluates interval {@code i} at a time after its start and no later than its end. */
     private Outcome evaluate(int i, long time) {
+        double propellant = propellantAt[i];
+        Burn burn = burnOf[i];
+        if (burn == null || !(propellant > 0.0)) {
+            return coast(i, stateAt[i], propellant, boundaries[i], time);
+        }
+        MassFlow flow = new MassFlow(propulsion, burn, propellant);
+        if (flow.propellantAt(seconds(boundaries[i], time)) > 0.0) {
+            return powered(i, flow, time);
+        }
+        long dry = firstEmpty(flow, boundaries[i], time);
+        if (whenEmpty[i] == null) {
+            whenEmpty[i] = powered(i, flow, dry);
+        }
+        Outcome empty = whenEmpty[i];
+        if (time == dry || empty.failure != null) {
+            return empty;
+        }
+        // CR-1: the rest of the interval is a coast that starts from the state shown at that instant.
+        Outcome end = coast(i, empty.state, empty.propellant, dry, time);
+        if (end.failure != null) {
+            return end;
+        }
+        return new Outcome(end.state, end.propellant, empty.guaranteed && end.guaranteed, null);
+    }
+
+    /** A coast from the state {@code from} at {@code start} to a later {@code time}. */
+    private Outcome coast(int i, StateVector from, double propellant, long start, long time) {
+        if (mu == 0.0) {
+            long micros = time - start;
+            return straight(from, propellant, seconds(start, time),
+                    MicrosecondPropagation.remainder(micros), micros <= MAX_LINEAR_COAST_MICROS);
+        }
+        if (coasts[i] == null) {
+            coasts[i] = new PreparedCoast(from, mu);
+        }
+        return coasted(coasts[i], coasts[i].at(start, time), propellant);
+    }
+
+    /**
+     * The burn of interval {@code i} at a time no later than the first microsecond at which its tank
+     * is dry. At that microsecond the engine has stopped at the exact instant before it, and the
+     * craft has coasted for the rest, which is less than a microsecond.
+     */
+    private Outcome powered(int i, MassFlow flow, long time) {
         StateVector from = stateAt[i];
         double propellant = propellantAt[i];
         long micros = time - boundaries[i];
@@ -207,18 +258,6 @@ public final class FlightPath {
         // What the double above leaves out of the elapsed time.
         double elapsedLow = MicrosecondPropagation.remainder(micros);
         Burn burn = burnOf[i];
-        if (burn == null || !(propellant > 0.0)) {
-            if (mu == 0.0) {
-                return straight(from, propellant, elapsed, elapsedLow,
-                        micros <= MAX_LINEAR_COAST_MICROS);
-            }
-            if (coasts[i] == null) {
-                coasts[i] = new PreparedCoast(from, mu);
-            }
-            return coasted(coasts[i], coasts[i].at(boundaries[i], time), propellant);
-        }
-
-        MassFlow flow = new MassFlow(propulsion, burn, propellant);
         BurnIntegrator integrator = integrators[i];
         if (integrator == null) {
             integrator = new BurnIntegrator(mu, propulsion, burn, from, propellant, flow,
@@ -254,36 +293,18 @@ public final class FlightPath {
         if (!(coasting > 0.0)) {
             return new Outcome(sample.state(), left, guaranteed, null);
         }
+        // Under a microsecond: too short to leave the range that the burn has just been checked for.
+        Outcome end;
         if (mu > 0.0) {
-            // The burn runs dry at one instant, so the coast after it is the same for every time.
-            if (coastsWhenEmpty[i] == null) {
-                coastsWhenEmpty[i] = new PreparedCoast(sample.state(), mu);
-            }
-            PreparedCoast path = coastsWhenEmpty[i];
-            Outcome end = coasted(path, path.after(coasting, coastingLow), left);
-            if (end.failure != null) {
-                return end;
-            }
-            double r0 = norm(sample.state().position());
-            double v0 = norm(sample.state().velocity());
-            double r1 = norm(end.state.position());
-            double nearest = Math.min(r0, r1);
-            if (path.passesPeriapsisWithin(coasting)) {
-                nearest = Math.min(nearest, path.periapsis());
-            }
-            // Vis-viva: the coast is fastest where it is closest to the body.
-            double fastest = Math.sqrt(Math.max(0.0, v0 * v0 + 2.0 * mu * (1.0 / nearest - 1.0 / r0)));
-            guaranteed = guaranteed && end.guaranteed
-                    && supported(nearest, r1, Math.max(fastest, norm(end.state.velocity())));
-            return new Outcome(end.state, left, guaranteed, null);
+            PreparedCoast path = new PreparedCoast(sample.state(), mu);
+            end = coasted(path, path.after(coasting, coastingLow), left);
+        } else {
+            end = straight(sample.state(), left, coasting, coastingLow, true);
         }
-        Outcome end = straight(sample.state(), left, coasting, coastingLow, true);
         if (end.failure != null) {
             return end;
         }
-        guaranteed = guaranteed
-                && supported(sample.minDistance(), norm(end.state.position()), sample.maxSpeed());
-        return new Outcome(end.state, left, guaranteed, null);
+        return new Outcome(end.state, left, guaranteed && end.guaranteed, null);
     }
 
     private boolean supported(double nearest, double farthest, double fastest) {

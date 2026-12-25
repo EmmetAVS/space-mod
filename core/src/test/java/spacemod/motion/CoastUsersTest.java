@@ -87,6 +87,79 @@ class CoastUsersTest {
         assertTrue(failure.message().contains("UNSUPPORTED_MIN_DISTANCE"), failure.message());
     }
 
+    private static final Propulsion ENGINE = new Propulsion(5000, 200_000, 3400);
+    private static final long HOUR = 3600 * S;
+    private static final long THIRTY_DAYS = 30 * 86_400 * S;
+
+    /** A tank that is dry part-way through one burn command, which lasts until {@code end}. */
+    private static FlightPath dryBurn(double mu, double propellant, long end) {
+        return new FlightPath(mu, ENGINE, new FlightState(0, atPeriapsis(8e6, 0.1), propellant),
+                List.of(new Burn(0, end, 1, new Vector3(0, 0, 1), new Vector3(0, 1e-3, 0))));
+    }
+
+    /** CR-1: after the tank runs dry at T, the path is a coast from the state it gives at T. */
+    @Test
+    void afterTheTankRunsDryThePathCoastsFromTheStateAtThatMicrosecond() {
+        // Dry on a whole microsecond (85 s) and between two.
+        for (double propellant : new double[] {5000, 5000.1234567}) {
+            for (double mu : new double[] {MU, 0}) {
+                long end = 2 * YEAR;
+                FlightPath path = dryBurn(mu, propellant, end);
+                long dry = path.propellantExhaustedAt().orElseThrow();
+                StateVector at = flown(dryBurn(mu, propellant, end), dry).state().state();
+                FlightPath anew = new FlightPath(mu, ENGINE, new FlightState(dry, at, 0), List.of());
+                for (long t : new long[] {end, dry + 1, dry + HOUR, dry + 1, dry + THIRTY_DAYS,
+                    end - 1, dry + 2, end + YEAR}) {
+                    Vector3 p = flown(path, t).state().state().position();
+                    assertEquals(flown(dryBurn(mu, propellant, end), t), flown(path, t), "at " + t);
+                    if (t > end) {
+                        continue; // a later interval: it starts at the end of the burn command
+                    }
+                    assertEquals(flown(anew, t).state().state(), flown(path, t).state().state(), "at " + t);
+                    if (mu > 0) {
+                        assertEquals(coasted(new AstroState(BodyCatalog.EARTH, dry, at), t).state().position(),
+                                p, "at " + t);
+                    }
+                }
+            }
+        }
+    }
+
+    /** CR-1: the 6 h of a burn interval are counted up to where the tank runs dry, and no further. */
+    @Test
+    void aTankThatRunsDryEarlyInALongBurnKeepsTheGuarantee() {
+        FlightPath path = dryBurn(MU, 5000, 100 * YEAR);
+        for (long t : new long[] {HOUR, 6 * HOUR + 1, YEAR, 100 * YEAR, 100 * YEAR + 1, 1L << 62}) {
+            assertTrue(flown(path, t).accuracyGuaranteed(), "at " + t);
+        }
+    }
+
+    @Test
+    void withoutGravityTheGuaranteeLastsThirtyDaysFromWhereTheTankRunsDry() {
+        FlightPath path = dryBurn(0, 5000, 100 * YEAR);
+        long dry = path.propellantExhaustedAt().orElseThrow();
+        assertTrue(flown(path, dry + THIRTY_DAYS).accuracyGuaranteed());
+        assertTrue(!flown(path, dry + THIRTY_DAYS + 1).accuracyGuaranteed());
+        assertTrue(!flown(path, 100 * YEAR + 1).accuracyGuaranteed(), "a lost guarantee stays lost");
+    }
+
+    @Test
+    void thrustForMoreThanSixHoursStillLosesTheGuarantee() {
+        // 1 N for 1,000 kg of propellant: about 39 days of thrust.
+        Propulsion trickle = new Propulsion(5000, 1, 3400);
+        FlightPath path = new FlightPath(MU, trickle, new FlightState(0, atPeriapsis(8e6, 0.1), 2),
+                List.of(new Burn(0, YEAR, 1, new Vector3(0, 0, 1), Vector3.ZERO)));
+        assertEquals(6800 * S, path.propellantExhaustedAt().orElseThrow(), 1);
+        assertTrue(flown(path, YEAR).accuracyGuaranteed());
+        FlightPath longer = new FlightPath(MU, trickle, new FlightState(0, atPeriapsis(8e6, 0.1), 7),
+                List.of(new Burn(0, YEAR, 1, new Vector3(0, 0, 1), Vector3.ZERO)));
+        assertEquals(23_800 * S, longer.propellantExhaustedAt().orElseThrow(), 1);
+        assertTrue(flown(longer, 6 * HOUR).accuracyGuaranteed());
+        for (long t : new long[] {6 * HOUR + 1, 23_800 * S, 23_800 * S + 2, YEAR}) {
+            assertTrue(!flown(longer, t).accuracyGuaranteed(), "at " + t);
+        }
+    }
+
     @Test
     void theCoastAfterThePropellantRunsOutIsAccurate() {
         // Dry after 85 s of a burn planned for six hours; then nearly four revolutions.

@@ -2,7 +2,7 @@
 
 Roadmap node: CORE-14 (status in `docs/roadmap.md`). Task spec: `docs/tasks/CORE-14-long-duration-coasting.md`, which is binding where this plan differs; R1 to R11 below refer to it. This ExecPlan is a living document. The sections `Progress`, `Surprises & Discoveries`, `Decision Log` and `Outcomes & Retrospective` must be kept up to date as work proceeds. It is maintained in accordance with `PLANS.md` at the repository root.
 
-Contract revision: b0e576f60479182987c8bcacd7d463f9ed475d17 (candidates C1 and C2). Before each candidate, read it again with `git log -1 --format=%H main -- <the spec and the contract documents it lists>` and record it here and in the candidate's message.
+Contract revision: 53a399bada33d27155789690d25900f2cb45613d (candidate C3; C1 and C2 used b0e576f60479182987c8bcacd7d463f9ed475d17). Before each candidate, read it again with `git log -1 --format=%H main -- <the spec and the contract documents it lists>` and record it here and in the candidate's message.
 
 ## Purpose / Big Picture
 
@@ -23,8 +23,9 @@ You can see it in the game. Place a craft with `/spacemod craft orbit <id> earth
 - [x] (2026-12-25) D1 to D4 fixed, each with a regression test that fails on C1; candidate C2.
 - [x] (2026-12-25) Independent verification of C2: report R002, incomplete. No defect; P9 and the development tests are left to the requester, and CR-1 was open.
 - [x] (2026-12-25) CR-1 approved by the requester and written into the task spec.
-- [ ] Milestone 5: CR-1 in `FlightPath`; candidate C3.
+- [x] (2026-12-25) Milestone 5: CR-1 in `FlightPath`; candidate C3.
 - [ ] Independent verification of C3.
+- [ ] CR-2 (proposed, below): the requester's decision. No code waits for it.
 
 ## Surprises & Discoveries
 
@@ -75,6 +76,21 @@ In this section "u" is 2^-53, the relative rounding error of one `double` operat
 
 - Observation (planner, 2026-12-25): R5's "measured from the state at exhaustion" cannot be checked from outside, because that state lies between two microseconds and is internal. R5 now names the state at `T`.
   Evidence: measured from the state that `at(propellantExhaustedAt())` returns, C2's coast after a burn of 3,599.28 s is off by 1.6 cm after 100 years and 1.6 m after 10,000; R2 allows 1 cm.
+
+- Observation (2026-12-25): with CR-1, a coast after running dry that dives deep into the body is now guaranteed, where C2 judged the whole path and refused it. It is what the spec says, since a coast is judged by its starting state, but it brings CR-2 with it.
+  Evidence: 6,000 random paths on C2 and C3. All 24,203 results up to `T` are bit-identical; after `T` and within 6 h of ignition the states differ by at most 0.3% of R6's position limit; every changed flag went from false to true, 1,475 past 6 h and 12 within it, those 12 on such dives.
+
+## Change requests
+
+### CR-2 (proposed): R6 after the tank runs dry, deep inside the body
+
+- Requirement: task spec, "Replaced statements", CORE-06 R6: after `T`, R6 measured from the start `b` of the interval "applies after it only while `t − b` is at most 6 h".
+- Problem: the flag is true at every instant of a supported coast (R3), and R6 applies wherever the flag is true. R2 exempts instants where the time scale at `|r|` is under 100 s; this clause does not. There R6 cannot be met.
+- Cause: the coast has to start from the doubles of `at(T)` (R5), and near the centre a rounding of them is magnified. So is the burn integrator's error at `T`, which R6, measured from ignition, includes.
+- Evidence, a case to repeat: Earth (μ = 3.98600435507e14); state (7e6, 0, 0), (0, √(μ/7e6), 0); dry mass 1,000 kg, propellant 10,764 kg, thrust 117,640 N, v_e 3,000 m/s; one burn `[0, 6 h)` towards (0, −1, 0). `T` = 274,498,470. At `t` = 1,062,042,860 the craft is 6.6 km from the centre (time scale 0.027 s), the flag is true, and the velocity differs by 1.7e-4 m/s from that of an integrator with 8 times finer steps; R6 allows 1.03e-5 m/s.
+- Evidence, the extent: 1,500 retrograde burns that leave 0.2% to 30% of the circular speed. At time scales of 100 s or more the worst used 0.03 of R6's position limit and 0.06 of its velocity limit, dives included. Below, velocity reached 0.84 of the limit at 30 to 100 s, 2.4 at 10 to 30 s, 24 at 1 to 10 s and 1.4e7 under 1 s. Against C2, which coasted from the unrounded state at exhaustion, the rounding at `T` alone reaches 2.25e4 times the velocity limit under 1 s.
+- Proposed: add to that clause "and at instants where the time scale at `|r|` is at least 100 s", the condition of R2. It changes no code. All the instants concerned are inside the body (R2: within 0.25 radii of the Earth's centre).
+- Alternative, not recommended: refuse the guarantee to such coasts. That makes a coast's flag depend on more than its saved state, against R3, and differ between `FlightPath` and `Coast`, against R5.
 
 ## Decision Log
 
@@ -139,7 +155,13 @@ In this section "u" is 2^-53, the relative rounding error of one `double` operat
   Rationale: 2^62 leaves room to add durations without overflow. The layout does not change, and an older build refuses a larger clock.
   Date/Author: 2026-12-24, planner.
 
+- Decision: `at(T)` is computed once for each interval and reused; `PreparedCoast.passesPeriapsisWithin`, which only the old check of the coast after exhaustion used, is removed. That check is gone: the coast of under a microsecond to `T` cannot leave the range that the burn has just been checked for.
+  Rationale: one coast function, and no second set of range rules for it.
+  Date/Author: 2026-12-25, implementer.
+
 ## Outcomes & Retrospective
+
+Candidate C3 (2026-12-25) implements CR-1 in `FlightPath`. Four new tests in `CoastUsersTest` fail on C2.
 
 Candidate C2 (2026-12-25) corrects the defects R001 found in C1. The figures below still hold; the random cases are now 200,000, with the fast, nearly radial family added. In hindsight the test families followed the spec's list by name and not the edges of the supported coast: "near-radial" was sampled only up to twice the escape speed.
 

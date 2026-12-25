@@ -249,12 +249,6 @@ public final class PreparedCoast {
         return refusal != null ? refusal : after(unscaledTime(DD.normal(seconds, remainder)));
     }
 
-    /** Whether the exact motion passes periapsis within {@code seconds} after the anchor. */
-    public boolean passesPeriapsisWithin(double seconds) {
-        return refusal == null
-                && hasPassage(start, unscaledTime(DD.of(seconds)).plus(start));
-    }
-
     /** NaN if the coast gives no states. */
     public double periapsis() {
         return Math.scalb(rp, lengthPower);
