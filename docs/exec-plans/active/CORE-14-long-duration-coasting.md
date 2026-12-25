@@ -18,7 +18,8 @@ You can see it in the game. Place a craft with `/spacemod craft orbit <id> earth
 - [x] (2026-12-24) Milestone 1: `Coast` in `core`, with reference tests.
 - [x] (2026-12-24) Milestone 2: `KeplerCoast`, `Apsides` and `FlightPath` use it.
 - [x] (2026-12-24) Milestone 3: the mod uses it; no more hops; clock limit 2^62.
-- [ ] Milestone 4: cost, documentation, full build, candidate C1. Done: R8 comparison, documentation, slow tests, 82 game tests.
+- [x] (2026-12-24) Milestone 4: cost, documentation, slow tests, full build, 82 game tests, dedicated-server checks, candidate C1.
+- [ ] Independent verification of C1.
 
 ## Surprises & Discoveries
 
@@ -101,7 +102,13 @@ In this section "u" is 2^-53, the relative rounding error of one `double` operat
 
 ## Outcomes & Retrospective
 
-Nothing implemented yet. Planning found that the roadmap's target of 1 m can be met with a wide margin. The only bound orbits that cannot meet it go beyond about 10^14 m, where `double` positions themselves become coarse.
+Candidate C1 (2026-12-24) implements R1 to R11.
+
+- Accuracy: the worst of 180,000 random cases and a targeted search used 0.19 of R2's limit, at any time up to the clock limit. S1 and S2 stay below 52 of 2,048 units.
+- Saved states: on a dedicated server, 100 craft with `Time` 0 and the clock at 2^62 µs start, tick in 0.6 ms on average, stop at the limit and restart with every saved number unchanged (`tools/persist/restart-check.sh far`).
+- Cost: `at` about 0.2 µs, `of` about 1.5 µs, 100,000 years away 1.08 to 1.16 times the cost within 30 days.
+
+Open: P9 could not be measured, because other work kept the machine's load average near 16. There main's own propagator classes read 670 to 1,250 ns, with this branch's no different within the noise. `KeplerPropagator` and `PreciseLeg` differ from main only in the visibility of some members, so no change is expected. A P9 figure needs a quiet machine. CORE-06 R8's ceilings hold (`CostTest`). The accepted suites were not run, because this worktree does not contain them. No world written by main's build was opened; the file's layout and writer are unchanged.
 
 ## Context and Orientation
 
@@ -172,6 +179,8 @@ Before the candidate:
     ./gradlew :mod:runGameTestServer
     ./gradlew :mod:runServer -PsmokeStop
     ./gradlew :core:jmh
+    tools/persist/restart-check.sh restart
+    tools/persist/restart-check.sh far
 
 `./gradlew build` also runs the accepted suites under `acceptance/`. Tests there that assert 30-day hops or the 2^53 limit will fail, or may not compile if they call `advanceTo`, until this node's verifier changes them (spec, acceptance criterion 8). Do not read or edit them. State in the candidate's message which tasks failed and why.
 
