@@ -34,7 +34,7 @@ public final class Riding {
                 case Carry.Dropped dropped -> RIDER.dropped(Riding::craft);
                 case Carry.Hold hold -> {
                     if (player != null) {
-                        RIDER.hold(player, hold);
+                        RIDER.hold(player, hold, Riding::craft, PacketDistributor::sendToServer);
                     }
                 }
                 default -> { }

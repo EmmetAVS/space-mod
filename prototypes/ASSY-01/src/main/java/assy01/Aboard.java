@@ -257,6 +257,12 @@ public final class Aboard {
         for (HeldCraft craft : Crafts.of(player.server).all()) {
             boolean sent = craft.entity != null && state.sees.contains(craft.entity.getId());
             if (!sent && !player.getAbilities().flying && aboard(craft, player)) {
+                // The game asks who can see an entity when it changes section or a player moves. A player who
+                // is held does not move, and a craft whose chunk was still on its way when it got there would
+                // never be shown.
+                player.serverLevel().getChunkSource().move(player);
+                // And the craft must have its entity to show.
+                Crafts.keepTicking(player.serverLevel(), craft, player);
                 // Once is enough: the client waits for the craft by itself. Again if it takes very long.
                 if (state.heldFor++ % PATIENCE == 0) {
                     send(player, new Carry.Hold(craft.id, player.position(), 2));

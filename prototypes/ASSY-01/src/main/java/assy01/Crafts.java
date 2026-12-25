@@ -62,14 +62,21 @@ public final class Crafts {
         craft.moved = true;
         if (level != null && !riders.isEmpty()) {
             // Or the craft's entity would be gone for a while from under those it carries far.
+            keepTicking(level, craft, riders.getFirst());
             ChunkPos to = new ChunkPos(BlockPos.containing(craft.place()));
-            level.getChunkSource().addRegionTicket(TicketType.POST_TELEPORT, to, 1, riders.getFirst().getId());
             level.getChunk(to.x, to.z);
         }
         follow(craft);
         if (level != null) {
             Aboard.moved(level, craft, craft.place().subtract(before), riders);
         }
+    }
+
+    /** Has entities in the craft's chunk tick for the next few ticks, so that the craft's is there. */
+    static void keepTicking(ServerLevel level, HeldCraft craft, ServerPlayer forWhom) {
+        // 2 around the chunk is what entities need; 1 would have the chunk tick its blocks alone.
+        level.getChunkSource().addRegionTicket(TicketType.POST_TELEPORT,
+                new ChunkPos(BlockPos.containing(craft.place())), 2, forWhom.getId());
     }
 
     /** Turns the held craft about its centre by {@code degrees} around the world axis. */

@@ -2,7 +2,10 @@ package assy01;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.WeakHashMap;
+import java.util.function.Function;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
@@ -19,12 +22,15 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 public final class Walls {
     /** Time spent answering the client, for R8. */
     public static long clientNanos;
+    /** For a test that plays a client: what that client's player collides with, instead of the server's crafts. */
+    public static final Map<Entity, Function<AABB, List<AABB>>> OWN_VIEW = new WeakHashMap<>();
 
     public static List<VoxelShape> with(Level level, Entity entity, AABB box, List<VoxelShape> usual) {
         if (!(entity instanceof Player player) || player.isSpectator() || box.getSize() < 1e-7) {
             return usual;
         }
-        List<AABB> boxes = boxes(level, box);
+        Function<AABB, List<AABB>> view = OWN_VIEW.isEmpty() ? null : OWN_VIEW.get(entity);
+        List<AABB> boxes = view == null ? boxes(level, box) : view.apply(box);
         if (boxes.isEmpty()) {
             return usual;
         }

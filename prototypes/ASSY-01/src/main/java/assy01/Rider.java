@@ -24,7 +24,19 @@ public final class Rider {
         waiting.add(pose);
     }
 
-    public void hold(Player player, Carry.Hold message) {
+    /**
+     * The server says where the player is: that counts every carry it has sent so far, so those still
+     * waiting here are answered and not made.
+     */
+    public void hold(Player player, Carry.Hold message, IntFunction<CraftEntity> crafts,
+            Consumer<Carry.Carried> reply) {
+        for (Carry.Pose pose : waiting) {
+            receive(crafts, pose);
+            if (pose.carried()) {
+                reply.accept(new Carry.Carried(pose.delta(), pose.epoch()));
+            }
+        }
+        waiting.clear();
         player.setPos(message.at());
         player.setDeltaMovement(Vec3.ZERO);
         hold = message;
