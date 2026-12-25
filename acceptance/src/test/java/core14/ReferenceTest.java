@@ -108,6 +108,39 @@ class ReferenceTest {
         }
     }
 
+    /**
+     * Fast paths that almost meet the centre: the time that the classical anomalies give for the solver's state is
+     * the time asked for, and its energy is that of the anchor.
+     */
+    @Test
+    void javaReferenceReturnsTheTimeOnNearRadialEscapes() {
+        double worst = 0;
+        int fastest = 0;
+        for (int i = 0; i < 4000; i++) {
+            Random g = Paths.rng("near-radial escapes", i);
+            double mu = i % 2 == 0 ? Paths.mu(i / 2 % 3) : Paths.log(g, 1e-2, 2e20);
+            double r = Paths.log(g, Math.max(10, Math.cbrt(1e4 * mu)) * 1.0001, 1.49e13);
+            double[] s = Paths.state(g, mu, r, r / Paths.log(g, 1e2, 1e18), -Paths.log(g, 1e-3, 8.9), g.nextBoolean() ? 1 : -1);
+            if (s == null) {
+                continue;
+            }
+            Orbit o = new Orbit(s, mu);
+            if (o.radial || o.period != null) {
+                continue;
+            }
+            // k = r v^2 / mu; the state's own size in hyperbolic angle grows as its square root.
+            fastest += o.r0.mul(o.v0.sq()).div(o.bmu).value() > 1e17 ? 1 : 0;
+            Big t = Orbit.seconds(BigInteger.valueOf(Paths.elapsed(g, o)));
+            Orbit.State at = o.after(t);
+            Big v2 = Orbit.dot(at.v(), at.v()).div(o.bmu);
+            Big far = Big.TWO.div(at.distance());
+            worst = Math.max(worst, apart(o.elapsed(at), t, t.abs().max(o.periapsis(0).abs())));
+            worst = Math.max(worst, apart(far.sub(v2), o.alpha, far.add(Big.TWO.div(o.r0)).add(o.alpha.abs())));
+            assertTrue(worst < 1e-40, worst + ": " + Paths.describe(o) + " after " + t + " s");
+        }
+        assertTrue(fastest >= 100, "suite defect: only " + fastest + " with k above 1e17");
+    }
+
     /** R2 on the generator's own states. */
     @Test
     void engineAgreesWithTheGenerator() throws Exception {

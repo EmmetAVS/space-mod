@@ -3,7 +3,10 @@ package core14;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 
-/** Binary floating point with 384 significant bits (115 decimal digits), truncated. */
+/**
+ * Binary floating point with 384 significant bits (115 decimal digits), truncated. An exponent that does not
+ * fit its {@code int} is an {@link ArithmeticException}, never a wrong number.
+ */
 final class Big implements Comparable<Big> {
     static final int BITS = 384;
     static final Big ZERO = new Big(BigInteger.ZERO, 0);
@@ -24,7 +27,7 @@ final class Big implements Comparable<Big> {
 
     private static Big round(BigInteger m, int e) {
         int extra = m.bitLength() - BITS;
-        return extra > 0 ? new Big(m.shiftRight(extra), e + extra) : new Big(m, e);
+        return extra > 0 ? new Big(m.shiftRight(extra), Math.addExact(e, extra)) : new Big(m, e);
     }
 
     /** Exact. */
@@ -64,10 +67,11 @@ final class Big implements Comparable<Big> {
         }
         Big a = e >= o.e ? this : o;
         Big b = e >= o.e ? o : this;
-        int gap = a.e - b.e;
-        if (gap > 2 * BITS + 64) {      // too far apart to matter, unless a is short
-            return a.m.bitLength() + gap > b.m.bitLength() + BITS + 8 ? a : b;
+        long apart = (long) a.e - b.e;
+        if (apart > 2 * BITS + 64) {    // too far apart to matter, unless a is short
+            return a.m.bitLength() + apart > b.m.bitLength() + BITS + 8 ? a : b;
         }
+        int gap = (int) apart;
         return round(a.m.shiftLeft(gap).add(b.m), b.e);
     }
 
@@ -80,7 +84,7 @@ final class Big implements Comparable<Big> {
     }
 
     Big mul(Big o) {
-        return round(m.multiply(o.m), e + o.e);
+        return round(m.multiply(o.m), Math.addExact(e, o.e));
     }
 
     Big sq() {
@@ -93,16 +97,16 @@ final class Big implements Comparable<Big> {
 
     Big div(Big o) {
         int up = Math.max(0, BITS + 2 - m.bitLength() + o.m.bitLength());
-        return round(m.shiftLeft(up).divide(o.m), e - o.e - up);
+        return round(m.shiftLeft(up).divide(o.m), Math.subtractExact(Math.subtractExact(e, o.e), up));
     }
 
     Big div(long o) {
         int up = Math.max(0, BITS + 66 - m.bitLength());
-        return round(m.shiftLeft(up).divide(BigInteger.valueOf(o)), e - up);
+        return round(m.shiftLeft(up).divide(BigInteger.valueOf(o)), Math.subtractExact(e, up));
     }
 
     Big shift(int k) {
-        return new Big(m, e + k);
+        return new Big(m, Math.addExact(e, k));
     }
 
     Big sqrt() {

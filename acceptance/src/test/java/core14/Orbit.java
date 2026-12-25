@@ -119,6 +119,11 @@ final class Orbit {
         return period == null ? null : t.add(period.mul(sign));
     }
 
+    /** Seconds from the anchor to a state of this path, from the classical anomalies: not for closed orbits. */
+    Big elapsed(State at) {
+        return sincePeriapsis(at.distance(), dot(at.r, at.v).div(root)).sub(sincePeriapsis);
+    }
+
     /** Seconds between a periapsis passage and distance {@code r}; null if the path does not reach it. */
     Big reach(Big r) {
         Big sq = r.shift(1).sub(alpha.mul(r).mul(r)).sub(p);
@@ -235,7 +240,6 @@ final class Orbit {
             lo = hi;
             hi *= 2;
         }
-        double top = hi;
         for (int i = 0; i < 60; i++) {
             double mid = 0.5 * (lo + hi);
             double f = guess(mid, dr, ds, da);
@@ -246,7 +250,7 @@ final class Orbit {
             }
         }
         Big low = Big.ZERO;
-        Big high = Big.of(top).mul(4);
+        Big high = Big.of(hi).mul(4);           // of the refined end: the first one can be e^(10^9) too far
         // The guess is made in doubles, which a deep passage can defeat, so the bracket is checked here.
         for (int i = 0; kepler(high, sig, curve).compareTo(goal) < 0; i++) {
             if (i > 100) {
