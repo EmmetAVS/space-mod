@@ -44,6 +44,9 @@ server's game directory and console logs stay under `acceptance/build/region04/r
 - Seat clicks and pilot input go to `SeatRequest.handle` and `PilotInput.handle`. The harness also
   uses `CraftEntity.craftId`, `seatOf`, `occupant`, `pose` and `flightTelemetry`. These are not
   contract.
+- `/summon` refuses a place that is not loaded, so the harness itself creates items there, as a
+  dispenser or another mod would, and has a player teleport and throw an item in one tick. It reports
+  whether the chunk's entities were loaded, and a case fails if they were.
 - Everything else is observed through commands, the universe file, the chunk files (both read by
   the suite's own NBT code), the log and process exit.
 - Expected states come from `core`'s `HopCoast`, `BodyCatalog` and CORE-02's mapping, computed in

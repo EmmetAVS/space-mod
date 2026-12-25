@@ -409,6 +409,23 @@ public final class Game {
                 + "Tags:[\"" + tag + "c\"],PersistenceRequired:1b}]}");
     }
 
+    /** An item as it was made, and whether the entities of its chunk were loaded then. */
+    public record Made(double[] pos, double[] velocity, boolean loaded) {}
+
+    private static Made made(JsonObject o) {
+        return new Made(doubles(o.get("pos")), doubles(o.get("velocity")), o.get("loaded").getAsBoolean());
+    }
+
+    /** A player teleports and throws an item in the same tick. */
+    public Made throwAt(String name, String tag, double[] p) {
+        return made(s.request("throwAt", name, num(p[0]), num(p[1]), num(p[2]), tag));
+    }
+
+    /** An item is created at a place that need not be loaded, which /summon refuses. */
+    public Made create(String tag, double[] p) {
+        return made(s.request("create", num(p[0]), num(p[1]), num(p[2]), tag));
+    }
+
     public void block(int x, int y, int z, String block) {
         s.ok("execute in spacemod:space run setblock " + x + " " + y + " " + z + " " + block);
     }

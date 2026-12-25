@@ -43,11 +43,14 @@ import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.ChatVisiblity;
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundChunkBatchFinishedPacket;
 import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket;
 import net.minecraft.network.protocol.game.ServerboundChunkBatchReceivedPacket;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.portal.DimensionTransition;
 import net.minecraft.world.phys.Vec3;
@@ -372,6 +375,20 @@ public final class Harness {
                 yield map();
             }
             case "things" -> map("things", things(server));
+            // A player goes somewhere and throws an item in the same tick, before anything there can load.
+            case "throwAt" -> {
+                Bot bot = bot(a[0]);
+                run(server, server.createCommandSourceStack(), "execute in spacemod:space run tp " + a[0] + " "
+                        + a[1] + " " + a[2] + " " + a[3]);
+                yield made(bot.player.drop(new ItemStack(Items.DIAMOND), false, false), a[4]);
+            }
+            // What a dispenser, a command block or another mod does: /summon alone refuses unloaded places.
+            case "create" -> {
+                ServerLevel level = level(server, "spacemod:space");
+                ItemEntity item = new ItemEntity(level, Double.parseDouble(a[0]), Double.parseDouble(a[1]),
+                        Double.parseDouble(a[2]), new ItemStack(Items.DIAMOND), 0, 0, 0);
+                yield level.addFreshEntity(item) ? made(item, a[3]) : map("ok", false, "error", "not added");
+            }
             case "loaded" -> map("chunks", level(server, "spacemod:space").getChunkSource().getLoadedChunksCount());
             case "viewDistance" -> {
                 server.getPlayerList().setViewDistance(Integer.parseInt(a[0]));
@@ -499,6 +516,15 @@ public final class Harness {
     private static CraftEntity craft(MinecraftServer server, UUID craftId) {
         return craftEntities(server).stream().filter(c -> craftId.equals(c.craftId())).findFirst()
                 .orElseThrow(() -> new IllegalStateException("no loaded craft " + craftId));
+    }
+
+    private static Map<String, Object> made(ItemEntity item, String tag) {
+        item.addTag(tag);
+        item.setPickUpDelay(32767);
+        Vec3 v = item.getDeltaMovement();
+        return map("pos", new double[] {item.getX(), item.getY(), item.getZ()},
+                "velocity", new double[] {v.x, v.y, v.z},
+                "loaded", ((ServerLevel) item.level()).areEntitiesLoaded(item.chunkPosition().toLong()));
     }
 
     /** Every entity in the space dimension that is neither a craft nor a player. */
