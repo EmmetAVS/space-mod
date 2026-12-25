@@ -57,6 +57,12 @@ def main():
     for line in out.read_text().splitlines():
         world, blocks, operation, what, _, value = line.split(",")
         values[world, int(blocks), operation, what].append(float(value))
+    # A server that crashes part way may still leave with no error: every walk must have been measured.
+    missing = [f"{blocks} {where}" for blocks in (2000, 50000)
+               for where in ("none", "on level", "in level", "on leaning", "in leaning")
+               if ("quiet", blocks, "walk " + where, "client us median") not in values]
+    if missing:
+        sys.exit(f"Not measured: {', '.join(missing)}; see {work}/quiet/server.out")
     worlds = sorted({k[0] for k in values}, reverse=True)
     sizes = sorted({k[1] for k in values})
     memory = ask("sysctl", "-n", "hw.memsize")

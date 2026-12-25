@@ -33,6 +33,7 @@ default temporary directory, see the ExecPlan's "Concrete Steps".
 
 In `src/main/java/assy01/`: `Mover` (blocks out and in), `Operation` (the two operations), `Recovery`,
 `CraftStore` (records), `Checks` and `Choice` (what may be taken), `Fit` and `Turn` (where a craft goes),
-`mods/` (what another mod keeps outside its blocks, and what a turn does to its multi-blocks), `census/` (the independent count), `client/` (drawing
+`mods/` (what another mod keeps outside its blocks, and what a turn does to its multi-blocks), `census/` (the independent count), `Solid`, `Walls`,
+`Aboard`, `Carry` and `Rider` (a held craft solid to players, and carrying them), `client/` (drawing, riding
 and the session's panel), `session/`, `restart/` and `measure/` (the harnesses), `test/` and `modtest/`
 (GameTests). `planning/` holds what the planning stage found.
