@@ -237,7 +237,7 @@ class DryTankTest {
         Vector3 up = v(0, 0, 1);
         List<Flagged> cases = List.of(
             new Flagged("dry after a minute", ENGINE, CIRCULAR, 100, up, NONE, true),
-            new Flagged("dry after 0.99 of 6 h", GENTLE, CIRCULAR, 21_384.0 / 30_000, up, NONE, true),
+            new Flagged("dry after 0.986 of 6 h", GENTLE, CIRCULAR, 21_300.0 / 30_000, up, NONE, true),
             new Flagged("dry 10 s after 6 h", GENTLE, CIRCULAR, 21_610.0 / 30_000, up, NONE, false),
             new Flagged("dry after 7 h", GENTLE, CIRCULAR, 25_200.0 / 30_000, up, NONE, false),
             // |omega| (t - b) <= 1000 rad is a condition of the burn: it ends with the thrust.

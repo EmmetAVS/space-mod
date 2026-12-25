@@ -51,4 +51,6 @@ own `Coast` into the suite. `exact` rounds the 115-digit reference. The others a
 `hops` (30-day hops), `period` (the period in double precision), `seconds` (elapsed time in double
 seconds), `flag30` (the guarantee ends after 30 days), `late`, `wrap` and `rough`; see
 `standin/coast/core14/StandInMath.java`. `-Pcore14.users=true` adds a `KeplerCoast`, `Apsides` and
-`FlightPath` that use it.
+`FlightPath` that use it. `-Pcore14.usersMode=dry6h` or `drycore` makes that `FlightPath` wrong
+after the tank runs dry: the 6 h limit on the whole burn interval, or the coast from the unseen
+exhaustion state.
