@@ -1,21 +1,22 @@
 # REGION-04 acceptance suite — freeze record
 
-Suite revision: acceptance/REGION-04/v5
+Suite revision: acceptance/REGION-04/v6
 Contract revision: b0e576f60479182987c8bcacd7d463f9ed475d17
 
 - Node: REGION-04 (local-region manager). Spec: `docs/tasks/REGION-04-local-region-manager.md`,
   with the contract documents it lists. Verification level V1.
-- Tag `acceptance/REGION-04/v5` on commit `402b56cf044c19d68986e48f25233182fe56b7ac`.
+- Tag `acceptance/REGION-04/v6` on commit `93dc33825003d15785dac07d026761c77d696012`.
+  v5 is tag `acceptance/REGION-04/v5` on `402b56cf044c19d68986e48f25233182fe56b7ac`.
   v4 is tag `acceptance/REGION-04/v4` on `004eed4fad9bd7ede5d567105e89f078cef4ad11`.
   v3 is tag `acceptance/REGION-04/v3` on `e47c8a97d14eadb0d5f95113e95bcb8005c245cc`.
   v2 is tag `acceptance/REGION-04/v2` on `470ae94b22202410b347e77cf63a3af86ea037ef`.
   v1 is tag `acceptance/REGION-04/v1` on `1db4a692fb848bf1772aaa9a6f1d1714bd5eed01`.
-- Sources: `acceptance/region04/` (27 files). The shared `acceptance/build.gradle.kts` is unchanged;
+- Sources: `acceptance/region04/` (28 files). The shared `acceptance/build.gradle.kts` is unchanged;
   the suite adds its tasks by init script.
 - Manifest: `acceptance/REGION-04.MANIFEST.sha256`, SHA-256 of the manifest file
-  `db7456485cc2c87c6dbf9fef5730d7a48d532a5b6a9df043dd7c61b149eb6600`.
+  `71509d4af353c7f17ec7f203b949d46efe6e27e0394689bdb2d765f8237f4745`.
 - v1 was frozen by the verification agent (session verify-REGION-04) before any candidate existed;
-  v2 to v5 after earlier versions had run on candidate C1 (below).
+  v2 to v5 after earlier versions had run on candidate C1, and v6 after v5 had passed C5 (below).
 
 How to run it, and how it observes the mod: `acceptance/region04/README.md`.
 
@@ -27,7 +28,7 @@ and in its sources means that one. It is also the build that the suite uses as t
 The approval of CORE-14 (`b0e576f`) changed three of the spec's contract documents: CORE-02's record,
 FLY-01 and PERSIST-01 each gained a note that CORE-14 supersedes parts of them "once that node is
 `done`". It is not done, so nothing that REGION-04 has to meet has changed, and neither has its own spec.
-The suite needs no change and stays v5.
+The suite needed no change for it.
 
 ## Changes in v2
 
@@ -75,9 +76,31 @@ rider as part of the thing it rides, and on the control build a chicken's stored
 that of the pig under it was 0.01 blocks per tick. A rider's velocity is now its vehicle's; its
 position, and that it still rides, are checked as before. Only this file and the manifest change.
 
+## Changes in v6
+
+v5 created things only with `/summon`, or from saved files, where chunks were loaded or loading. The
+implementer reported that C5, which v5 had passed (R004), did not move or save a thing created where no
+chunk was loaded, and asked for the coverage to be checked. It was missing. R6 asks for it: "Everything
+that is a thing in `spacemod:space`, in a region or not, is saved in the universe file", and R4 and R6
+that a transfer neither loses it nor changes its state. `UnloadedTest` adds 4 cases, written before C6
+was committed:
+
+- a player teleports and throws an item in the same tick, six times, with a recentring each time;
+- items 200 and 700 blocks from anyone while the region is moved twice, then visited;
+- items 400 blocks from anyone and in the parking area: saved at once, after a transfer, when the region
+  has ended, and there once after a kill and after a stop.
+
+Each case fails if the place was loaded after all. **Check on C5**, with the final cases: the second and
+third fail (3 of 4 cases), with items missing from the universe file, and one 5 m off, which is the sum of
+the two moves of the region. As a control, the same cases with the places loaded first pass on C5, 4 of 4.
+The throwing case passes on C5 either way: there the chunk came in time.
+
+Trials before the freeze had faults of the cases themselves, which the control showed: the region's record
+read after a transfer, a throw beyond the split distance, and a round begun within the recentring interval.
+
 ## Coverage
 
-Numbers are the spec's acceptance criteria. 203 cases.
+Numbers are the spec's acceptance criteria. 207 cases.
 
 | Criterion | Requirements | Classes (cases) |
 | --- | --- | --- |
@@ -87,7 +110,7 @@ Numbers are the spec's acceptance criteria. 203 cases.
 | 4 players | R5, R8 (`seat`) | `PlayerTest` (10) |
 | 5 structures | R7 | `StructureTest` (6) |
 | 6 waiting | R4, R13 (`holdChunks`) | `WaitingTest` (4) |
-| 7 file | R6, R10 | `FileTest` (57), `Format1Test` (2), `ThingsTest` (6) |
+| 7 file | R6, R10 | `FileTest` (57), `Format1Test` (2), `ThingsTest` (6), `UnloadedTest` (4) |
 | 8 no state, height | R12, R3 | `NoStateTest` (3), `RecentreTest` (1) |
 | 9 interval | R3, R13 (`recentreTicks`) | `RecentreTest` (4) |
 | performance | R4 | `PerformanceTest` (1) |
