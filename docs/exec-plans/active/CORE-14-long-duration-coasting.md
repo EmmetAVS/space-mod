@@ -70,16 +70,16 @@ In this section "u" is 2^-53, the relative rounding error of one `double` operat
 - Observation: a periapsis inside the near-radial limit can round to the last microsecond that still has a state, and was then reported as an apsis.
   Evidence: found by `CoastUsersTest.boundsAndApsidesOfFastNearlyRadialCoasts`; not in R001.
 
-- Observation (planner, 2026-12-25): with CR-1, CORE-06 R6 cannot be met after exhaustion, because it measures from ignition. The requester must settle this before the spec is approved.
+- Observation (planner, 2026-12-25): with CR-1, CORE-06 R6 cannot be met after exhaustion, because it measures from ignition. Settled by CR-1's new arc at `T`.
   Evidence: C2 against an exact burn (Taylor series, 70 digits) and an exact coast (100 digits). For the game's engine in low Earth orbit (dry after 30 s) the error measured from ignition is 7 µm at 6 h, 8 mm after a year, 0.84 m after 100 years and 1.2 km at the clock limit; R6 allows 1 m. With an exact burn whose final state is only rounded to `double` it is still 1.1 m, and 8.9 m for a retrograde burn. The Moon, geostationary distance and the Sun give the same picture (C2: 180 to 950 m at the clock limit; rounding alone: 1.4 to 41 m). Without gravity, turning burns exceed R6's 1 cm by up to 9.7 times after 30 days (60 cases); at 6 h the worst uses 0.034 of it.
 
-- Observation (planner, 2026-12-25): R5's "measured from the state at exhaustion" cannot be checked from outside, because that state lies between two microseconds and is internal.
+- Observation (planner, 2026-12-25): R5's "measured from the state at exhaustion" cannot be checked from outside, because that state lies between two microseconds and is internal. R5 now names the state at `T`.
   Evidence: measured from the state that `at(propellantExhaustedAt())` returns, C2's coast after a burn of 3,599.28 s is off by 1.6 cm after 100 years and 1.6 m after 10,000; R2 allows 1 cm.
 
 ## Decision Log
 
-- Decision: CR-1 (approved). When the tank runs dry inside a burn interval, CORE-06 R7's conditions on that interval, including its length, apply up to exhaustion only. With `μ = 0` the coast after exhaustion is limited to 30 days. This settles the decision below to leave the guarantee as in C1.
-  Rationale: the requester's decision on the verifier's proposal in R001. The record is in the task spec, "Change requests".
+- Decision: CR-1 (approved). When the tank runs dry inside a burn interval, CORE-06 R7's conditions on that interval, including its length, apply up to exhaustion only. The rest of the interval is a coast interval that starts at `T = propellantExhaustedAt()` from the state `at(T)` returns, with 30 days when `μ = 0`; CORE-06 R6 applies after `T` only up to 6 h from ignition. This settles the decision below to leave the guarantee as in C1.
+  Rationale: the requester's decision on the verifier's proposal in R001 and on the planner's addition. A tank that runs dry ends a burn just as a command does, so it starts a new arc; making R6 hold from ignition instead would need precision that the game loses at each commit. The record is in the task spec, "Change requests".
   Date/Author: 2026-12-25, requester; recorded by the planner.
 
 - Decision: a coast with k above about 10^24 is calculated as the straight line r₀ + v₀·t.
@@ -201,7 +201,20 @@ Measure cost with JMH beside `PropagatorBenchmark`: preparing, and queries withi
 
 ### Milestone 5: the guarantee after the tank runs dry (CR-1)
 
-In `FlightPath`, the evaluation of a burn interval tests CORE-06 R7's table with the length and turn of the whole interval (`micros`, `turn * elapsed`), and tests distance, speed and time scale again for the coast after exhaustion. Apply all of them up to exhaustion only; after it, with `μ > 0`, the flag also needs R3 for the exhaustion state, and with `μ = 0` at most 30 days since exhaustion. Add a regression test that fails on C2: a tank that is dry after a minute of a burn command lasting years keeps the flag, and a burn that thrusts for more than 6 h still loses it. Update "Supported range" in `docs/powered-flight.md`. Then commit `CORE-14: candidate C3`.
+In `FlightPath`, treat the rest of a burn interval after the tank runs dry as a coast interval that starts at `T = propellantExhaustedAt()` from the state `at(T)` returns, bit for bit:
+
+- Find `T` for the interval with the search that `propellantExhaustedAt()` uses, so that the two cannot differ. Evaluate the interval at `T` once, as now (thrust to the exact instant of exhaustion, then the coast of less than a microsecond to `T`), and keep that state.
+- For `t > T`, use the code of an ordinary coast interval from that state: one `PreparedCoast` when `μ > 0`, `straight` with its 30 days when `μ = 0`. The separate path for the coast after exhaustion, with its own checks of distance, speed and time scale, goes away for `t > T`.
+- The flag for `t > T` is that of the interval at `T`, with CORE-06 R7's length and turn measured to `T`, and that of the coast.
+
+Development tests:
+
+- For `t > T`, `at(t)` equals `Coast.of` of the state at `T`, and a new path anchored at `T`, bit for bit. Include exhaustion between microseconds, `T` equal to the end of the burn, and queries in any order.
+- These fail on C2: a tank that is dry after a minute of a burn command lasting years keeps the flag; without gravity it keeps it for 30 days from `T` and no longer.
+- A burn that thrusts for more than 6 h still loses the flag at once.
+- CORE-06 R6, measured from ignition, still holds up to 6 h, and S1 holds across `T`.
+
+Update "Supported range" and the accuracy paragraph below it in `docs/powered-flight.md`, and the parts of `docs/orbit-engine.md` that describe the coast after exhaustion, if any. Then commit `CORE-14: candidate C3`.
 
 ## Concrete Steps
 
@@ -267,4 +280,4 @@ Later nodes that build on this: TIME-02 (warp uses these coasts and the clock li
 
 Revision 2026-12-24 (planning): first version.
 
-Revision 2026-12-25 (planning): CR-1 approved and written into the task spec; Milestone 5 added for it.
+Revision 2026-12-25 (planning): CR-1 approved and written into the task spec, with a new arc when the tank runs dry; Milestone 5 added for it.
