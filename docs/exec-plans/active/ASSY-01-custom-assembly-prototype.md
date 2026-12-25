@@ -4,7 +4,7 @@ This ExecPlan is a living document. The sections `Progress`, `Surprises & Discov
 
 It implements roadmap node ASSY-01 (`docs/roadmap.md`), a `research` node at verification level `review`. The binding requirements are in `docs/tasks/ASSY-01-custom-assembly-prototype.md`, cited here as R1 to R13. That file wins over this one. The implementer never edits it; a requirement that proves wrong, ambiguous or infeasible is recorded here as `CR-<n> (proposed)` with evidence, and the work that depends on it stops until the requester decides.
 
-Contract revision: `git log -1 --format=%H main -- docs/tasks/ASSY-01-custom-assembly-prototype.md`. Name it in every candidate message. Candidates C1 and C2 were built on `824249119787d8fc92212c89b58cd11032261855`, which has no R13; C3 needs the revision that the approval of CR-1 makes.
+Contract revision: `git log -1 --format=%H main -- docs/tasks/ASSY-01-custom-assembly-prototype.md`. Name it in every candidate message. Candidates C1 and C2 were built on `824249119787d8fc92212c89b58cd11032261855`, which has no R13; C3 and later are built on `3ebcb06fca3b7c5a03795b7d95860076b8e3e545`, which has R13.
 
 
 ## Purpose / Big Picture
@@ -29,10 +29,10 @@ After this work, an operator on a test server can build a structure, type a comm
 - [x] (2026-12-23) Milestone 6: restart harness (`restart/Harness`, `tools/restarts.py`): 42 of 42 cases pass with real servers; the baseline loses or duplicates as expected (`results/restarts.md`). 
 - [x] (2026-12-23) Milestone 7: drawing (`CraftLook`, `client/`), `/assy01` commands, the session (`session/`, `tools/session.py`, `TEST-SESSION.md`), rehearsed headless with all 11 steps and 18 of 18 checks. The drawing and the panel have not been seen: no window was opened.
 - [x] (2026-12-24) Milestone 8: measurements (`results/measurements.md`), report and candidate C1.
-- [x] (2026-12-24) The requester's session, at C1. Its findings on drawing, movement and layout fixed for candidate C2; see the report. Collision with a held craft is not in the spec: CR-1 (proposed).
+- [x] (2026-12-24) The requester's session, at C1. Its findings on drawing, movement and layout fixed for candidate C2; see the report. Collision with a held craft was not in the spec: CR-1, since approved.
 - [ ] The fixed drawing seen by the requester (`session.py --step 4`).
 - [x] (2026-12-24, planning) CR-1 written into the spec as R13, and Milestone 9 planned. Read the game's movement and movement-check code; nothing built or run.
-- [ ] The requester approves CR-1 (`space-agent ASSY-01 approve`).
+- [x] (2026-12-24) The requester approved CR-1; `main` has R13 (`3ebcb06`).
 - [ ] Milestone 9: a held craft is solid to players (R13), the report extended, candidate C3.
 
 
@@ -165,6 +165,16 @@ All from planning. The full account is `prototypes/ASSY-01/planning/spike-result
   Rationale: without them "cannot pass through" and "walk on" have no pass criteria. The requester decides them by approving.
   Date/Author: 2026-12-24, planner.
 
+- Decision: (implementation, R13) a craft's collision shapes are asked of the world's own blocks at capture, with their block entities and neighbours, kept in the contents file and sent to clients with the block states. Only shapes that depend on who touches are replaced by a full block (scaffolding, powder snow); contexts "nobody" and "standing above" are both asked and joined.
+  Rationale: the client then needs no block entity data to stand on a cable or a machine part, and both sides cannot differ. This replaces working the shapes out from the states on each side.
+  Date/Author: 2026-12-24, implementer.
+- Decision: (implementation, R13) at other than right angles the 1/8 boxes are anchored to the craft's centre, not to the world.
+  Rationale: a craft that moves then keeps the same surface relative to what stands on it, and the boxes are worked out once per attitude.
+  Date/Author: 2026-12-24, implementer.
+- Decision: (implementation, R13) carrying: the server moves its player at once and remembers the distance as owed; the client moves its own when it is told and says so; until then the server adds what is owed to each movement packet. A server teleport cancels what is owed.
+  Rationale: exact for any distance, walking or in mid-jump, without the game's teleport dropping the player's own movement while a craft flies.
+  Date/Author: 2026-12-24, implementer.
+
 ## Outcomes & Retrospective
 
 Written at candidate C1, revised at C2. Implemented at the advanced tier. The requester launched the implementation and, after a usage limit stopped it, asked it to continue, and carried out the session at C1. The session found what no test without a window could: the drawing of one mod's multi-block, unsmoothed movement, and two faults of the scripted scene. It found nothing lost or duplicated.
@@ -174,7 +184,7 @@ The procedure meets R6 in every case run, and the block handling planned at the 
 
 ## Change requests
 
-### CR-1 (proposed): a held craft is solid to players
+### CR-1 (approved): a held craft is solid to players
 
 - Requirement: new, R13, with a step added to R9. No approved requirement asks for collision; R7 covers only how a held craft appears and moves.
 - Cause: at the session on C1 (2026-12-24) the requester found that a held craft has no collision, and on the same day asked for it in this node as "a pretty foundational part to rocket assembly". Evidence: the note "also no collision in the entity state" at step 6 of `run/session-20261224-173544/session.tsv`; the report's "The requester's session".
@@ -182,7 +192,7 @@ The procedure meets R6 in every case run, and the block handling planned at the 
 - Fix at the source: this is it. It needs collision of players against a rotated set of block shapes (the game's own entity collision knows only boxes aligned with the world), on both the client that moves the player and the server that checks the move. Not a small change; to be planned.
 - Inherited by: none. ASSY-02 and DEPLOY-01 would reuse or rebuild it.
 
-The wording is now in the spec on this branch: R13, with R8, R9, Acceptance and the record under "Change requests". It takes effect when the requester runs `space-agent ASSY-01 approve`. Until then, work that depends on it (Milestone 9) is stopped. The implementer changes this entry's label to `(approved)` once `main` has R13, since `accept` refuses `(proposed)`.
+The requester approved it on 2026-12-24 (`3ebcb06`): the spec on `main` has R13, with R8, R9, Acceptance and the record under "Change requests". Milestone 9 builds it.
 
 ## Context and Orientation
 
