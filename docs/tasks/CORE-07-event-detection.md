@@ -1,5 +1,7 @@
 # CORE-07: Event detection and the shared event schedule
 
+> **Superseded in part by [CORE-14](CORE-14-long-duration-coasting.md), in force once that node is `done`:** R3.1 (states, hop limit, segments and bounds of `KeplerCoast`); R7 (apsides for each hop, and at hop boundaries); acceptance criteria, items 3, 6 and 9, where they mention hops or the rule in R3.1.
+
 Roadmap node: **CORE-07** in [the roadmap](../roadmap.md), which holds this node's status, dependencies and artifacts. Node type: `impl`.
 
 Verification level: V1
