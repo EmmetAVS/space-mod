@@ -21,7 +21,10 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import spacemod.SpaceMod;
+import spacemod.coast.CoastingOrbit;
 import spacemod.craft.OrbitTag;
+import spacemod.orbit.Vector3;
+import spacemod.universe.StructureRecord;
 import spacemod.universe.StructureRecord.Box;
 
 /**
@@ -104,9 +107,14 @@ public record RegionMessage(Optional<Content> content) implements CustomPacketPa
     }
 
     private static Content content(Region region) {
-        return new Content(Coordinates.vec3(region.anchor()), OrbitTag.encode(region.origin()),
-                Optional.ofNullable(region.structure()).map(structure -> {
-                    Box box = structure.box();
+        return content(region.anchor(), region.origin(), region.structure());
+    }
+
+    /** @param structure the region's structure, or null */
+    static Content content(Vector3 anchor, CoastingOrbit origin, StructureRecord structure) {
+        return new Content(Coordinates.vec3(anchor), OrbitTag.encode(origin),
+                Optional.ofNullable(structure).map(there -> {
+                    Box box = there.box();
                     return new Corners(new BlockPos(box.minX(), box.minY(), box.minZ()),
                             new BlockPos(box.maxX(), box.maxY(), box.maxZ()));
                 }));

@@ -5,6 +5,9 @@ import static spacemod.gametest.TestSupport.newProfile;
 import static spacemod.gametest.TestSupport.server;
 
 import com.mojang.authlib.GameProfile;
+import io.netty.buffer.Unpooled;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -14,6 +17,11 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtAccounter;
+import net.minecraft.nbt.NbtIo;
+import net.minecraft.nbt.Tag;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -21,10 +29,12 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Chicken;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.projectile.ThrownEnderpearl;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -34,6 +44,7 @@ import spacemod.coast.Bodies;
 import spacemod.coast.CoastingOrbit;
 import spacemod.craft.CraftEntity;
 import spacemod.craft.CraftPresence;
+import spacemod.craft.OrbitTag;
 import spacemod.craft.math.Vec;
 import spacemod.frames.AstroState;
 import spacemod.frames.NativeState;
@@ -47,6 +58,7 @@ import spacemod.region.Destination;
 import spacemod.region.Halt;
 import spacemod.region.Region;
 import spacemod.region.RegionManager;
+import spacemod.region.ShiftMessage;
 import spacemod.region.Transfer;
 import spacemod.space.SpaceDimension;
 import spacemod.universe.CraftRecord;
@@ -76,7 +88,8 @@ public final class RegionGameTests {
         private final List<Entity> things = new ArrayList<>();
         private final List<Runnable> watches = new ArrayList<>();
         private final List<String> wrong = new ArrayList<>();
-        private boolean failed;
+        /** Why the test has failed, or null. */
+        private String failed;
 
         Orbiters(GameTestHelper helper, int number) {
             this.s = new Scene(helper, 600 + number);
@@ -192,6 +205,20 @@ public final class RegionGameTests {
                     .filter(thing -> thing.entity().getUUID("UUID").equals(id)).count();
         }
 
+        /** How often the universe file has it, written at this moment. */
+        long saved(UUID id) {
+            check(helper, universe.flush(server(helper)), "could not write the universe file");
+            try {
+                return NbtIo.readCompressed(server(helper).getWorldPath(LevelResource.ROOT).resolve("data")
+                        .resolve(Universe.NAME + ".dat"), NbtAccounter.unlimitedHeap()).getCompound("data")
+                        .getList("Left", Tag.TAG_COMPOUND).stream()
+                        .flatMap(group -> ((CompoundTag) group).getList("Things", Tag.TAG_COMPOUND).stream())
+                        .filter(thing -> ((CompoundTag) thing).getCompound("Entity").getUUID("UUID").equals(id)).count();
+            } catch (IOException failure) {
+                throw new UncheckedIOException(failure);
+            }
+        }
+
         /** What a Minecraft place and velocity (blocks per tick) in a region stand for. */
         AstroState state(Region region, Vec3 at, Vec3 perTick) {
             return region.frame(now()).toAstro(new NativeState(Coordinates.vector(at),
@@ -235,6 +262,12 @@ public final class RegionGameTests {
             }
         }
 
+        /** With what the server has just sent. */
+        Vec3 clientVelocity(ServerPlayer player) {
+            TestClient.of(player).read();
+            return TestClient.of(player).velocity;
+        }
+
         /** Follows something in a region and checks that no transfer changes its state (R4). */
         void keepsItsState(String name, java.util.function.Supplier<Region> region,
                 java.util.function.Supplier<Vec3> at, java.util.function.Supplier<Vec3> perTick) {
@@ -262,28 +295,28 @@ public final class RegionGameTests {
         /** A step of the test. The first that fails ends it: a sequence would go on with the next. */
         Runnable step(Runnable body) {
             return () -> {
-                if (failed) {
-                    return;
+                if (failed != null) {
+                    helper.fail(failed); // Found while waiting, which a sequence takes for "not yet".
                 }
                 try {
                     fine();
                     body.run();
                 } catch (Throwable failure) {
-                    failed = true;
+                    failed = failure instanceof GameTestAssertException ? failure.getMessage() : failure.toString()
+                            + " at " + failure.getStackTrace()[0];
                     close();
-                    helper.fail(failure instanceof GameTestAssertException ? failure.getMessage() : failure.toString()
-                            + " at " + failure.getStackTrace()[0]);
+                    helper.fail(failed);
                 }
             };
         }
 
-        /** Something to wait for, unless the test has failed or fails meanwhile. */
+        /** Something to wait for, unless the test has failed or fails meanwhile, which the next step reports. */
         Runnable until(Runnable condition) {
             return () -> {
-                if (!failed && !wrong.isEmpty()) {
+                if (failed == null && !wrong.isEmpty()) {
                     step(() -> { }).run();
                 }
-                if (!failed) {
+                if (failed == null) {
                     condition.run();
                 }
             };
@@ -291,11 +324,12 @@ public final class RegionGameTests {
 
         /**
          * As {@link #until}, at nearly the pace of a real server: these ticks follow each other at
-         * once, and chunks, which load in real time, would come after craft have passed each other.
+         * once, and chunks, which load in real time, would come after craft have passed each other. While
+         * a transfer waits for them, at that pace exactly.
          */
         Runnable slowlyUntil(Runnable condition) {
             return until(() -> {
-                TestClient.runChunkTasks(level, 10, () -> false);
+                TestClient.runChunkTasks(level, regions.isWaitingForChunks() ? 50 : 10, () -> false);
                 condition.run();
             });
         }
@@ -383,7 +417,7 @@ public final class RegionGameTests {
                                 thing::position, thing::getDeltaMovement);
                     }
                     o.keepsItsState("the floating player", () -> o.regions.regionOf(pilots[2]),
-                            pilots[2]::position, () -> TestClient.of(pilots[2]).velocity);
+                            pilots[2]::position, () -> o.clientVelocity(pilots[2]));
                 }))
                 .thenWaitUntil(o.slowlyUntil(() -> check(helper, o.regions.regionOf(o.record(a)) == o.regions.regionOf(o.record(b)),
                         "not one region yet")))
@@ -421,7 +455,7 @@ public final class RegionGameTests {
                             + TestClient.of(pilots[0]).visible + ", forgot " + TestClient.of(pilots[0]).removed);
                     check(helper, TestClient.of(pilots[1]).visible.contains(o.entity(a).getId()), "B does not see A");
                 }))
-                .thenWaitUntil(o.until(() -> check(helper, o.regions.regionOf(o.record(a)) != o.regions.regionOf(o.record(b)),
+                .thenWaitUntil(o.slowlyUntil(() -> check(helper, o.regions.regionOf(o.record(a)) != o.regions.regionOf(o.record(b)),
                         "still one region")))
                 .thenExecute(o.step(() -> {
                     double apart = ((CoastingOrbit.At) o.record(a).orbit().stateAt(o.now())).state().state().position()
@@ -445,6 +479,121 @@ public final class RegionGameTests {
     /** As VEH-02's box has it, written out so that the test does not use the rule's own constant. */
     private static final class CraftPresenceRadius {
         static final double VALUE = Math.sqrt(3.5 * 3.5 + 2.5 * 2.5 + 6.5 * 6.5);
+    }
+
+    // R4 to R7: everything that makes a transfer awkward, together, through every kind of one.
+    @GameTest(template = "empty", batch = "regionTogether", timeoutTicks = 12000)
+    public static void awkwardCompanyKeepsItsStateThroughEveryTransfer(GameTestHelper helper) {
+        Orbiters o = new Orbiters(helper, 10);
+        UUID a = o.craft(Vector3.ZERO, Vector3.ZERO);
+        UUID b = o.craft(new Vector3(30, 0, -190), Vector3.ZERO);
+        UUID empty = o.craft(new Vector3(30, 0, -220), Vector3.ZERO);
+        ServerPlayer[] pilots = new ServerPlayer[2];
+        ServerPlayer[] who = new ServerPlayer[5];
+        Entity[] things = new Entity[5];
+        int[] recentred = new int[1];
+        Vec3 along = new Vec3(0, 0, 0.4); // As B will go: 8 m/s.
+        helper.startSequence()
+                .thenExecute(o.step(() -> {
+                    pilots[0] = o.pilot(a);
+                    pilots[1] = o.pilot(b);
+                }))
+                .thenWaitUntil(o.slowlyUntil(() -> check(helper, o.seated(pilots[0], a) && o.seated(pilots[1], b)
+                        && o.regions.regionOf(o.record(empty)) == o.regions.regionOf(o.record(b)), "not all there")))
+                .thenExecute(o.step(() -> {
+                    check(helper, o.regions.regionOf(o.record(a)) != o.regions.regionOf(o.record(b)), "one region already");
+                    Vec3 near = o.entity(b).position();
+                    for (int i = 0; i < 5; i++) {
+                        who[i] = o.player();
+                        Vec3 at = near.add(new Vec3[] {new Vec3(12, 0, 0), new Vec3(-10, 2, 0), new Vec3(-10, 2, 0),
+                                new Vec3(-10, 8, 0), new Vec3(0, 14, 0)}[i]);
+                        who[i].teleportTo(o.level, at.x, at.y, at.z, 0, 0);
+                        TestClient.of(who[i]).connected = true;
+                    }
+                    things[0] = o.add(EntityType.BOAT, near.add(-10, 0, 0));
+                    things[1] = o.add(EntityType.BOAT, near.add(-10, 6, 0));
+                    things[2] = o.add(EntityType.COW, near.add(15, 0, 0));
+                    things[3] = o.item(near.add(10, 8, 0), 5);
+                    things[4] = o.add(EntityType.ENDER_PEARL, near.add(10, -6, 0));
+                }))
+                .thenIdle(10)
+                .thenExecute(o.step(() -> {
+                    check(helper, who[1].startRiding(things[0], true) && who[2].startRiding(things[0], true)
+                            && who[3].startRiding(things[1], true), "someone is in no boat");
+                    ((Cow) things[2]).setLeashedTo(who[0], true);
+                    ((ThrownEnderpearl) things[4]).setOwner(who[0]);
+                    who[4].kill();
+                    check(helper, who[4].isDeadOrDying(), "still alive");
+                }))
+                .thenIdle(40) // The dead leave the world, but not the game, after 20 ticks.
+                .thenExecute(o.step(() -> {
+                    check(helper, who[4].isRemoved(), "the dead player is still in the world");
+                    for (ServerPlayer player : who) {
+                        check(helper, o.regions.regionOf(player) == o.regions.regionOf(o.record(b)), "in another region");
+                        TestClient.of(player).refused = 0;
+                    }
+                    o.push(b, 0, 0, 8);
+                    o.push(empty, 0, 0, 8);
+                    for (Entity thing : things) {
+                        thing.setDeltaMovement(along);
+                    }
+                    things[3].setDeltaMovement(along.add(0.01, 0.005, 0)); // Thrown.
+                    TestClient.of(who[0]).velocity = along;
+                    for (Entity thing : things) {
+                        o.keepsItsState(thing.getType().toShortString() + " " + thing.getId(), () -> o.regions.regions()
+                                .stream().filter(region -> region.cell().contains(thing.getX(), thing.getZ()))
+                                .findFirst().orElse(null), thing::position, () -> thing.getControllingPassenger()
+                                instanceof ServerPlayer driver ? o.clientVelocity(driver) : thing.getDeltaMovement());
+                    }
+                    o.keepsItsState("the floating player", () -> o.regions.regionOf(who[0]), who[0]::position,
+                            () -> o.clientVelocity(who[0]));
+                    AstroState[] origin = new AstroState[1];
+                    o.watch(() -> {
+                        AstroState now = o.regions.regionOf(o.record(b)).origin().anchor();
+                        recentred[0] += now == origin[0] ? 0 : 1;
+                        origin[0] = now;
+                    });
+                }))
+                .thenWaitUntil(o.slowlyUntil(() -> check(helper, o.regions.regionOf(o.record(a))
+                        == o.regions.regionOf(o.record(b)), "not one region yet")))
+                .thenExecute(o.step(() -> recentred[0] = 0))
+                .thenWaitUntil(o.slowlyUntil(() -> check(helper, recentred[0] > 0, "not recentred yet")))
+                .thenExecute(o.step(() -> {
+                    // Everything is measured from the first block of a structure from here on.
+                    Vec3 at = o.entity(a).position().add(-30, 0, 0);
+                    TestClient.act(() -> o.level.setBlockAndUpdate(BlockPos.containing(at),
+                            Blocks.STONE.defaultBlockState()));
+                }))
+                .thenIdle(2)
+                .thenExecute(o.step(() -> {
+                    check(helper, o.regions.regionOf(o.record(b)).structure() != null, "no structure");
+                }))
+                .thenWaitUntil(o.slowlyUntil(() -> check(helper, o.regions.regionOf(o.record(a))
+                        != o.regions.regionOf(o.record(b)), "still one region")))
+                .thenIdle(5)
+                .thenExecute(o.step(() -> {
+                    Region region = o.regions.regionOf(o.record(b));
+                    check(helper, o.regions.regionOf(o.record(empty)) == region, "the empty craft is elsewhere");
+                    check(helper, who[4].isRemoved() && o.regions.regionOf(who[4]) == o.regions.regionOf(o.record(a)),
+                            "the dead player is not where they died");
+                    for (ServerPlayer player : List.of(who).subList(0, 4)) {
+                        check(helper, o.regions.regionOf(player) == region, player.getScoreboardName() + " is elsewhere");
+                        check(helper, TestClient.of(player).refused == 0, "the server refused where a transfer put "
+                                + player.getScoreboardName() + ", " + TestClient.of(player).refused + " times");
+                    }
+                    for (Entity thing : things) {
+                        check(helper, o.copies(thing.getUUID()) == 1 && region.cell().contains(thing.getX(), thing.getZ()),
+                                thing + " is not with them once");
+                    }
+                    check(helper, things[0].getPassengers().equals(List.of(who[1], who[2]))
+                            && things[1].getPassengers().equals(List.of(who[3])), "someone fell out of a boat");
+                    check(helper, ((Cow) things[2]).getLeashHolder() == who[0], "the lead broke");
+                    check(helper, ((ThrownEnderpearl) things[4]).getOwner() == who[0], "nobody's pearl");
+                    Region built = o.regions.regionOf(o.record(a));
+                    o.level.removeBlock(Coordinates.block(built.structure().anchor()), false);
+                }))
+                .thenExecute(o.step(o::close))
+                .thenSucceed();
     }
 
     // R1: a region is there for connected players, and its cell is free afterwards.
@@ -504,6 +653,36 @@ public final class RegionGameTests {
         // And the place it names in its own dimension is where the state is.
         Transfer accepted = new Transfer(new Destination(o.level, frame), movers, Halt.Kind.MERGE);
         check(helper, accepted.arrivals().equals(List.of(new Vector3(100_000, 128, 0))), "arrives elsewhere");
+        o.close();
+        helper.succeed();
+    }
+
+    // R5, keeping pace through a transfer. Told of the new frame later than of the velocities in it, a
+    // client brakes its player towards the old one; the chunks in between made that several ticks.
+    @GameTest(template = "empty")
+    public static void aClientIsToldTheNewFrameWithTheVelocitiesInIt(GameTestHelper helper) {
+        Orbiters o = new Orbiters(helper, 3);
+        AstroState still = o.state(Vector3.ZERO, Vector3.ZERO);
+        AstroState moving = o.state(new Vector3(5, 0, 0), new Vector3(0, 0, 4));
+        Cow cow = EntityType.COW.create(o.level);
+        cow.setPos(1, 70, 2);
+        RegionFrame before = new RegionFrame(new Vector3(100_000, 128, 0), still);
+        RegionFrame after = new RegionFrame(new Vector3(100_000, 128, 0), moving);
+        Vector3 velocity = before.toNative(still).velocity();
+        Transfer.Mover mover = new Transfer.Mover(cow, still, velocity);
+        // Twice, as a boat with two players is found: the client must not move it twice.
+        Transfer transfer = new Transfer(new Destination(o.level, after), List.of(mover, mover), Halt.Kind.RECENTRE);
+        RegistryFriendlyByteBuf wire = new RegistryFriendlyByteBuf(Unpooled.buffer(), o.level.registryAccess());
+        ShiftMessage.CODEC.encode(wire, transfer.message(true, null));
+        ShiftMessage told = ShiftMessage.CODEC.decode(wire);
+        check(helper, !wire.isReadable(), "the message has more in it than is read");
+        CoastingOrbit origin = OrbitTag.decode(told.region().orElseThrow().origin());
+        check(helper, origin.stateAt(moving.t()) instanceof CoastingOrbit.At at && at.state().equals(moving)
+                && told.region().get().anchor().equals(new Vec3(100_000, 128, 0)), "another frame than it moves into");
+        check(helper, told.moved().size() == 1, "told to move it " + told.moved().size() + " times");
+        Vec3 faster = told.moved().get(0).faster();
+        check(helper, Math.abs(faster.length() - 4 * 0.05) < 1e-9, "faster by " + faster);
+        check(helper, transfer.message(false, null).region().isEmpty(), "a frame where there is no region");
         o.close();
         helper.succeed();
     }
@@ -765,6 +944,152 @@ public final class RegionGameTests {
                     Vec3 throwing = o.level.getEntity(ids[3]).getDeltaMovement();
                     check(helper, throwing.subtract(cow.getDeltaMovement()).distanceTo(new Vec3(0.01, 0, 0.02)) < 1e-3,
                             "the thrown item moves at " + throwing);
+                }))
+                .thenExecute(o.step(o::close))
+                .thenSucceed();
+    }
+
+    // R6: a thing that comes into being where no chunk is loaded, as when a player who has just been
+    // teleported throws something on a busy server. Minecraft keeps it there and shows it to nobody.
+    @GameTest(template = "empty", timeoutTicks = 8000)
+    public static void thingsMadeWhereNoChunkIsLoadedAreKept(GameTestHelper helper) {
+        Orbiters o = new Orbiters(helper, 11);
+        UUID a = o.craft(Vector3.ZERO, Vector3.ZERO);
+        ServerPlayer[] pilot = new ServerPlayer[1];
+        UUID[] ids = new UUID[3];
+        AstroState[] was = new AstroState[1];
+        helper.startSequence()
+                .thenExecute(o.step(() -> pilot[0] = o.pilot(a)))
+                .thenWaitUntil(o.slowlyUntil(() -> check(helper, o.seated(pilot[0], a), "not seated")))
+                .thenExecute(o.step(() -> {
+                    Vec3 far = o.entity(a).position().add(1000, 0, 0);
+                    check(helper, !o.level.isLoaded(BlockPos.containing(far)), "the chunk is loaded");
+                    Entity item = o.item(far, 7);
+                    item.setDeltaMovement(0.02, 0, 0.01);
+                    Entity cow = EntityType.COW.create(o.level);
+                    cow.moveTo(far.x + 3, far.y, far.z, 0, 0);
+                    Entity chicken = EntityType.CHICKEN.create(o.level);
+                    chicken.moveTo(cow.position());
+                    check(helper, chicken.startRiding(cow, true), "the chicken would not ride");
+                    o.level.addFreshEntityWithPassengers(cow);
+                    o.things.add(cow);
+                    ids[0] = item.getUUID();
+                    ids[1] = cow.getUUID();
+                    ids[2] = chicken.getUUID();
+                    was[0] = o.state(o.regions.regionOf(o.record(a)), item.position(), item.getDeltaMovement());
+                }))
+                .thenIdle(3)
+                .thenExecute(o.step(() -> {
+                    for (int i = 0; i < 3; i++) {
+                        check(helper, o.copies(ids[i]) == 0 && o.left(ids[i]) == (i == 2 ? 0 : 1),
+                                "thing " + i + " is not left once");
+                    }
+                    pilot[0].stopRiding();
+                    pilot[0].teleportTo(o.level, o.entity(a).getX() + 1000, o.entity(a).getY(), o.entity(a).getZ() + 8,
+                            0, 0);
+                }))
+                .thenWaitUntil(o.slowlyUntil(() -> check(helper, o.copies(ids[0]) == 1 && o.copies(ids[1]) == 1,
+                        "the things are not back")))
+                .thenIdle(5)
+                .thenExecute(o.step(() -> {
+                    for (int i = 0; i < 3; i++) {
+                        check(helper, o.copies(ids[i]) == 1 && o.left(ids[i]) == 0, "thing " + i + " is not back once");
+                    }
+                    Entity item = o.level.getEntity(ids[0]);
+                    StateVector wanted = ((CoastingOrbit.At) new CoastingOrbit(was[0], Bodies.CATALOG)
+                            .stateAt(o.now())).state().state();
+                    StateVector is = o.state(o.regions.regionOf(pilot[0]), item.position(), item.getDeltaMovement())
+                            .state();
+                    double off = is.position().minus(wanted.position()).norm();
+                    check(helper, off < 0.1 && is.velocity().minus(wanted.velocity()).norm() < 0.02,
+                            "the item did not coast on; it is " + off + " m off");
+                    check(helper, o.level.getEntity(ids[2]).getVehicle() == o.level.getEntity(ids[1]),
+                            "the chicken does not ride any more");
+                }))
+                .thenExecute(o.step(o::close))
+                .thenSucceed();
+    }
+
+    // R6: made where no chunk is loaded, and none loads for as long as the region lasts, or in the
+    // parking area. The file has such a thing from the tick in which it was made.
+    @GameTest(template = "empty", timeoutTicks = 8000)
+    public static void thingsMadeWhereNoChunkIsLoadedOutliveTheirRegion(GameTestHelper helper) {
+        Orbiters o = new Orbiters(helper, 12);
+        UUID a = o.craft(Vector3.ZERO, Vector3.ZERO);
+        ServerPlayer[] who = new ServerPlayer[2];
+        Region[] ended = new Region[1];
+        Vec3 parked = new Vec3(o.s.x + 0.5, 64, o.s.z + 5000.5);
+        // Left before the region ends, made in the tick in which it ends, and in the parking area.
+        Entity[] things = new Entity[3];
+        UUID[] ids = new UUID[3];
+        AstroState[] was = new AstroState[1];
+        Runnable savedOnce = () -> {
+            for (int i = 0; i < 3; i++) {
+                long saved = o.saved(ids[i]);
+                check(helper, o.copies(ids[i]) == 0 && saved == 1, "thing " + i + " is in the file " + saved + " times");
+            }
+        };
+        helper.startSequence()
+                .thenExecute(o.step(() -> who[0] = o.pilot(a)))
+                .thenWaitUntil(o.slowlyUntil(() -> check(helper, o.seated(who[0], a), "not seated")))
+                .thenExecute(o.step(() -> {
+                    ended[0] = o.regions.regionOf(o.record(a));
+                    Vec3 far = o.entity(a).position().add(1000, 0, 0);
+                    check(helper, !o.level.isLoaded(BlockPos.containing(far))
+                            && !o.level.isLoaded(BlockPos.containing(parked)), "a chunk is loaded");
+                    things[0] = o.item(far, 7);
+                    things[2] = o.item(parked, 5);
+                    for (int i = 0; i < 3; i += 2) {
+                        ids[i] = things[i].getUUID();
+                        check(helper, o.saved(ids[i]) == 1, "thing " + i + " is not in the file at once");
+                    }
+                }))
+                .thenIdle(5)
+                .thenExecute(o.step(() -> {
+                    check(helper, o.left(ids[0]) == 1 && o.left(ids[2]) == 1, "not left once");
+                    things[1] = o.item(o.entity(a).position().add(1000, 0, 300), 3);
+                    ids[1] = things[1].getUUID();
+                    was[0] = o.state(ended[0], things[1].position(), things[1].getDeltaMovement());
+                    savedOnce.run();
+                    o.s.leave(who[0]);
+                    savedOnce.run();
+                }))
+                .thenIdle(1)
+                .thenExecute(o.step(() -> {
+                    check(helper, o.regions.regionOf(o.record(a)) == null, "the region goes on");
+                    savedOnce.run();
+                }))
+                .thenIdle(40)
+                .thenExecute(o.step(() -> {
+                    savedOnce.run();
+                    who[0] = o.pilot(a);
+                    who[1] = o.player();
+                    who[1].teleportTo(o.level, parked.x, parked.y, parked.z + 8, 0, 0);
+                }))
+                .thenWaitUntil(o.slowlyUntil(() -> check(helper, o.seated(who[0], a), "not seated")))
+                .thenExecute(o.step(() -> {
+                    who[0].stopRiding();
+                    who[0].teleportTo(o.level, o.entity(a).getX() + 1000, o.entity(a).getY(), o.entity(a).getZ() + 8,
+                            0, 0);
+                }))
+                .thenWaitUntil(o.slowlyUntil(() -> check(helper, o.copies(ids[0]) == 1 && o.copies(ids[2]) == 1,
+                        "the things are not back")))
+                .thenExecute(o.step(() -> who[0].teleportTo(o.level, who[0].getX(), who[0].getY(), who[0].getZ() + 300,
+                        0, 0)))
+                .thenWaitUntil(o.slowlyUntil(() -> check(helper, o.copies(ids[1]) == 1, "the last is not back")))
+                .thenExecute(o.step(() -> {
+                    for (int i = 0; i < 3; i++) {
+                        check(helper, o.copies(ids[i]) + o.left(ids[i]) == 1 && o.saved(ids[i]) == 1,
+                                "thing " + i + " is not there once");
+                    }
+                    Entity item = o.level.getEntity(ids[1]);
+                    StateVector wanted = ((CoastingOrbit.At) new CoastingOrbit(was[0], Bodies.CATALOG)
+                            .stateAt(o.now())).state().state();
+                    StateVector is = o.state(o.regions.regionOf(who[0]), item.position(), item.getDeltaMovement())
+                            .state();
+                    check(helper, is.position().minus(wanted.position()).norm() < 0.1
+                            && is.velocity().minus(wanted.velocity()).norm() < 0.02, "it did not coast on");
+                    check(helper, o.level.getEntity(ids[2]).position().distanceTo(parked) < 0.01, "the parked item moved");
                 }))
                 .thenExecute(o.step(o::close))
                 .thenSucceed();

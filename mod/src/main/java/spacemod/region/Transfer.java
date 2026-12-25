@@ -2,17 +2,25 @@ package spacemod.region;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.RelativeMovement;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.PacketDistributor;
+import spacemod.coast.Bodies;
+import spacemod.coast.CoastingOrbit;
 import spacemod.craft.CraftEntity;
 import spacemod.frames.AstroState;
 import spacemod.frames.NativeState;
+import spacemod.frames.RegionFrame;
 import spacemod.orbit.Vector3;
+import spacemod.universe.StructureRecord;
 import spacemod.region.Halt.Kind;
 import spacemod.region.Halt.Step;
 
@@ -50,7 +58,11 @@ public final class Transfer {
                         + destination.level().dimension().location());
             }
         }
+        Set<Entity> seen = new HashSet<>();
         for (Mover mover : movers) {
+            if (!seen.add(mover.entity)) {
+                continue; // A boat with two players is each one's vehicle and a thing too.
+            }
             moves.add(new Move(mover, destination.frame().toNative(
                     Member.in(destination.frame().origin().body(), mover.state))));
         }
@@ -69,9 +81,27 @@ public final class Transfer {
         return moves.isEmpty() || chunks.ready(destination.level(), request, arrivals(), kind);
     }
 
-    void run(RegionChunks chunks) {
-        List<ServerPlayer> players = new ArrayList<>();
+    /**
+     * What clients are told before anything moves.
+     *
+     * @param into whether the destination's frame is a region's
+     * @param structure that region's structure, or null
+     */
+    public ShiftMessage message(boolean into, StructureRecord structure) {
         List<ShiftMessage.Moved> moved = new ArrayList<>();
+        for (Move move : moves) {
+            Entity entity = move.mover.entity;
+            moved.add(new ShiftMessage.Moved(entity.getId(),
+                    Coordinates.vec3(move.to.position()).subtract(entity.position()),
+                    perTick(move.to.velocity().minus(move.mover.velocity))));
+        }
+        RegionFrame to = destination.frame();
+        return new ShiftMessage(moved, into ? Optional.of(RegionMessage.content(
+                to.anchor(), new CoastingOrbit(to.origin(), Bodies.CATALOG), structure)) : Optional.empty());
+    }
+
+    void run(RegionChunks chunks, boolean into, StructureRecord structure) {
+        List<ServerPlayer> players = new ArrayList<>();
         for (Move move : moves) {
             Entity entity = move.mover.entity;
             entity.getSelfAndPassengers().forEach(e -> {
@@ -79,11 +109,8 @@ public final class Transfer {
                     players.add(player);
                 }
             });
-            moved.add(new ShiftMessage.Moved(entity.getId(),
-                    Coordinates.vec3(move.to.position()).subtract(entity.position()),
-                    perTick(move.to.velocity().minus(move.mover.velocity))));
         }
-        ShiftMessage message = new ShiftMessage(moved);
+        ShiftMessage message = message(into, structure);
         for (ServerPlayer player : players) {
             // Not every connection has the channel; game tests log players in without one.
             if (player.connection.hasChannel(ShiftMessage.TYPE)) {
@@ -109,6 +136,9 @@ public final class Transfer {
             // Relative, so that the client keeps its own motion and interpolation through it.
             player.connection.teleport(to.x(), to.y(), to.z(), player.getYRot(), player.getXRot(),
                     RelativeMovement.ALL);
+            // Else Minecraft takes the client's next packets for movement from the old place, refuses
+            // them and puts the player back with a teleport that stops them.
+            player.connection.resetPosition();
             player.setDeltaMovement(velocity);
             if (!player.connection.hasChannel(ShiftMessage.TYPE)) {
                 player.connection.send(new ClientboundSetEntityMotionPacket(player));
@@ -118,7 +148,20 @@ public final class Transfer {
             entity.setOldPosAndRot();
             entity.setDeltaMovement(velocity);
             placeRiders(entity);
+            if (entity.getControllingPassenger() instanceof ServerPlayer driver) {
+                hasMoved(driver.connection, entity);
+            }
         }
+    }
+
+    /** What {@code resetPosition} is for a player on foot. */
+    private static void hasMoved(ServerGamePacketListenerImpl connection, Entity vehicle) {
+        connection.vehicleFirstGoodX = vehicle.getX();
+        connection.vehicleFirstGoodY = vehicle.getY();
+        connection.vehicleFirstGoodZ = vehicle.getZ();
+        connection.vehicleLastGoodX = vehicle.getX();
+        connection.vehicleLastGoodY = vehicle.getY();
+        connection.vehicleLastGoodZ = vehicle.getZ();
     }
 
     private static void placeRiders(Entity vehicle) {

@@ -42,11 +42,12 @@ public final class ClientRegion {
 
     @SubscribeEvent
     static void onSetup(FMLClientSetupEvent event) {
-        RegionMessage.onReceived = ClientRegion::receive;
+        RegionMessage.onReceived = message -> become(message.content());
     }
 
-    private static void receive(RegionMessage message) {
-        RegionMessage.Content content = message.content().orElse(null);
+    /** What the player's region stands for from now on, or empty if they are in none. */
+    static void become(Optional<RegionMessage.Content> region) {
+        RegionMessage.Content content = region.orElse(null);
         origin = content == null ? null : OrbitTag.decode(content.origin());
         anchor = content == null ? null : Coordinates.vector(content.anchor());
         structure = content == null ? Optional.empty() : content.structure();
@@ -97,6 +98,11 @@ public final class ClientRegion {
         pacing = true;
         player.setDeltaMovement(Coordinates.vec3(PACE.begin(Coordinates.vector(player.getDeltaMovement()),
                 paced(player), SkyState.nextTime(), gotUp)));
+    }
+
+    /** What a transfer that makes everything {@code faster} (blocks per tick) adds to the player's velocity. */
+    static Vec3 change(Vec3 faster) {
+        return Coordinates.vec3(PACE.change(Coordinates.vector(faster)));
     }
 
     /** What the player moves by, given their own movement. */

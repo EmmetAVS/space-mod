@@ -9,6 +9,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -55,6 +56,7 @@ import spacemod.bodies.BodyCatalog;
 import spacemod.coast.Bodies;
 import spacemod.coast.CoastingOrbit;
 import spacemod.craft.CraftEntity;
+import spacemod.craft.CraftPresence;
 import spacemod.craft.math.Vec;
 import spacemod.frames.AstroState;
 import spacemod.orbit.StateVector;
@@ -91,6 +93,7 @@ public final class RestartCases {
     private static final int KILL_AFTER = Integer.getInteger("spacemod.restart.killAfter", -1);
     /** A world of the build before knows of no places, and only has the parked things. */
     private static final boolean OLD = WHAT.equals("old");
+    private static final boolean OLD_WORLD = "old".equals(PHASE);
     private static final int GIVE_UP = 1200;
     private static final double RADIUS = 7_371_008.8;
     private static final double MU = 3.98600435507e14;
@@ -101,8 +104,15 @@ public final class RestartCases {
     private static final UUID D = id("craft D");
     /** Everything that must exist once, but for the riders, which are looked for on their mounts. */
     private static final List<String> THINGS =
-            List.of("cabin item", "item", "cow", "station item", "frame", "parked item", "parked cow");
-    private static final Map<String, String> RIDERS = Map.of("chicken", "cow", "parked chicken", "parked cow");
+            List.of("cabin item", "item", "cow", "station item", "frame", "parked item", "parked cow",
+                    "lone item", "lone parked item", "last item", "far item", "far cow", "far parked item", "late item");
+    private static final Map<String, String> RIDERS =
+            Map.of("chicken", "cow", "parked chicken", "parked cow", "far chicken", "far cow");
+    /** Of those, what "run" makes. It must exist once if the server lived to write it, and never twice. */
+    private static final Set<String> LATE =
+            Set.of("far item", "far cow", "far chicken", "far parked item", "late item");
+    /** From a craft or the parked things to where no chunk is ever loaded. */
+    private static final Vec3 FAR = new Vec3(3000, 0, 0);
     private static final BlockPos PARKED = new BlockPos(200, 64, 200);
 
     private static final Map<String, ServerPlayer> players = new LinkedHashMap<>();
@@ -229,8 +239,16 @@ public final class RestartCases {
                     players.get("four").connection.teleport(station.getX() + 0.5, station.getY() + 3,
                             station.getZ() + 0.5, 0, 0);
                 } else if (since == 40) {
+                    if (!OLD_WORLD) {
+                        // In the tick in which the region ends; and in the last before the server stops.
+                        lone(space, "lone item", players.get("two").getVehicle().position().add(FAR));
+                        lone(space, "lone parked item", Vec3.atCenterOf(PARKED).add(FAR));
+                    }
                     List.copyOf(server.getPlayerList().getPlayers()).forEach(server.getPlayerList()::remove);
                 } else if (since == 60) {
+                    if (!OLD_WORLD) {
+                        lone(space, "last item", Vec3.atCenterOf(PARKED).add(FAR.scale(2)));
+                    }
                     finish(server, List.of());
                 }
             }
@@ -250,6 +268,18 @@ public final class RestartCases {
         item.setUnlimitedLifetime();
         item.setNeverPickUp();
         add(space, item, name);
+    }
+
+    /** An item where no chunk is loaded. */
+    private static void lone(ServerLevel space, String name, Vec3 at) {
+        unloaded(space, at);
+        item(space, name, at);
+    }
+
+    private static void unloaded(ServerLevel space, Vec3 at) {
+        if (space.isLoaded(BlockPos.containing(at))) {
+            throw new IllegalStateException("a chunk is loaded at " + at);
+        }
     }
 
     private static void pair(ServerLevel space, String mount, String rider, Vec3 at) {
@@ -283,6 +313,11 @@ public final class RestartCases {
             stage += OLD ? 1 : 0; // The things are taken over while everyone is coming back.
         } else if (stage == 1 && allBack(server) && since > 20) {
             LOG.info("Everyone is back after {} ticks; now {}", since, WHAT);
+            Vec3 far = players.get("two").getVehicle().position().add(FAR).add(0, 0, 500);
+            lone(space(server), "far item", far);
+            pair(space(server), "far cow", "far chicken", far.add(3, 0, 0));
+            lone(space(server), "far parked item", Vec3.atCenterOf(PARKED).add(FAR).add(0, 0, 500));
+            write(server, "far item", "far cow", "far chicken", "far parked item");
             next();
         } else if (stage >= 2) {
             if (KILL_AFTER >= 0 && (OLD ? since % 4 == 1 : since % 25 == 5)) {
@@ -295,6 +330,23 @@ public final class RestartCases {
             for (String what : WHAT.split(",")) {
                 interrupt(server, what);
             }
+            if (since == 1 && !OLD) {
+                // The next tick's transfer finds it before it is left.
+                Entity b = CraftPresence.loaded(Universe.of(server).craft(B).orElseThrow());
+                Vec3 beside = b == null ? Vec3.atCenterOf(PARKED) : b.position();
+                lone(space(server), "late item", beside.add(FAR).add(0, 0, -500));
+                write(server, "late item");
+            }
+        }
+    }
+
+    /** Writes the universe file. From here on these must be there once after a kill. */
+    private static void write(MinecraftServer server, String... things) {
+        if (!Universe.of(server).flush(server)) {
+            throw new IllegalStateException("could not write the universe file");
+        }
+        for (String thing : things) {
+            note("written=" + thing);
         }
     }
 
@@ -422,12 +474,15 @@ public final class RestartCases {
         for (String thing : OLD ? THINGS.subList(5, 7) : THINGS) {
             int copies = found.getOrDefault(id(thing), 0);
             // A frame falls off when the block it hangs on is removed, and is another entity then.
-            if (!(copies == 0 && thing.equals("frame") && WHAT.contains("end"))) {
+            if (!(copies == 0 && (thing.equals("frame") && WHAT.contains("end") || isUnwritten(thing)))) {
                 expect(wrong, thing, copies);
             }
         }
         for (String rider : OLD ? List.of("parked chicken") : RIDERS.keySet()) {
-            expect(wrong, rider, found.getOrDefault(id(rider), 0));
+            int copies = found.getOrDefault(id(rider), 0);
+            if (!(copies == 0 && isUnwritten(rider))) {
+                expect(wrong, rider, copies);
+            }
         }
         Map<UUID, Long> craft = new LinkedHashMap<>();
         for (Entity entity : space.getAllEntities()) {
@@ -449,6 +504,10 @@ public final class RestartCases {
         if (!OLD) {
             blocks(server, universe, space, wrong);
         }
+    }
+
+    private static boolean isUnwritten(String thing) {
+        return LATE.contains(thing) && !notes().contains("written=" + thing);
     }
 
     private static void count(CompoundTag entity, Map<UUID, Integer> found) {
@@ -513,7 +572,7 @@ public final class RestartCases {
 
     @SubscribeEvent
     static void stopped(ServerStoppedEvent event) {
-        if (!"old".equals(PHASE)) {
+        if (!OLD_WORLD) {
             return;
         }
         Path world = event.getServer().getWorldPath(LevelResource.ROOT);
@@ -757,7 +816,7 @@ public final class RestartCases {
 
     private static void note(String line) {
         try {
-            Files.writeString(notesFile(), line + "\n");
+            Files.writeString(notesFile(), line + "\n", StandardOpenOption.CREATE, StandardOpenOption.APPEND);
         } catch (IOException failure) {
             throw new UncheckedIOException(failure);
         }

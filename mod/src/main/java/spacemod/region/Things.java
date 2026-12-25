@@ -62,7 +62,7 @@ public final class Things {
 
     /** Left groups that are in a region but not all in the world. */
     private final Map<UUID, Region> joined = new HashMap<>();
-    /** Moved into a chunk that is not loaded, where Minecraft keeps them without showing them. */
+    /** Moved into a chunk that is not loaded, or made there, where Minecraft keeps them without showing them. */
     private final Set<Entity> hidden = new LinkedHashSet<>();
     /** The chunk whose file each thing in {@code Taken} was found in since the start. */
     private final Map<UUID, Long> takenFrom = new HashMap<>();
@@ -400,7 +400,12 @@ public final class Things {
             placeRiders(entity);
         }
         entity.setDeltaMovement(entity.getDeltaMovement().add(Transfer.perTick(velocity)));
-        return space.tryAddFreshEntityWithPassengers(entity) && space.getEntity(entity.getUUID()) == entity;
+        if (space.tryAddFreshEntityWithPassengers(entity) && space.getEntity(entity.getUUID()) == entity) {
+            return true;
+        }
+        // Taken in, but the chunk is not shown yet: out again, or it would be there and left as well.
+        entity.getPassengersAndSelf().forEach(e -> e.setRemoved(Entity.RemovalReason.UNLOADED_TO_CHUNK));
+        return false;
     }
 
     private static void placeRiders(Entity vehicle) {
@@ -469,6 +474,14 @@ public final class Things {
     void leaves(Entity entity) {
         if (!entity.isRemoved() && !(entity instanceof Player) && !(entity instanceof CraftEntity)) {
             hidden.add(entity);
+        }
+    }
+
+    /** After Minecraft has taken an entity in. No event tells of one that nobody is shown. */
+    public static void added(ServerLevel level, Entity entity) {
+        RegionManager manager = manager(level);
+        if (manager != null && manager.things().isHidden(entity)) {
+            manager.things().leaves(entity);
         }
     }
 

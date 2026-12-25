@@ -35,7 +35,12 @@ final class ClientShift {
             if (entity == null) {
                 continue;
             }
-            entity.setDeltaMovement(entity.getDeltaMovement().add(moved.faster()));
+            entity.setDeltaMovement(entity.getDeltaMovement().add(
+                    entity == player ? ClientRegion.change(moved.faster()) : moved.faster()));
+            if (entity == player.getRootVehicle() && !(entity instanceof CraftEntity)) {
+                // At once with the velocity, which would otherwise be braked towards the old frame.
+                ClientRegion.become(message.region());
+            }
             if (entity == player) {
                 // Moved by the server's relative teleport, which arrives with this message.
                 entity.getPassengers().forEach(rider -> move(rider, moved.shift()));

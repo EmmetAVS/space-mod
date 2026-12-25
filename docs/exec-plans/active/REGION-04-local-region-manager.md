@@ -32,7 +32,10 @@ To see it: start a dedicated server with two clients, put two craft in the same 
 - [x] (2026-12-24) Candidate C2.
 - [x] (2026-12-24) Report R001 on C1: F1 is that hang, and F2, a returning player who gets no region, has the same cause. Cases `again+<ticks>` added; candidate C3, whose product code is C2's.
 - [x] (2026-12-24) Report R002 on C3: F1 and F2 are gone; F3, two game tests that sometimes fail. Both causes found, in the tests. Candidate C4: 30 game test runs in a row passed; the product code is C3's.
-- [ ] The verifier's reports and the requester's checks in the game.
+- [x] (2026-12-24) Report R004: C5 passes, 203 of 203. Then `main` with CORE-13 was merged (`45d78b5`); every check passed on it unchanged.
+- [x] (2026-12-24) The requester's checks as a session that runs itself, `prototypes/REGION-04/session/`. In its step 4 a floating player moved 0.37 m from their place at a recentring, against R5's 0.1 m. Cause found and fixed, with a regression test; for candidate C6. Going through combinations of cases found more faults, in the mod and in its tests: a boat listed twice, late server ticks, waits that hid failures, and things made where no chunk is loaded.
+- [x] (2026-12-25) `main` with CORE-14's approval merged (`ae7b146`, documents only); contract revision `b0e576f`. Then regression tests for things made in unloaded chunks, on the verifier's request. Every check run on the final code; candidate C6.
+- [ ] The verifier's report on C6, and the rest of the requester's checks in the game (step 4 again, steps 9 and 10).
 
 
 ## Surprises & Discoveries
@@ -102,6 +105,36 @@ To see it: start a dedicated server with two clients, put two craft in the same 
 
 - Observation: under heavy CPU load, with runs 4 to 5 times slower, two more game tests failed.
   Evidence: `recentringKeepsALongerInterval` in 6 of 12 runs, as its craft passes 1 km/s and chunks ahead of it had 10 ms a tick instead of the 50 of a real server. With 50 ms it passed in 9 of 9, under somewhat less load. `eightCraftMoveWithinATick` in 1 of the 9 runs that reached it: it holds a tick to 100 ms of real time, which takes about 16 on a machine that is not overloaded, and is left as it is.
+
+- Observation: a player who kept pace slid away from the craft after a recentring, 0.37 m by the server's own measure (requester's session, step 4).
+  Evidence: Minecraft holds a player's packets against the place they had at the last tick of their connection (`firstGoodX`), and a teleport does not change that. So it refused the first packets from the new place, "PlayerB moved too quickly!" five times at 21:34:26, the moment at which the recording has the slide begin, and each refusal is an absolute teleport, which stops the client. Stopped in a frame in which the craft goes 0.667 m/s, a player falls behind by 0.0333 / 0.09 = 0.370 m before the brake has them beside it again. It happened in every transfer of a floating player, and to the driver of a vehicle in another form. No test could see it: the connections of game test players do not tick. A first explanation, that the server's ticks came late, fitted the recording less well and was wrong for the session.
+
+- Observation: the change of a frame's velocity was also added to the client for a whole tick of 50 ms, while what its velocity holds of the old frame is the way of its last step, which `DisplayClock` makes shorter when the server's ticks come late.
+  Evidence: found while looking for the slide above. Computed with the client's own classes, ticks that come late by 100, 150, 200 and 300 ms move the player by 0.08, 0.16, 0.59 and 0.94 m at 1.33 m/s. `PaceTest` had assumed even ticks.
+
+- Observation: a boat with two players was moved twice by their clients.
+  Evidence: Minecraft saves a vehicle with its player only if it has exactly one, so with two it was found as the players' vehicle and as a thing, and was in the message to the clients twice (three times when a structure began).
+
+- Observation: game tests of regions could pass although they had failed.
+  Evidence: a sequence takes a failure in a wait for "not yet", and the steps after it were skipped. Reporting it at the next step showed two mistakes of the tests in `craftMeetAndPart`, a client's velocity read before the message of that tick and a wait that gave chunks no time, and nothing in the mod.
+
+- Observation: a thing that came into being where no chunk was loaded was known to nobody: a transfer left it behind, and a write of the universe file did not have it, against R6.
+  Evidence: in 1 of 42 headless runs of the session's step 6 an item thrown 70 ticks after a teleport, on an overloaded computer at three times the speed, was not moved with its region and never arrived. Minecraft takes such an entity in and tells no one, so `Things.hidden`, which learns of things from their leaving, did not get it. `thingsMadeWhereNoChunkIsLoadedAreKept` failed before the mend. After it, no item was lost in 28 finished runs, 26 of them under load, in one of which an item was thrown where no chunk was loaded.
+
+- Observation: no test covered such a thing in the file before its chunk loads, or after its region has ended.
+  Evidence: the verifier asked about both (suite v6). C6's code already did it: `Things.live` and `Things.leaveAll` go through `hidden` too. Now `thingsMadeWhereNoChunkIsLoadedOutliveTheirRegion` reads the written file at once, before and after the region's end and in the parking area, and every case of `restarts.py` has such things: made as the region ends, in the last tick before a stop, and just before what is interrupted. With `Things.added` taken out, that test and 6 of 6 cases tried fail.
+
+- Observation: the region of the session's step 6 is centred on either craft.
+  Evidence: of two equal regions the older stays (R2), and which is older depends on whose chunks load first. Centred on craft B the same places of the players give a recentring by 71.25 m at once and none later, which looked like a fault in 4 runs. The step now goes by the craft that the region is centred on.
+
+- Observation: in one of eight game test runs `craftMeetAndPart` saw two craft share a region at a gap of 104.2 m instead of 105 to 112.
+  Evidence: a merge waits for chunks, which load in real time, and the test gave a tick 10 ms where a real server has 50, so the craft came closer meanwhile. The test's waits now give 50 ms while a transfer waits for chunks (`RegionManager.isWaitingForChunks`, which only tests use). The limits of the test are as they were.
+
+- Observation: `restarts.py` and `restart-check.sh` must not run at the same time.
+  Evidence: 10 of 60 restart cases gave no result in a run that overlapped. `restart-check.sh` starts a server with `-PsmokeStop`, which for a moment puts "stop after the start" into the arguments of the run that both use; the servers of those cases stopped as soon as they were up.
+
+- Observation: at a recentring the craft is also drawn about 0.27 m further on at 1.33 m/s, within three ticks, while the server sees nothing move.
+  Evidence: the rest of the 0.64 m in the same recording. Craft are drawn by blending server positions, some 0.15 s behind, and the lag in metres changes with the speed in the region. It is the limit the spec accepts until REND-06.
 
 
 ## Decision Log
@@ -204,15 +237,41 @@ To see it: start a dedicated server with two clients, put two craft in the same 
   Rationale: a limit in ticks says nothing about time on a server that runs 1200 of them in 0.4 s. No limit was raised; the wait for the seat now ends after the 100 ticks it may take, instead of 20,000, and says whether the craft is gone.
   Date/Author: 2026-12-24, implementer.
 
+- Decision: a transfer tells Minecraft's connection where the player, or the vehicle they drive, is now (`Transfer.move`), and moves each entity once whoever names it.
+  Rationale: the cause of the slide in step 4, and of the boat that went twice.
+  Limit: a vehicle has no teleport that its client confirms. Packets it sent before it heard of the transfer are refused, and it is put back by what it moved in the meantime, a few hundredths of a metre at the speeds of a merge.
+  Date/Author: 2026-12-24, implementer.
+
+- Decision: a client scales the change of a frame's velocity to the length of its last step (`Pace.change`), and a transfer's one message carries the new frame with the velocities (`ShiftMessage.region`).
+  Rationale: the first mends the second observation above. The second closes a gap: `RegionMessage` followed the chunks, and a client tick between the two would brake the player towards the old frame, 0.06 m for each tick at 1.33 m/s. `RegionMessage` stays for everything that is no transfer.
+  Limit: if the server's ticks come late just before a transfer, the client is less far behind than usual when it is moved, and that stays as an offset: up to 0.07 m at 1.33 m/s for 200 ms, 0.2 m for 300 ms, and in proportion to the change of the frame's velocity. It is not corrected, as the server's idea of the player's state, which R4 is about, is right.
+  Date/Author: 2026-12-24, implementer.
+
+- Decision: Minecraft's section manager tells of every entity it has taken in, and one that nobody is shown goes into `Things.hidden`, as one that flew to where no chunk is loaded does (`PersistentEntitySectionManagerMixin`, `Things.added`).
+  Rationale: the event for a joining entity comes before it is taken in, and another listener or a second entity with the same ID can still stop it; noting it there could double it. From `hidden` on it is the way that things in unloaded chunks already took: a left group in the next tick, back when the chunks are loaded.
+  Date/Author: 2026-12-24, implementer.
+
+- Decision: a left thing that Minecraft takes in without showing it, because its chunk is just going or coming, is taken out again and stays left (`Things.add`).
+  Rationale: found by reading, for the case above. It would be in `hidden` and in its left group at once, and so twice in the file until its chunk loads, where the second is dropped. The moment is too short for a test to hit.
+  Date/Author: 2026-12-25, implementer.
+
+- Decision: what becomes of awkward company in a transfer was gone through on the requester's request, and is tested together in `awkwardCompanyKeepsItsStateThroughEveryTransfer`: a merge, recentrings, the beginning of a structure and a split, with a boat with two players, a boat with one, a mob on a lead held by a floating player, a flying item, an ender pearl with its owner, a craft with nobody and a player on the death screen.
+  Known and left: a shulker that hangs on nothing is put on the block grid by Minecraft wherever it is moved. What Minecraft notes as a fixed place inside an entity (a bee's hive, the target of an eye of ender) is not moved with it. A structure begun after the movement of a tick, as by a console command, offsets things by one tick of the change of the frame's velocity; a player's block comes between ticks. A spectator looking through another entity was only gone through by reading.
+  Date/Author: 2026-12-24, implementer.
+
+- Decision: that a thrown item does not get its thrower's velocity stays as it is in this node.
+  Rationale: SPACE-02 R6 asks for it ("The player's own movement is not added"), and it is a contract document. Since craft move in their region, an item thrown from a craft at 10 m/s stays behind, and throws just before and after a merge differ by the closing speed. The requester wants it changed. The place for it is a new node, by now SPACE-06 in the roadmap, whose spec supersedes that sentence, and R7's start speed in the same way. Proposed wording: "In space, a thrown, shot or released thing starts with the velocity of what it comes from, and its own on top. For a player that is the velocity of the craft they sit in, else their own as the server knows it; for a block, that of the structure; for a mob, its own. A thing thrown just before a transfer and one thrown just after it have the same state to within 1 cm/s."
+  Date/Author: 2026-12-24, implementer.
+
 
 ## Outcomes & Retrospective
 
 
 The purpose is met as far as can be shown without a game window. Craft that meet share a region at their true distance and speed and part again, with riders, floating players and things; blocks placed in orbit stay there; and a server killed at every kind and step of a transfer, and at other moments, came back with everything there once.
 
-What was not looked at is how it appears on a screen: smoothness, keeping pace as it feels, the sky, frame rate and memory. The arithmetic behind keeping pace is tested, and the server tells no client to forget what it moves with it; the rest is for the requester's checks.
+How it appears on a screen was looked at in the requester's session, steps 1 to 8. It showed what no test had: a floating player slid 0.37 m at a recentring, as Minecraft refused their movement after every transfer. That is mended and tested in C6, and step 4 is to be looked at again. Frame rate and memory (steps 9 and 10) were not measured yet.
 
-Lessons. Saving every loose entity in one file removed a whole class of faults that the first design had to repair one by one, and cost little. A spike with real kills before the design was worth more than any review of it. Most of the time in milestone 7 went into tests that raced each other or the chunk loader; the next node that tests movement should start from `TestClient` and `Orbiters` and give chunks real time from the beginning.
+Lessons. Saving every loose entity in one file removed a whole class of faults that the first design had to repair one by one, and cost little. A spike with real kills before the design was worth more than any review of it. Most of the time in milestone 7 went into tests that raced each other or the chunk loader; the next node that tests movement should start from `TestClient` and `Orbiters` and give chunks real time from the beginning. A test client must go through the server's own checks of what clients send, and each part of a mend should be taken out once to see a test fail.
 
 
 ## Context and Orientation

@@ -11,14 +11,18 @@ import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.protocol.common.ClientboundKeepAlivePacket;
+import net.minecraft.network.protocol.common.ServerboundKeepAlivePacket;
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundBundlePacket;
 import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
+import net.minecraft.network.protocol.game.ClientboundMoveVehiclePacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
+import net.minecraft.network.protocol.game.ServerboundMoveVehiclePacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -41,6 +45,8 @@ final class TestClient {
     private static final Map<UUID, TestClient> CLIENTS = new HashMap<>();
     /** What tests look at after everything has moved and has its place in a tick. */
     private static final List<Runnable> WATCHES = new ArrayList<>();
+    /** What players do, which a server hears between two ticks. */
+    private static final List<Runnable> ACTIONS = new ArrayList<>();
     private static boolean listening;
 
     final ServerPlayer player;
@@ -53,9 +59,16 @@ final class TestClient {
     Vec3 velocity = Vec3.ZERO;
     Vec3 position;
     int teleports;
+    /** How often the server took back what this client did, which also stops it. */
+    int refused;
     int chunks;
     /** While true the client is silent, as one whose connection has stalled. */
     boolean silent;
+    /**
+     * Whether the server's side of the connection ticks, as any real one does and those of game tests do
+     * not. Only then does Minecraft hold what the client sends against where the player was.
+     */
+    boolean connected;
 
     private TestClient(ServerPlayer player) {
         this.player = player;
@@ -75,9 +88,15 @@ final class TestClient {
             NeoForge.EVENT_BUS.addListener(ServerTickEvent.Pre.class, event -> {
                 CLIENTS.values().removeIf(client -> client.player.hasDisconnected() || client.player.isRemoved()
                         || event.getServer().getPlayerList().getPlayer(client.player.getUUID()) != client.player);
+                List<Runnable> actions = List.copyOf(ACTIONS);
+                ACTIONS.clear();
+                actions.forEach(Runnable::run);
                 CLIENTS.values().forEach(TestClient::tick);
             });
             NeoForge.EVENT_BUS.addListener(ServerTickEvent.Pre.class, event -> giveChunksTime(event.getServer()));
+            // After the levels and before the mod moves anything, as in a real server's tick.
+            NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, ServerTickEvent.Post.class, event -> List.copyOf(
+                    CLIENTS.values()).stream().filter(client -> client.connected).forEach(client -> client.player.connection.tick()));
             // Registered after the mod's own listener of the same priority, and so called after it.
             NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, ServerTickEvent.Post.class,
                     event -> List.copyOf(WATCHES).forEach(Runnable::run));
@@ -129,6 +148,12 @@ final class TestClient {
         });
     }
 
+    /** Before the next tick, as a player does it; the steps of a test run in the middle of one. */
+    static void act(Runnable action) {
+        listen();
+        ACTIONS.add(action);
+    }
+
     static void watch(Runnable watch) {
         listen();
         WATCHES.add(watch);
@@ -145,6 +170,11 @@ final class TestClient {
 
     /** Reads what has been sent, which also happens every tick. */
     void read() {
+        Entity vehicle = driven();
+        if (vehicle != null && !vehicle.getDeltaMovement().equals(Vec3.ZERO)) {
+            // Minecraft's server forgets it in the next tick; the driver's client was told as well.
+            velocity = vehicle.getDeltaMovement();
+        }
         channel.runPendingTasks();
         for (Object message; (message = channel.readOutbound()) != null;) {
             read(message);
@@ -165,6 +195,9 @@ final class TestClient {
                         + gone.distanceTo(player) + " blocks away in chunk " + player.chunkPosition()));
             });
             case ClientboundLevelChunkWithLightPacket chunk -> chunks++;
+            case ClientboundMoveVehiclePacket back -> refused++;
+            case ClientboundKeepAlivePacket alive ->
+                    player.connection.handleKeepAlive(new ServerboundKeepAlivePacket(alive.getId()));
             case ClientboundSetEntityMotionPacket motion -> {
                 if (motion.getId() == player.getId()) {
                     velocity = new Vec3(motion.getXa(), motion.getYa(), motion.getZa());
@@ -180,11 +213,21 @@ final class TestClient {
                         relative.contains(RelativeMovement.Y) ? velocity.y : 0,
                         relative.contains(RelativeMovement.Z) ? velocity.z : 0);
                 teleports++;
+                refused += relative.isEmpty() ? 1 : 0;
                 player.connection.handleAcceptTeleportPacket(new ServerboundAcceptTeleportationPacket(to.getId()));
-                send();
+                // Not after a refusal: the next would come at once, and so on until the server ticks.
+                if (!connected || !relative.isEmpty()) {
+                    send();
+                }
             }
             default -> { }
         }
+    }
+
+    /** What this client moves instead of its player, or null. */
+    private Entity driven() {
+        Entity vehicle = player.getRootVehicle();
+        return vehicle.getControllingPassenger() == player && !(vehicle instanceof CraftEntity) ? vehicle : null;
     }
 
     private void tick() {
@@ -195,10 +238,17 @@ final class TestClient {
         read();
         if (player.isPassenger()) {
             position = player.position();
-            velocity = Vec3.ZERO;
+            velocity = driven() == null ? Vec3.ZERO : velocity;
             // As a rider's client does every tick. Minecraft then looks again at what they see.
             player.connection.handleMovePlayer(new ServerboundMovePlayerPacket.Rot(
                     player.getYRot(), player.getXRot(), false));
+            Entity vehicle = driven();
+            if (vehicle != null) {
+                Entity moved = vehicle.getType().create(player.serverLevel());
+                Vec3 to = vehicle.position().add(velocity);
+                moved.moveTo(to.x, to.y, to.z, vehicle.getYRot(), vehicle.getXRot());
+                player.connection.handleMoveVehicle(new ServerboundMoveVehiclePacket(moved));
+            }
         } else if (player.isAlive() && (velocity.lengthSqr() > 4e-8 || player.tickCount % 20 == 0)) {
             position = position.add(velocity);
             send();

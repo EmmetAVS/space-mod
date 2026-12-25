@@ -51,6 +51,17 @@ public final class Pace {
         return own;
     }
 
+    /**
+     * What to add to the player's velocity when a transfer changes what velocities are measured from.
+     * Theirs holds the way of their last step, and that covers less time than a tick, or more, while
+     * the client's clock is catching up with the server's.
+     *
+     * @param faster the change, in blocks per whole tick
+     */
+    public Vector3 change(Vector3 faster) {
+        return started ? faster.scale((last - before) / (double) TICK_MICROS) : faster;
+    }
+
     /** What moves the player in this step besides their own velocity. */
     public Vector3 step() {
         return step;

@@ -270,6 +270,11 @@ public final class RegionManager {
         return regions.containsKey(region.id());
     }
 
+    /** Whether a transfer waited for chunks in the last tick. */
+    public boolean isWaitingForChunks() {
+        return chunks.isAsked();
+    }
+
     // The tick.
 
     /** After the clock has moved, so that positions and states are of one moment. */
@@ -1045,7 +1050,7 @@ public final class RegionManager {
         if (!arrivals.isEmpty() && !chunks.ready(space, key, arrivals, kind)) {
             return false;
         }
-        transfer.run(chunks);
+        transfer.run(chunks, target != null, target == null ? null : target.structure());
         commit.run();
         for (CraftRecord craft : party.craft) {
             if (target != null && craft.orbit() != null) {
@@ -1141,7 +1146,7 @@ public final class RegionManager {
                 party.players.stream().map(walker -> walker.player).toList()));
         region.begin(structure);
         RegionFrame to = new RegionFrame(anchor, state);
-        new Transfer(new Destination(space, to), movers, Kind.ANCHOR).run(chunks);
+        new Transfer(new Destination(space, to), movers, Kind.ANCHOR).run(chunks, true, structure);
         party.players.forEach(walker -> floaters.get(walker.player.getUUID())
                 .arrived(region, place(to, walker.state).velocity()));
         Halt.at(Kind.ANCHOR, Step.DONE);

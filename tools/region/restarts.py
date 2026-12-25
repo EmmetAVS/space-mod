@@ -86,6 +86,7 @@ def run(command, case, port):
         phase, _, ticks = case.partition("+")
         code, text = serve(command, directory, port, phase, f"-Dspacemod.restart.stepTicks={ticks}", view=10)
         return case, text if code == 0 else f"exit {code}, {text}"
+    whole = case
     case, _, hold = case.partition("~")
     held = [f"-Dspacemod.region.holdChunks={hold}"] if hold else []
     old = case.startswith("old")
@@ -101,9 +102,9 @@ def run(command, case, port):
         kill = f"-Dspacemod.region.haltAt={what}:{step}" if step else f"-Dspacemod.restart.killAfter={ticks}"
         code, text = serve(command, directory, port, "run", kill, f"-Dspacemod.restart.do={do}", *held)
         if code != KILLED:
-            return case, f"was not killed: exit {code}, {text}"
+            return whole, f"was not killed: exit {code}, {text}"
     code, text = serve(command, directory, port, "check", f"-Dspacemod.restart.do={do}", *held)
-    return case + (f"~{hold}" if hold else ""), text if code == 0 else f"exit {code}, {text}"
+    return whole, text if code == 0 else f"exit {code}, {text}"
 
 
 def main():

@@ -6,7 +6,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.Random;
 import java.util.function.LongFunction;
 import org.junit.jupiter.api.Test;
+import spacemod.bodies.BodyCatalog;
+import spacemod.coast.Bodies;
+import spacemod.coast.CoastingOrbit;
+import spacemod.frames.AstroState;
+import spacemod.frames.NativeAxes;
+import spacemod.frames.RegionFrame;
+import spacemod.orbit.StateVector;
 import spacemod.orbit.Vector3;
+import spacemod.sky.DisplayClock;
 
 /** REGION-04 R5, keeping pace: a player's ticks as Minecraft's client makes them, without Minecraft. */
 class PaceTest {
@@ -82,6 +90,82 @@ class PaceTest {
             player.tick(moving(after), tick * TICK, false);
         }
         assertEquals(0, player.at.minus(start).minus(after.scale(60)).norm(), 1e-6);
+    }
+
+    /**
+     * A recentring as in the requester's session: the new origin is 1.3 m/s faster than the old, and the
+     * client is some 100 ms behind the server. Their place is measured as the server sees it, which
+     * holds what the client sent in the tick before.
+     */
+    @Test
+    void staysBesideACraftThroughARecentring() {
+        assertEquals(0, movedByARecentring(0, 0), 1e-3);
+    }
+
+    @Test
+    void staysBesideACraftThroughARecentringWhenTheServersTicksComeLate() {
+        for (int late = 1; late <= 4; late++) {
+            assertEquals(0, movedByARecentring(late, 0), 0.1, late + " ticks late");
+        }
+    }
+
+    /** Why the frame has to come in one message with the velocity. */
+    @Test
+    void aFrameThatComesLaterMovesThePlayer() {
+        assertTrue(movedByARecentring(0, 3) > 0.15);
+    }
+
+    /**
+     * @param serverLate how many of the server's ticks before the recentring arrive only with it
+     * @param frameLate how many ticks after the new velocity the client learns the new frame
+     */
+    private static double movedByARecentring(int serverLate, int frameLate) {
+        LongFunction<AstroState> still = coasting(0, 0, 0);
+        LongFunction<AstroState> craft = coasting(15, 20, -2);
+        int recentred = 600;
+        AstroState a = still.apply(recentred * TICK);
+        AstroState b = craft.apply(recentred * TICK);
+        LongFunction<AstroState> mean = coast(new AstroState(a.body(), a.t(), new StateVector(
+                a.state().position().plus(b.state().position().minus(a.state().position()).scale(2.0 / 3)),
+                a.state().velocity().plus(b.state().velocity().minus(a.state().velocity()).scale(2.0 / 3)))));
+        LongFunction<Vector3> before = in(still, craft);
+        LongFunction<Vector3> after = in(mean, craft);
+        DisplayClock clock = new DisplayClock();
+        Player player = new Player();
+        Vector3 beside = null;
+        for (int tick = 1; tick < 2 * recentred; tick++) {
+            long now = tick * TICK;
+            if (tick == recentred - 10) {
+                beside = player.at.minus(before.apply(now));
+            }
+            if (tick == recentred) {
+                player.at = player.at.plus(after.apply(now).minus(before.apply(now)));
+                player.velocity = player.velocity.plus(player.pace.change(NativeAxes.toNative(
+                        still.apply(now).state().velocity().minus(mean.apply(now).state().velocity())).scale(0.05)));
+            }
+            boolean held = tick < recentred && tick >= recentred - serverLate;
+            clock.tick(held ? (recentred - serverLate) * TICK : now);
+            if (tick == 1) {
+                player.at = before.apply(clock.at(0));
+            }
+            player.tick(tick < recentred + frameLate ? before : after, clock.at(1), tick == 1);
+        }
+        long end = 2 * recentred * TICK;
+        return player.at.minus(after.apply(end)).minus(beside).norm();
+    }
+
+    private static LongFunction<AstroState> coasting(double up, double ahead, double faster) {
+        return coast(new AstroState(BodyCatalog.EARTH, 0, new StateVector(new Vector3(6771008.8 + up, ahead, 0),
+                new Vector3(0, faster, 7672.6))));
+    }
+
+    private static LongFunction<AstroState> coast(AstroState from) {
+        CoastingOrbit orbit = new CoastingOrbit(from, Bodies.CATALOG);
+        return t -> ((CoastingOrbit.At) orbit.stateAt(t)).state();
+    }
+
+    private static LongFunction<Vector3> in(LongFunction<AstroState> origin, LongFunction<AstroState> thing) {
+        return t -> new RegionFrame(Vector3.ZERO, origin.apply(t)).toNative(thing.apply(t)).position();
     }
 
     @Test

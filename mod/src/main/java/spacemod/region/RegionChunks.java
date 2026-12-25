@@ -103,6 +103,11 @@ public final class RegionChunks {
         return ready && tick - since.since >= HOLD_TICKS;
     }
 
+    /** Whether something waited for chunks in the last tick. */
+    boolean isAsked() {
+        return !asked.isEmpty();
+    }
+
     /** Loads the chunks around some positions that something will soon be at, and keeps them for a while. */
     void keep(ServerLevel level, Collection<Vector3> positions) {
         chunks(positions).forEach(chunk -> hold(level, chunk));
