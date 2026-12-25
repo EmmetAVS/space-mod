@@ -1,24 +1,40 @@
 # CORE-14 acceptance suite — freeze record
 
-Suite revision: acceptance/CORE-14/v4
-Contract revision: b0e576f60479182987c8bcacd7d463f9ed475d17
+Suite revision: acceptance/CORE-14/v5
+Contract revision: 53a399bada33d27155789690d25900f2cb45613d
 
 - Node: CORE-14 (long-duration coasting accuracy). Spec:
   `docs/tasks/CORE-14-long-duration-coasting.md`, with the contract documents it lists.
   Verification level V1.
-- Tag `acceptance/CORE-14/v4` on commit `34ea0a8ea56277ef8c49a9dcd5ee5631291acf82`. v1 was frozen before the first evaluation, on
+- Tag `acceptance/CORE-14/v5` on commit `770bbd4c602cd165a5e07dee931226fcea7f96a1`. v1 was frozen before the first evaluation, on
   commit `3564ee05beedee0f49af65130dc005c2e591518b`; see "Versions".
 - Sources: `acceptance/src/test/java/core14/`, `acceptance/src/test/resources/core14/`,
   `acceptance/core14/`, and the changed assertions of four accepted suites (below). The shared
   `acceptance/build.gradle.kts` is unchanged; the rest is wired by an init script.
-- Manifest: `acceptance/CORE-14.MANIFEST.sha256`, SHA-256 of the manifest file `34805c9c0c58057294eab417509aa197f6f8c5f9b6f6ea0661e09a1c0b58a82a`.
-- Frozen 2026-12-25 by the verification agent (session verify-CORE-14). Candidate C1 (`814ac80`) had
+- Manifest: `acceptance/CORE-14.MANIFEST.sha256`, SHA-256 of the manifest file `7b90d7752e4daa395b9c6ae30d65a2e9accf8937e64eaa9f72bfe88366972023`.
+- v1 frozen 2026-12-25 by the verification agent (session verify-CORE-14). Candidate C1 (`814ac80`) had
   been committed by then. It had not been built or run, and neither its diff nor its message had
   been read.
+- v5 frozen 2026-12-25. Candidate C3 (`24a5a56`) had been committed by then. It had not been built or
+  run, and neither its diff nor its message had been read; the subject lines of it and of the commit
+  before it were seen just after the tag.
 
 How to run it: `acceptance/core14/README.md`. Restore all of `acceptance/` from the tag.
 
 ## Versions
+
+**v5 (2026-12-25)** follows the requirement change CR-1, approved at contract revision `53a399b`: after the tank
+runs dry inside a burn interval, the rest is a coast interval that starts at `T = propellantExhaustedAt()` from the
+state `at(T)` returns, and the burn interval's conditions apply up to exhaustion only.
+
+- New class `DryTankTest` (7 cases), written from the changed spec.
+- `UsersTest.coastAfterTheTankRunsDry` is gone. It accepted either flag beyond 6 h, and it compared states after
+  exhaustion with the exact motion after fitting a time-scale factor. Both are replaced: the flag is required
+  either way, and states are bit for bit those of `Coast` from `at(T)`, with R2 measured from that state.
+- The stand-in `FlightPath` follows CR-1, also without gravity, and has two wrong forms (`core14.usersMode`). It also
+  had lost the earlier intervals' flag through a burn; fixed.
+- No other test, limit, range or accepted suite changes. CORE-06 v3's limits after exhaustion stay: R6 "still
+  applies for the 6 h to which the guarantee was limited" (CR-1).
 
 **v4 (2026-12-25)** corrects the reference after the first run of C2. No tolerance, sampled range or expected behaviour
 changes. For `k = |r0| |v0|^2 / mu` above about 1.4 × 10^17 the reference returned wrong states: its first
@@ -73,7 +89,8 @@ not repeated. The other four suites are as tagged with v1.
 | R3 flag | 2 | `CoastTest.theFlagAtEachBound`, and every state of the other tests |
 | R3 S1 and S2, K = 2048 | 3 | `SmoothnessTest` |
 | R4 | 4, 6 | `UsersTest.oneStepManyStepsAnyOrderAndThreads`; `ModCoastTest`; `Core14Test.savedStatesStayAThousandYearsOut` |
-| R5 | 4 | `UsersTest` (`KeplerCoast`, `FlightPath` before, between and after burns and after exhaustion, changes of body); `ModCoastTest` (the mod's `CoastingOrbit`) |
+| R5 | 4 | `UsersTest` (`KeplerCoast`, `FlightPath` before, between and after burns, changes of body); `DryTankTest` (`FlightPath` after exhaustion); `ModCoastTest` (the mod's `CoastingOrbit`) |
+| CR-1: CORE-06 R4, R6 and R7 and CORE-11 R3 as replaced | 4 | `DryTankTest`: the new arc and the arcs after it, with and without gravity; failures; the flag before and after 6 h, at the turn-angle bound, for an unsupported state at `T`, along a coast that leaves the burn's distance and time-scale bounds, after an earlier interval outside the range; CORE-06 R5.1 to R5.3 across `T` |
 | R6 | 5 | `TrajectoryTest` |
 | R7 | 6 | `Core14Test.aHundredCraftAnAgeFromTheClock`; PERSIST-01's `ClockLimitTest`, `DamageTest` and `AccuracyTest` as changed below |
 | R8 | 6 | `EarlierTest.existingOrbitsHardlyMove`; `Core14Test.aWorldOfTheApprovedBuild` |
@@ -89,7 +106,8 @@ not repeated. The other four suites are as tagged with v1.
 | `AccuracyTest` | 28 |
 | `SmoothnessTest` | 18 |
 | `TrajectoryTest` | 26 |
-| `UsersTest` | 14 |
+| `UsersTest` | 13 |
+| `DryTankTest` | 7 |
 | `CoastTest` | 13 |
 | `ReferenceTest` (384 fixtures) | 4 |
 | `EarlierTest`, `ShippedClassesTest` (`core14Test`) | 7 |
@@ -97,7 +115,7 @@ not repeated. The other four suites are as tagged with v1.
 | `Core14Test` (`core14ServerTest`) | 3 |
 | `core14Performance` | 4 averages, 1 ratio, 1 search for a slow call |
 
-A case is a JUnit test; most cover thousands of coasts. The build runs the first six rows with a tenth of the samples
+A case is a JUnit test; most cover thousands of coasts. The build runs the first seven rows with a tenth of the samples
 (`core14.effort` 0.1); `core14Search` runs them with 5.
 
 ## Changes to accepted suites
@@ -146,9 +164,12 @@ suites of CORE-11 and CORE-13, which must be compiled with it applied.
 
 - Beyond the clock limit (elapsed times up to the difference of any two `long` values) R2 sets no figures.
   The suite only requires the right instant there, to a relative 10⁻⁶.
-- The state at exhaustion inside a burn is not visible, only its value rounded at the next microsecond. The
-  coast after it is compared after fitting one time-scale factor within 10⁻¹³ of 1 at the clock
-  limit; every other instant must then meet R2.
+- At `T` itself the flag of a path whose state there is unsupported may be either: the coast from it has not
+  begun.
+- CORE-06 R6 after `T`, up to 6 h from the start of the interval, keeps the wider limits it had after exhaustion
+  (CORE-06 suite). CR-1 promises that nothing is weakened and names no tighter figure.
+- Without gravity the 30 days run from `T` for the coast after exhaustion, and from the burn's end for the arc
+  after it. CORE-06 R7's margin of 1 % leaves 29.7 to 30 days open.
 - CORE-07 R5.6 (at most 64 evaluations for each segment where nothing is near the threshold) is applied to two
   subjects about one centre. A coast against a body on rails about another centre is only reported.
 - Grazing passages, within a few micrometres of a threshold or of the eccentricity threshold, are left out,
@@ -187,6 +208,12 @@ No candidate was used. The suite was tried on `main` at `b651ef2` with engines w
 A failure at the first evaluation is checked against the contract for a suite error before it is reported against
 the candidate.
 
+For v5 the new and changed tests were tried again, on `main` at `53a399b` in the evaluation worktree. With
+the updated stand-ins, `DryTankTest` and `UsersTest` pass with seeds 14 and 99. `usersMode=dry6h` (the 6 h limit
+on the whole interval) fails 4 of `DryTankTest`'s 7 cases and `usersMode=drycore` (the coast from the unseen state
+at exhaustion, and that core's flags) all 7. CORE-06 and CORE-07 pass on the new stand-in `FlightPath`, 1,529
+cases, except CORE-06's check of package dependencies, as before. CORE-11 was not run again.
+
 ## Not covered
 
 - Clients, and what is drawn.
@@ -194,6 +221,10 @@ the candidate.
 
 ## What the author read
 
+- For v5, in a new session: the spec and CORE-06 at `53a399b`, the diff of that commit, the verification policy,
+  report R002 (not R001 again), this record, the CORE-14, CORE-06, CORE-07 and CORE-11 suite sources named
+  here, and the subject lines of the node branch. No implementation source, development test or ExecPlan.
+  C3's message and diff were not read before the freeze.
 - The spec; CORE-02 §3; CORE-04 §3 and §4; CORE-01's failure reasons and ranges; CORE-06, CORE-07, CORE-11,
   CORE-13, FLY-01, PERSIST-01 and PLAT-03 where the spec refers to them; `docs/verification/README.md`; the
   roadmap row of CORE-14; earlier suites, their freeze records and their build files.
