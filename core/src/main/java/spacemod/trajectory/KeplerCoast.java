@@ -18,10 +18,12 @@ import spacemod.orbit.StateVector;
  */
 public final class KeplerCoast implements Trajectory {
     /**
-     * 30 days. Deprecated: coasts have had no hops since CORE-14, and nothing here uses this. It is
-     * not marked with the annotation because code that must keep compiling treats warnings as
-     * errors.
+     * 30 days.
+     *
+     * @deprecated coasts have had no hops since CORE-14, and nothing uses this. It stays so that
+     *     existing code compiles.
      */
+    @Deprecated
     public static final long HOP_MICROS = 2_592_000_000_000L;
     public static final String MODEL = "spacemod:kepler-coast";
 

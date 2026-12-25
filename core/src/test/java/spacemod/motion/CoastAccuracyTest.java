@@ -20,6 +20,7 @@ import spacemod.orbit.StateVector;
 import spacemod.orbit.Vector3;
 
 /** CORE-14 R2: the error of a coast against the exact motion, at any elapsed time. */
+@SuppressWarnings("deprecation") // the former 30-day hops
 class CoastAccuracyTest {
     private record Hit(double ratio, String what, boolean refused) {}
 

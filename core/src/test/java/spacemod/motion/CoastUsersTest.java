@@ -10,6 +10,7 @@ import java.math.BigInteger;
 import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.SplittableRandom;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -25,10 +26,13 @@ import spacemod.flight.FlightResult;
 import spacemod.flight.FlightState;
 import spacemod.flight.Propulsion;
 import spacemod.frames.AstroState;
+import spacemod.orbit.PreparedCoast;
 import spacemod.orbit.StateVector;
 import spacemod.orbit.Vector3;
 import spacemod.time.UniverseClock;
+import spacemod.trajectory.Bound;
 import spacemod.trajectory.KeplerCoast;
+import spacemod.trajectory.TrajectoryResult;
 
 /** CORE-14 R5 and R6: everything that coasts is {@link Coast}, however far from the anchor. */
 class CoastUsersTest {
@@ -98,6 +102,74 @@ class CoastUsersTest {
             // The state it starts from is itself a double, hence the room.
             assertTrue(new CoastReference(from, MU).at(dry + 1, t).overLimit(from, out.state().state()) < 0.1);
         }
+    }
+
+    /** R001 D2: a double cannot hold these times in microseconds. */
+    @Test
+    void theCoastAfterThePropellantRunsOutIsAccurateForMillennia() {
+        FlightPath path = new FlightPath(MU, new Propulsion(1000, 5000, 3000), new FlightState(0,
+                new StateVector(new Vector3(7e6, 1e5, -3e4), new Vector3(20, 7560, 300)), 100),
+                List.of(new Burn(7 * S, 146_000 * YEAR, 1, new Vector3(0.6, 0.8, 0), new Vector3(0, 0, 0.0001))));
+        long dry = 67 * S;
+        assertEquals(dry, path.propellantExhaustedAt().orElseThrow());
+        StateVector from = flown(path, dry).state().state();
+        CoastReference exact = new CoastReference(from, MU);
+        SplittableRandom g = new SplittableRandom(2);
+        for (long far : new long[] {S, 1_000_000_000_000_000L, 1L << 53, 10_000_000_000_000_000L, 1000 * YEAR,
+            30_000_000_000_000_000L, 145_999 * YEAR}) {
+            for (int i = 0; i < 40; i++) {
+                long t = dry + far + g.nextLong(6000 * S);
+                Vector3 p = flown(path, t).state().state().position();
+                assertTrue(exact.at(dry, t).overLimit(from, flown(path, t).state().state()) < 0.1, "at " + t);
+                Vector3 bend = flown(path, t + 1).state().state().position().minus(p)
+                        .minus(p.minus(flown(path, t - 1).state().state().position()));
+                assertTrue(bend.norm() <= 256 * 0x1p-53 * p.norm(), "S1 at " + t);
+            }
+        }
+    }
+
+    /** The same split of the time serves a coast without gravity. */
+    @Test
+    void aStraightCoastAfterThePropellantRunsOutIsSmoothForMillennia() {
+        FlightPath path = new FlightPath(0, new Propulsion(1000, 5000, 3000), new FlightState(0,
+                new StateVector(new Vector3(7e6, 1e5, -3e4), new Vector3(0, 0, 0)), 100),
+                List.of(new Burn(7 * S, 146_000 * YEAR, 1, new Vector3(0.6, 0.8, 0), Vector3.ZERO)));
+        for (long t = 67 * S + 1000 * YEAR; t < 67 * S + 1000 * YEAR + 3000; t += 7) {
+            Vector3 p = flown(path, t).state().state().position();
+            Vector3 bend = flown(path, t + 1).state().state().position().minus(p)
+                    .minus(p.minus(flown(path, t - 1).state().state().position()));
+            assertTrue(bend.norm() <= 16 * 0x1p-53 * p.norm(), "at " + t);
+        }
+    }
+
+    /** R6 for fast, nearly radial coasts: bounds hold the exact distances, and there is no apsis to come. */
+    @Test
+    void boundsAndApsidesOfFastNearlyRadialCoasts() {
+        SplittableRandom g = new SplittableRandom(12);
+        int bounded = 0;
+        for (int i = 0; i < 400; i++) {
+            StateVector start = CoastCases.fastRadial(g, MU, RADIUS * CoastCases.logUniform(g, 1, 1e5),
+                    1 + CoastCases.logUniform(g, 1e-6, 8.9));
+            if (start == null || new PreparedCoast(start, MU).reachesPeriapsis()) {
+                continue;
+            }
+            KeplerCoast coast = new KeplerCoast(CATALOG, new AstroState(BodyCatalog.EARTH, 0, start), false);
+            double crossing = 1e6 * start.position().norm() / start.velocity().norm();
+            long to = (long) Math.min(1e18, Math.max(1, crossing * 2 * g.nextDouble()));
+            assertEquals(List.of(), SEARCH.apsides(Subject.object(new UUID(0, 1), coast), 0, to));
+            Optional<Bound> bound = coast.bound(0, to);
+            assertEquals(coast.at(to) instanceof TrajectoryResult.Success, bound.isPresent());
+            if (bound.isEmpty()) {
+                continue;
+            }
+            bounded++;
+            CoastReference exact = new CoastReference(start, MU);
+            double a = start.position().norm();
+            double b = exact.at(0, to).distance();
+            assertEquals(Math.min(a, b), bound.get().minDistance(), 1.1e-8 * Math.min(a, b));
+            assertEquals(Math.max(a, b), bound.get().maxDistance(), 1.1e-8 * Math.max(a, b));
+        }
+        assertTrue(bounded > 100, "bounded " + bounded);
     }
 
     /** Whether the exact motion is climbing at {@code t}. */

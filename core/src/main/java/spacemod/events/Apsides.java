@@ -43,11 +43,13 @@ final class Apsides {
                 return out;
             }
             if (instant > from) {
-                // Once there is no state there never is one again.
-                if (conic.at(start, instant).state() == null) {
+                boolean periapsis = index % 2 == 0;
+                // Once there is no state there never is one again. A periapsis without a state can
+                // round to the last instant that still has one.
+                if (periapsis && !conic.reachesPeriapsis()
+                        || conic.at(start, instant).state() == null) {
                     return out;
                 }
-                boolean periapsis = index % 2 == 0;
                 out.add(new Apsis(periapsis ? EventKind.PERIAPSIS : EventKind.APOAPSIS, instant,
                         periapsis ? conic.periapsis() : conic.apoapsis()));
             }

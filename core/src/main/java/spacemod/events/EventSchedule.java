@@ -643,6 +643,7 @@ public final class EventSchedule {
             finished = object.predictionEnd != UNKNOWN && through >= object.predictionEnd;
         }
 
+        @SuppressWarnings("deprecation") // another provider may still use REANCHOR
         private EventKind kindOf(Segment.Cause cause) {
             return switch (cause) {
                 case BURN_START -> EventKind.BURN_START;

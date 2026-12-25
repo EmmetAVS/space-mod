@@ -18,6 +18,9 @@ import spacemod.orbit.PreciseLeg.DD;
  * most half a period, is solved in double from periapsis, where every sum that gives the state
  * adds components at right angles and nothing cancels.
  *
+ * <p>A coast so fast that the body cannot bend or slow it by a part in 10¹⁷ is a straight line, and
+ * is calculated as one (see {@link #STRAIGHT}).
+ *
  * <p>Lengths and times are first scaled by powers of two, which is exact, so that |r₀| and μ are
  * near 1. No magnitude of the inputs then overflows or underflows on its own.
  *
@@ -35,6 +38,14 @@ public final class PreparedCoast {
     private static final double FRACTION = SolverSettings.DEFAULT.minimumDistanceFraction();
     /** Every supported coast needs a small fraction of this. */
     private static final int MAX_ITERATIONS = 200;
+    /**
+     * With k = |r₀|·|v₀|²/μ, gravity changes the velocity by about 1/k of itself, and the position by
+     * about ln(k)/k of |r₀| or of the way covered. Close to the centre the speed grows by up to
+     * 1/FRACTION times 1/k, and nothing is given closer in. From this scaled speed on, k is above
+     * 10²⁴ and all of that is below 10⁻¹⁷, far less than a rounding. The square of the speed, which
+     * may be too large for a double, is then never needed.
+     */
+    private static final double STRAIGHT = 0x1p41;
     private static final DD ZERO = DD.of(0.0);
     private static final DD ONE = DD.of(1.0);
     private static final DD MILLION = DD.of(1e6);
@@ -54,6 +65,8 @@ public final class PreparedCoast {
     /** One scaled length is 2^lengthPower metres and one scaled time 2^timePower seconds. */
     private final int lengthPower;
     private final int timePower;
+    /** The scaled anchor of a straight line; null for a conic. */
+    private final StateVector line;
 
     // Everything below is in scaled units.
     private final double rp;
@@ -90,6 +103,7 @@ public final class PreparedCoast {
             lengthPower = timePower = 0;
             rp = ra = ecc = alpha = sqrtMu = sqrtP = momentum = Double.NaN;
             pHat = qHat = Vector3.ZERO;
+            line = null;
             start = period = enters = left = null;
             halfPeriod = Double.NaN;
             return;
@@ -101,9 +115,44 @@ public final class PreparedCoast {
         lengthPower = exponent(Math.max(Math.abs(r.x()),
                 Math.max(Math.abs(r.y()), Math.abs(r.z()))));
         int muPower = 3 * lengthPower - exponent(mu);
-        timePower = Math.floorDiv(muPower + 1, 2);
+        int naturalTime = Math.floorDiv(muPower + 1, 2);
         r = scaled(r, -lengthPower);
-        Vector3 v = scaled(state.velocity(), timePower - lengthPower);
+        Vector3 v = state.velocity();
+        double fastest = Math.max(Math.abs(v.x()), Math.max(Math.abs(v.y()), Math.abs(v.z())));
+        double distance = KeplerPropagator.scaledNorm(state.position());
+        boolean inRange = mu >= MU_MIN && mu <= MU_MAX && distance >= R_MIN && distance <= R_MAX
+                && distance * Math.sqrt(distance / mu) >= TIME_SCALE_MIN;
+        if (Math.scalb(fastest, naturalTime - lengthPower) >= STRAIGHT) {
+            // The unit of time is now the one in which the speed is near 1.
+            timePower = lengthPower - exponent(fastest);
+            Vector3 u = scaled(v, timePower - lengthPower);
+            line = new StateVector(r, u);
+            DD r2 = dot(r, r);
+            DD u2 = dot(u, u);
+            // Nearest to the centre at -start, at the distance |r × u|/|u|.
+            start = dot(r, u).over(u2);
+            DD miss = norm(r, u).over(u2.sqrt());
+            DD limit = r2.sqrt().times(DD.of(FRACTION));
+            boolean near = miss.hi() < limit.hi();
+            DD window = near ? root(limit.times(limit).minus(miss.times(miss))).over(u2.sqrt())
+                    : null;
+            enters = near && start.hi() < 0.0 ? ZERO.minus(window).minus(start) : null;
+            left = near && start.hi() >= 0.0 ? window.minus(start) : null;
+            rp = miss.hi();
+            // e² = 1 + (h·|v|/μ)², less 2/k of the last term. The factors 2⁻⁴ and 2⁴ keep h finite.
+            double h = norm(r, scaled(v, -4)).hi();
+            ecc = Math.hypot(1.0, Math.scalb(h, lengthPower + 4) / mu
+                    * KeplerPropagator.scaledNorm(v));
+            supported = inRange && ecc <= ECC_MAX;
+            period = null;
+            halfPeriod = ra = Double.POSITIVE_INFINITY;
+            alpha = sqrtMu = sqrtP = momentum = Double.NaN;
+            pHat = qHat = Vector3.ZERO;
+            return;
+        }
+        line = null;
+        timePower = naturalTime;
+        v = scaled(v, timePower - lengthPower);
         DD m = DD.of(Math.scalb(mu, 2 * timePower - 3 * lengthPower));
 
         DD root = m.sqrt();
@@ -173,9 +222,7 @@ public final class PreparedCoast {
         enters = in;
         left = out;
 
-        double distance = KeplerPropagator.scaledNorm(state.position());
-        supported = mu >= MU_MIN && mu <= MU_MAX && distance >= R_MIN && distance <= R_MAX
-                && ecc <= ECC_MAX && distance * Math.sqrt(distance / mu) >= TIME_SCALE_MIN;
+        supported = inRange && ecc <= ECC_MAX;
     }
 
     /** Whether the coast is a supported one: every state of it is then guaranteed accurate. */
@@ -224,6 +271,11 @@ public final class PreparedCoast {
 
     public boolean elliptic() {
         return period != null;
+    }
+
+    /** Whether there is a state at periapsis: it is not within the near-radial limit. */
+    public boolean reachesPeriapsis() {
+        return refusal == null && enters == null && left == null;
     }
 
     /** Whether the exact motion passes periapsis in {@code [from, to]}. */
@@ -315,11 +367,14 @@ public final class PreparedCoast {
             guess = u1.hi();
         }
         DD chi = DD.of(guess);
-        // Each step removes U1 of the difference, which leaves its cube. The guess is good to a
-        // few roundings, so two would do.
+        // The guess is good to a few roundings, so two steps would do.
         for (int i = 0; i < 3; i++) {
             DD[] u = universal(al, chi);
-            chi = chi.plus(u1.times(u[0]).minus(u0.times(u[1])));
+            // On an ellipse U0 may be 0, and a step removes U1 of the difference, which leaves its
+            // cube. On an open orbit the two products grow with the square of |r₀||v₀|²/μ and would
+            // cancel to nothing, but U1 always increases there, at the rate U0, which is at least 1.
+            chi = chi.plus(al.hi() > 0.0 ? u1.times(u[0]).minus(u0.times(u[1]))
+                    : u1.minus(u[1]).over(u[0]));
         }
         DD[] u = universal(al, chi);
         return peri.times(u[1]).plus(u[3]).over(root);
@@ -371,6 +426,25 @@ public final class PreparedCoast {
         return DD.product(a, b).minus(DD.product(c, d));
     }
 
+    /** |a × b|, accurate however nearly parallel the two are. */
+    private static DD norm(Vector3 a, Vector3 b) {
+        DD x = cross(a.y(), b.z(), a.z(), b.y());
+        DD y = cross(a.z(), b.x(), a.x(), b.z());
+        DD z = cross(a.x(), b.y(), a.y(), b.x());
+        double m = Math.max(Math.abs(x.hi()), Math.max(Math.abs(y.hi()), Math.abs(z.hi())));
+        if (!(m > 0.0)) {
+            return ZERO;
+        }
+        // The squares of tiny components would underflow, and those of huge ones overflow.
+        int power = exponent(m);
+        DD sum = ZERO;
+        for (DD c : new DD[] {x, y, z}) {
+            DD d = scaled(c, -power);
+            sum = sum.plus(d.times(d));
+        }
+        return scaled(sum.sqrt(), power);
+    }
+
     private static DD dot(Vector3 a, Vector3 b) {
         return DD.product(a.x(), b.x()).plus(DD.product(a.y(), b.y()))
                 .plus(DD.product(a.z(), b.z()));
@@ -386,6 +460,9 @@ public final class PreparedCoast {
                     "the coast passes closer to the centre than " + FRACTION
                             + " of the anchor's distance");
         }
+        if (line != null) {
+            return alongLine(elapsed);
+        }
         DD tau = elapsed.plus(start);
         // The first quotient may be off by one where it is large; the second is not.
         for (int i = 0; i < 2 && Math.abs(tau.hi()) > halfPeriod; i++) {
@@ -397,6 +474,24 @@ public final class PreparedCoast {
                     "too many revolutions to tell where in the orbit the time falls");
         }
         return fromPeriapsis(tau.hi());
+    }
+
+    private Outcome alongLine(DD elapsed) {
+        Vector3 r = line.position();
+        Vector3 v = line.velocity();
+        Vector3 moved = scaled(new Vector3(moved(r.x(), v.x(), elapsed),
+                moved(r.y(), v.y(), elapsed), moved(r.z(), v.z(), elapsed)), lengthPower);
+        return moved.isFinite() ? new Outcome(new StateVector(moved, anchor.velocity()), null, null)
+                : unrepresentable();
+    }
+
+    private static double moved(double from, double rate, DD elapsed) {
+        return elapsed.times(DD.of(rate)).plus(DD.of(from)).hi();
+    }
+
+    private static Outcome unrepresentable() {
+        return Outcome.failed(FailureReason.NUMERICAL_FAILURE,
+                "the state is not representable in double precision");
     }
 
     /** The state {@code tau} after periapsis, at most half a period either way. */
@@ -472,8 +567,7 @@ public final class PreparedCoast {
                 inPlane(-s * sqrtMu * u1 / r, momentum * u0 / r,
                         lengthPower - timePower));
         if (!state.position().isFinite() || !state.velocity().isFinite()) {
-            return Outcome.failed(FailureReason.NUMERICAL_FAILURE,
-                    "the state is not representable in double precision");
+            return unrepresentable();
         }
         return new Outcome(state, null, null);
     }

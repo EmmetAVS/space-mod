@@ -2,7 +2,7 @@
 
 Roadmap node: CORE-14 (status in `docs/roadmap.md`). Task spec: `docs/tasks/CORE-14-long-duration-coasting.md`, which is binding where this plan differs; R1 to R11 below refer to it. This ExecPlan is a living document. The sections `Progress`, `Surprises & Discoveries`, `Decision Log` and `Outcomes & Retrospective` must be kept up to date as work proceeds. It is maintained in accordance with `PLANS.md` at the repository root.
 
-Contract revision: b0e576f60479182987c8bcacd7d463f9ed475d17 (candidate C1). Before each candidate, read it again with `git log -1 --format=%H main -- <the spec and the contract documents it lists>` and record it here and in the candidate's message.
+Contract revision: b0e576f60479182987c8bcacd7d463f9ed475d17 (candidates C1 and C2). Before each candidate, read it again with `git log -1 --format=%H main -- <the spec and the contract documents it lists>` and record it here and in the candidate's message.
 
 ## Purpose / Big Picture
 
@@ -19,7 +19,9 @@ You can see it in the game. Place a craft with `/spacemod craft orbit <id> earth
 - [x] (2026-12-24) Milestone 2: `KeplerCoast`, `Apsides` and `FlightPath` use it.
 - [x] (2026-12-24) Milestone 3: the mod uses it; no more hops; clock limit 2^62.
 - [x] (2026-12-24) Milestone 4: cost, documentation, slow tests, full build, 82 game tests, dedicated-server checks, candidate C1.
-- [ ] Independent verification of C1.
+- [x] (2026-12-25) Independent verification of C1: report R001, fail, defects D1 to D4.
+- [x] (2026-12-25) D1 to D4 fixed, each with a regression test that fails on C1; candidate C2.
+- [ ] Independent verification of C2.
 
 ## Surprises & Discoveries
 
@@ -53,9 +55,33 @@ In this section "u" is 2^-53, the relative rounding error of one `double` operat
 - Observation: the spec's R8 table depends on which orbits are sampled; the planner's sample (`Misc`) leaves out those reaching beyond 10^12 m, which the spec does not say.
   Evidence: with the planner's sample, 100,000 orbits of each kind changed by at most 1.2 mm (e below 0.72) and 2.2 mm (to 0.99), both about the Sun, inside the table. In a sample that reaches 1.4 × 10^14 m the largest was 17.9 mm, where the binding limit, the sum of CORE-01's and R2's, is metres. Within that limit the worst was 0.11.
 
+- Observation: double-double was not enough for the time from periapsis of a fast, nearly radial start (R001 D1).
+  Evidence: with k = |r₀|·|v₀|²/μ, the Newton step `u1·U0 − u0·U1` subtracts two terms of about k², so its error is 10^-32·k² of the distance: over the limit from k = 10^8, and nonsense from 10^16. My test cases had k up to 8. On open orbits the step is now `(u1 − U1)/U0`, which subtracts nothing large. The new family `FAST_RADIAL` (k from 10 to 10^30) reads at most 0.10 of the limit and 30 of 2,048.
+
+- Observation: "supported" says nothing about speed, so |v₀|² may overflow in a supported coast.
+  Evidence: R001 D3 showed the flag; behind it, every state but the anchor was refused, for supported eccentricities too. `CoastTest.anySpeedIsSupported` goes to 10^290 m/s.
+
+- Observation: a `long` of microseconds above 2^53 must be split into seconds and remainder by one rule (R001 D2).
+  Evidence: `FlightPath` rounded it to a `double` before dividing, but took the remainder from `MicrosecondPropagation`, which does not. Coasts without gravity after exhaustion had the same error.
+
+- Observation: a periapsis inside the near-radial limit can round to the last microsecond that still has a state, and was then reported as an apsis.
+  Evidence: found by `CoastUsersTest.boundsAndApsidesOfFastNearlyRadialCoasts`; not in R001.
+
 ## Decision Log
 
-- Decision: `HopCoast`, `HOP_MICROS` and `REANCHOR` are deprecated in prose, without `@Deprecated` or `@deprecated`.
+- Decision: a coast with k above about 10^24 is calculated as the straight line r₀ + v₀·t.
+  Rationale: gravity then changes less than 10^-17 of anything, so the line is the exact motion to far below a rounding, and |v₀|² is not needed. The choice depends on the anchor only, so no jump can appear along a coast.
+  Date/Author: 2026-12-25, implementer.
+
+- Decision: leave the guarantee after exhaustion as in C1 (false once the burn interval is longer than 6 h) until the requester decides the verifier's CR-1 (proposed, in R001).
+  Rationale: R5 and CORE-06 R7 read differently, only the requester may change the contract, and the suite accepts either.
+  Date/Author: 2026-12-25, implementer.
+
+- Decision: `HopCoast`, `HOP_MICROS` and `REANCHOR` carry `@Deprecated`. This replaces the next decision.
+  Rationale: R001 D4. The verifier compiled the accepted suites with the annotations in place and found that they still compile.
+  Date/Author: 2026-12-25, implementer.
+
+- Decision (replaced): `HopCoast`, `HOP_MICROS` and `REANCHOR` are deprecated in prose, without `@Deprecated` or `@deprecated`.
   Rationale: `docs/verification/CORE-12/suite.md` says that suite compiles with `-Xlint:all -Werror`; either tag would turn its uses into errors. This is inferred from that record, not from the suite.
   Date/Author: 2026-12-24, implementer.
 
@@ -101,6 +127,10 @@ In this section "u" is 2^-53, the relative rounding error of one `double` operat
   Date/Author: 2026-12-24, planner.
 
 ## Outcomes & Retrospective
+
+Candidate C2 (2026-12-25) corrects the defects R001 found in C1. The figures below still hold; the random cases are now 200,000, with the fast, nearly radial family added. In hindsight the test families followed the spec's list by name and not the edges of the supported coast: "near-radial" was sampled only up to twice the escape speed.
+
+Measured for C2 on a quiet machine (load average about 2): P9's `envelope` 473.6 ± 0.5 ns (limit 518.8), which closes the open point about P9 below; `at` 128 ns within 30 days and 148 ns at 100,000 years; `of` 1.15 µs.
 
 Candidate C1 (2026-12-24) implements R1 to R11.
 

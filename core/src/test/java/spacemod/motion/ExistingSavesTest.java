@@ -13,6 +13,7 @@ import spacemod.orbit.StateVector;
  * CORE-14 R8: how far a craft of an existing save moves from where the previous build, which computed
  * {@link HopCoast}, would have put it within 30 days of its saved state.
  */
+@SuppressWarnings("deprecation") // the former 30-day hops
 class ExistingSavesTest {
     /** @param metres the change, or 0 if the orbit reaches beyond 10¹² m, which the spec's table leaves out */
     private record Change(double metres, double overLimit) {

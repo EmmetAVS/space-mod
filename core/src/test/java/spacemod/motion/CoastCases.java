@@ -17,7 +17,7 @@ final class CoastCases {
 
     enum Family {
         CIRCULAR, NEARLY_CIRCULAR, ORDINARY, ELONGATED, VERY_ELONGATED, NEAR_PARABOLIC, PARABOLIC, HYPERBOLIC,
-        NEAR_RADIAL;
+        NEAR_RADIAL, FAST_RADIAL;
 
         double eccentricity(SplittableRandom g) {
             return switch (this) {
@@ -28,7 +28,7 @@ final class CoastCases {
                 case VERY_ELONGATED -> 1 - logUniform(g, 1e-12, 1e-2);
                 case NEAR_PARABOLIC -> 1 + (g.nextBoolean() ? 1 : -1) * logUniform(g, 1e-16, 1e-9);
                 case PARABOLIC, NEAR_RADIAL -> 1;
-                case HYPERBOLIC -> 1 + logUniform(g, 1e-6, 8.99);
+                case HYPERBOLIC, FAST_RADIAL -> 1 + logUniform(g, 1e-6, 8.99);
             };
         }
     }
@@ -72,6 +72,44 @@ final class CoastCases {
                 x.scale(-w * Math.sin(nu)).plus(y.scale(w * (e + Math.cos(nu)))));
     }
 
+    /**
+     * Almost straight towards or away from the centre, with {@code |r₀|·|v₀|²/μ} from 10 to 10³⁰ and
+     * eccentricity {@code e}, or null if rounding the velocity would change that much.
+     */
+    static StateVector fastRadial(SplittableRandom g, double mu, double r0, double e) {
+        double k = logUniform(g, 10, 1e30);
+        double speed = Math.sqrt(k * mu / r0);
+        // e² - 1 = h²·(|v|² - 2μ/r₀)/μ²
+        double across = Math.sqrt((e * e - 1) / (k - 2) / k) * speed;
+        if (across > 0.9 * speed) {
+            return null;
+        }
+        double v = Math.sqrt(speed * speed - across * across) * (g.nextBoolean() ? 1 : -1);
+        double turn = 2 * Math.PI * g.nextDouble();
+        if (k < 1e12 && g.nextBoolean()) {
+            Vector3 x = unit(g);
+            Vector3 o = unit(g);
+            Vector3 y = o.minus(x.scale(x.dot(o)));
+            StateVector s = new StateVector(x.scale(r0), x.scale(v).plus(y.scale(across / y.norm())));
+            // Rounding x tilts the velocity by up to 1e-16.
+            return across > 1e-13 * Math.abs(v) ? s : null;
+        }
+        // Along an axis, or in a plane with coordinates 3 : 4, nothing is lost to rounding.
+        Vector3 x = new Vector3(r0, 0, 0);
+        Vector3 w = new Vector3(v, across * Math.cos(turn), across * Math.sin(turn));
+        if (g.nextBoolean()) {
+            double a = (float) (r0 / 5);
+            double b = (float) (v / 5);
+            x = new Vector3(3 * a, 4 * a, 0);
+            w = new Vector3(3 * b, 4 * b, across);
+        }
+        return switch (g.nextInt(3)) {
+            case 0 -> new StateVector(x, w);
+            case 1 -> new StateVector(new Vector3(x.y(), x.z(), x.x()), new Vector3(w.y(), w.z(), w.x()));
+            default -> new StateVector(new Vector3(x.z(), x.x(), x.y()), new Vector3(w.z(), w.x(), w.y()));
+        };
+    }
+
     /** A supported coast about one of the three bodies, or anywhere in the supported range. */
     static Case random(SplittableRandom g, Family family) {
         while (true) {
@@ -81,6 +119,13 @@ final class CoastCases {
             double nu = (2 * g.nextDouble() - 1) * (e < 1 ? Math.PI : Math.acos(-1 / e)) * 0.99999;
             double r0 = body < 3 ? BODIES[body][1] * logUniform(g, 0.5, 2e4) : logUniform(g, 10, 1.5e13);
             if (!(r0 > 10.001 && r0 < 1.4999e13 && r0 * Math.sqrt(r0 / mu) > 100.001)) {
+                continue;
+            }
+            if (family == Family.FAST_RADIAL) {
+                StateVector s = fastRadial(g, mu, r0, Math.min(e, 9.9));
+                if (s != null) {
+                    return new Case(s, mu, 0);
+                }
                 continue;
             }
             if (family == Family.NEAR_RADIAL) {
@@ -121,6 +166,13 @@ final class CoastCases {
      * period from one.
      */
     static long elapsed(SplittableRandom g, Case c) {
+        if (c.scaleAtPeriapsis == 0 && g.nextInt(4) != 0) {
+            // While it crosses its first distance to the centre, or right at the start.
+            double crossing = c.start.position().norm() / Math.max(1e-3, c.start.velocity().norm());
+            double seconds = crossing * (g.nextBoolean() ? 1.01 * g.nextDouble() : logUniform(g, 1e-12, 10));
+            long t = (long) Math.min(LIMIT, Math.max(1, seconds * 1e6));
+            return g.nextInt(3) == 0 ? -t : t;
+        }
         long t = switch (g.nextInt(7)) {
             case 0 -> YEAR;
             case 1 -> 100 * YEAR;

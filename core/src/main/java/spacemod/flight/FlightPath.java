@@ -185,8 +185,9 @@ public final class FlightPath {
         return burnOf[interval] != null && propellant > 0.0;
     }
 
+    /** The one double that {@link MicrosecondPropagation#remainder} completes. */
     private static double seconds(long from, long to) {
-        return (to - from) / 1e6;
+        return MicrosecondPropagation.seconds(to - from);
     }
 
     /** A state inside one interval, or a failure. {@code guaranteed} covers this interval only. */
