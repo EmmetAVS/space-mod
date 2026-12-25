@@ -1,17 +1,17 @@
 # CORE-14 acceptance suite — freeze record
 
-Suite revision: acceptance/CORE-14/v2
+Suite revision: acceptance/CORE-14/v3
 Contract revision: b0e576f60479182987c8bcacd7d463f9ed475d17
 
 - Node: CORE-14 (long-duration coasting accuracy). Spec:
   `docs/tasks/CORE-14-long-duration-coasting.md`, with the contract documents it lists.
   Verification level V1.
-- Tag `acceptance/CORE-14/v2` on commit `456cc90bc26803eb5c5bd687c1b64c2209efcb44`. v1 was frozen before the first evaluation, on
+- Tag `acceptance/CORE-14/v3` on commit `e5bd9247ed7cdec53fca2bc1a1871bb071d29903`. v1 was frozen before the first evaluation, on
   commit `3564ee05beedee0f49af65130dc005c2e591518b`; see "Versions".
 - Sources: `acceptance/src/test/java/core14/`, `acceptance/src/test/resources/core14/`,
   `acceptance/core14/`, and the changed assertions of four accepted suites (below). The shared
   `acceptance/build.gradle.kts` is unchanged; the rest is wired by an init script.
-- Manifest: `acceptance/CORE-14.MANIFEST.sha256`, SHA-256 of the manifest file `740728ff48cecae0eda8cabb425cc887bb939638ac76392e0b9fc2f2d4ce891f`.
+- Manifest: `acceptance/CORE-14.MANIFEST.sha256`, SHA-256 of the manifest file `205c4befb2529cc943fb4b32df270b812731498c19cf98d623c413a8b4eb528e`.
 - Frozen 2026-12-25 by the verification agent (session verify-CORE-14). Candidate C1 (`814ac80`) had
   been committed by then. It had not been built or run, and neither its diff nor its message had
   been read.
@@ -19,6 +19,12 @@ Contract revision: b0e576f60479182987c8bcacd7d463f9ed475d17
 How to run it: `acceptance/core14/README.md`. Restore all of `acceptance/` from the tag.
 
 ## Versions
+
+**v3 (2026-12-25)** changes `ModCoastTest.coastingOrbitIsTheCoast` only; every other file is as in v2. The test compared
+`CoastingOrbit` with a `Coast` made from the state given to its constructor. R5 says "for its anchor", and
+`CoastingOrbit` has stored `-0.0` as `0.0` since before this node (`main` does the same), because NBT does. The test now
+uses `CoastingOrbit.anchor()`, and requires that to equal the given state as numbers. The author read
+`CoastingOrbit` on `main` and on C1, and C1's changes to `HopCoast` and `Segment`, to settle this and the wording of R9.
 
 **v2 (2026-12-25)** corrects v1 after the first run of C1. The author had by then read C1's commit message and its changes
 to `docs/`, and its diff of `KeplerPropagator` and `PreciseLeg` (to decide on CORE-01's held-out set), and no other source
