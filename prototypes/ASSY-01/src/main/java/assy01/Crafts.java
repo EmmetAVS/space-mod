@@ -2,14 +2,18 @@ package assy01;
 
 import java.io.IOException;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.TicketType;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.storage.LevelResource;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * The held crafts of the running server. The record is the truth; the entity is made from it whenever its
@@ -50,9 +54,22 @@ public final class Crafts {
     }
 
     public void move(HeldCraft craft, double dx, double dy, double dz) {
+        ServerLevel level = server.getLevel(craft.dimension);
+        // Who is on it, asked before it leaves them.
+        List<ServerPlayer> riders = level == null ? List.of() : Aboard.riders(level, craft);
+        Vec3 before = craft.place();
         craft.center.add(dx, dy, dz);
         craft.moved = true;
+        if (level != null && !riders.isEmpty()) {
+            // Or the craft's entity would be gone for a while from under those it carries far.
+            ChunkPos to = new ChunkPos(BlockPos.containing(craft.place()));
+            level.getChunkSource().addRegionTicket(TicketType.POST_TELEPORT, to, 1, riders.getFirst().getId());
+            level.getChunk(to.x, to.z);
+        }
         follow(craft);
+        if (level != null) {
+            Aboard.moved(level, craft, craft.place().subtract(before), riders);
+        }
     }
 
     /** Turns the held craft about its centre by {@code degrees} around the world axis. */
@@ -60,6 +77,10 @@ public final class Crafts {
         craft.attitude.premul(new org.joml.Quaterniond().rotationAxis(Math.toRadians(degrees), ax, ay, az)).normalize();
         craft.moved = true;
         follow(craft);
+        ServerLevel level = server.getLevel(craft.dimension);
+        if (level != null) {
+            Aboard.turned(level, craft);
+        }
     }
 
     private void follow(HeldCraft craft) {

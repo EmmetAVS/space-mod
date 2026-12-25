@@ -65,7 +65,7 @@ public final class Recovery {
             throw new IOException("the contents file is missing");
         }
         Contents contents = Contents.load(saved, server.registryAccess());
-        HeldCraft craft = new HeldCraft(id, contents);
+        HeldCraft craft = new HeldCraft(id, contents, Solid.load(saved.getCompound("solid"), contents));
         craft.readPose(state);
         switch (phase) {
             case Operation.HELD -> {

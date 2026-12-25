@@ -60,13 +60,19 @@ public final class LookTests {
     public static void movesSmoothly(GameTestHelper helper) {
         CraftEntity craft = new CraftEntity(Assy01.CRAFT.get(), helper.getLevel());
         craft.setPos(0, 0, 0);
-        craft.lerpTo(3, 6, 9, 0, 0, 3);
+        // The game's own position message says nothing: the craft's does.
+        craft.lerpTo(30, 60, 90, 0, 0, 3);
+        craft.smooth();
+        Check.that(craft.position().equals(Vec3.ZERO), "moved by the game's message to " + craft.position());
+        craft.receive(new Vec3(3, 6, 9), new org.joml.Quaternionf(), false);
         for (int tick = 1; tick <= 4; tick++) {
             craft.smooth();
             int part = Math.min(tick, 3);
             Check.that(craft.position().distanceTo(new Vec3(part, 2 * part, 3 * part)) < 1e-9,
                     "after " + tick + " ticks at " + craft.position());
         }
+        craft.receive(new Vec3(13, 6, 9), new org.joml.Quaternionf(), true);
+        Check.that(craft.position().equals(new Vec3(13, 6, 9)), "a rider's craft is at " + craft.position());
         helper.succeed();
     }
 

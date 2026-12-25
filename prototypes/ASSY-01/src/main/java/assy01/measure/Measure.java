@@ -189,7 +189,7 @@ public final class Measure {
             throw new UncheckedIOException(e);
         }
         FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
-        CraftLook.of(craft.contents).write(buffer);
+        craft.look().write(buffer);
         row(blocks, "size", "client bytes", 0, buffer.readableBytes());
         row(blocks, "size", "chunks loaded", 0, level.getChunkSource().getLoadedChunksCount());
     }

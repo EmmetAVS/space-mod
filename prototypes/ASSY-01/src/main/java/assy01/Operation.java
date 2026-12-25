@@ -19,6 +19,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.phys.AABB;
 import org.slf4j.Logger;
 
 /**
@@ -67,6 +68,8 @@ public final class Operation {
             return Result.refused(e.getMessage());
         }
         Set<ChunkPos> chunks = Mover.chunks(contents);
+        // While the structure still stands: a shape may depend on a block entity or a neighbour.
+        List<List<AABB>> shapes = Solid.capture(level, contents);
         List<Fit.Drop> cut;
         try {
             assy01.mods.Modded.check(level, contents);
@@ -90,10 +93,12 @@ public final class Operation {
         int id = crafts.next++;
         String name = HeldCraft.name(id);
         String op = UUID.randomUUID().toString();
-        HeldCraft craft = new HeldCraft(id, contents);
+        HeldCraft craft = new HeldCraft(id, contents, shapes);
         CompoundTag state = state(craft, Crafts.BASELINE ? HELD : ASSEMBLING, op, chunks);
         try {
-            crafts.store.write(name + ".contents", contents.save());
+            CompoundTag saved = contents.save();
+            saved.put("solid", Solid.save(shapes));
+            crafts.store.write(name + ".contents", saved);
             crafts.store.write(name + ".state", state);
         } catch (IOException e) {
             LOG.error("assembly refused: the craft's record cannot be written", e);
@@ -128,6 +133,8 @@ public final class Operation {
         }
         Around.update(level, contents);
         crafts.tick();
+        // Scaffolding, say, lets a player in where the craft does not.
+        Aboard.settle(level, craft);
         return new Result(true, "craft " + id + " of " + contents.cells().size() + " blocks", id, List.of());
     }
 
@@ -220,6 +227,8 @@ public final class Operation {
         }
         Faults.after("disassemble", Step.RECORD, chunks);
         // CHANGE
+        // Before the craft goes: those on it wait for the blocks, which reach them later.
+        List<ServerPlayer> near = Aboard.hold(level, craft);
         crafts.dropEntity(craft);
         crafts.held.remove(id);
         Mover.clear(level, plan.plants());
@@ -251,6 +260,7 @@ public final class Operation {
         }
         Around.update(level, plan.placing());
         Around.update(level, plan.plants());
+        Aboard.settle(level, near, plan.placing());
         return new Result(true, "craft " + id + " is back as blocks"
                 + (plan.turn().lying() ? ", lying" : "") + (plan.drops().isEmpty() ? "" : ", "
                         + plan.drops().size() + " items dropped"), id, List.of());
