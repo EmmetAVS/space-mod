@@ -340,9 +340,9 @@ class CoastTest {
     /** Inputs far outside the supported coast: a value, never an exception, never a guarantee. */
     @Test
     void nothingThrows() {
-        Random g = Paths.rng("anything", 0);
         double[] odd = {0, -0.0, Double.MIN_VALUE, -Double.MAX_VALUE, 1};
-        for (int i = 0; i < Paths.count(200_000); i++) {
+        IntStream.range(0, Paths.count(200_000)).parallel().forEach(i -> {
+            Random g = Paths.rng("anything", i);
             double[] s = new double[6];
             int extent = 1 + g.nextInt(300);
             for (int j = 0; j < 6; j++) {
@@ -359,7 +359,7 @@ class CoastTest {
                     assertTrue(t == from || Double.isFinite(x), "not finite: " + where);
                 }
             }
-        }
+        });
     }
 
     /** R1: any order, any number of times, from any number of threads. */

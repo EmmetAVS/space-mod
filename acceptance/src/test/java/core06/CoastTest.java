@@ -20,7 +20,9 @@ import spacemod.flight.FlightFailure;
 import spacemod.flight.FlightPath;
 import spacemod.flight.FlightResult;
 import spacemod.flight.FlightState;
-import spacemod.motion.ExactPropagation;
+import spacemod.frames.AstroState;
+import spacemod.motion.Coast;
+import spacemod.motion.CoastResult;
 import spacemod.orbit.KeplerPropagator;
 import spacemod.orbit.PropagationResult;
 
@@ -32,17 +34,17 @@ class CoastTest {
 
     private static void assertIsCore01(FlightPath path, double mu, long b, long t) {
         FlightState from = C.ok(path, b).state();
-        // CORE-11 R5.2: the exact duration in integer microseconds from the boundary.
-        PropagationResult k = ExactPropagation.propagate(from.state(), mu, t - b);
-        if (k instanceof PropagationResult.Success ks) {
+        // CORE-14 R5: core's Coast with the state at the boundary as its anchor.
+        CoastResult k = Coast.of(new AstroState("spacemod:any", b, from.state()), mu).at(t);
+        if (k instanceof CoastResult.Success ks) {
             FlightResult.Success got = C.ok(path, t);
-            C.assertSameVector(ks.state().position(), got.state().state().position(), "R4 position, b=" + b + " t=" + t);
-            C.assertSameVector(ks.state().velocity(), got.state().state().velocity(), "R4 velocity, b=" + b + " t=" + t);
+            C.assertSameVector(ks.state().state().position(), got.state().state().position(), "R4 position, b=" + b + " t=" + t);
+            C.assertSameVector(ks.state().state().velocity(), got.state().state().velocity(), "R4 velocity, b=" + b + " t=" + t);
             assertTrue(C.bits(from.propellant()) == C.bits(got.state().propellant()), "R3: propellant changed in a coast");
         } else {
             FlightResult.Failure f = C.failure(path, t);
             assertEquals(FlightFailure.COAST_FAILED, f.reason());
-            assertNames(f, ((PropagationResult.Failure) k).reason().name());
+            assertNames(f, ((CoastResult.Failure) k).reason().name());
         }
     }
 

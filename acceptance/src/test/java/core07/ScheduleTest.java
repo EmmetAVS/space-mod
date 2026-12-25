@@ -64,6 +64,7 @@ final class ScheduleTest {
                 new Structural(EventKind.PROPELLANT_EXHAUSTED, out)));
     }
 
+    @SuppressWarnings("deprecation")     // REANCHOR, which no core trajectory reports any more
     private static Obj segmented() {
         long[] cuts = {2000 * K.S + 1, 2500 * K.S, 4000 * K.S, 4100 * K.S, 4200 * K.S};
         return Obj.plain(7, new Paths.Segmented(Paths.still(3e7, 1e6, 0), cuts,

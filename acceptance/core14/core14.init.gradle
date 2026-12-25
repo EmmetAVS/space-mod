@@ -1,35 +1,98 @@
 // The parts of CORE-14's acceptance suite that ./gradlew build does not run, and its validation.
 // An init script, so that no shared build file changes. See README.md.
 //
-//   ./gradlew -I acceptance/core14/core14.init.gradle :acceptance:core14Search --continue
-//   ./gradlew -I acceptance/core14/core14.init.gradle :acceptance:core14Test --continue
+//   ./gradlew -I acceptance/core14/core14.init.gradle :acceptance:core14Search :acceptance:core14Test \
+//       :acceptance:core14ModTest :acceptance:core14Performance --continue
+//   ./gradlew -I acceptance/persist01/persist01.init.gradle -I acceptance/core14/core14.init.gradle \
+//       :acceptance:core14ServerTest -Pcore14.approvedJar=<mod.jar of build-approved.sh>
 //
 // -Pcore14.seed=<n> changes the seed (default 14), -Pcore14.effort=<x> multiplies the samples.
 // -Pcore14.standin=exact|hops|period|... compiles the verifier's own Coast into the suite, to
 // validate the suite on a tree that has none; -Pcore14.users=true adds its KeplerCoast, Apsides and
-// ExactPropagation in front of core's. Both are refused where core has a Coast.
+// FlightPath in front of core's. Both are refused where core has a Coast.
+
+// The revision of main at which the CORE-14 spec was approved: the previous build of R8 and R9.
+def APPROVED = 'b0e576f'
 
 gradle.projectsEvaluated {
     def p = gradle.rootProject.findProject(':acceptance')
     if (p == null) return
+    def mod = gradle.rootProject.project(':mod')
     def root = gradle.rootProject.projectDir
+    def base = new File(root, 'acceptance/core14')
     def build = p.layout.buildDirectory.get().asFile
     def standin = p.findProperty('core14.standin')
+    def earlierDir = new File(build, 'core14/earlier')
 
+    // Taken from git, unread, with package spacemod moved to core14.earlier.
+    def earlier = p.tasks.register('core14Earlier') {
+        outputs.dir(earlierDir)
+        outputs.upToDateWhen { false }
+        doLast {
+            def git = { List<String> args ->
+                def proc = (['git', '-C', root.path] + args).execute()
+                def out = new ByteArrayOutputStream()
+                def err = new ByteArrayOutputStream()
+                proc.waitForProcessOutput(out, err)
+                if (proc.exitValue() != 0) throw new GradleException("git ${args}: ${err}")
+                out.toString('UTF-8')
+            }
+            def from = 'core/src/main/java/spacemod/'
+            p.delete(earlierDir)
+            git(['ls-tree', '-r', '--name-only', APPROVED, from]).readLines()
+                .findAll { it.endsWith('.java') && !it.contains('/cli/') }
+                .each { path ->
+                    def text = git(['show', "${APPROVED}:${path}".toString()]).replaceAll(/\bspacemod\./, 'core14.earlier.')
+                    def file = new File(earlierDir, 'core14/earlier/' + path.substring(from.length()))
+                    file.parentFile.mkdirs()
+                    file.setText(text, 'UTF-8')
+                }
+        }
+    }
+
+    def testExtra = p.sourceSets.test.java
     if (standin != null) {
         if (new File(root, 'core/src/main/java/spacemod/motion/Coast.java').exists()) {
             throw new GradleException('core14.standin: this tree has its own Coast; the stand-in only validates the suite')
         }
-        p.sourceSets.test.java.srcDir(new File(root, 'acceptance/core14/standin/coast'))
+        testExtra.srcDir(new File(base, 'standin/coast'))
         if (p.findProperty('core14.users') == 'true') {
-            p.sourceSets.test.java.srcDir(new File(root, 'acceptance/core14/standin/users'))
+            testExtra.srcDir(new File(base, 'standin/users'))
+            testExtra.srcDir(earlierDir)
+            p.tasks.named('compileTestJava') { dependsOn(earlier) }
         }
     }
+    def sharesEarlier = standin != null && p.findProperty('core14.users') == 'true'
 
-    p.tasks.withType(org.gradle.api.tasks.testing.Test).configureEach {
+    // -Werror stays for warnings of other kinds: the accepted suites of CORE-11 and CORE-13, and this
+    // one, test the deprecated HopCoast on purpose.
+    ['compileCore11Java', 'compileCore11ModJava', 'compileCore13Java'].each { name ->
+        def task = p.tasks.findByName(name)
+        if (task != null) task.options.compilerArgs.add('-Xlint:-deprecation')
+    }
+
+    // Validation only: the amended suites of CORE-06, 07 and 11 against the stand-ins, which come first.
+    if (standin != null) {
+        ['core11', 'persist01'].each { name ->
+            def set = p.sourceSets.findByName(name)
+            if (set != null) set.compileClasspath += p.sourceSets.test.output
+        }
+        def eleven = p.tasks.findByName('core11Test')
+        if (eleven != null) eleven.classpath = p.sourceSets.test.output + eleven.classpath
+    }
+
+    def common = { t ->
+        t.useJUnitPlatform()
+        t.outputs.upToDateWhen { false }
+        t.systemProperty('core14.reportDir', new File(build, 'reports/core14').absolutePath)
+        t.systemProperty('core14.root', root.absolutePath)
         ['seed', 'effort', 'standin'].each { name ->
             def value = p.findProperty('core14.' + name)
-            if (value != null) systemProperty('core14.' + name, value)
+            if (value != null) t.systemProperty('core14.' + name, value)
+        }
+        t.testLogging {
+            events('passed', 'failed', 'skipped')
+            exceptionFormat = 'full'
         }
     }
 
@@ -37,15 +100,100 @@ gradle.projectsEvaluated {
     p.tasks.register('core14Search', org.gradle.api.tasks.testing.Test) {
         testClassesDirs = p.sourceSets.test.output.classesDirs
         classpath = p.sourceSets.test.runtimeClasspath
-        useJUnitPlatform()
         filter { includeTestsMatching('core14.*') }
-        maxHeapSize = '4g'
-        outputs.upToDateWhen { false }
-        systemProperty('core14.effort', p.findProperty('core14.effort') ?: '10')
+        common(it)
+        maxHeapSize = '3g'
+        maxParallelForks = 3
+        forkEvery = 1
+        if (p.findProperty('core14.effort') == null) systemProperty('core14.effort', '10')
+    }
+
+    def junit = 'org.junit.jupiter:junit-jupiter:6.1.3'
+    def launcher = 'org.junit.platform:junit-platform-launcher:6.1.3'
+
+    def main = p.sourceSets.create('core14')
+    main.java.srcDirs = [new File(base, 'src')] + (sharesEarlier ? [] : [earlierDir])
+    p.dependencies.add('core14Implementation', junit)
+    p.dependencies.add('core14Implementation', p.sourceSets.test.output)
+    p.dependencies.add('core14Implementation', p.dependencies.project(path: ':core'))
+    p.dependencies.add('core14RuntimeOnly', launcher)
+    p.tasks.named('compileCore14Java') {
+        dependsOn(earlier)
+        options.compilerArgs.add('-Xlint:-deprecation')
+    }
+    p.tasks.register('core14Test', org.gradle.api.tasks.testing.Test) {
+        dependsOn(':core:classes', ':mod:classes')
+        testClassesDirs = main.output.classesDirs
+        classpath = main.runtimeClasspath
+        common(it)
+        maxHeapSize = '2g'
+    }
+
+    def modSet = p.sourceSets.create('core14Mod')
+    modSet.java.srcDirs = [new File(base, 'mod')]
+    p.dependencies.add('core14ModImplementation', junit)
+    p.dependencies.add('core14ModImplementation', p.sourceSets.test.output)
+    p.dependencies.add('core14ModImplementation', p.dependencies.project(path: ':core'))
+    p.dependencies.add('core14ModImplementation', p.files(new File(mod.layout.buildDirectory.get().asFile, 'classes/java/main')))
+    p.dependencies.add('core14ModRuntimeOnly', launcher)
+    p.tasks.named('compileCore14ModJava') { dependsOn(':mod:compileJava') }
+    p.tasks.register('core14ModTest', org.gradle.api.tasks.testing.Test) {
+        testClassesDirs = modSet.output.classesDirs
+        classpath = modSet.runtimeClasspath
+        common(it)
+    }
+
+    def jmh = p.sourceSets.create('core14Jmh')
+    jmh.java.srcDirs = [new File(base, 'jmh')]
+    p.dependencies.add('core14JmhImplementation', p.sourceSets.test.output)
+    p.dependencies.add('core14JmhImplementation', p.dependencies.project(path: ':core'))
+    p.dependencies.add('core14JmhImplementation', 'org.openjdk.jmh:jmh-core:1.37')
+    def generator = p.configurations.create('core14JmhGenerator')
+    p.dependencies.add('core14JmhGenerator', 'org.openjdk.jmh:jmh-generator-bytecode:1.37')
+    def genSources = new File(build, 'core14/jmh-sources')
+    def genResources = new File(build, 'core14/jmh-resources')
+    def genClasses = new File(build, 'core14/jmh-classes')
+    def generate = p.tasks.register('core14JmhGenerate', JavaExec) {
+        dependsOn('compileCore14JmhJava')
+        classpath = generator + jmh.runtimeClasspath
+        mainClass = 'org.openjdk.jmh.generators.bytecode.JmhBytecodeGenerator'
+        args(jmh.java.destinationDirectory.get().asFile.path, genSources.path, genResources.path, 'default')
+        doFirst { p.delete(genSources, genResources) }
+    }
+    def compileGenerated = p.tasks.register('core14JmhCompileGenerated', JavaCompile) {
+        dependsOn(generate)
+        source = p.fileTree(genSources)
+        classpath = jmh.runtimeClasspath
+        destinationDirectory = genClasses
+        options.compilerArgs = []
+    }
+    // R10. -Pcore14.jmhArgs="forks warm-up measured" overrides the defaults.
+    p.tasks.register('core14Performance', JavaExec) {
+        dependsOn(compileGenerated)
+        classpath = p.files(genClasses, genResources) + jmh.runtimeClasspath
+        mainClass = 'core14jmh.Gate'
         systemProperty('core14.reportDir', new File(build, 'reports/core14').absolutePath)
-        testLogging {
-            events('passed', 'failed', 'skipped')
-            exceptionFormat = 'full'
+        def tmp = new File(build, 'core14/tmp')
+        systemProperty('java.io.tmpdir', tmp.absolutePath)
+        doFirst { tmp.mkdirs() }
+        args((p.findProperty('core14.jmhArgs') ?: '3 5 10').toString().split(' '))
+    }
+
+    // Real servers, with PERSIST-01's harness and helpers (its init script must be applied too).
+    def persist = p.sourceSets.findByName('persist01')
+    if (persist != null) {
+        persist.java.srcDir(new File(base, 'server'))
+        def whole = p.tasks.getByName('persist01Test')
+        whole.filter { excludeTestsMatching('p01.Core14*') }
+        p.tasks.register('core14ServerTest', org.gradle.api.tasks.testing.Test) {
+            dependsOn(whole.taskDependencies)
+            testClassesDirs = persist.output.classesDirs
+            classpath = persist.runtimeClasspath
+            filter { includeTestsMatching('p01.Core14*') }
+            common(it)
+            maxHeapSize = '1g'
+            systemProperties(whole.systemProperties)
+            systemProperty('core14.approvedJar', p.findProperty('core14.approvedJar') ?: '')
         }
     }
 }

@@ -101,7 +101,7 @@ class AccuracyTest {
         random.bad.check("R2, " + name);
         search.bad.check("R2 after the search, " + name);
         assertTrue(states > Paths.count(4000), "suite defect: only " + states + " states with a limit");
-        assertTrue(random.bins[BINS.length - 1].count > 100, "suite defect: too few late instants");
+        assertTrue(random.bins[BINS.length - 1].count > Paths.count(100), "suite defect: too few late instants");
     }
 
     /** Twelve instants of one coast, in both directions, from one anchor instant. */

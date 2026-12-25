@@ -27,8 +27,8 @@ public final class Universe {
     public static final String CLOCK = "spacemod_clock.dat";
     public static final String MIGRATED = "spacemod_clock.dat.migrated";
 
-    /** R9: the highest clock value, at which the clock stops. */
-    public static final long MAX_CLOCK = 1L << 53;
+    /** R9 as replaced by CORE-14 R7: the highest clock value, at which the clock stops. */
+    public static final long MAX_CLOCK = 1L << 62;
 
     /** R9: a trajectory's time may be this much later than the clock. */
     public static final long TIME_AHEAD = 50_000L;
