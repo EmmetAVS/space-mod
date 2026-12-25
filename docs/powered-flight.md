@@ -31,7 +31,7 @@ This is the rule that is easy to get wrong, for FLY-01, CTRL-01 and PERSIST-01: 
 
 The path is cut at every burn's start and end, and each interval is computed from the rounded doubles returned for its starting boundary.
 
-- **Coasting** about a body is one `ExactPropagation.propagate` call from the boundary, whatever the duration (see "Exact-time propagation" in `orbit-engine.md`). Without gravity (`mu = 0`) it is `r + v t`. Burns, coasts and the coast after the tank runs dry are all evaluated at the exact number of microseconds, not at its nearest `double` of seconds.
+- **Coasting** about a body is `Coast` from the state at the boundary, whatever the duration (see "Coasting for any length of time" in `orbit-engine.md`). The path prepares each coast once, on first use. Without gravity (`mu = 0`) it is `r + v t`. Burns, coasts and the coast after the tank runs dry are all evaluated at the exact number of microseconds, not at its nearest `double` of seconds.
 - **Propellant** during a burn is linear in time and computed in closed form. `propellantExhaustedAt()` searches that same function, so it agrees with `at` to the microsecond and never integrates.
 - **Thrust** is integrated with classical fourth-order Runge-Kutta. Each step is sized from the state at its own start: at most 1/1024 of the orbital time scale, 1/256 of the time to cross the distance to the body at the current speed, the time for thrust alone to carry the craft 1/256 of that distance, 1/64 rad of thrust rotation, and 1/512 of the time the mass would take to reach zero. State and elapsed time use compensated summation.
 - **Running dry** part-way through a burn stops the integration at that instant; the rest of the interval is a coast.
@@ -40,7 +40,7 @@ The step grid never depends on the time asked for or on when the burn ends. A qu
 
 ## Supported range
 
-`Success.accuracyGuaranteed()` is true while every interval so far stays inside the range in R7 of the task spec. In short, for a burn: no gravity or `mu` from 1e9 to 2e20 m³/s²; orbital time scale at least 100 s; distance up to 1e12 m; speed up to 100 km/s; dry mass 1 kg to 1e9 kg with a mass ratio up to 100; exhaust velocity 100 m/s to 100 km/s; thrust acceleration up to 200 m/s²; at most 6 hours per interval; turn rate up to 10 rad/s and 1000 rad in total. Coasts follow CORE-01's range (30 days without gravity).
+`Success.accuracyGuaranteed()` is true while every interval so far stays inside the range in R7 of the task spec. In short, for a burn: no gravity or `mu` from 1e9 to 2e20 m³/s²; orbital time scale at least 100 s; distance up to 1e12 m; speed up to 100 km/s; dry mass 1 kg to 1e9 kg with a mass ratio up to 100; exhaust velocity 100 m/s to 100 km/s; thrust acceleration up to 200 m/s²; at most 6 hours per interval; turn rate up to 10 rad/s and 1000 rad in total. A coast about a body may last up to the clock limit, and its guarantee depends only on the state it starts from (CORE-14); without gravity it may last 30 days.
 
 Inside that range an interval is accurate to about a centimetre and 10 µm/s (a metre and 1 mm/s after running dry mid-burn); R6 has the exact limits. Outside it, `at` still returns a finite answer without the guarantee, or a `Failure`.
 
@@ -48,6 +48,6 @@ Inside that range an interval is accurate to about a centimetre and 10 µm/s (a 
 
 - One central body, one engine, no atmosphere, no surface and no impact detection. A path continues through the ground.
 - One burn interval is limited to 5 million integration steps, roughly seven weeks of continuous thrust in low Earth orbit, after which `at` returns `WORK_LIMIT`. Re-anchor by ending the burn and starting another.
-- A coast that CORE-01 cannot propagate, such as falling straight down or sitting at rest relative to the body, is `COAST_FAILED`. A craft at rest can still ignite if the burn starts at the anchor's time.
+- A coast that has no computable state, such as falling straight down or sitting at rest relative to the body, is `COAST_FAILED`. A craft at rest can still ignite if the burn starts at the anchor's time.
 - Propellant is rounded to a double at every boundary. With a mass flow many orders of magnitude smaller than that of earlier burns, this can move the exhaustion time by far more than a microsecond relative to exact arithmetic over the whole path (see CR-1 in the ExecPlan).
 - `at` is thread-safe but serialised per path.

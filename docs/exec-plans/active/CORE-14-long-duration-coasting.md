@@ -2,7 +2,7 @@
 
 Roadmap node: CORE-14 (status in `docs/roadmap.md`). Task spec: `docs/tasks/CORE-14-long-duration-coasting.md`, which is binding where this plan differs; R1 to R11 below refer to it. This ExecPlan is a living document. The sections `Progress`, `Surprises & Discoveries`, `Decision Log` and `Outcomes & Retrospective` must be kept up to date as work proceeds. It is maintained in accordance with `PLANS.md` at the repository root.
 
-Contract revision: none until the requester publishes the spec to `main`. Before each candidate, read it with `git log -1 --format=%H main -- <the spec and the contract documents it lists>` and record it here and in the candidate's message.
+Contract revision: b0e576f60479182987c8bcacd7d463f9ed475d17 (candidate C1). Before each candidate, read it again with `git log -1 --format=%H main -- <the spec and the contract documents it lists>` and record it here and in the candidate's message.
 
 ## Purpose / Big Picture
 
@@ -15,10 +15,10 @@ You can see it in the game. Place a craft with `/spacemod craft orbit <id> earth
 ## Progress
 
 - [x] (2026-12-24) Planning: drift reproduced, method prototyped and measured (`prototypes/CORE-14/`), task spec and this plan drafted.
-- [ ] Milestone 1: `Coast` in `core`, with reference tests.
-- [ ] Milestone 2: `KeplerCoast`, `Apsides` and `FlightPath` use it.
-- [ ] Milestone 3: the mod uses it; no more hops; clock limit 2^62.
-- [ ] Milestone 4: cost, documentation, full build, candidate C1.
+- [x] (2026-12-24) Milestone 1: `Coast` in `core`, with reference tests.
+- [x] (2026-12-24) Milestone 2: `KeplerCoast`, `Apsides` and `FlightPath` use it.
+- [x] (2026-12-24) Milestone 3: the mod uses it; no more hops; clock limit 2^62.
+- [ ] Milestone 4: cost, documentation, full build, candidate C1. Done: R8 comparison, documentation, slow tests, 82 game tests.
 
 ## Surprises & Discoveries
 
@@ -46,7 +46,34 @@ In this section "u" is 2^-53, the relative rounding error of one `double` operat
 
 - Observation: a circular orbit placed by command drifts from the ideal circle, because its speed is a rounded `double`. By estimate this reaches about 10 m in 146,000 years. Beyond 30 days, tests must therefore compare with the exact motion of the saved doubles, never with a formula for the circle.
 
+- Observation: the solver's bracket needed a strict upper bound for tiny spans, and beyond about 10^30 revolutions even double-double cannot count periods.
+  Evidence: `CoastTest.scalingDoesNotMatter` failed to converge in both cases. The first is fixed (χ is at most the time over the periapsis distance); the second is now `NUMERICAL_FAILURE`, far outside the supported coast.
+
+- Observation: the spec's R8 table depends on which orbits are sampled; the planner's sample (`Misc`) leaves out those reaching beyond 10^12 m, which the spec does not say.
+  Evidence: with the planner's sample, 100,000 orbits of each kind changed by at most 1.2 mm (e below 0.72) and 2.2 mm (to 0.99), both about the Sun, inside the table. In a sample that reaches 1.4 × 10^14 m the largest was 17.9 mm, where the binding limit, the sum of CORE-01's and R2's, is metres. Within that limit the worst was 0.11.
+
 ## Decision Log
+
+- Decision: `HopCoast`, `HOP_MICROS` and `REANCHOR` are deprecated in prose, without `@Deprecated` or `@deprecated`.
+  Rationale: `docs/verification/CORE-12/suite.md` says that suite compiles with `-Xlint:all -Werror`; either tag would turn its uses into errors. This is inferred from that record, not from the suite.
+  Date/Author: 2026-12-24, implementer.
+
+- Decision: `PreparedCoast` in `spacemod.orbit` is public but documented as internal; `Coast` is a thin wrapper.
+  Rationale: `spacemod.flight` may depend only on `spacemod.orbit`, and flight, events and trajectories must share one function.
+  Date/Author: 2026-12-24, implementer.
+
+- Decision: lengths and times are scaled by exact powers of two, and `StrictMath.cbrt` replaces the prototype's `Math.cbrt`.
+  Rationale: no extreme input overflows on the way, and results do not depend on the platform's intrinsics.
+  Date/Author: 2026-12-24, implementer.
+
+- Decision: no 1 µs margin when deciding whether an interval holds a periapsis passage for `bound`.
+  Rationale: with a tiny periapsis distance the margin would loosen `minDistance` beyond R6's 10^-8.
+  Date/Author: 2026-12-24, implementer.
+
+- Decision: a craft of an earlier build whose orbit time is later than the clock still starts with "accuracy lost" true.
+  Rationale: PERSIST-01 R7 and R10 require it, and CORE-14 replaces only what they say about hops and the 2^53 limit.
+  Date/Author: 2026-12-24, implementer.
+
 
 - Decision: compute from a prepared orbit relative to periapsis (`prototypes/CORE-14/LongCoast.java`), not by removing whole periods and then calling `KeplerPropagator`.
   Rationale: the second keeps the old engine's jumps between code paths, loses its high-precision finish when the remaining time exceeds 30 days (long periods and escapes), and would need another one. The first is one path for every conic, more accurate, and about three times as fast for a query. The second was considered but not prototyped.

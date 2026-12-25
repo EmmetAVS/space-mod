@@ -548,6 +548,35 @@ public final class PersistGameTests {
         helper.succeed();
     }
 
+    // R7 as CORE-14 R7 replaces it: time passing never loses accuracy, a burn from an orbit outside
+    // core's supported range (here eccentricity 15) does.
+    @GameTest(template = "empty", timeoutTicks = 20000)
+    public static void onlyABurnLosesAccuracy(GameTestHelper helper) {
+        Scene s = new Scene(helper, 409);
+        AstroState[] placed = new AstroState[1];
+        FuelCommandGameTests.ignite(s, "fuel 150", "infinite-fuel off", new AstroState[1])
+                .thenExecuteAfter(3, s.step(() -> {
+                    CraftEntity craft = s.craftAt(0);
+                    check(helper, !craft.orbit().orElseThrow().accuracyLost(), "a guaranteed burn lost accuracy");
+                    placed[0] = new AstroState(BodyCatalog.EARTH, universe(s).micros(),
+                            new StateVector(new Vector3(7e6, 0, 0), new Vector3(0, 30_000, 0)));
+                    craft.placeInOrbit(placed[0]);
+                }))
+                .thenIdle(3)
+                .thenExecute(s.step(() -> {
+                    CoastingOrbit orbit = s.craftAt(0).orbit().orElseThrow();
+                    check(helper, orbit.anchor().equals(placed[0]) && !orbit.accuracyLost(), "coasting changed it");
+                    FuelCommandGameTests.light(s, s.craftAt(0));
+                }))
+                .thenExecuteAfter(3, s.step(() -> {
+                    CoastingOrbit orbit = s.craftAt(0).orbit().orElseThrow();
+                    check(helper, orbit.anchor().t() > placed[0].t(), "it did not burn");
+                    check(helper, orbit.accuracyLost(), "the burn kept an accuracy it does not have");
+                }))
+                .thenExecute(s::close)
+                .thenSucceed();
+    }
+
     // R4: an autosave comes after the entities' tick and before the clock advances.
     @GameTest(template = "empty", batch = "persistBurnSave", timeoutTicks = 20000)
     public static void aSaveAfterABurnIsFromOneMoment(GameTestHelper helper) {
