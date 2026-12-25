@@ -86,7 +86,8 @@ final class TestClient {
 
     /**
      * Ticks follow each other at once here, while chunks load in real time as ever. Ahead of a craft
-     * that somebody flies they get some of the 50 ms that a tick lasts on any other server.
+     * that somebody flies they get up to the 50 ms that a tick lasts on any other server, or it would
+     * outrun them.
      */
     private static void giveChunksTime(MinecraftServer server) {
         ServerLevel space = server.getLevel(SpaceDimension.KEY);
@@ -96,15 +97,15 @@ final class TestClient {
             }
             Vec3 ahead = craft.position().add(craft.position().subtract(craft.xo, craft.yo, craft.zo).scale(20));
             if (!RegionChunks.runsEntities(space, BlockPos.containing(ahead))) {
-                runChunkTasks(space, () -> RegionChunks.runsEntities(space, BlockPos.containing(ahead)));
+                runChunkTasks(space, 50, () -> RegionChunks.runsEntities(space, BlockPos.containing(ahead)));
                 return;
             }
         }
     }
 
-    /** What a server does in the rest of a tick's 50 ms, for 10 ms or until there is no need. */
-    static void runChunkTasks(ServerLevel level, BooleanSupplier enough) {
-        long end = System.nanoTime() + 10_000_000;
+    /** What a server does in the rest of a tick's 50 ms, for so many or until there is no need. */
+    static void runChunkTasks(ServerLevel level, int millis, BooleanSupplier enough) {
+        long end = System.nanoTime() + millis * 1_000_000L;
         while (System.nanoTime() < end && !enough.getAsBoolean()) {
             if (!level.getChunkSource().pollTask()) {
                 Thread.onSpinWait();

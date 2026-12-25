@@ -295,7 +295,7 @@ public final class RegionGameTests {
          */
         Runnable slowlyUntil(Runnable condition) {
             return until(() -> {
-                TestClient.runChunkTasks(level, () -> false);
+                TestClient.runChunkTasks(level, 10, () -> false);
                 condition.run();
             });
         }
