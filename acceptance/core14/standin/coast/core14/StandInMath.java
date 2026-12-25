@@ -25,6 +25,9 @@ public final class StandInMath {
     private static final KeplerPropagator PROPAGATOR = new KeplerPropagator();
     /** In 2^-64 microseconds, for {@code quick}. */
     private final BigInteger period;
+    private final double turn;
+    private final double lasted;
+    private final double lasts;
     private final Big before;
     private final Big after;
 
@@ -44,6 +47,9 @@ public final class StandInMath {
             : orbit.period.mul(1_000_000).shift(64).rint();
         before = orbit == null ? null : orbit.tooClose(-1);
         after = orbit == null ? null : orbit.tooClose(1);
+        turn = period == null ? 0 : orbit.period.value();
+        lasted = before == null ? Double.POSITIVE_INFINITY : -before.value();
+        lasts = after == null ? Double.POSITIVE_INFINITY : after.value();
     }
 
     public CoastResult at(long t) {
@@ -112,12 +118,11 @@ public final class StandInMath {
      */
     private CoastResult quick(long t, BigInteger micros) {
         double seconds = micros.doubleValue() * 1e-6;
-        Big limit = seconds > 0 ? after : before;
-        if (limit != null && Math.abs(seconds) > Math.abs(limit.value()) - 1) {
+        if (Math.abs(seconds) > (seconds > 0 ? lasts : lasted) - 1) {
             return null;
         }
-        if (period != null && Math.abs(seconds) > orbit.period.value() / 2) {
-            long k = Math.round(seconds / orbit.period.value());
+        if (period != null && Math.abs(seconds) > turn / 2) {
+            long k = Math.round(seconds / turn);
             seconds = micros.shiftLeft(64).subtract(period.multiply(BigInteger.valueOf(k))).doubleValue() * 0x1p-64 * 1e-6;
         }
         return PROPAGATOR.propagate(anchor.state(), mu, seconds) instanceof PropagationResult.Success s

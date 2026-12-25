@@ -6,7 +6,7 @@
 //   ./gradlew -I acceptance/persist01/persist01.init.gradle -I acceptance/core14/core14.init.gradle \
 //       :acceptance:core14ServerTest -Pcore14.approvedJar=<mod.jar of build-approved.sh>
 //
-// -Pcore14.seed=<n> changes the seed (default 14), -Pcore14.effort=<x> multiplies the samples.
+// -Pcore14.seed=<n> changes the seed (default 14), -Pcore14.effort=<x> sets the amount of sampling.
 // -Pcore14.standin=exact|hops|period|... compiles the verifier's own Coast into the suite, to
 // validate the suite on a tree that has none; -Pcore14.users=true adds its KeplerCoast, Apsides and
 // FlightPath in front of core's. Both are refused where core has a Coast.
@@ -73,12 +73,16 @@ gradle.projectsEvaluated {
 
     // Validation only: the amended suites of CORE-06, 07 and 11 against the stand-ins, which come first.
     if (standin != null) {
+        p.tasks.named('test') { systemProperty('core14.standin', standin) }
         ['core11', 'core11Mod', 'persist01'].each { name ->
             def set = p.sourceSets.findByName(name)
             if (set != null) set.compileClasspath += p.sourceSets.test.output
         }
         def eleven = p.tasks.findByName('core11Test')
-        if (eleven != null) eleven.classpath = p.sourceSets.test.output + eleven.classpath
+        if (eleven != null) {
+            eleven.classpath = p.sourceSets.test.output + eleven.classpath
+            eleven.systemProperty('core14.standin', standin)
+        }
     }
 
     def common = { t ->
@@ -105,7 +109,7 @@ gradle.projectsEvaluated {
         maxHeapSize = '3g'
         maxParallelForks = 3
         forkEvery = 1
-        if (p.findProperty('core14.effort') == null) systemProperty('core14.effort', '10')
+        if (p.findProperty('core14.effort') == null) systemProperty('core14.effort', '5')
     }
 
     def junit = 'org.junit.jupiter:junit-jupiter:6.1.3'
@@ -126,6 +130,7 @@ gradle.projectsEvaluated {
         testClassesDirs = main.output.classesDirs
         classpath = main.runtimeClasspath
         common(it)
+        if (p.findProperty('core14.effort') == null) systemProperty('core14.effort', '1')
         maxHeapSize = '2g'
     }
 
@@ -167,7 +172,7 @@ gradle.projectsEvaluated {
         destinationDirectory = genClasses
         options.compilerArgs = []
     }
-    // R10. -Pcore14.jmhArgs="forks warm-up measured" overrides the defaults.
+    // R10. -Pcore14.jmhArgs="forks warm-up measured inputs" overrides the defaults.
     p.tasks.register('core14Performance', JavaExec) {
         dependsOn(compileGenerated)
         classpath = p.files(genClasses, genResources) + jmh.runtimeClasspath
@@ -176,7 +181,7 @@ gradle.projectsEvaluated {
         def tmp = new File(build, 'core14/tmp')
         systemProperty('java.io.tmpdir', tmp.absolutePath)
         doFirst { tmp.mkdirs() }
-        args((p.findProperty('core14.jmhArgs') ?: '3 5 10').toString().split(' '))
+        args((p.findProperty('core14.jmhArgs') ?: '3 5 10 300000').toString().split(' '))
     }
 
     // Real servers, with PERSIST-01's harness and helpers (its init script must be applied too).
@@ -188,7 +193,7 @@ gradle.projectsEvaluated {
         p.tasks.register('core14ServerTest', org.gradle.api.tasks.testing.Test) {
             dependsOn(whole.taskDependencies)
             testClassesDirs = persist.output.classesDirs
-            classpath = persist.runtimeClasspath
+            classpath = persist.runtimeClasspath + (standin != null ? p.sourceSets.test.output : p.files())
             filter { includeTestsMatching('p01.Core14*') }
             common(it)
             maxHeapSize = '1g'

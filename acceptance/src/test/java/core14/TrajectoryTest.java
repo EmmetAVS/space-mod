@@ -37,7 +37,8 @@ class TrajectoryTest {
     private static final double AIR = Paths.radius(1) + Paths.CATALOG.body(BodyCatalog.EARTH).atmosphereLimit();
 
     /** A year; less only when the suite is tried out on its slow stand-in with little effort. */
-    private static final double SHARE = Math.min(1, Double.parseDouble(System.getProperty("core14.effort", "1")));
+    private static final double SHARE = System.getProperty("core14.standin") == null ? 1
+        : Math.min(1, Double.parseDouble(System.getProperty("core14.effort", "1")));
     private static final long A_YEAR = (long) (SHARE * Paths.YEAR);
 
     private static KeplerCoast coast(int body, long from, double[] s) {

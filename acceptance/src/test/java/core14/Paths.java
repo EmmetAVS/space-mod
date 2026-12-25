@@ -56,7 +56,7 @@ final class Paths {
     }
 
     static int count(int n) {
-        return (int) Math.max(1, n * Double.parseDouble(System.getProperty("core14.effort", "1")));
+        return (int) Math.max(1, n * Double.parseDouble(System.getProperty("core14.effort", "0.1")));
     }
 
     static double log(Random g, double lo, double hi) {

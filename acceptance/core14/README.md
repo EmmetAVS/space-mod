@@ -37,8 +37,9 @@ EARLIER=$(sh acceptance/persist01/build-earlier.sh | tail -1)
 build script makes every warning an error; it turns off that one warning for the suites of CORE-11
 and CORE-13, which test `HopCoast` on purpose.
 
-Options: `-Pcore14.seed=<n>` (default 14), `-Pcore14.effort=<x>` multiplies the samples (1 in the
-build, 10 in `core14Search`), `-Pcore14.jmhArgs="<forks> <warm-up> <measured>"` (default `3 5 10`).
+Options: `-Pcore14.seed=<n>` (default 14), `-Pcore14.effort=<x>` sets the amount of sampling (0.1
+in the build, 1 in `core14Test`, 5 in `core14Search`), `-Pcore14.jmhArgs="<forks> <warm-up> <measured> <inputs>"` (default
+`3 5 10 300000`).
 
 Reports go to `acceptance/build/reports/core14/`: the largest error of each family as a fraction of
 the limit, by elapsed time; margins of S1 and S2; search evaluations; and the measured costs.

@@ -13,7 +13,7 @@ import org.openjdk.jmh.runner.options.TimeValue;
 import spacemod.frames.AstroState;
 import spacemod.motion.Coast;
 
-/** Runs {@link Cost} and the search for a slow single call. Arguments: forks, warm-up and measured iterations. */
+/** Runs {@link Cost} and the search for a slow single call. Arguments: forks, warm-up and measured iterations, inputs. */
 public final class Gate {
     private static Object sink;
 
@@ -21,7 +21,7 @@ public final class Gate {
 
     public static void main(String[] args) throws Exception {
         var out = new StringBuilder();
-        boolean pass = slowestCall(out);
+        boolean pass = slowestCall(out, args.length > 3 ? Integer.parseInt(args[3]) : 300_000);
         var options = new OptionsBuilder().include("core14jmh.Cost.*").forks(Integer.parseInt(args[0]))
             .warmupIterations(Integer.parseInt(args[1])).warmupTime(TimeValue.seconds(1))
             .measurementIterations(Integer.parseInt(args[2])).measurementTime(TimeValue.seconds(1)).build();
@@ -48,8 +48,8 @@ public final class Gate {
      * Times each call once. The slowest are timed again, and count with their fastest repeat, so
      * that only the time a call takes because of its inputs is left, not a pause of the machine.
      */
-    private static boolean slowestCall(StringBuilder out) {
-        List<Object[]> inputs = CostCases.inputs(300_000);
+    private static boolean slowestCall(StringBuilder out, int count) {
+        List<Object[]> inputs = CostCases.inputs(count);
         for (int round = 0; round < 2; round++) {       // the first warms up
             for (Object[] x : inputs) {
                 sink = Coast.of((AstroState) x[0], (Double) x[1]).at((Long) x[2]);
