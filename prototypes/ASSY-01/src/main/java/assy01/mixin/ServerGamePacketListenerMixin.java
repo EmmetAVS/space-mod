@@ -2,9 +2,9 @@ package assy01.mixin;
 
 import assy01.Aboard;
 import assy01.Walls;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import com.mojang.logging.LogUtils;
 import java.util.Set;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.server.level.ServerPlayer;
@@ -23,6 +23,21 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 abstract class ServerGamePacketListenerMixin {
     @Shadow
     public ServerPlayer player;
+
+    @WrapMethod(method = "handleMovePlayer")
+    private void assy01$checked(ServerboundMovePlayerPacket packet, Operation<Void> original) {
+        // Called first on the network's thread, which only passes it on.
+        if (!player.server.isSameThread()) {
+            original.call(packet);
+            return;
+        }
+        Walls.checking(player);
+        try {
+            original.call(packet);
+        } finally {
+            Walls.checking(null);
+        }
+    }
 
     // What a client sends is counted from where it has the player: what it is still owed goes on top.
     @WrapOperation(method = "handleMovePlayer", at = @At(value = "INVOKE",
@@ -50,7 +65,7 @@ abstract class ServerGamePacketListenerMixin {
     @Inject(method = "handleMovePlayer", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/server/network/ServerGamePacketListenerImpl;teleport(DDDFF)V"))
     private void assy01$pulledBack(ServerboundMovePlayerPacket packet, CallbackInfo info) {
-        LogUtils.getLogger().warn("assy01: {} pulled back", player.getScoreboardName());
+        Aboard.pulledBack(player);
     }
 
     @Inject(method = "teleport(DDDFFLjava/util/Set;)V", at = @At("HEAD"))

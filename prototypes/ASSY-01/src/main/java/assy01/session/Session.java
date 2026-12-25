@@ -353,10 +353,33 @@ public final class Session {
             Vector3d to = new Vector3d(at).sub(from);
             float yaw = (float) Math.toDegrees(Math.atan2(-to.x, to.z));
             float pitch = (float) -Math.toDegrees(Math.atan2(to.y, Math.hypot(to.x, to.z)));
-            player.teleportTo(level(), from.x, from.y, from.z, yaw, pitch);
+            teleport(player, from, yaw, pitch);
             player.getAbilities().flying = true;
             player.onUpdateAbilities();
         });
+    }
+
+    private void teleport(ServerPlayer player, Vector3d to, float yaw, float pitch) {
+        player.teleportTo(level(), to.x, to.y, to.z, yaw, pitch);
+        // The game measures movement from where the player was at the last tick, and a teleport does not change
+        // that: their answer from the new place would be refused as moving too quickly.
+        player.connection.resetPosition();
+    }
+
+    /**
+     * Turns the cabin under the player. Without a window their client paces to and fro meanwhile: it is one who
+     * moves while the craft turns that the server's check might put back. As slow as with the requester, or the
+     * turning floor pushes the player out nearly every tick and little of their movement is checked.
+     */
+    private Act turn(Quaterniond attitude, int seconds) {
+        Act flight = flight(this::cabin, cabinAt(), attitude, seconds * 20);
+        return ticks -> {
+            boolean done = flight.tick(ticks);
+            if (HEADLESS) {
+                step(new Vec3(0, 0, ticks / 10 % 2 == 0 ? 0.1 : -0.1));
+            }
+            return done;
+        };
     }
 
     private static Vector3d point(double x, double y, double z) {
@@ -365,7 +388,10 @@ public final class Session {
 
     /** Moves and turns the craft over some seconds, so that it is seen to move. */
     private Act fly(Supplier<HeldCraft> which, Vector3d target, Quaterniond attitude, int seconds) {
-        int length = HEADLESS ? 10 : seconds * 20;
+        return flight(which, target, attitude, HEADLESS ? 10 : seconds * 20);
+    }
+
+    private Act flight(Supplier<HeldCraft> which, Vector3d target, Quaterniond attitude, int length) {
         Vector3d from = new Vector3d();
         Quaterniond turned = new Quaterniond();
         return ticks -> {
@@ -670,15 +696,15 @@ public final class Session {
                 stroll(75, PORCH, List.of(
                         new double[] {4.5, 2, 1}, new double[] {-2, 2, 1.3}, new double[] {7.5, 2, 1},
                         new double[] {7.5, 7.5, 5}, new double[] {4.5, 7.5, 5})),
-                fly(this::cabin, cabinAt(), new Quaterniond().rotationX(Math.toRadians(-20)), 3),
+                turn(new Quaterniond().rotationX(Math.toRadians(-20)), 3),
                 once(() -> stand(new Vector3d(4.5, 1.4, 4))),
                 say("Now it leans 20 degrees. Walk up and down the floor, and stand still on the slope."),
                 slope(45),
-                fly(this::cabin, cabinAt(), new Quaterniond().rotationZ(Math.toRadians(90)), 4),
+                turn(new Quaterniond().rotationZ(Math.toRadians(90)), 4),
                 once(() -> stand(ON_WALL)),
                 say("It lies on its side: what was a wall is now the floor. Walk on it."),
                 slope(30),
-                fly(this::cabin, cabinAt(), new Quaterniond(), 3),
+                turn(new Quaterniond(), 3),
                 once(() -> stand(ROOF)),
                 say("Stand still on the roof while the cabin moves; then walk about while it goes on moving."),
                 wait(3),
@@ -734,7 +760,7 @@ public final class Session {
         player.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, MobEffectInstance.INFINITE_DURATION, 4,
                 false, false));
         Vector3d to = onCabin(local);
-        player.teleportTo(level(), to.x, to.y + 0.4, to.z, 0, 15);
+        teleport(player, new Vector3d(to).add(0, 0.4, 0), 0, 15);
     }
 
     /** Whether something is right under the player's feet. */

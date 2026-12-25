@@ -12,11 +12,13 @@ import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestSequence;
+import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -625,6 +627,73 @@ public final class WalkTests {
                     + client.size() + ", equal " + server.equals(client));
             scene.end();
         }).thenSucceed();
+    }
+
+    /**
+     * The craft leans and rolls over some seconds, as in the requester's session, under one who stands and walks
+     * in it. What their client sends was counted from where it had the craft, a moment behind the server.
+     */
+    private static void turns(GameTestHelper helper, int plot, int delay) {
+        Scene scene = new Scene(helper, plot, "turner" + delay);
+        Crafts crafts = Crafts.of(helper.getLevel().getServer());
+        GameTestSequence sequence = helper.startSequence().thenIdle(Plots.READY).thenExecute(() -> {
+            scene.build();
+            // Rolled onto its side the deck is a wall: whoever stood on it comes down on this.
+            for (int x = -6; x < WIDTH + 6; x++) {
+                for (int z = -4; z < LENGTH + 4; z++) {
+                    scene.set(x, -6, z, Blocks.BARRIER.defaultBlockState());
+                }
+            }
+            scene.join(5.5, 1, 9.5, delay);
+        });
+        sequence = over(sequence, 30, t -> scene.client.tick(Vec3.ZERO), scene::assemble);
+        sequence = over(sequence, 40, t -> scene.client.tick(Vec3.ZERO), () -> {});
+        sequence = over(sequence, 60, t -> {
+            crafts.tilt(scene.craft, -20.0 / 60, 1, 0, 0);
+            scene.client.tick(new Vec3(0, 0, t / 10 % 2 == 0 ? 0.1 : -0.1));
+        }, () -> {});
+        sequence = over(sequence, 30, t -> scene.client.tick(Vec3.ZERO), () -> {});
+        sequence = over(sequence, 80, t -> {
+            crafts.tilt(scene.craft, 90.0 / 80, 0, 0, 1);
+            scene.client.tick(Vec3.ZERO);
+        }, () -> {});
+        over(sequence, 60, t -> scene.client.tick(Vec3.ZERO), () -> {
+            var player = scene.client.server;
+            int pulled = assy01.Aboard.timesPulledBack(player);
+            Check.that(scene.client.connected(), "kicked while the craft turned");
+            Check.that(pulled == 0, "pulled back " + pulled + " times while the craft turned");
+            Check.that(!scene.client.inside(), "inside the craft");
+            Check.that(scene.level.noCollision(player, player.getBoundingBox().deflate(1e-4)), "the server has them "
+                    + "inside a block");
+            Check.that(player.position().distanceTo(scene.client.body.position()) < 0.05, "apart, "
+                    + player.position() + " " + scene.client.body.position());
+            // And the server holds them out of the craft again: into the middle of a block of the deck.
+            Vec3 into = deck(scene, 5.5, 6.5, -0.5).subtract(0, player.getBbHeight() / 2, 0);
+            player.connection.handleMovePlayer(new ServerboundMovePlayerPacket.Pos(into.x, into.y, into.z, false));
+            Check.that(assy01.Aboard.timesPulledBack(player) == 1, "let into the craft once it was still, at "
+                    + player.position());
+            scene.end();
+        }).thenSucceed();
+    }
+
+    /** What a player sees: a block with no model, or that does not say it has one, is a hole. */
+    @GameTest(template = "empty", batch = "turns")
+    public static void theMachineIsDrawn(GameTestHelper helper) {
+        Check.that(Assy01.MACHINE.get().defaultBlockState().getRenderShape() == RenderShape.MODEL, "not drawn");
+        for (String file : List.of("blockstates/machine.json", "models/block/machine.json")) {
+            Check.that(Assy01.class.getResource("/assets/assy01/" + file) != null, "no " + file);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "turns", timeoutTicks = 900)
+    public static void movesWhileTheCraftTurns(GameTestHelper helper) {
+        turns(helper, 130, 1);
+    }
+
+    @GameTest(template = "empty", batch = "turnslate", timeoutTicks = 900)
+    public static void movesWhileTheCraftTurnsWithDelay(GameTestHelper helper) {
+        turns(helper, 131, 4);
     }
 
     private WalkTests() {}

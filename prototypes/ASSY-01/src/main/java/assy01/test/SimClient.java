@@ -19,6 +19,7 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.protocol.BundlePacket;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.common.ClientboundKeepAlivePacket;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.network.protocol.common.ServerboundKeepAlivePacket;
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
@@ -138,7 +139,7 @@ public final class SimClient {
             switch (payload.payload()) {
                 case Carry.Pose pose -> later(() -> rider.pose(pose));
                 case Carry.Dropped dropped -> later(() -> rider.dropped(crafts::get));
-                case Carry.Hold hold -> later(() -> rider.hold(body, hold, crafts::get, this::carried));
+                case Carry.Hold hold -> later(() -> rider.hold(body, hold, crafts::get, this::say));
                 default -> { }
             }
         }
@@ -204,7 +205,7 @@ public final class SimClient {
             fall = (fall - 0.08) * 0.98;
             send(body.position(), body.onGround());
         }
-        rider.apply(body, crafts::get, this::carried);
+        rider.apply(body, crafts::get, this::say);
     }
 
     /**
@@ -219,7 +220,7 @@ public final class SimClient {
         server.connection.tick();
         drain();
         deliver(toClient, toClientDue);
-        rider.apply(body, crafts::get, this::carried);
+        rider.apply(body, crafts::get, this::say);
     }
 
     private void deliver(ArrayDeque<Runnable> actions, ArrayDeque<Integer> due) {
@@ -234,8 +235,12 @@ public final class SimClient {
         return body.position();
     }
 
-    private void carried(Carry.Carried message) {
-        toServer(() -> assy01.Aboard.carried(server, message.delta(), message.epoch()));
+    private void say(CustomPacketPayload message) {
+        switch (message) {
+            case Carry.Carried carried -> toServer(() -> assy01.Aboard.carried(server, carried.delta(), carried.epoch()));
+            case Carry.Heard heard -> toServer(() -> assy01.Aboard.heard(server, heard.number()));
+            default -> throw new IllegalStateException("not said by a client: " + message);
+        }
     }
 
     /**

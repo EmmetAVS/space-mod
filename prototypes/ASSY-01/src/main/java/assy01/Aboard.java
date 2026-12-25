@@ -2,6 +2,7 @@ package assy01;
 
 import com.mojang.logging.LogUtils;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -42,6 +43,12 @@ public final class Aboard {
         int owedFor;
         int epoch;
         int heldFor;
+        int pulledBack;
+        /** How many poses this player has been sent. */
+        int told;
+        /** By craft, the number of its last pose, while their client has not said it has it. */
+        final Map<Integer, Integer> unheard = new HashMap<>();
+        int unheardFor;
         /** Entity ids of the crafts the client has been sent. */
         final Set<Integer> sees = new HashSet<>();
     }
@@ -116,17 +123,54 @@ public final class Aboard {
                     player.connection.teleport(to.x, to.y, to.z, player.getYRot(), player.getXRot());
                 }
             }
-            send(player, new Carry.Pose(craft.id, craft.place(), craft.facing(), rides, rides ? delta : Vec3.ZERO,
-                    state.epoch));
+            pose(player, craft, rides, rides ? delta : Vec3.ZERO);
         }
         TO_SETTLE.add(craft.id);
     }
 
     static void turned(ServerLevel level, HeldCraft craft) {
         for (ServerPlayer player : level.players()) {
-            send(player, new Carry.Pose(craft.id, craft.place(), craft.facing(), false, Vec3.ZERO, state(player).epoch));
+            pose(player, craft, false, Vec3.ZERO);
         }
         TO_SETTLE.add(craft.id);
+    }
+
+    private static void pose(ServerPlayer player, HeldCraft craft, boolean carried, Vec3 delta) {
+        if (player.connection.hasChannel(Carry.Pose.TYPE)) {
+            State state = state(player);
+            state.unheard.put(craft.id, ++state.told);
+            send(player, new Carry.Pose(craft.id, craft.place(), craft.facing(), carried, delta, state.epoch,
+                    state.told));
+        }
+    }
+
+    /** Whether their client may still have the craft elsewhere, or lying otherwise, than the server has it. */
+    static boolean unheard(ServerPlayer player, int craft) {
+        State state = PLAYERS.get(player.getUUID());
+        return state != null && state.unheard.containsKey(craft);
+    }
+
+    /** Whether that is so of a craft near them. */
+    static boolean unsure(ServerPlayer player) {
+        State state = PLAYERS.get(player.getUUID());
+        return state != null && anyNear(player, state.unheard.keySet());
+    }
+
+    private static boolean anyNear(ServerPlayer player, Collection<Integer> ids) {
+        return ids.stream().map(id -> Crafts.of(player.server).get(id)).anyMatch(craft -> craft != null
+                && craft.dimension == player.level().dimension() && near(craft.place(), craft.solid().radius(), player));
+    }
+
+    /** The client has its crafts as they were up to that pose: what it was let through is now settled. */
+    public static void heard(ServerPlayer player, int number) {
+        State state = state(player);
+        state.unheardFor = 0;
+        List<Integer> caughtUp = state.unheard.entrySet().stream().filter(e -> e.getValue() <= number)
+                .map(Map.Entry::getKey).toList();
+        state.unheard.keySet().removeAll(caughtUp);
+        if (anyNear(player, caughtUp)) {
+            free(player);
+        }
     }
 
     private static void send(ServerPlayer player, CustomPacketPayload message) {
@@ -139,6 +183,17 @@ public final class Aboard {
     public static Vec3 owed(ServerPlayer player) {
         State state = PLAYERS.get(player.getUUID());
         return state == null ? Vec3.ZERO : state.owed;
+    }
+
+    /** The server's check has refused a movement of the player's and put them back. */
+    public static void pulledBack(ServerPlayer player) {
+        state(player).pulledBack++;
+        LOG.warn("assy01: {} pulled back", player.getScoreboardName());
+    }
+
+    /** How often that has happened, for the tests. */
+    public static int timesPulledBack(ServerPlayer player) {
+        return state(player).pulledBack;
     }
 
     /** The client has made a part of it. */
@@ -215,6 +270,8 @@ public final class Aboard {
         }
         Vec3 to = player.position().add(by);
         player.connection.teleport(to.x, to.y, to.z, player.getYRot(), player.getXRot());
+        // Or a long way up would count as moving too quickly when their client answers from there.
+        player.connection.resetPosition();
     }
 
     /** Offsets to try, nearest first: a way down counts twice, and of equals the higher comes first. */
@@ -294,6 +351,11 @@ public final class Aboard {
             }
             holdUnseen(player);
             State state = state(player);
+            // A client that never answers is not let through a craft for good.
+            if (!state.unheard.isEmpty() && ++state.unheardFor > PATIENCE) {
+                LOG.warn("assy01: {} has not said where it has the crafts", player.getScoreboardName());
+                heard(player, state.told);
+            }
             if (!state.owed.equals(Vec3.ZERO) && ++state.owedFor > PATIENCE) {
                 LOG.warn("assy01: {} has not said it was carried; put where the server has it", player.getScoreboardName());
                 player.connection.teleport(player.getX(), player.getY(), player.getZ(), player.getYRot(),

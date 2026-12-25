@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.IntFunction;
 import java.util.function.IntPredicate;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 
@@ -19,6 +20,9 @@ public final class Rider {
     private final List<Carry.Pose> waiting = new ArrayList<>();
     private Carry.Hold hold;
     private int held;
+    // The number of the last pose taken in, and of the last one the server was told of.
+    private int taken;
+    private int said;
 
     public void pose(Carry.Pose pose) {
         waiting.add(pose);
@@ -29,7 +33,7 @@ public final class Rider {
      * waiting here are answered and not made.
      */
     public void hold(Player player, Carry.Hold message, IntFunction<CraftEntity> crafts,
-            Consumer<Carry.Carried> reply) {
+            Consumer<CustomPacketPayload> reply) {
         for (Carry.Pose pose : waiting) {
             receive(crafts, pose);
             if (pose.carried()) {
@@ -66,7 +70,7 @@ public final class Rider {
      * After the tick: the crafts go where they now are, and the player with theirs, in one step, so that both
      * are drawn going there together.
      */
-    public void apply(Player player, IntFunction<CraftEntity> crafts, Consumer<Carry.Carried> reply) {
+    public void apply(Player player, IntFunction<CraftEntity> crafts, Consumer<CustomPacketPayload> reply) {
         for (Carry.Pose pose : waiting) {
             receive(crafts, pose);
             if (pose.carried()) {
@@ -75,9 +79,15 @@ public final class Rider {
             }
         }
         waiting.clear();
+        // Only here, after the player's tick: what that tick sent was worked out against the crafts as they were.
+        if (taken > said) {
+            said = taken;
+            reply.accept(new Carry.Heard(said));
+        }
     }
 
-    private static void receive(IntFunction<CraftEntity> crafts, Carry.Pose pose) {
+    private void receive(IntFunction<CraftEntity> crafts, Carry.Pose pose) {
+        taken = Math.max(taken, pose.number());
         CraftEntity craft = crafts.apply(pose.craft());
         if (craft != null) {
             craft.receive(pose.center(), pose.attitude(), pose.carried());
@@ -87,5 +97,7 @@ public final class Rider {
     public void reset() {
         waiting.clear();
         hold = null;
+        taken = 0;
+        said = 0;
     }
 }

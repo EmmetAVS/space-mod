@@ -17,9 +17,11 @@ import org.joml.Quaternionf;
 public final class Carry {
     /**
      * Where a craft is now and how it lies. With {@code carried}, the player it is sent to is on it and moves
-     * by {@code delta}, in the same instant as the craft, and says so.
+     * by {@code delta}, in the same instant as the craft, and says so. {@code number} counts what this player has
+     * been told, for {@link Heard}.
      */
-    public record Pose(int craft, Vec3 center, Quaternionf attitude, boolean carried, Vec3 delta, int epoch)
+    public record Pose(int craft, Vec3 center, Quaternionf attitude, boolean carried, Vec3 delta, int epoch,
+            int number)
             implements CustomPacketPayload {
         public static final Type<Pose> TYPE = named("pose");
         static final StreamCodec<RegistryFriendlyByteBuf, Pose> CODEC = StreamCodec.of((buffer, p) -> {
@@ -29,8 +31,9 @@ public final class Carry {
             buffer.writeBoolean(p.carried);
             buffer.writeVec3(p.delta);
             buffer.writeVarInt(p.epoch);
+            buffer.writeVarInt(p.number);
         }, buffer -> new Pose(buffer.readVarInt(), buffer.readVec3(), buffer.readQuaternion(), buffer.readBoolean(),
-                buffer.readVec3(), buffer.readVarInt()));
+                buffer.readVec3(), buffer.readVarInt(), buffer.readVarInt()));
 
         @Override
         public Type<Pose> type() {
@@ -82,6 +85,21 @@ public final class Carry {
         }
     }
 
+    /**
+     * From the client: its crafts are now where the poses up to {@code number} put them, and what it sends from
+     * now on was worked out against that.
+     */
+    public record Heard(int number) implements CustomPacketPayload {
+        public static final Type<Heard> TYPE = named("heard");
+        static final StreamCodec<RegistryFriendlyByteBuf, Heard> CODEC = StreamCodec.of(
+                (buffer, p) -> buffer.writeVarInt(p.number), buffer -> new Heard(buffer.readVarInt()));
+
+        @Override
+        public Type<Heard> type() {
+            return TYPE;
+        }
+    }
+
     /** Set by the client, so that registering here loads no client class on a server. */
     public static volatile Consumer<CustomPacketPayload> onClient = payload -> {};
     private static final BiConsumer<ServerPlayer, Carried> ON_SERVER =
@@ -102,6 +120,15 @@ public final class Carry {
             registrar.playToServer(Carried.TYPE, Carried.CODEC, (p, context) -> {
                 if (context.player() instanceof ServerPlayer player) {
                     ON_SERVER.accept(player, p);
+                }
+            });
+        }
+
+        @SubscribeEvent
+        static void registerHeard(RegisterPayloadHandlersEvent event) {
+            event.registrar("1").optional().playToServer(Heard.TYPE, Heard.CODEC, (p, context) -> {
+                if (context.player() instanceof ServerPlayer player) {
+                    Aboard.heard(player, p.number());
                 }
             });
         }
