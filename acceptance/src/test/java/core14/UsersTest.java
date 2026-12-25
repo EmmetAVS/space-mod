@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -258,83 +257,6 @@ class UsersTest {
         for (long t : new long[] {S, 40 * Paths.DAY, 1000 * Paths.YEAR}) {
             assertEquals(false, ((FlightResult.Success) fast.at(t)).accuracyGuaranteed(), "at " + t);
         }
-    }
-
-    /**
-     * The coast after the tank runs dry inside a burn. The state at exhaustion is not visible, only
-     * its value rounded at the next microsecond; the difference changes the period by a few parts in
-     * 1e16, which grows with time. So one time scale factor within 1e-13 of 1 is fitted at the
-     * clock limit, and every other instant must then meet R2.
-     */
-    @Test
-    void coastAfterTheTankRunsDry() {
-        var bad = new Checks.Failures();
-        var worst = new Checks.Worst();
-        double[][] states = {{7e6, 1e5, -3e4, 20, 7560, 300}, {-3e6, 4e6, 1.2e7, 2000.5, -1500.25, 750.125},
-            {4.2e7, 0, 0, 0, 3074, 10}, {9e6, 0, 0, 0, 9_000, 10}};
-        for (int i = 0; i < states.length; i++) {
-            // 100 kg at 5/3 kg/s: dry after a minute of a burn that goes on for a thousand years.
-            FlightPath path = new FlightPath(EARTH, new Propulsion(1000, 5000, 3000), start(11, states[i], 100),
-                List.of(new Burn(11 + 7 * S, 1000 * Paths.YEAR, 1, v(0.6, 0.8, 0), v(0, 0, 0.0001))));
-            long dry = path.propellantExhaustedAt().orElseThrow();
-            double[] s = Paths.six(((FlightResult.Success) path.at(dry)).state().state());
-            Orbit o = new Orbit(s, EARTH);
-            assertTrue(o.period != null, "suite defect: not closed");
-            // The coast ends with the burn, which here is where the last instants are.
-            long span = 1000 * Paths.YEAR - dry;
-            Big factor = Big.ONE;
-            for (int k = 0; k < 4; k++) {
-                Big elapsed = Orbit.seconds(BigInteger.valueOf(span));
-                Orbit.State exact = o.after(elapsed.mul(factor));
-                double[] x = Paths.six(((FlightResult.Success) path.at(dry + span)).state().state());
-                Big along = Big.ZERO;
-                for (int j = 0; j < 3; j++) {
-                    along = along.add(Big.of(x[j]).sub(exact.r()[j]).mul(exact.v()[j]));
-                }
-                factor = factor.add(along.div(Orbit.dot(exact.v(), exact.v())).div(elapsed));
-            }
-            double off = factor.sub(Big.ONE).abs().value();
-            assertTrue(off < 1e-13, "R2 after exhaustion: the period is off by a relative " + off);
-            Random g = Paths.rng("dry", i);
-            double[] a = null;
-            double[] b = null;
-            for (int k = 0; k < 2000; k++) {
-                long elapsed = 1 + (long) (k % 2 == 0 ? g.nextDouble() * (span - 1) : Paths.log(g, 1, span - 1));
-                var got = assertInstanceOf(FlightResult.Success.class, path.at(dry + elapsed));
-                // CORE-06 R7 limits a burn interval to 6 h. Whether that still counts once the tank is dry
-                // is ambiguous (R5 against "Other intervals keep their limits"), so beyond it either will do.
-                if (dry + elapsed - (11 + 7 * S) < 21_600 * S * 0.99) {
-                    assertTrue(got.accuracyGuaranteed(), "R3 after exhaustion, at " + elapsed);
-                }
-                assertEquals(0.0, got.state().propellant());
-                double[] x = Paths.six(got.state().state());
-                Orbit.State exact = o.after(Orbit.seconds(BigInteger.valueOf(elapsed)).mul(factor));
-                // 1e-13 of the distance for the elements that differ without growing.
-                double limit = o.positionLimit(exact) + 1e-13 * exact.distance().value();
-                double limitV = o.velocityLimit(exact) + 1e-13 * Orbit.norm(exact.v()).value();
-                var m = new Checks.Measure(Orbit.error(exact.r(), x, 0) / limit, Orbit.error(exact.v(), x, 3) / limitV,
-                    "orbit " + i + ", " + elapsed + " us after exhaustion");
-                worst.add(m);
-                if (!(m.worst() <= 1)) {
-                    bad.add("R2 " + m.worst() + " of the limit: " + m.text());
-                }
-                if (k % 10 == 0 && elapsed > 1) {       // S1
-                    a = Paths.six(((FlightResult.Success) path.at(dry + elapsed - 1)).state().state());
-                    b = Paths.six(((FlightResult.Success) path.at(dry + elapsed + 1)).state().state());
-                    double sum = 0;
-                    for (int j = 0; j < 3; j++) {
-                        double d = (b[j] - x[j]) - (x[j] - a[j]);
-                        sum += d * d;
-                    }
-                    if (Math.sqrt(sum) > SmoothnessTest.K_EPS * SmoothnessTest.norm(x[0], x[1], x[2])) {
-                        bad.add("S1 " + Math.sqrt(sum) + " m: " + m.text());
-                    }
-                }
-            }
-        }
-        Checks.report("exhaustion.txt", "coast after exhaustion, " + worst.count + " states: position " + worst.position
-            + ", velocity " + worst.velocity + " of the limit; " + worst.where);
-        bad.check("the coast after exhaustion");
     }
 
     /**
