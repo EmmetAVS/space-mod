@@ -1,11 +1,12 @@
 # REGION-04 acceptance suite — freeze record
 
-Suite revision: acceptance/REGION-04/v6
+Suite revision: acceptance/REGION-04/v7
 Contract revision: b0e576f60479182987c8bcacd7d463f9ed475d17
 
 - Node: REGION-04 (local-region manager). Spec: `docs/tasks/REGION-04-local-region-manager.md`,
   with the contract documents it lists. Verification level V1.
-- Tag `acceptance/REGION-04/v6` on commit `93dc33825003d15785dac07d026761c77d696012`.
+- Tag `acceptance/REGION-04/v7` on commit `3fba4a9fbc70fb63e5038ef541eed5845d20ebc1`.
+  v6 is tag `acceptance/REGION-04/v6` on `93dc33825003d15785dac07d026761c77d696012`.
   v5 is tag `acceptance/REGION-04/v5` on `402b56cf044c19d68986e48f25233182fe56b7ac`.
   v4 is tag `acceptance/REGION-04/v4` on `004eed4fad9bd7ede5d567105e89f078cef4ad11`.
   v3 is tag `acceptance/REGION-04/v3` on `e47c8a97d14eadb0d5f95113e95bcb8005c245cc`.
@@ -14,9 +15,10 @@ Contract revision: b0e576f60479182987c8bcacd7d463f9ed475d17
 - Sources: `acceptance/region04/` (28 files). The shared `acceptance/build.gradle.kts` is unchanged;
   the suite adds its tasks by init script.
 - Manifest: `acceptance/REGION-04.MANIFEST.sha256`, SHA-256 of the manifest file
-  `71509d4af353c7f17ec7f203b949d46efe6e27e0394689bdb2d765f8237f4745`.
+  `1084906f0b374fc929c8e170ecb7690f38b44e29eee7aee7e27dcf7e2913e16e`.
 - v1 was frozen by the verification agent (session verify-REGION-04) before any candidate existed;
-  v2 to v5 after earlier versions had run on candidate C1, and v6 after v5 had passed C5 (below).
+  v2 to v5 after earlier versions had run on candidate C1, v6 after v5 had passed C5, and
+  v7 after v6 had failed two cases on C7 (below).
 
 How to run it, and how it observes the mod: `acceptance/region04/README.md`.
 
@@ -97,6 +99,25 @@ The throwing case passes on C5 either way: there the chunk came in time.
 
 Trials before the freeze had faults of the cases themselves, which the control showed: the region's record
 read after a transfer, a throw beyond the split distance, and a round begun within the recentring interval.
+
+## Changes in v7
+
+v6 failed 2 of 207 cases on C7 (`1a0c520`). Both cases asked for something the contract does not:
+
+| Fault in v6 | Ground in the contract | Correction |
+| --- | --- | --- |
+| `RuleTest.inAnEvenSplitTheSmallestIdStays` compared the IDs of the players in the craft's seats as well as those of the craft. | R2: a region's *members* fall into groups, and "the group with the smallest craft or player ID as text" stays. Terms: a member is "a craft, floating player, structure or left group", and a floating player is one "not in a craft seat". A seated player is no member, so their ID does not count. | It compares the craft IDs. |
+| `StructureTest.twoStructuresNearEachOther...` waited until B's region was the structure's, which also held while both were in none, and went on too early. | R2: such a change happens "within 100 ticks". The case has to wait for a region. | The wait asks for one region that is not `none`. The same is asked in 7 like waits of `StructureTest`, `PlayerTest`, `ThingsTest` and `WaitingTest`, which makes them stricter. |
+
+Both faults were in v1 to v6. They showed only now and then: the first needs both craft IDs, which are
+random, to be greater than player A's (`b76d4ad3...`), about 1 run in 12, and fails in half of those;
+the second needs the structure's region to end before B is placed beside it.
+
+**The first correction was made after seeing the candidate fail.** Its ground is the spec's definition of
+a member. Someone may still read "player ID" as any player's: which of two equal regions keeps its ID
+changes nothing that a player sees, and the report on C7 names it for the requester.
+
+No case was added or removed.
 
 ## Coverage
 
