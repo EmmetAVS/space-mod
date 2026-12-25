@@ -358,35 +358,35 @@ can be run again with `python3 prototypes/ASSY-01/tools/session.py --step 10`.
 
 ## Measurements
 
-`tools/measure.py` (`results/measurements.md`, commit `9fb3442`): a dedicated server with a 3 GB heap on an
+`tools/measure.py` (`results/measurements.md`, commit `355bea2`): a dedicated server with a 3 GB heap on an
 Apple M5 Pro with 24 GB, flat world, simulated players, one block in 50 a chest with all slots full. `quiet`
 is one player at view distance 6; `busy` is two players at view distance 10 with a block changed in every
-loaded chunk around them just before each operation. **The machine was not idle**: its load average was 6
-when this run began and 44 when it ended, on 15 cores. Median of five runs after two warm-ups, in ms, with
+loaded chunk around them just before each operation. The machine was nearly idle: its 5-minute load average was
+below 4 when this run began and 2 when the timings ended, on 15 cores. Median of five runs after two warm-ups, in ms, with
 the slowest of the five in brackets:
 
 | Blocks | World | Assembly | Disassembly | Target | Met |
 | --- | --- | --- | --- | --- | --- |
-| 2,000 | quiet | 79 (113) | 56 (89) | ≤ 100 | yes at the median; some single runs exceed it |
-| 10,000 | quiet | 93 (151) | 126 (154) | none | |
-| 50,000 | quiet | 221 (458) | 206 (219) | ≤ 500 | yes |
-| 2,000 | busy | 49 (54) | 50 (58) | none | |
-| 50,000 | busy | 420 (743) | 529 (2322) | none | |
+| 2,000 | quiet | 48 (50) | 48 (56) | ≤ 100 | yes |
+| 10,000 | quiet | 75 (80) | 70 (74) | none | |
+| 50,000 | quiet | 179 (193) | 167 (168) | ≤ 500 | yes |
+| 2,000 | busy | 51 (53) | 50 (65) | none | |
+| 50,000 | busy | 179 (197) | 177 (183) | none | |
 
-**One run of this code missed the target.** Earlier the same evening (`results/measurements-loaded.md`) the
-quiet world gave 833 and 656 ms at 50,000 blocks against 500, with 74 and 73 ms at 2,000. Every step was slow
-alike, and three other runs during the work gave 170 to 221 ms, so other work on the machine is the likely
-cause; it was not observed. The target is met with a margin of more than twice in the other runs, but not on
-a machine busy enough.
+**An earlier run missed the target.** At commit `9fb3442`, which differs from this one only outside assembly and
+disassembly, one run on a busy machine (`results/measurements-loaded.md`) gave 833 and 656 ms in the quiet
+world at 50,000 blocks against 500, with 74 and 73 ms at 2,000. Every step was slow alike, and the other runs of
+the work, this one included, gave 167 to 221 ms, so other work on the machine is the likely cause; it was not
+observed. The target is met with a margin of more than twice on a quiet machine, but not on one busy enough.
 
 At 2,000 blocks most of the time is waiting for the disk (SAVE, RECORD, STORE), which is why it varies. At
-50,000 the largest steps are RECORD, CHECK, SAVE and CHANGE.
+50,000 the largest step is RECORD, followed by CHECK and SAVE in assembly and by STORE and CHANGE in disassembly.
 
 | Blocks | Record on disk | Sent to a client once | Server tick, held / none (median ms, quiet) |
 | --- | --- | --- | --- |
-| 2,000 | 8 KB | 8 KB | 0.75 / 0.70 |
-| 10,000 | 35 KB | 40 KB | 0.61 / 0.74 |
-| 50,000 | 168 KB | 200 KB | 0.49 / 0.61 |
+| 2,000 | 8 KB | 8 KB | 0.57 / 0.53 |
+| 10,000 | 35 KB | 40 KB | 0.51 / 0.50 |
+| 50,000 | 168 KB | 200 KB | 0.45 / 0.45 |
 
 A held craft costs no tick time that can be told from noise: nothing of it is ticked. The record now holds
 the collision shapes too, and clients are sent them. The test chests' contents are regular and compress
@@ -396,21 +396,21 @@ A player walking for 600 ticks (R8's row for R13; median, and 95th percentile in
 
 | Blocks | Walking | Server tick with the movement, ms | Client's own move, µs |
 | --- | --- | --- | --- |
-| 2,000 | no craft | 1.05 (1.4) | 7 (37) |
-| 2,000 | on a level craft | 1.14 (11.8) | 6 (39) |
-| 2,000 | inside it, level | 1.12 (1.4) | 4 (7) |
-| 2,000 | on it at 20° | 1.12 (1.5) | 5 (18) |
-| 2,000 | inside it at 20° | 1.09 (1.5) | 5 (13) |
-| 50,000 | no craft | 1.35 (7.3) | 8 (74) |
-| 50,000 | on a level craft | 1.04 (10.0) | 6 (50) |
-| 50,000 | inside it, level | 1.05 (2.6) | 4 (14) |
-| 50,000 | on it at 20° | 1.46 (12.2) | 8 (50) |
-| 50,000 | inside it at 20° | 1.25 (1.7) | 6 (16) |
+| 2,000 | no craft | 1.12 (1.3) | 7 (33) |
+| 2,000 | on a level craft | 1.10 (1.3) | 5 (7) |
+| 2,000 | inside it, level | 1.07 (1.3) | 4 (6) |
+| 2,000 | on it at 20° | 1.07 (1.3) | 5 (12) |
+| 2,000 | inside it at 20° | 1.06 (1.3) | 5 (11) |
+| 50,000 | no craft | 1.07 (1.3) | 6 (33) |
+| 50,000 | on a level craft | 0.75 (1.1) | 4 (6) |
+| 50,000 | inside it, level | 1.05 (1.3) | 4 (6) |
+| 50,000 | on it at 20° | 1.08 (1.3) | 5 (11) |
+| 50,000 | inside it at 20° | 1.04 (1.2) | 5 (11) |
 
 The craft adds nothing to the server's tick that can be told from the noise, and the client's collision takes
-a few microseconds a tick at either size. The 95th percentiles carry the machine's other work, and the walker
-without a craft was measured first at each size, while the code was still warming. The client figure is from
-a client without a window in the server's process.
+a few microseconds a tick at either size. The walker without a craft was measured first at each size, while the
+code was still warming, which is the likely reason for its higher client figures. The client figure is from a
+client without a window in the server's process.
 
 ## Abrupt stop and things outside
 

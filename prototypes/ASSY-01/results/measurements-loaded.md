@@ -1,7 +1,7 @@
 # Measurements (spec R8): a run that missed the 50,000-block targets
 
-Kept beside `measurements.md`, whose figures the report gives. It ran the same code (9fb3442) earlier the
-same evening, right after the mod tests. Every step of the `quiet` world, measured first, is several times
+Kept beside `measurements.md`, whose figures the report gives. It ran commit 9fb3442, right after the mod
+tests; the code of assembly and disassembly has not changed since. Every step of the `quiet` world, measured first, is several times
 slower than in any other run, and the `busy` world that followed is ordinary, which points to other work on
 the machine (load average about 23 on 15 cores shortly afterwards). The cause was not observed.
 

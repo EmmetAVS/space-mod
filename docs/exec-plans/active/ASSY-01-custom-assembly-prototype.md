@@ -36,7 +36,7 @@ After this work, an operator on a test server can build a structure, type a comm
 - [x] (2026-12-24) Milestone 9: a held craft is solid to players (R13), with GameTests, the session's walking step, the R8 row and the report. The short look in a window was not possible; no person has walked on a craft yet.
 - [x] (2026-12-24) Candidate C3. The requester's session with walking is still to come.
 - [x] (2026-12-24) The requester's session at C3: an invisible block, and pull-backs while a craft turned (R13). Both fixed.
-- [ ] Candidate C4.
+- [x] (2026-12-25) Candidate C4, with the timings and restart cases rerun on a quiet machine. The two fixes have not been tried in a game window.
 
 
 ## Surprises & Discoveries
