@@ -327,6 +327,36 @@ class SmoothnessTest {
         }
     }
 
+    /**
+     * Ellipses from apoapsis, or close to it on either side, sampled round the periapsis half a
+     * period away, in both directions of time (CORE-13 CR-2). The end has to be timed from the
+     * passage next to it: from the one next to the start, a whole period earlier, the rounding of
+     * the time alternates from one microsecond to the next.
+     */
+    private void arrivals(int orbits) {
+        for (int b = 0; b < 3; b++) {
+            double mu = BODIES[b][0];
+            double radius = BODIES[b][1];
+            for (int k = 0; k < orbits; k++) {
+                double periapsis = radius * logUniform(0.5, 3);
+                double apoapsis = radius * logUniform(20, 80);
+                double a = (periapsis + apoapsis) / 2;
+                double e = (apoapsis - periapsis) / (apoapsis + periapsis);
+                double half = Math.PI * Math.sqrt(a * a * a / mu) * 1e6;
+                if (half + 20 > HOP) {
+                    continue;
+                }
+                double off = k % 3 == 0 ? 0 : (k % 3 == 1 ? 1 : -1) * logUniform(1e-9, 0.1);
+                StateVector start = conic(mu, periapsis, e, Math.PI + off);
+                long sign = k % 2 == 0 ? 1 : -1;
+                for (long t = (long) half - 20; t <= (long) half + 20; t++) {
+                    sample(NAMES[b] + " from apoapsis", exact(start, mu), mu, radius, sign * t,
+                            -HOP, HOP, "e=" + e + " rp=" + periapsis + " off=" + off);
+                }
+            }
+        }
+    }
+
     // ---- powered flight ----
 
     private void flights(int paths, int instants) {
@@ -495,6 +525,7 @@ class SmoothnessTest {
         coasts(8 * scale, 40);
         falls(30 * scale, 20);
         switches(2 * scale, 200);
+        arrivals(60 * scale);
         flights(6 * scale, 60);
         longBurns(2 * scale, 50, scale > 1 ? 1.1 : 8);
         bodies(2000 * scale);
@@ -513,7 +544,13 @@ class SmoothnessTest {
         sweep(60);
     }
 
-    /** The task's reference cases, each of which read thousands before CORE-11. */
+    /**
+     * The task's reference cases, each of which read thousands before CORE-11, and CORE-13 CR-2's
+     * two, which read 20,751 and 10,324 before the fix, and a hyperbola falling toward the Moon,
+     * which read 2,232 while hyperbolas restarted only below a quarter of their start, and three
+     * falls toward the Sun (CORE-13 report R001) that read up to 14,255 while the time from
+     * periapsis was exact only above a speed and rounded farther out.
+     */
     @Test
     void referenceCasesAreSmooth() {
         double[][] cases = {
@@ -521,7 +558,17 @@ class SmoothnessTest {
                 372032049091L},
             {MU_MOON, 71734671.44971739, 75089920.9430781, 359834904.08529806,
                 -39.404231404005685, -33.63943534407223, -153.28877224439154, 1549993978466L},
-            {MU_EARTH, 6771008.8, 0, 0, 0, 6750, 3650, 2505600000000L}};
+            {MU_EARTH, 6771008.8, 0, 0, 0, 6750, 3650, 2505600000000L},
+            {MU_EARTH, 4.7104952181961095e8, 0, 0, 0, 106.63523979016021, 0, 574549709531L},
+            {MU_SUN, 4.362810256459337e10, 0, 0, 0, 6973.910425279687, 0, 889256938529L},
+            {MU_MOON, -2.647923301503151E8, -6.7699454455663E7, -9.026593927421732E7,
+                261.5848692618068, 60.09556083464365, 80.12741444619154, 939186987425L},
+            {MU_SUN, -5.408103211999449E10, 8.538811289807491E9, 3.910162921216679E10,
+                96.8520081189402, 3388.8509282016144, -606.0847714206608, 1690844456050L},
+            {MU_SUN, 4.693824971909713E10, -6.085452247790161E10, 3.2052730502735607E10,
+                3937.6192463772454, 3291.520308998513, 482.92113971143436, 2345874638157L},
+            {MU_SUN, 1.455425142410233E10, 5.515305186543106E10, -5.4628262201393745E10,
+                5156.50537106489, 277.77716918811893, 1654.259729630731, 2168686651113L}};
         for (double[] c : cases) {
             StateVector start = new StateVector(new Vector3(c[1], c[2], c[3]),
                     new Vector3(c[4], c[5], c[6]));
