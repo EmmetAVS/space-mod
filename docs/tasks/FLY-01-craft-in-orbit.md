@@ -1,5 +1,7 @@
 # FLY-01: Craft in orbit
 
+> **Superseded in part by [CORE-14](CORE-14-long-duration-coasting.md), in force once that node is `done`:** R2, first bullet, "re-anchored as CORE-02 §3 requires"; R2, second bullet, second sentence.
+
 > **Superseded in part by [REGION-04](REGION-04-local-region-manager.md), in force once that node is `done`:** R1, "Placing a craft in orbit does not move or turn it in Minecraft, does not disturb its riders", as far as moving goes, and that clearing an orbit does not move the craft; R2, last bullet, that a craft without a computable state stays in the world; R3, that each orbiting craft has its own flight region with its own state as the origin, and that it does not move in Minecraft; what R3 says of `move`, `spin`, `stop` and the axes stays; R4, "Minecraft position" among what an orbiting craft has again after a reload; R5, the associated craft and items 2 and 3 of the sky's source; R6, the sources that `report` names; the automated check and requester checks 6, 7 and 9 that rest on these or on R3.
 
 > **Superseded in part by [PERSIST-01](PERSIST-01-persistent-universe-state.md), in force once that node is `done`:** R1, "`<craft>` is a unique ID prefix of a loaded craft"; R4, "The orbit is saved with the craft".

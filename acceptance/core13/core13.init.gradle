@@ -1,0 +1,70 @@
+// The part of CORE-13's acceptance suite that needs the earlier propagator or long searches.
+// An init script, so that no shared build file changes:
+//
+//   ./gradlew -I acceptance/core13/core13.init.gradle :acceptance:core13Test --continue
+//
+// -Pcore13.seed=<n> changes the seed (default 13), -Pcore13.effort=<x> multiplies the samples.
+// -Pcore13.engine=earlier|ideal runs the searches on another engine, to validate the suite.
+
+// The revision the CORE-13 spec names as the earlier propagator.
+def EARLIER = 'f8611f6'
+
+gradle.projectsEvaluated {
+    def p = gradle.rootProject.findProject(':acceptance')
+    if (p == null) return
+    def root = gradle.rootProject.projectDir
+    def build = p.layout.buildDirectory.get().asFile
+    def earlierDir = new File(build, 'core13/earlier')
+
+    // Taken from git, with package spacemod moved to core13.earlier.
+    def earlier = p.tasks.register('core13Earlier') {
+        outputs.dir(earlierDir)
+        outputs.upToDateWhen { false }
+        doLast {
+            def git = { List<String> args ->
+                def proc = (['git', '-C', root.path] + args).execute()
+                def out = new ByteArrayOutputStream()
+                def err = new ByteArrayOutputStream()
+                proc.waitForProcessOutput(out, err)
+                if (proc.exitValue() != 0) throw new GradleException("git ${args}: ${err}")
+                out.toString('UTF-8')
+            }
+            def from = 'core/src/main/java/spacemod/'
+            p.delete(earlierDir)
+            git(['ls-tree', '-r', '--name-only', EARLIER, from]).readLines()
+                .findAll { it.endsWith('.java') && !it.contains('/cli/') }
+                .each { path ->
+                    def text = git(['show', "${EARLIER}:${path}".toString()]).replaceAll(/\bspacemod\./, 'core13.earlier.')
+                    def file = new File(earlierDir, 'core13/earlier/' + path.substring(from.length()))
+                    file.parentFile.mkdirs()
+                    file.setText(text, 'UTF-8')
+                }
+        }
+    }
+
+    def set = p.sourceSets.create('core13')
+    set.java.srcDirs = [new File(root, 'acceptance/core13/src'), earlierDir]
+    p.dependencies.add('core13Implementation', 'org.junit.jupiter:junit-jupiter:6.1.3')
+    p.dependencies.add('core13Implementation', p.dependencies.project(path: ':core'))
+    p.dependencies.add('core13Implementation', p.sourceSets.test.output)
+    p.dependencies.add('core13RuntimeOnly', 'org.junit.platform:junit-platform-launcher:6.1.3')
+    p.tasks.named('compileCore13Java') { dependsOn(earlier) }
+
+    p.tasks.register('core13Test', org.gradle.api.tasks.testing.Test) {
+        testClassesDirs = set.output.classesDirs
+        classpath = set.runtimeClasspath
+        useJUnitPlatform()
+        maxHeapSize = '4g'
+        outputs.upToDateWhen { false }
+        systemProperty('core13.reportDir', new File(build, 'reports/core13').absolutePath)
+        ['seed', 'effort', 'engine'].each { name ->
+            def value = p.findProperty('core13.' + name)
+            if (value != null) systemProperty('core13.' + name, value)
+        }
+        testLogging {
+            events('passed', 'failed', 'skipped')
+            exceptionFormat = 'full'
+            showStandardStreams = true
+        }
+    }
+}

@@ -12,7 +12,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * Every row of the generated reference fixtures (task cases, 3-D rotations, eccentricities near
- * 1, 30-day spans) must meet the D7/D16 limits and the D6/D15 drift limits.
+ * 1, 30-day spans, eccentric ellipses from apoapsis to periapsis) must meet the D7/D16 limits and the D6/D15 drift limits.
  */
 class GeneratedReferenceTest {
 
@@ -23,6 +23,7 @@ class GeneratedReferenceTest {
         all.addAll(ReferenceFixtures.load("spec_cases.csv"));
         all.addAll(ReferenceFixtures.load("rotated_cases.csv"));
         all.addAll(ReferenceFixtures.load("near_one.csv"));
+        all.addAll(ReferenceFixtures.load("apse_arrivals.csv"));
         for (ReferenceFixtures.Case c : ReferenceFixtures.load("long.csv")) {
             if (c.id().contains("_30d_")) {
                 all.add(c);

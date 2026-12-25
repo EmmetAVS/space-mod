@@ -17,7 +17,7 @@ import spacemod.orbit.FailureReason;
 import spacemod.orbit.PropagationResult;
 import spacemod.orbit.StateVector;
 
-/** R5.1 and R5.5. */
+/** R5.1 and R5.5, the latter as CORE-13 replaces it. */
 class HopCoastTest {
     private static final String EARTH = "spacemod:earth";
 
@@ -199,7 +199,7 @@ class HopCoastTest {
         bad.check("R5.1 ends of the range");
     }
 
-    /** R5.5: whole hops equal the earlier propagator and the earlier hop rule. */
+    /** R5.5: whole hops equal the earlier propagator and hop rule, on the ellipses of CORE-13 R3. */
     @Test
     void wholeHopsAreUnchanged() {
         Random g = C.rng("r55");
@@ -218,7 +218,9 @@ class HopCoastTest {
                 }
                 var p = ok.state().position();
                 var from = old.position();
-                if (!C.endsAtLeast03(C.a(from.x(), from.y(), from.z()), C.a(p.x(), p.y(), p.z()))) {
+                var speed = old.velocity();
+                if (!C.keptByCore13(C.a(from.x(), from.y(), from.z()), C.a(speed.x(), speed.y(), speed.z()),
+                        C.a(p.x(), p.y(), p.z()), mu)) {
                     break;
                 }
                 old = ok.state();
@@ -233,7 +235,7 @@ class HopCoastTest {
                 }
             }
         }
-        assertTrue(checked > 800, "suite defect: " + checked);
+        assertTrue(checked > 200, "suite defect: " + checked);
         bad.check("R5.5");
     }
 

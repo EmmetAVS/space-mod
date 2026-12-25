@@ -1,0 +1,11 @@
+--- a/core/src/main/java/spacemod/orbit/KeplerPropagator.java
++++ b/core/src/main/java/spacemod/orbit/KeplerPropagator.java
+@@ -48,7 +48,7 @@
+      * Use the anomaly form of a hyperbola's Kepler equation when the universal form cancels more
+      * than this many times as much (D21).
+      */
+-    private static final double ANOMALY_FORM_GAIN = 4.0;
++    private static final double ANOMALY_FORM_GAIN = 8.0;
+     /**
+      * Restart from periapsis when the Lagrange sums r = f·r₀ + g·v₀ or v = ḟ·r₀ + ġ·v₀ cancel by
+      * more than this factor and the span passes periapsis (D31).

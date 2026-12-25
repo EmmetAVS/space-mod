@@ -16,21 +16,34 @@ final class StumpffFunctions {
     /** Largest √−z for which cosh(√−z) cannot overflow. */
     static final double MAX_HYPERBOLIC_ARGUMENT = 700.0;
 
-    private static final int TERMS = 12;
-    /** SERIES[k][j] = (−1)^j / (2j + k)!. */
-    private static final double[][] SERIES = new double[4][TERMS];
-
-    static {
-        for (int k = 0; k < 4; k++) {
-            for (int j = 0; j < TERMS; j++) {
-                double factorial = 1.0;
-                for (int i = 2; i <= 2 * j + k; i++) {
-                    factorial *= i;
-                }
-                SERIES[k][j] = ((j & 1) == 0 ? 1.0 : -1.0) / factorial;
-            }
-        }
-    }
+    // n!, multiplied up in double. The series coefficients are built from these constants and not
+    // kept in a table, because an array's elements can be written (CORE-13 R4).
+    private static final double F0 = 1.0;
+    private static final double F1 = F0;
+    private static final double F2 = F1 * 2;
+    private static final double F3 = F2 * 3;
+    private static final double F4 = F3 * 4;
+    private static final double F5 = F4 * 5;
+    private static final double F6 = F5 * 6;
+    private static final double F7 = F6 * 7;
+    private static final double F8 = F7 * 8;
+    private static final double F9 = F8 * 9;
+    private static final double F10 = F9 * 10;
+    private static final double F11 = F10 * 11;
+    private static final double F12 = F11 * 12;
+    private static final double F13 = F12 * 13;
+    private static final double F14 = F13 * 14;
+    private static final double F15 = F14 * 15;
+    private static final double F16 = F15 * 16;
+    private static final double F17 = F16 * 17;
+    private static final double F18 = F17 * 18;
+    private static final double F19 = F18 * 19;
+    private static final double F20 = F19 * 20;
+    private static final double F21 = F20 * 21;
+    private static final double F22 = F21 * 22;
+    private static final double F23 = F22 * 23;
+    private static final double F24 = F23 * 24;
+    private static final double F25 = F24 * 25;
 
     double c0;
     double c1;
@@ -53,10 +66,18 @@ final class StumpffFunctions {
      */
     void evaluate(double z, double zErr) {
         if (Math.abs(z) < 1.0) {
-            c0 = series(SERIES[0], z);
-            c1 = series(SERIES[1], z);
-            c2 = series(SERIES[2], z);
-            c3 = series(SERIES[3], z);
+            // c0(z) = sum of (-z)^j / (2j)!
+            c0 = series(z, 1.0 / F0, -1.0 / F2, 1.0 / F4, -1.0 / F6, 1.0 / F8, -1.0 / F10,
+                    1.0 / F12, -1.0 / F14, 1.0 / F16, -1.0 / F18, 1.0 / F20, -1.0 / F22);
+            // c1(z) = sum of (-z)^j / (2j + 1)!
+            c1 = series(z, 1.0 / F1, -1.0 / F3, 1.0 / F5, -1.0 / F7, 1.0 / F9, -1.0 / F11,
+                    1.0 / F13, -1.0 / F15, 1.0 / F17, -1.0 / F19, 1.0 / F21, -1.0 / F23);
+            // c2(z) = sum of (-z)^j / (2j + 2)!
+            c2 = series(z, 1.0 / F2, -1.0 / F4, 1.0 / F6, -1.0 / F8, 1.0 / F10, -1.0 / F12,
+                    1.0 / F14, -1.0 / F16, 1.0 / F18, -1.0 / F20, 1.0 / F22, -1.0 / F24);
+            // c3(z) = sum of (-z)^j / (2j + 3)!
+            c3 = series(z, 1.0 / F3, -1.0 / F5, 1.0 / F7, -1.0 / F9, 1.0 / F11, -1.0 / F13,
+                    1.0 / F15, -1.0 / F17, 1.0 / F19, -1.0 / F21, 1.0 / F23, -1.0 / F25);
             return;
         }
         double s;
@@ -94,11 +115,20 @@ final class StumpffFunctions {
         c3 += d3;
     }
 
-    private static double series(double[] coefficients, double z) {
-        double sum = coefficients[TERMS - 1];
-        for (int j = TERMS - 2; j >= 0; j--) {
-            sum = Math.fma(sum, z, coefficients[j]);
-        }
+    /** Horner's rule for a0 + a1·z + … + a11·z^11. */
+    private static double series(double z, double a0, double a1, double a2, double a3, double a4,
+            double a5, double a6, double a7, double a8, double a9, double a10, double a11) {
+        double sum = Math.fma(a11, z, a10);
+        sum = Math.fma(sum, z, a9);
+        sum = Math.fma(sum, z, a8);
+        sum = Math.fma(sum, z, a7);
+        sum = Math.fma(sum, z, a6);
+        sum = Math.fma(sum, z, a5);
+        sum = Math.fma(sum, z, a4);
+        sum = Math.fma(sum, z, a3);
+        sum = Math.fma(sum, z, a2);
+        sum = Math.fma(sum, z, a1);
+        sum = Math.fma(sum, z, a0);
         return sum;
     }
 }

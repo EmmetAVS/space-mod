@@ -1,0 +1,11 @@
+--- a/core/src/main/java/spacemod/orbit/KeplerPropagator.java
++++ b/core/src/main/java/spacemod/orbit/KeplerPropagator.java
+@@ -53,7 +53,7 @@
+      * Restart from periapsis when the Lagrange sums r = f·r₀ + g·v₀ or v = ḟ·r₀ + ġ·v₀ cancel by
+      * more than this factor and the span passes periapsis (D31).
+      */
+-    private static final double RESTART_CANCELLATION = 64.0;
++    private static final double RESTART_CANCELLATION = 128.0;
+     /**
+      * Roundings that the first leg may lose per unit of cancellation in Kepler's equation
+      * (measured, with room). A span that may lose more than the accuracy target that way is
