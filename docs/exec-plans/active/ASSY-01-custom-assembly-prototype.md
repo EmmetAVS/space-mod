@@ -33,7 +33,8 @@ After this work, an operator on a test server can build a structure, type a comm
 - [ ] The fixed drawing seen by the requester (`session.py --step 4`).
 - [x] (2026-12-24, planning) CR-1 written into the spec as R13, and Milestone 9 planned. Read the game's movement and movement-check code; nothing built or run.
 - [x] (2026-12-24) The requester approved CR-1; `main` has R13 (`3ebcb06`).
-- [ ] Milestone 9: a held craft is solid to players (R13), the report extended, candidate C3.
+- [x] (2026-12-24) Milestone 9: a held craft is solid to players (R13), with GameTests, the session's walking step, the R8 row and the report. The short look in a window was not possible; no person has walked on a craft yet.
+- [ ] Candidate C3.
 
 
 ## Surprises & Discoveries
@@ -92,6 +93,16 @@ All from planning. The full account is `prototypes/ASSY-01/planning/spike-result
 - Observation: (planning, CR-1) movement, stepping up, `noCollision` (poses, the sneaking edge) and the server's check of a player's move all take entity shapes from `getEntityCollisions`, which `Level` does not override. The server's flying check does not: `noBlocksAround` looks only at world blocks, so a player standing on a craft high in the air would be disconnected.
   Evidence: read in `neoforge-21.1.268-sources.jar`: `Entity.collide`, `CollisionGetter.noCollision` and `getCollisions`, `ServerGamePacketListenerImpl.handleMovePlayer`. Not run.
 
+
+- Observation: (implementation, R13) a player who is held for a craft sends no movement packets, and the game asks who can see an entity only when it changes section or a player moves. A craft whose chunk was still on its way was never shown, and the player stayed held.
+  Evidence: the carry tests held their player for good; the server's log showed the chunk `pending true` when the entity arrived.
+- Observation: (implementation, R13) a region ticket of distance 1 ticks a chunk's blocks only; the entity of a craft carried far was unloaded again from under its rider.
+  Evidence: `removed 246 ... entityTicking false` in mid-test. Distance 2 is what entities need.
+- Observation: (implementation, R13) an entity is sent only within a player's view distance of its own position. A craft is up to 256 blocks long.
+  Evidence: the test `walksOnTheEndOfALongCraft` (the test server's view is two chunks).
+- Observation: (implementation, R13) the server's `handleMovePlayer` sets the vertical difference to zero before it decides whether a client floats, so a long free fall counts as floating, also in vanilla.
+- Observation: (implementation, R13) standing on the cubes of a tilted craft never slides, and the game's step-up climbs them up to somewhere between 70 and 80 degrees.
+  Evidence: the test `steeperSurfaces`.
 
 ## Decision Log
 
@@ -175,12 +186,18 @@ All from planning. The full account is `prototypes/ASSY-01/planning/spike-result
   Rationale: exact for any distance, walking or in mid-jump, without the game's teleport dropping the player's own movement while a craft flies.
   Date/Author: 2026-12-24, implementer.
 
+- Decision: (implementation, R13) a craft's entity is sent to whoever is within 16 blocks of anywhere the craft may reach, whatever their view distance (`TrackedEntityMixin`), and its chunk is kept ticking while such a player is there.
+  Rationale: without it a player at the end of a long craft has nothing under them on their own side, and is held in place.
+  Date/Author: 2026-12-24, implementer.
+
 ## Outcomes & Retrospective
 
 Written at candidate C1, revised at C2. Implemented at the advanced tier. The requester launched the implementation and, after a usage limit stopped it, asked it to continue, and carried out the session at C1. The session found what no test without a window could: the drawing of one mod's multi-block, unsmoothed movement, and two faults of the scripted scene. It found nothing lost or duplicated.
 
 The procedure meets R6 in every case run, and the block handling planned at the spike held up. What the plan did not foresee lay around it: data a mod keeps outside its blocks, and what a turned multi-block does when it is broken later. Comparing states, data and censuses at the time of a move passed all of those; only acting on the result afterwards (pouring in after the last save, breaking a part) found them. ASSY-02 and the integrations should test that way from the start. One hazard is left open, a multi-block laid on its side (see Surprises).
 
+
+At candidate C3, with R13: collision cost less in code than expected because the game's own movement needed only more boxes; the work was in the places the game gives nothing, and in who is sent what when. A simulated client that receives the real bytes and runs the real movement check found five defects that shape tests passed over. What it cannot show is how walking feels and whether the client hooks in `client/Riding.java` behave in a window: the requester's session is where that is learned.
 
 ## Change requests
 
@@ -413,10 +430,13 @@ No libraries beyond NeoForge. The four mods are present only at run time in the 
         static Contents load(CompoundTag tag, HolderLookup.Provider registries);
     }
 
-    /** (Milestone 9) The shapes of a held craft's blocks that touch a box, for both sides. */
+    /** (Milestone 9) The boxes of a held craft's blocks that touch a box of the world, for both sides. */
     final class Solid {
-        static List<VoxelShape> shapes(CraftLook look, Vec3 center, Quaternionf attitude, AABB box);
+        Solid(CraftLook look);
+        void boxes(Vec3 center, Quaternionf attitude, AABB box, List<AABB> out);
+        boolean encloses(Vec3 center, Quaternionf attitude, Vec3 point);
     }
+    // Walls feeds them into collision; Aboard (server) and Rider (client) carry; Carry holds the messages.
 
     /** Silent changes to the world. Server thread only. */
     public final class Blocks {

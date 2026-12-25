@@ -66,7 +66,7 @@ public final class SimClient {
     /** The player's speed downwards, as the game keeps it: gravity after each move. */
     private double fall = -0.0784;
     /** Times the server has put the player somewhere since {@link #settled}. */
-    int put;
+    public int put;
     int held;
     boolean jump;
     /** Time the last tick took on each side over the player's moving, for measuring. */
@@ -282,7 +282,7 @@ public final class SimClient {
         server.connection.tick();
     }
 
-    boolean connected() {
+    public boolean connected() {
         return server.server.getPlayerList().getPlayers().contains(server);
     }
 

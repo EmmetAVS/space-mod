@@ -1,7 +1,7 @@
 # Taking a built structure out of the world as a craft and putting it back
 
 Report of roadmap node ASSY-01. Requirements: [the task spec](../tasks/ASSY-01-custom-assembly-prototype.md)
-(R1 to R12), revision `824249119787d8fc92212c89b58cd11032261855`. Evidence: the prototype in
+(R1 to R13), revision `3ebcb06fca3b7c5a03795b7d95860076b8e3e545`. Evidence: the prototype in
 `prototypes/ASSY-01/` and its `results/`.
 
 ## Answer
@@ -30,6 +30,10 @@ It holds under these conditions:
 side keeps its blocks and contents, but cannot face the way it now lies. Breaking a part of it then puts its
 original blocks back beside the structure, over whatever is there (6 blocks outside, in the fermenter's case).
 ASSY-02 has to decide this; see the recommendations.
+
+A held craft is also solid to players (R13): they stand and walk on it and in it, are carried when it moves,
+and are held back from falling while their game does not yet have it. This rests on tests with a client
+without a window; **no person has yet walked on a craft in a game**. See "Walking on a held craft".
 
 What was not tested is listed at the end.
 
@@ -203,8 +207,9 @@ of a structure: ASSY-02 has to decide whether an item frame or painting on a hul
 
 ## The craft as clients see it
 
-One entity, which carries the block states once, when a client starts to see it, and after that only its
-position and attitude, which the client blends over three ticks. Of block entity data it sends only what
+One entity, which carries the block states and their collision shapes once, when a client starts to see it,
+and after that only its position and attitude, in a message of the prototype's own; the client blends them
+over three ticks, except for a craft it rides, which it moves at once. Of block entity data it sends only what
 signs, banners, heads and pots show, and where in its machine a part of an Immersive Engineering multi-block
 is; container contents are never sent (tested). Blocks that the game draws through their
 block entity are drawn by the game's own renderers for vanilla blocks: chests, signs, beds, heads, banners,
@@ -213,13 +218,94 @@ chunk builder asks them. Not drawn: liquids, what other mods draw through their 
 whatever a model takes from block entity data that is not sent. ASSY-02 needs, for those, a per-mod decision
 about which data may be sent, and a level of the craft's own for renderers that look at their neighbours.
 
-A held craft has no collision: players and other things pass through it, and it cannot be pointed at. No
-requirement here asks for it, and no roadmap node names collision between a player and a craft's blocks
-(ASSY-02 names collision bounds). The requester noticed its absence; see below.
+A held craft is solid to players only. Everything else passes through it, and it cannot be pointed at,
+used or broken.
+
+## Walking on a held craft
+
+### How it was built
+
+- **Shapes.** At assembly the server asks each block, where it still stands, for its collision shape, with its
+  real neighbours and block entity. The boxes are kept in the craft's record and sent to clients with the
+  block states. A client therefore needs no data it is not sent, and both sides hold the same boxes to the
+  bit.
+- **Attitude.** At one of the 24 right-angle turns the boxes are the blocks' own. At any other attitude the
+  space around the craft's centre is cut into cubes of 1/8 block, and a cube is solid if its middle is inside
+  a box; the farthest wrongly solid or open point found was 0.098 of a block (R13 allows 1/8). The cubes are
+  anchored to the centre, so a craft that moves without turning keeps the same surface.
+- **Collision.** One mixin adds the craft's boxes to what the game finds when a player moves
+  (`Level.getEntityCollisions`), on both sides. The game's own movement, stepping up, jumping and sneaking
+  then work unchanged. A second mixin lets the server's flying check see the craft under a player.
+- **Carrying.** When a craft moves, the server moves those aboard at once and remembers by how much. Their
+  movement packets, still measured from the old place, have that added until their game says it has moved
+  too. A rider's game moves the craft and the player in one step.
+- **Waiting.** A player whose game does not yet have the craft under them (at assembly, on joining, after
+  being moved far) is held still until it does, and the server keeps the craft's chunk ticking meanwhile.
+- **Never inside a block.** After a craft moves, turns or is put back, a player left inside a block is moved
+  to the nearest free place, preferring up over down.
+
+No third-party physics library or mod is used.
+
+### Blocks whose shape differs from the world's
+
+| Blocks | In a held craft | Why |
+| --- | --- | --- |
+| scaffolding, powder snow | a full block | What they are solid for depends on who touches them; R13 lets the craft be solid, not open. |
+| bamboo, pointed dripstone | the same shape, up to a quarter block to one side | The game offsets them by their position. The craft offsets them by their place in the craft, as it draws them. |
+| a block whose shape cannot be asked (none seen) | a full block, with a warning in the log | |
+
+Every vanilla state, asked by a standing, sneaking, falling and leather-booted player above it, is at least as
+solid in a craft as in the world; only the two blocks of the first row are more so. Mods' blocks whose shape
+depends on who touches them are covered only for an ordinary entity and one above; no mod block was tried.
+
+### What was seen, without a window
+
+The tests run the server's real movement check against a client that receives the server's bytes, has its own
+copy of each craft, moves with the game's physics and answers after 0 to 4 ticks. Its players walk on and in a
+level craft, on decks leaning 20 and 45 degrees and on a craft on its side; stand without sliding; are carried
+in steps up to 1,600 blocks, walking, jumping and during a flight; are never left inside a block by turns,
+moves and putting back; join on a craft; stand on one for longer than the server lets anyone float, with
+flying not allowed (a control with nothing under the player is thrown out); and stay on one over a restart.
+
+### Steeper than 45 degrees
+
+A surface is a staircase of cubes, so nothing ever slides: a player stands still at 50, 60, 70 and 80 degrees.
+The game steps up onto anything up to 0.6 of a block, so **steep slopes can be walked up**: at 70 degrees the
+test's player climbed; at 80 it could not. ASSY-02 has to decide whether that is wanted.
+
+### Where it goes wrong
+
+- The voxel surface at odd attitudes is rough: a walking view bobs slightly on a slope, and a fence or pane
+  turned a few degrees is a jagged wall. Its look and feel have not been seen in a game.
+- A carried player's own game moves them when the craft's message arrives, the latency later than the server
+  did. Between the two, the server adds the difference to their movement; a client that never answers is put
+  where the server has it after 100 ticks.
+- A player is aboard if craft blocks are within 1.5 blocks under their feet or around them. One who jumps
+  higher than that over a moving craft is not carried.
+- The game sends an entity only within a player's view distance of its own position, which left a player at the
+  end of a long craft with nothing to stand on. A craft is now sent to whoever is near any part of it, and its
+  chunk is kept ticking for them. Its drawing, though, is one entity at its centre: past the view distance a
+  player may stand on a craft that their game does not draw. ASSY-02 should send a large craft in parts, or by
+  other means than an entity.
+- Movement the server rejects is still logged and corrected by the game; none was seen in the final runs.
+- Other players see a rider move with the usual smoothing, the craft with its own, so the two can part by a
+  little while it moves. Not measured.
+
+### What ASSY-02 needs
+
+- To keep these: shapes captured at assembly and sent; exact boxes at right angles; the server moving riders
+  first and allowing for their packets; holding a player whose game lacks the craft; freeing a player after
+  any change.
+- To replace the cubes if the surface at odd attitudes is not good enough: collision in the craft's own frame
+  (turning the player's movement into it) gives a smooth surface and climbing that follows the deck, at the
+  cost of changing how the game moves an entity, where this prototype only adds boxes.
+- To decide: what "down" is aboard a tilted craft, whether steep faces can be climbed, and collision for
+  anything but players, pointing and using, and crafts against the world and each other.
+- A broad phase for large or many crafts: each lookup asks every craft of the dimension whether it is near.
 
 ## The requester's session
 
-2026-12-24, at commit `e5acfef`, on an Apple M5 Pro. All 11 steps ran, with 18 of 18 automatic checks and no
+One session so far, before R13: 2026-12-24, at commit `e5acfef`, on an Apple M5 Pro. All 11 steps ran, with 18 of 18 automatic checks and no
 failure. Seen to be right: the chest's contents after putting back, the furnace still smelting, belts and
 wheels running, flowers dropped as items, the refusals, the craft after the restart. Ratings given: assembly
 with a chest open 1 (no fault was named), the held craft 4, afterwards 4, after the restart 5; the other steps
@@ -235,10 +321,12 @@ were not rated. What was wrong:
   matched.
 - **The fallen tower's chest could not be found.** It was shut inside the hollow tower. There is now a hole
   in the wall that ends up on top of it.
-- **No collision with the held craft.** The requester asked for it in this node; it is a change of
-  requirements, proposed as CR-1 in the ExecPlan. Not built.
+- **No collision with the held craft.** The requester asked for it in this node; CR-1 added it as R13.
 
-The drawing as fixed has not been seen: the implementing agent's sandbox cannot open a game window.
+**Not yet done:** the session R9 now asks for, with walking on and inside a held craft. The script has it as
+step 10 and rehearses all 12 steps without a window (31 of 31 checks, no movement complaint from the server,
+flying not allowed). The drawing as fixed and the walking have not been seen by a person: the implementing
+agent's sandbox cannot open a game window.
 
 ## Measurements
 
@@ -314,6 +402,10 @@ taking its water with its item, captured campfire data that went on changing, an
 its unloading looked its neighbours up and so made their block entities anew, which stayed. A later assembly of
 a stone block placed there was refused. The session's rehearsal found it; the restart cases and the mod tests
 had not looked. Assembly now clears them once all blocks are out, and the mod tests check that none is left.
+While building R13, found by the tests and fixed (none lost anything): a player held for a craft sends no
+movement, which is when the game decides what to show them, so a craft whose chunk was late was never shown
+and they stayed held; and a craft carried far was given a chunk too weakly loaded to keep its entity.
+
 Also found late, and fixed: a turned Create tank losing fluid; a turned Immersive Engineering multi-block
 writing outside itself; a Mekanism tank's latest content lost at an abrupt stop. The last three passed every
 comparison of states and contents made at the time of the move.
@@ -323,7 +415,8 @@ session and the measurement, so "upright" laid a craft down.
 
 No restart case fails, and no R11 comparison fails. No open failure is known besides the laid multi-block above.
 
-Not tested: power loss and a failing disk (only process death and injected write failures); other mods and
+Not tested: walking on a craft in a real game, with its latency and frame rate; mods' blocks as ground;
+two players on one craft seen by each other; power loss and a failing disk (only process death and injected write failures); other mods and
 versions; a dimension other than the overworld for restarts; real players holding containers through a network;
 two players operating at once; chunk unloading during an operation (operations are within one tick);
 performance on other machines; the client drawing after the fixes that followed the requester's session, and

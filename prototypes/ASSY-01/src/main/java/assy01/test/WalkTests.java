@@ -76,6 +76,7 @@ public final class WalkTests {
 
         void assemble() {
             var chosen = Choice.box(level, at, at.offset(WIDTH - 1, 3, LENGTH - 1));
+            Check.that(chosen.refusals().isEmpty(), "choosing: " + chosen.refusals());
             if (client != null) {
                 client.stillSees(chosen.positions());
             }
@@ -545,11 +546,55 @@ public final class WalkTests {
                 lowest[0] = Math.min(lowest[0], scene.here().y);
             }
         }, () -> {
-            Check.that(scene.client.held > 0, "the player was not held for the craft");
+            // Whether by being sent it at once or by being held for it, they are never without it.
             Check.that(!scene.client.crafts.isEmpty(), "the client never got the craft");
             Check.that(near(lowest[0], 1, 1e-6) && near(scene.here().y, 1, 1e-6), "did not stay on the craft: lowest "
                     + lowest[0] + ", now " + scene.here());
             Check.that(scene.client.connected(), "thrown out");
+            scene.end();
+        }).thenSucceed();
+    }
+
+    /**
+     * A craft longer than a player can see: its centre is farther from one at its end than the test server's
+     * two chunks of view. It is still theirs to stand and walk on.
+     */
+    @GameTest(template = "empty", batch = "long", timeoutTicks = 900)
+    public static void walksOnTheEndOfALongCraft(GameTestHelper helper) {
+        Scene scene = new Scene(helper, 122, "far");
+        var chunks = net.minecraft.world.level.ChunkPos.rangeClosed(new net.minecraft.world.level.ChunkPos(scene.at),
+                new net.minecraft.world.level.ChunkPos(scene.at.offset(120, 0, 2))).toList();
+        java.util.function.Consumer<Boolean> keep = loaded ->
+                chunks.forEach(c -> scene.level.setChunkForced(c.x, c.z, loaded));
+        GameTestSequence sequence = helper.startSequence().thenIdle(Plots.READY).thenExecute(() -> {
+            keep.accept(true);
+            assy01.Chunks.ready(scene.level, chunks);
+            for (int x = 0; x < 120; x++) {
+                for (int z = 0; z < 3; z++) {
+                    scene.set(x, 0, z, Blocks.STONE.defaultBlockState());
+                }
+            }
+            scene.join(117.5, 1, 1.5, 1);
+        });
+        sequence = over(sequence, 30, t -> scene.client.tick(Vec3.ZERO), () -> {
+            var chosen = Choice.box(scene.level, scene.at, scene.at.offset(119, 0, 2));
+            Check.that(chosen.refusals().isEmpty(), "choosing: " + chosen.refusals());
+            scene.client.stillSees(chosen.positions());
+            Operation.Result result = Operation.assemble(scene.level, chosen.positions());
+            Check.that(result.done(), result.message());
+            scene.craft = Crafts.of(scene.level.getServer()).get(result.craft());
+            keep.accept(false);
+        });
+        int[] held = new int[1];
+        sequence = over(sequence, 100, t -> scene.client.tick(Vec3.ZERO), () -> {
+            Check.that(scene.client.crafts.containsKey(scene.craft.id), "not sent the craft under their feet");
+            held[0] = scene.client.held;
+        });
+        sequence = over(sequence, 40, t -> scene.client.tick(new Vec3(-0.15, 0, 0)), () -> {});
+        over(sequence, 120, t -> scene.client.tick(Vec3.ZERO), () -> {
+            Check.that(scene.client.held == held[0], "held again, " + (scene.client.held - held[0]) + " ticks");
+            Check.that(near(scene.here().y, 1, 1e-6) && scene.here().x < 113, "did not walk on it: " + scene.here());
+            Check.that(scene.client.connected() && !scene.client.inside(), "thrown out, or inside a block");
             scene.end();
         }).thenSucceed();
     }

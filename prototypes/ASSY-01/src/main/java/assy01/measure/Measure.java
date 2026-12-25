@@ -93,7 +93,7 @@ public final class Measure {
         if (walker != null) {
             // Its game window's share of the tick, and the server's handling of what that window sends.
             if (walking == null) {
-                walker.follow();
+                walker.tick(Vec3.ZERO);
             } else {
                 double way = walking.ticks++ / 20 % 2 == 0 ? 0.2 : -0.2;
                 walker.tick(new Vec3(0, 0, way));
@@ -198,7 +198,7 @@ public final class Measure {
      * what was cut being stood along one side.
      */
     private static void planWalks(ServerLevel level) {
-        then(1, () -> walker = new SimClient(Players.join(level, AT.offset(-30, 1, 8), "walker"), 0));
+        then(1, () -> walker = new SimClient(Players.join(level, AT.offset(-30, 0, 8), "walker"), 0));
         then(200, () -> {});
         for (int[] size : new int[][] {{20, 5, 20}, {50, 20, 50}}) {
             int blocks = size[0] * size[1] * size[2];
@@ -209,7 +209,7 @@ public final class Measure {
                 passage(level, size);
             });
             then(20, () -> {
-                var chosen = Choice.box(level, AT, AT.offset(size[0], size[1] - 1, size[2] - 1));
+                var chosen = Choice.box(level, AT, AT.offset(size[0] + 1, size[1] - 1, size[2] - 1));
                 check(chosen.positions().size() == blocks, "chose " + chosen.positions().size());
                 craft[0] = Operation.assemble(level, chosen.positions()).craft();
                 Crafts.of(level.getServer()).move(Crafts.of(level.getServer()).get(craft[0]), 0, WALK_HEIGHT, 0);
@@ -241,13 +241,18 @@ public final class Measure {
         });
         // Time to arrive and to come to rest.
         then(60, () -> {});
-        then(1, () -> walking = new Walk(walker.position()));
+        then(1, () -> {
+            walker.put = 0;
+            walking = new Walk(walker.position());
+        });
         then(WALK_TICKS + 1, () -> {});
         then(1, () -> {
             Walk walk = walking;
             walking = null;
-            check(Math.abs(walker.position().y - walk.start.y) < 12 && !walker.inside(), where + ": walked from "
-                    + walk.start + " to " + walker.position());
+            // A walk the server refused, or one that ended somewhere else, measures something else.
+            check(walker.connected() && walker.put == 0 && Math.abs(walker.position().y - walk.start.y) < 3
+                    && !walker.inside(), where + ": walked from " + walk.start + " to " + walker.position()
+                            + ", connected " + walker.connected() + ", put " + walker.put);
             spread(blocks, where, "server ms", walk.server, 1e6);
             spread(blocks, where, "client us", walk.client, 1e3);
         });
@@ -271,13 +276,14 @@ public final class Measure {
                 }
             }
         }
-        for (int y = 0; y < size[1] && cut > 0; y++) {
-            for (int z = 0; z < size[2] && cut > 0; z++, cut--) {
-                level.setBlock(AT.offset(size[0], y, z), Blocks.STONE.defaultBlockState(),
-                        Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+        for (int x = size[0]; cut > 0; x++) {
+            for (int y = 0; y < size[1] && cut > 0; y++) {
+                for (int z = 0; z < size[2] && cut > 0; z++, cut--) {
+                    level.setBlock(AT.offset(x, y, z), Blocks.STONE.defaultBlockState(),
+                            Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+                }
             }
         }
-        check(cut == 0, cut + " blocks had nowhere to go");
     }
 
     private static void spread(int blocks, String operation, String unit, List<Long> times, double per) {

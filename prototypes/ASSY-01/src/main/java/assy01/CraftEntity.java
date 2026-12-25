@@ -64,6 +64,11 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
         return craft;
     }
 
+    /** How far from its place any of its boxes may be. */
+    public double reach() {
+        return radius;
+    }
+
     public CraftLook look() {
         return look;
     }

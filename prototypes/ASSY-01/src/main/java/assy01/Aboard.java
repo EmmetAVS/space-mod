@@ -33,6 +33,8 @@ public final class Aboard {
     private static final double JUMP = 1.5;
     /** Ticks after which a client that has not answered is put where the server has it. */
     private static final int PATIENCE = 100;
+    /** How far beyond a craft's blocks a player is still counted as near it. */
+    private static final double BEYOND = 16;
     private static final Logger LOG = LogUtils.getLogger();
 
     private static final class State {
@@ -72,7 +74,7 @@ public final class Aboard {
     public static boolean aboard(HeldCraft craft, ServerPlayer player) {
         ServerLevel level = player.serverLevel();
         if (level.dimension() != craft.dimension || player.isSpectator() || player.isPassenger()
-                || !near(craft, player, 0)) {
+                || !near(craft.place(), craft.solid().radius(), player)) {
             return false;
         }
         AABB box = player.getBoundingBox();
@@ -87,9 +89,10 @@ public final class Aboard {
         return !below.isEmpty() || craft.solid().encloses(craft.place(), craft.facing(), box.getCenter());
     }
 
-    private static boolean near(HeldCraft craft, ServerPlayer player, double margin) {
-        double reach = craft.solid().radius() + 3 + margin;
-        return player.position().distanceToSqr(craft.place()) < reach * reach;
+    /** Whether the player is within a few blocks of anywhere a craft at {@code center} may reach. */
+    public static boolean near(Vec3 center, double reach, ServerPlayer player) {
+        double within = reach + BEYOND;
+        return player.position().distanceToSqr(center) < within * within;
     }
 
     static List<ServerPlayer> riders(ServerLevel level, HeldCraft craft) {
@@ -169,7 +172,7 @@ public final class Aboard {
         for (ServerPlayer player : riders(level, craft)) {
             send(player, new Carry.Hold(0, player.position(), 10));
         }
-        return level.players().stream().filter(player -> near(craft, player, 0)).toList();
+        return level.players().stream().filter(player -> near(craft.place(), craft.solid().radius(), player)).toList();
     }
 
     /** After a craft has become blocks: no one near where it was, or where they now are, is left inside one. */
@@ -186,7 +189,7 @@ public final class Aboard {
 
     static void settle(ServerLevel level, HeldCraft craft) {
         for (ServerPlayer player : level.players()) {
-            if (near(craft, player, 0)) {
+            if (near(craft.place(), craft.solid().radius(), player)) {
                 free(player);
             }
         }
@@ -261,8 +264,6 @@ public final class Aboard {
                 // is held does not move, and a craft whose chunk was still on its way when it got there would
                 // never be shown.
                 player.serverLevel().getChunkSource().move(player);
-                // And the craft must have its entity to show.
-                Crafts.keepTicking(player.serverLevel(), craft, player);
                 // Once is enough: the client waits for the craft by itself. Again if it takes very long.
                 if (state.heldFor++ % PATIENCE == 0) {
                     send(player, new Carry.Hold(craft.id, player.position(), 2));
@@ -284,6 +285,13 @@ public final class Aboard {
             TO_SETTLE.clear();
         }
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            // A craft has its entity only where entities tick, and its centre may be farther than that from
+            // one who stands at its end.
+            for (HeldCraft craft : Crafts.of(server).all()) {
+                if (player.level().dimension() == craft.dimension && near(craft.place(), craft.solid().radius(), player)) {
+                    Crafts.keepTicking(player.serverLevel(), craft, player);
+                }
+            }
             holdUnseen(player);
             State state = state(player);
             if (!state.owed.equals(Vec3.ZERO) && ++state.owedFor > PATIENCE) {

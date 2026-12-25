@@ -3,6 +3,7 @@
   "package": "assy01.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": ["ChunkMapInvoker", "EntityManagerInvoker", "LevelChunkMixin", "LevelMixin", "MinecraftServerMixin",
-             "ServerGamePacketListenerMixin", "ServerLevelAccessor"],
+             "ServerGamePacketListenerMixin", "ServerLevelAccessor",
+             "TrackedEntityMixin"],
   "injectors": { "defaultRequire": 1 }
 }
