@@ -5,6 +5,8 @@ import spacemod.frames.AstroState;
 import spacemod.motion.CoastResult;
 import spacemod.motion.HopCoast;
 import spacemod.orbit.FailureReason;
+import spacemod.orbit.KeplerPropagator;
+import spacemod.orbit.PropagationResult;
 import spacemod.orbit.StateVector;
 import spacemod.orbit.Vector3;
 
@@ -20,6 +22,9 @@ public final class StandInMath {
     private final FailureReason invalid;
     private final Orbit orbit;
     private final boolean supported;
+    private static final KeplerPropagator PROPAGATOR = new KeplerPropagator();
+    /** In 2^-64 microseconds, for {@code quick}. */
+    private final BigInteger period;
     private final Big before;
     private final Big after;
 
@@ -35,6 +40,8 @@ public final class StandInMath {
         invalid = o == null ? FailureReason.INVALID_INPUT : o.radial ? FailureReason.UNSUPPORTED_RADIAL : null;
         orbit = invalid == null ? o : null;
         supported = orbit != null && orbit.supported(0) >= 0;
+        period = orbit == null || orbit.period == null || !(orbit.period.value() < 1e20) ? null
+            : orbit.period.mul(1_000_000).shift(64).rint();
         before = orbit == null ? null : orbit.tooClose(-1);
         after = orbit == null ? null : orbit.tooClose(1);
     }
@@ -47,6 +54,12 @@ public final class StandInMath {
             return new CoastResult.Failure(invalid, invalid.name());
         }
         BigInteger micros = BigInteger.valueOf(t).subtract(BigInteger.valueOf(anchor.t()));
+        if (MODE.equals("quick")) {
+            CoastResult r = quick(t, micros);
+            if (r != null) {
+                return r;
+            }
+        }
         if (MODE.equals("wrap")) {
             micros = BigInteger.valueOf(t - anchor.t());
         }
@@ -91,5 +104,23 @@ public final class StandInMath {
         }
         return new CoastResult.Success(new AstroState(anchor.body(), t,
             new StateVector(new Vector3(x[0], x[1], x[2]), new Vector3(x[3], x[4], x[5]))), flag);
+    }
+
+    /**
+     * Whole periods removed exactly, the rest by CORE-01's propagator: fast enough for CORE-07's
+     * searches. Null within a second of an instant where the coast ends, or where the propagator fails.
+     */
+    private CoastResult quick(long t, BigInteger micros) {
+        double seconds = micros.doubleValue() * 1e-6;
+        Big limit = seconds > 0 ? after : before;
+        if (limit != null && Math.abs(seconds) > Math.abs(limit.value()) - 1) {
+            return null;
+        }
+        if (period != null && Math.abs(seconds) > orbit.period.value() / 2) {
+            long k = Math.round(seconds / orbit.period.value());
+            seconds = micros.shiftLeft(64).subtract(period.multiply(BigInteger.valueOf(k))).doubleValue() * 0x1p-64 * 1e-6;
+        }
+        return PROPAGATOR.propagate(anchor.state(), mu, seconds) instanceof PropagationResult.Success s
+            ? new CoastResult.Success(new AstroState(anchor.body(), t, s.state()), supported) : null;
     }
 }

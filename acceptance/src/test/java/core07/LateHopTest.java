@@ -137,7 +137,9 @@ final class LateHopTest {
         long centre = apsis + c.offset();
         double threshold = d.applyAsDouble(centre);
         long changes = Ref.brute(d, threshold, centre - c.half(), centre + c.half()).size();
-        assertTrue(changes > 2, "suite setup: only " + changes + " changes of side");
+        // The former 30-day hops made positions jitter here, for many more changes than the crossing itself.
+        // Coast (CORE-14 R5) need not jitter.
+        assertTrue(changes > 0, "suite setup: no change of side");
         assertExact(c.a(), body, threshold, centre - c.half(), centre + c.half(), centre, centre + 1);
     }
 

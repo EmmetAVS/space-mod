@@ -83,10 +83,28 @@ class Core14Test {
         return out;
     }
 
+    /** Everything a tag holds, doubles in full, whatever the order of a compound's keys. */
+    private static String text(Object tag) {
+        if (tag instanceof Compound c) {
+            var out = new java.util.TreeMap<String, String>();
+            c.forEach((k, v) -> out.put(k, text(v)));
+            return out.toString();
+        }
+        if (tag instanceof List<?> list) {
+            return list.stream().map(Core14Test::text).toList().toString();
+        }
+        if (tag instanceof int[] a) {
+            return java.util.Arrays.toString(a);
+        }
+        return tag instanceof Double d ? Double.toHexString(d) : tag.getClass().getSimpleName() + " " + tag;
+    }
+
+    private static double[] rotation(Compound craft) {
+        return craft.list("Rotation").stream().mapToDouble(v -> (Double) v).toArray();
+    }
+
     private static void assertKept(Compound before, Compound after, String id) {
-        assertTrue(java.util.Arrays.equals(Nbt.bytes(new Compound().with("c", before.compound("Trajectory"))),
-                Nbt.bytes(new Compound().with("c", after.compound("Trajectory")))), "the saved trajectory of " + id
-                + " changed: " + before.compound("Trajectory") + " to " + after.compound("Trajectory"));
+        assertEquals(text(before.compound("Trajectory")), text(after.compound("Trajectory")), "the saved trajectory of " + id);
     }
 
     private static long millis(Runnable r) {
@@ -277,9 +295,13 @@ class Core14Test {
             Compound after = Universe.read(dir);
             assertEquals(clock + later, Universe.clock(after));
             Map<UUID, Compound> now = Universe.craft(after);
-            Universe.craft(before).forEach((id, c) -> assertTrue(java.util.Arrays.equals(
-                    Nbt.bytes(new Compound().with("c", c)), Nbt.bytes(new Compound().with("c", now.get(id)))),
-                    "record of " + id + ": " + c + " became " + now.get(id)));
+            Universe.craft(before).forEach((id, c) -> {
+                // Any attitude within PERSIST-01 R4's tolerance is the same; everything else is bit for bit.
+                Game.assertSameAttitude(rotation(c), rotation(now.get(id)), 1e-12);
+                Compound same = Nbt.copy(now.get(id));
+                same.put("Rotation", c.get("Rotation"));
+                assertEquals(text(c), text(same), "record of " + id);
+            });
             assertEquals(Universe.retired(before), Universe.retired(after));
         }
         assertFalse(Files.exists(Universe.data(dir).resolve(Universe.CLOCK)));

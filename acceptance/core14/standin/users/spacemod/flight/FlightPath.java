@@ -2,7 +2,9 @@ package spacemod.flight;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.OptionalLong;
+import java.util.concurrent.ConcurrentHashMap;
 import spacemod.frames.AstroState;
 import spacemod.motion.Coast;
 import spacemod.motion.CoastResult;
@@ -18,12 +20,18 @@ public final class FlightPath {
     private final Propulsion engine;
     private final FlightState anchor;
     private final List<Burn> burns;
+    private final Map<Object, Coast> coasts = new ConcurrentHashMap<>();
+    private final Map<Object, core14.earlier.flight.FlightPath> flown = new ConcurrentHashMap<>();
+    private final Map<Object, FlightResult> ends = new ConcurrentHashMap<>();
 
     public FlightPath(double mu, Propulsion engine, FlightState anchor, List<Burn> burns) {
         this.mu = mu;
         this.engine = engine;
         this.anchor = anchor;
         this.burns = List.copyOf(burns);
+        java.util.Objects.requireNonNull(engine);
+        java.util.Objects.requireNonNull(anchor);
+        burn(anchor, burns);        // checks the arguments
     }
 
     private static core14.earlier.orbit.Vector3 old(Vector3 v) {
@@ -56,7 +64,8 @@ public final class FlightPath {
     }
 
     private FlightResult coast(FlightResult.Success from, long t) {
-        CoastResult r = Coast.of(new AstroState("spacemod:body", from.state().time(), from.state().state()), mu).at(t);
+        AstroState start = new AstroState("spacemod:body", from.state().time(), from.state().state());
+        CoastResult r = coasts.computeIfAbsent(start, k -> Coast.of(start, mu)).at(t);
         if (r instanceof CoastResult.Success s) {
             return new FlightResult.Success(new FlightState(t, s.state().state(), from.state().propellant()), false,
                 from.accuracyGuaranteed() && s.accuracyGuaranteed());
@@ -65,6 +74,19 @@ public final class FlightPath {
     }
 
     public FlightResult at(long t) {
+        if (mu == 0 || t <= anchor.time()) {
+            return result(burn(anchor, burns).at(t));
+        }
+        // Thrust and exhaustion follow from the burns alone, so the earlier core tells them.
+        return follow(t) instanceof FlightResult.Success s
+            ? new FlightResult.Success(s.state(), thrusting(t, s.state().propellant()), s.accuracyGuaranteed()) : follow(t);
+    }
+
+    private boolean thrusting(long t, double propellant) {
+        return propellant > 0 && burns.stream().anyMatch(b -> b.start() <= t && t < b.end());
+    }
+
+    private FlightResult follow(long t) {
         FlightResult at = new FlightResult.Success(anchor, false, true);
         for (Burn b : burns) {
             if (b.start() >= t || !(at instanceof FlightResult.Success)) {
@@ -75,9 +97,11 @@ public final class FlightPath {
                 break;
             }
             long end = Math.min(t, b.end());
-            var burn = burn(from.state(), List.of(b));
+            var burn = flown.computeIfAbsent(List.of(from.state(), b), k -> burn(from.state(), List.of(b)));
             long dry = burn.propellantExhaustedAt().orElse(Long.MAX_VALUE);
-            at = result(burn.at(Math.min(end, dry)));
+            long last = Math.min(end, dry);
+            at = last == t ? result(burn.at(last))
+                : ends.computeIfAbsent(List.of(from.state(), b, last), k -> result(burn.at(last)));
             if (dry < end && at instanceof FlightResult.Success s) {
                 at = coast(s, end);
             }

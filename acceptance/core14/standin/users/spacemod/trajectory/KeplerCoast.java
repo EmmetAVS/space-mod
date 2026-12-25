@@ -11,7 +11,7 @@ import spacemod.motion.CoastResult;
 /** CORE-14 R5 and R6 by the verifier, in front of core's class when the suite is validated. */
 public final class KeplerCoast implements Trajectory {
     public static final long HOP_MICROS = 2_592_000_000_000L;
-    public static final String MODEL = "kepler";
+    public static final String MODEL = "spacemod:kepler-coast";
 
     private final AstroState anchor;
     private final double mu;
@@ -61,6 +61,9 @@ public final class KeplerCoast implements Trajectory {
 
     @Override
     public Optional<Bound> bound(long from, long to) {
+        if (from < anchor.t() || to < from) {
+            throw new IllegalArgumentException("interval");
+        }
         if (!(at(from) instanceof TrajectoryResult.Success) || !(at(to) instanceof TrajectoryResult.Success)) {
             return Optional.empty();
         }

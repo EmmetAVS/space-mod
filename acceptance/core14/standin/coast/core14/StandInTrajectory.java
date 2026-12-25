@@ -57,9 +57,9 @@ public final class StandInTrajectory {
         if (o == null || o.e.compareTo(Big.of(new java.math.BigDecimal("1e-3"))) < 0) {
             return out;
         }
-        Big end = seconds(to);
+        Big end = seconds(to).add(Big.of(1e-6));     // rounding decides, below
         Big close = o.tooClose(1);
-        if (close != null && close.compareTo(end) < 0) {
+        if (close != null && close.compareTo(seconds(to)) < 0) {
             end = close;
         }
         Big step = o.period == null ? null : o.period.shift(-1);

@@ -73,7 +73,7 @@ gradle.projectsEvaluated {
 
     // Validation only: the amended suites of CORE-06, 07 and 11 against the stand-ins, which come first.
     if (standin != null) {
-        ['core11', 'persist01'].each { name ->
+        ['core11', 'core11Mod', 'persist01'].each { name ->
             def set = p.sourceSets.findByName(name)
             if (set != null) set.compileClasspath += p.sourceSets.test.output
         }
