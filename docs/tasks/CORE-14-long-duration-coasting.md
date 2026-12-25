@@ -236,7 +236,7 @@ In both, "CORE-01 reports" now means R3 for the coast from that state. There is 
 
 > For any other burn interval, throughout `[b, t]`:
 
-When the tank runs dry inside a burn interval, CORE-06 R7's conditions on that interval, including its length, apply up to exhaustion only (CR-1).
+When the tank runs dry inside a burn interval, CORE-06 R7's conditions on that interval, including its length, apply up to exhaustion only (CR-1). With `μ = 0`, the coast after exhaustion has the limit of a coast interval with `μ = 0`: at most 30 days, counted from exhaustion.
 
 **CORE-07 R3.1:**
 
@@ -313,6 +313,7 @@ The limit is now the clock limit, `2^62` µs. PLAT-03 R4's exception applies to 
 - Cause: the spec gave two answers for a burn interval longer than 6 h in which the tank runs dry. R5 says that the coast after exhaustion also meets R2 and R3, so its guarantee does not depend on time. But CORE-06 R7 limits the whole burn interval to 6 h, coast included, and this spec said that other intervals keep their limits.
 - Where the cause is: this spec, "Replaced statements", CORE-06 R7 and CORE-11 R3. It replaced the condition on the coast after exhaustion but not the limits on the interval that contains it.
 - Fix at the source: proposed, and it is this change: the interval's conditions apply up to exhaustion only. The code needs a small change, because candidates C1 and C2 apply the 6 h to the whole interval. The coast itself is accurate: after exhaustion C2 used at most 1.4 × 10⁻⁵ of R2's position limit over 8,000 states (report R002). Keeping the limit on the whole interval was rejected: a craft whose burn command outlasts its fuel would lose the guarantee, and with it warp, 6 h after ignition.
+- Without gravity: with the interval's length limit gone, nothing would limit a coast with `μ = 0` after exhaustion, while every other coast with `μ = 0` is limited to 30 days. The same limit therefore applies.
 - Inherited by: none.
 
 ## Change history
@@ -320,4 +321,4 @@ The limit is now the clock limit, `2^62` µs. PLAT-03 R4's exception applies to 
 | Date | Change | Reason |
 | --- | --- | --- |
 | 2026-12-24 | First version. | Planning. |
-| 2026-12-25 | CR-1: when the tank runs dry inside a burn interval, CORE-06 R7's conditions on that interval, including its length, apply up to exhaustion only (Supersedes; Replaced statements, CORE-06 R7 and CORE-11 R3). Approved by the requester as proposed. | R5 and CORE-06 R7 gave different flags for such an interval longer than 6 h. Verification reports R001 and R002. |
+| 2026-12-25 | CR-1: when the tank runs dry inside a burn interval, CORE-06 R7's conditions on that interval, including its length, apply up to exhaustion only (Supersedes; Replaced statements, CORE-06 R7 and CORE-11 R3). Approved by the requester as proposed. With `μ = 0` the coast after exhaustion is limited to 30 days, also approved by the requester. | R5 and CORE-06 R7 gave different flags for such an interval longer than 6 h. Verification reports R001 and R002. |

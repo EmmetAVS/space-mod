@@ -70,12 +70,15 @@ In this section "u" is 2^-53, the relative rounding error of one `double` operat
 - Observation: a periapsis inside the near-radial limit can round to the last microsecond that still has a state, and was then reported as an apsis.
   Evidence: found by `CoastUsersTest.boundsAndApsidesOfFastNearlyRadialCoasts`; not in R001.
 
-- Observation (planner, 2026-12-25, by reading, not measured): CR-1's approved wording leaves two points open in CORE-06, both for the requester.
-  Evidence: (a) CORE-06 R6 still limits the position after exhaustion to 1 m + 10^-12·|r|, measured from the start of the interval, wherever the flag is true. Rounding the exhaustion state to `double` alone moves a low Earth orbit by about 3·δv·t = 3 × 4.5e-13 m/s × 4.6e12 s = 6 m by the clock limit. R5 measures from the exhaustion state instead, but does not say that it replaces R6. (b) Without gravity (`μ = 0`) no limit on the coast after exhaustion remains, whereas an ordinary coast without gravity is limited to 30 days.
+- Observation (planner, 2026-12-25): with CR-1, CORE-06 R6 cannot be met after exhaustion, because it measures from ignition. The requester must settle this before the spec is approved.
+  Evidence: C2 against an exact burn (Taylor series, 70 digits) and an exact coast (100 digits). For the game's engine in low Earth orbit (dry after 30 s) the error measured from ignition is 7 µm at 6 h, 8 mm after a year, 0.84 m after 100 years and 1.2 km at the clock limit; R6 allows 1 m. With an exact burn whose final state is only rounded to `double` it is still 1.1 m, and 8.9 m for a retrograde burn. The Moon, geostationary distance and the Sun give the same picture (C2: 180 to 950 m at the clock limit; rounding alone: 1.4 to 41 m). Without gravity, turning burns exceed R6's 1 cm by up to 9.7 times after 30 days (60 cases); at 6 h the worst uses 0.034 of it.
+
+- Observation (planner, 2026-12-25): R5's "measured from the state at exhaustion" cannot be checked from outside, because that state lies between two microseconds and is internal.
+  Evidence: measured from the state that `at(propellantExhaustedAt())` returns, C2's coast after a burn of 3,599.28 s is off by 1.6 cm after 100 years and 1.6 m after 10,000; R2 allows 1 cm.
 
 ## Decision Log
 
-- Decision: CR-1 (approved). When the tank runs dry inside a burn interval, CORE-06 R7's conditions on that interval, including its length, apply up to exhaustion only. This settles the decision below to leave the guarantee as in C1.
+- Decision: CR-1 (approved). When the tank runs dry inside a burn interval, CORE-06 R7's conditions on that interval, including its length, apply up to exhaustion only. With `μ = 0` the coast after exhaustion is limited to 30 days. This settles the decision below to leave the guarantee as in C1.
   Rationale: the requester's decision on the verifier's proposal in R001. The record is in the task spec, "Change requests".
   Date/Author: 2026-12-25, requester; recorded by the planner.
 
@@ -198,7 +201,7 @@ Measure cost with JMH beside `PropagatorBenchmark`: preparing, and queries withi
 
 ### Milestone 5: the guarantee after the tank runs dry (CR-1)
 
-In `FlightPath`, the evaluation of a burn interval tests CORE-06 R7's table with the length and turn of the whole interval (`micros`, `turn * elapsed`), and tests distance, speed and time scale again for the coast after exhaustion. Apply all of them up to exhaustion only; after it, with `μ > 0`, the flag also needs R3 for the exhaustion state. Add a regression test that fails on C2: a tank that is dry after a minute of a burn command lasting years keeps the flag, and a burn that thrusts for more than 6 h still loses it. Update "Supported range" in `docs/powered-flight.md`. Then commit `CORE-14: candidate C3`.
+In `FlightPath`, the evaluation of a burn interval tests CORE-06 R7's table with the length and turn of the whole interval (`micros`, `turn * elapsed`), and tests distance, speed and time scale again for the coast after exhaustion. Apply all of them up to exhaustion only; after it, with `μ > 0`, the flag also needs R3 for the exhaustion state, and with `μ = 0` at most 30 days since exhaustion. Add a regression test that fails on C2: a tank that is dry after a minute of a burn command lasting years keeps the flag, and a burn that thrusts for more than 6 h still loses it. Update "Supported range" in `docs/powered-flight.md`. Then commit `CORE-14: candidate C3`.
 
 ## Concrete Steps
 
