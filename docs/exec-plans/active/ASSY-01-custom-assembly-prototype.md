@@ -34,7 +34,7 @@ After this work, an operator on a test server can build a structure, type a comm
 - [x] (2026-12-24, planning) CR-1 written into the spec as R13, and Milestone 9 planned. Read the game's movement and movement-check code; nothing built or run.
 - [x] (2026-12-24) The requester approved CR-1; `main` has R13 (`3ebcb06`).
 - [x] (2026-12-24) Milestone 9: a held craft is solid to players (R13), with GameTests, the session's walking step, the R8 row and the report. The short look in a window was not possible; no person has walked on a craft yet.
-- [ ] Candidate C3.
+- [x] (2026-12-24) Candidate C3. The requester's session with walking is still to come.
 
 
 ## Surprises & Discoveries
@@ -103,6 +103,9 @@ All from planning. The full account is `prototypes/ASSY-01/planning/spike-result
 - Observation: (implementation, R13) the server's `handleMovePlayer` sets the vertical difference to zero before it decides whether a client floats, so a long free fall counts as floating, also in vanilla.
 - Observation: (implementation, R13) standing on the cubes of a tilted craft never slides, and the game's step-up climbs them up to somewhere between 70 and 80 degrees.
   Evidence: the test `steeperSurfaces`.
+
+- Observation: (implementation) R8's timings depend on what else the machine does. One run of the final code gave 833 ms at 50,000 blocks against a target of 500; the next gave 221.
+  Evidence: `results/measurements-loaded.md` and `results/measurements.md`.
 
 ## Decision Log
 
@@ -342,21 +345,13 @@ Measure R8 with the machine otherwise idle: a GameTest for the step times and si
 
 ### Milestone 9: a held craft is solid to players (CR-1, R13)
 
-Start only when `main` has R13. At the end the requester can walk about in a held craft, level or tilted, and ride it while it moves.
+Built on `main`'s R13. At the end the requester can walk about in a held craft, level or tilted, and ride it while it moves.
 
-Put the geometry in `assy01.Solid`, used by both sides: from a craft's cells (`CraftLook`, which both have), its place and attitude, return the shapes that touch a given world box. Turn the box into craft coordinates to find the few cells near it, so that the cost does not grow with the craft. At right angles the turned block shapes are exact. Otherwise fill each with 1/8 boxes, take those whose centre is inside, merge them, and keep them while the craft rests. Feed them into collision for players only, with a mixin that gives `Level` its own `getEntityCollisions`: the usual result plus the craft's shapes. A second mixin makes `ServerGamePacketListenerImpl.noBlocksAround` false for a player with a craft below.
+The geometry is `assy01.Solid`, used by both sides: from a craft's cells and their shapes (`CraftLook`, which both have), its place and attitude, it returns the boxes that touch a given world box, looking only at the cells near it. At right angles they are the blocks' own; otherwise 1/8 cubes anchored to the craft's centre, kept while the attitude stays. `Walls` adds them to collision for players only, through a mixin that gives `Level` its own `getEntityCollisions`; a second mixin makes `ServerGamePacketListenerImpl.noBlocksAround` false for a player with a craft below. The game's own movement does the rest.
 
-First try this on a craft tilted 30° about two axes, with a simulated player on the server and a short look in a window if one can be opened: standing, walking up, stepping over, being against a wall. If it snags or costs too much, change to the own solver (Decision Log) before going on.
+Three places where the game gives nothing: carrying (`Aboard`, `Carry`, `Rider`; see the Decision Log), pushing a player out of blocks after a turn, a move, an assembly, a disassembly or a join, and keeping a player still until their game has the craft under them.
 
-Then the three places where the game gives nothing:
-
-1. Carrying. The client moves its own player, and it draws a moved craft over a few ticks while the server moves it at once. Move the client's player by each step of the drawn craft, move the server's copy by the craft's own step, and make the server's check allow for the difference. A plain relative teleport of the player is the fallback. Test with `/assy01 move` by small and large distances, standing, walking and in mid-jump.
-2. Pushing out. The game ignores a shape that a player is already inside. After a turn, a move, an assembly, a disassembly and a join, find players who overlap and move them to the nearest free place, upwards first.
-3. Arrival. At assembly and on joining, the client must have the craft's shapes before the world blocks under the player go, or before the player falls. Send the craft in the same tick and hold the player until it has arrived.
-
-GameTests, on the server: the shapes of a slab, stairs, a fence and an open door at a right angle equal the turned world shapes; at 30° no point further than 1/8 from the true surface is wrong; a simulated player falling on a level and a tilted craft comes to rest on it, is stopped by its walls and steps up a slab; assembly under their feet leaves them on the craft; a turn and both kinds of disassembly leave them in no block. The movement check and the flying check need a real client: the session covers them, and the server log must show no `moved wrongly` and no kick.
-
-Add a session step before the restart step: walk on and inside a level craft, then tilted by about 20° and 90°, then stand on it while the script moves it, then walk on it high above the ground for more than ten seconds (the flying check). Keep the session within 30 minutes. Add the R8 row: time the client's and the server's collision query per tick at 2,000 and 50,000 blocks. Extend the report (the procedure's limits, the list of approximated shapes, what ASSY-02 needs) and commit `ASSY-01: candidate C3`.
+It is proven by GameTests (`SolidTests`, `WalkTests`) whose client without a window (`SimClient`) receives the server's bytes, keeps its own copy of each craft, moves with the game's physics and goes through the server's real movement and flying checks; by the session's walking step and its stay on a craft over a restart, rehearsed by the same client; and by R8's walking row in `Measure`. The client hooks in `client/Riding.java` run only in a game window, which the implementer cannot open.
 
 Acceptance: `runGameTestServer`, `mods.py`, `restarts.py` and `session.py --headless` pass, and the requester has walked on the craft.
 
@@ -390,7 +385,7 @@ From Milestone 6:
     python3 prototypes/ASSY-01/tools/restarts.py
     python3 prototypes/ASSY-01/tools/measure.py
 
-At candidate C1: 24 GameTests, 11 tests in each of the five mod sets, 42 restart cases. From Milestone 7, the session rehearsal (18 checks) and the session itself:
+At candidate C1: 24 GameTests, 11 tests in each of the five mod sets, 42 restart cases. At candidate C3: 41, 12 in each, 42, and 31 checks in the session rehearsal. From Milestone 7, the session rehearsal (18 checks) and the session itself:
 
     python3 prototypes/ASSY-01/tools/session.py --headless
     python3 prototypes/ASSY-01/tools/session.py

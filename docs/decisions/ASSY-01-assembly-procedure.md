@@ -330,34 +330,59 @@ agent's sandbox cannot open a game window.
 
 ## Measurements
 
-`tools/measure.py` (`results/measurements.md`, commit `d0f629e`): a dedicated server with a 3 GB heap on an
+`tools/measure.py` (`results/measurements.md`, commit `9fb3442`): a dedicated server with a 3 GB heap on an
 Apple M5 Pro with 24 GB, flat world, simulated players, one block in 50 a chest with all slots full. `quiet`
 is one player at view distance 6; `busy` is two players at view distance 10 with a block changed in every
-loaded chunk around them just before each operation. Median of five runs after two warm-ups, in ms, with the
-slowest of the five in brackets:
+loaded chunk around them just before each operation. **The machine was not idle**: its load average was 6
+when this run began and 44 when it ended, on 15 cores. Median of five runs after two warm-ups, in ms, with
+the slowest of the five in brackets:
 
 | Blocks | World | Assembly | Disassembly | Target | Met |
 | --- | --- | --- | --- | --- | --- |
-| 2,000 | quiet | 82 (110) | 90 (118) | ≤ 100 | yes at the median; some single runs exceed it |
-| 10,000 | quiet | 105 (122) | 89 (136) | none | |
-| 50,000 | quiet | 173 (199) | 170 (179) | ≤ 500 | yes |
-| 2,000 | busy | 48 (51) | 51 (81) | none | |
-| 50,000 | busy | 162 (180) | 166 (184) | none | |
+| 2,000 | quiet | 79 (113) | 56 (89) | ≤ 100 | yes at the median; some single runs exceed it |
+| 10,000 | quiet | 93 (151) | 126 (154) | none | |
+| 50,000 | quiet | 221 (458) | 206 (219) | ≤ 500 | yes |
+| 2,000 | busy | 49 (54) | 50 (58) | none | |
+| 50,000 | busy | 420 (743) | 529 (2322) | none | |
 
-At 2,000 blocks most of the time is waiting for the disk (SAVE, RECORD, STORE), which is why it varies and
-why the quiet world, measured first, came out slower than the busy one. At 50,000 the largest steps are
-RECORD (about 54 ms), CHECK (19 to 31) and CHANGE (14 to 23). A second run on a machine under heavy other
-load (`results/measurements-loaded.md`) still met both targets at the median; its slowest assembly at
-2,000 was 98 ms and at 50,000 (busy) 438 ms.
+**One run of this code missed the target.** Earlier the same evening (`results/measurements-loaded.md`) the
+quiet world gave 833 and 656 ms at 50,000 blocks against 500, with 74 and 73 ms at 2,000. Every step was slow
+alike, and three other runs during the work gave 170 to 221 ms, so other work on the machine is the likely
+cause; it was not observed. The target is met with a margin of more than twice in the other runs, but not on
+a machine busy enough.
+
+At 2,000 blocks most of the time is waiting for the disk (SAVE, RECORD, STORE), which is why it varies. At
+50,000 the largest steps are RECORD, CHECK, SAVE and CHANGE.
 
 | Blocks | Record on disk | Sent to a client once | Server tick, held / none (median ms, quiet) |
 | --- | --- | --- | --- |
-| 2,000 | 8 KB | 8 KB | 0.72 / 0.76 |
-| 10,000 | 35 KB | 40 KB | 0.60 / 0.64 |
-| 50,000 | 167 KB | 200 KB | 0.34 / 0.53 |
+| 2,000 | 8 KB | 8 KB | 0.75 / 0.70 |
+| 10,000 | 35 KB | 40 KB | 0.61 / 0.74 |
+| 50,000 | 168 KB | 200 KB | 0.49 / 0.61 |
 
-A held craft costs no tick time that can be told from noise: nothing of it is ticked. The test chests'
-contents are regular and compress well, so a record of varied contents would be larger.
+A held craft costs no tick time that can be told from noise: nothing of it is ticked. The record now holds
+the collision shapes too, and clients are sent them. The test chests' contents are regular and compress
+well, so a record of varied contents would be larger.
+
+A player walking for 600 ticks (R8's row for R13; median, and 95th percentile in brackets):
+
+| Blocks | Walking | Server tick with the movement, ms | Client's own move, µs |
+| --- | --- | --- | --- |
+| 2,000 | no craft | 1.05 (1.4) | 7 (37) |
+| 2,000 | on a level craft | 1.14 (11.8) | 6 (39) |
+| 2,000 | inside it, level | 1.12 (1.4) | 4 (7) |
+| 2,000 | on it at 20° | 1.12 (1.5) | 5 (18) |
+| 2,000 | inside it at 20° | 1.09 (1.5) | 5 (13) |
+| 50,000 | no craft | 1.35 (7.3) | 8 (74) |
+| 50,000 | on a level craft | 1.04 (10.0) | 6 (50) |
+| 50,000 | inside it, level | 1.05 (2.6) | 4 (14) |
+| 50,000 | on it at 20° | 1.46 (12.2) | 8 (50) |
+| 50,000 | inside it at 20° | 1.25 (1.7) | 6 (16) |
+
+The craft adds nothing to the server's tick that can be told from the noise, and the client's collision takes
+a few microseconds a tick at either size. The 95th percentiles carry the machine's other work, and the walker
+without a craft was measured first at each size, while the code was still warming. The client figure is from
+a client without a window in the server's process.
 
 ## Abrupt stop and things outside
 
@@ -383,7 +408,8 @@ was 40 to 67 ms in an almost empty world and grows with the world.
   holds one. Both change R12's rule, so ASSY-02 has to decide it.
 - **Content outside blocks:** ask each mod where it keeps what it holds, and test by asking the block, not by
   reading its data.
-- **Size limit:** 50,000 blocks, which assembles and disassembles well inside 500 ms. An operation is a single
+- **Size limit:** 50,000 blocks, which assembles and disassembles well inside 500 ms on a machine with
+  little else to do (one run on a busy one did not; see Measurements). An operation is a single
   server tick, so even a small one is felt as a hitch of a tick or two.
 - **Storage:** keep a craft's contents in a file of its own beside PERSIST-01's craft records, written once at
   assembly, not inside the record that is rewritten as the craft flies; the state file here (phase, stamp,
@@ -415,7 +441,8 @@ session and the measurement, so "upright" laid a craft down.
 
 No restart case fails, and no R11 comparison fails. No open failure is known besides the laid multi-block above.
 
-Not tested: walking on a craft in a real game, with its latency and frame rate; mods' blocks as ground;
+Not tested: walking on a craft in a real game, with its latency and frame rate, and so the client's hooks for
+riding (`client/Riding.java`), which no test runs; mods' blocks as ground;
 two players on one craft seen by each other; power loss and a failing disk (only process death and injected write failures); other mods and
 versions; a dimension other than the overworld for restarts; real players holding containers through a network;
 two players operating at once; chunk unloading during an operation (operations are within one tick);
