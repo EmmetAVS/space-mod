@@ -1,6 +1,6 @@
 # CORE-11: Exact-time propagation
 
-> **Superseded in part by [CORE-14](CORE-14-long-duration-coasting.md), in force once that node is `done`:** R3, table row for `FlightPath.at`, the 30-day limit on coast intervals; R5.2, first two sentences; R5.4.
+> **Superseded in part by [CORE-14](CORE-14-long-duration-coasting.md), in force once that node is `done`:** R3, table row for `FlightPath.at`, the 30-day limit on coast intervals, and CORE-06 R7's conditions after the tank runs dry; R5.2, first two sentences; R5.4.
 
 > **Superseded in part by [CORE-13](CORE-13-propagator-audit-fixes.md), in force once that node is `done`:** R4, first bullet (bit-identical results for spans ending at `0.3 |r₀|` or more); R4, third bullet (no input that succeeded before fails now); R4, fourth bullet (only results of spans ending closer than `0.3 |r₀|` may differ); R5.5, second sentence (states of a hop coast at whole hops).
 
