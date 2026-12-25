@@ -6,9 +6,8 @@ import java.util.Objects;
 import java.util.OptionalLong;
 import spacemod.flight.BurnIntegrator.Sample;
 import spacemod.flight.BurnIntegrator.Stopped;
-import spacemod.orbit.Diagnostics;
 import spacemod.orbit.MicrosecondPropagation;
-import spacemod.orbit.PropagationResult;
+import spacemod.orbit.PreparedCoast;
 import spacemod.orbit.StateVector;
 import spacemod.orbit.Vector3;
 
@@ -19,9 +18,10 @@ import spacemod.orbit.Vector3;
  *
  * <p>The path is evaluated interval by interval between <em>boundaries</em>: the anchor's time and
  * every burn's start and end. Each interval starts from the doubles that {@link #at} returns for
- * its starting boundary, so a path re-anchored at a boundary continues bit for bit. Coasts are one
- * {@link MicrosecondPropagation} call from the boundary; burns are integrated numerically. Both
- * are evaluated at the exact duration, not at its nearest {@code double} (CORE-11 R5.2).
+ * its starting boundary, so a path re-anchored at a boundary continues bit for bit. A coast about a
+ * body is the {@link PreparedCoast} from the boundary, the same function that flies a coasting
+ * craft, accurate for any length (CORE-14 R5); burns are integrated numerically. Both are evaluated
+ * at the exact duration, not at its nearest {@code double} (CORE-11 R5.2).
  *
  * <p>Thread-safe. See {@code docs/powered-flight.md}.
  */
@@ -45,7 +45,12 @@ public final class FlightPath {
     /** Why boundary {@code known + 1} could not be reached, once that has been tried. */
     private FlightResult.Failure blocked;
 
+    // Made on first use, one for each interval.
     private final BurnIntegrator[] integrators;
+    /** The coast from the interval's start. */
+    private final PreparedCoast[] coasts;
+    /** The coast from where the propellant ran out inside the interval's burn. */
+    private final PreparedCoast[] coastsWhenEmpty;
 
     /**
      * @param mu gravitational parameter of the central body, m³/s²; 0 for no gravity
@@ -94,6 +99,8 @@ public final class FlightPath {
         this.propellantAt = new double[last + 1];
         this.guaranteedTo = new boolean[last + 1];
         this.integrators = new BurnIntegrator[last + 1];
+        this.coasts = new PreparedCoast[last + 1];
+        this.coastsWhenEmpty = new PreparedCoast[last + 1];
         stateAt[0] = anchor.state();
         propellantAt[0] = anchor.propellant();
         guaranteedTo[0] = true;
@@ -200,8 +207,14 @@ public final class FlightPath {
         double elapsedLow = MicrosecondPropagation.remainder(micros);
         Burn burn = burnOf[i];
         if (burn == null || !(propellant > 0.0)) {
-            return coast(from, propellant, elapsed, elapsedLow,
-                    micros <= MAX_LINEAR_COAST_MICROS);
+            if (mu == 0.0) {
+                return straight(from, propellant, elapsed, elapsedLow,
+                        micros <= MAX_LINEAR_COAST_MICROS);
+            }
+            if (coasts[i] == null) {
+                coasts[i] = new PreparedCoast(from, mu);
+            }
+            return coasted(coasts[i], coasts[i].at(boundaries[i], time), propellant);
         }
 
         MassFlow flow = new MassFlow(propulsion, burn, propellant);
@@ -241,24 +254,29 @@ public final class FlightPath {
             return new Outcome(sample.state(), left, guaranteed, null);
         }
         if (mu > 0.0) {
-            PropagationResult result =
-                    MicrosecondPropagation.propagate(sample.state(), mu, coasting, coastingLow);
-            if (result instanceof PropagationResult.Failure failure) {
-                return coastFailed(failure);
+            // The burn runs dry at one instant, so the coast after it is the same for every time.
+            if (coastsWhenEmpty[i] == null) {
+                coastsWhenEmpty[i] = new PreparedCoast(sample.state(), mu);
             }
-            PropagationResult.Success success = (PropagationResult.Success) result;
-            Diagnostics diagnostics = success.diagnostics();
+            PreparedCoast path = coastsWhenEmpty[i];
+            Outcome end = coasted(path, path.after(coasting, coastingLow), left);
+            if (end.failure != null) {
+                return end;
+            }
             double r0 = norm(sample.state().position());
             double v0 = norm(sample.state().velocity());
-            double nearest = diagnostics.minimumDistanceInSpan();
+            double r1 = norm(end.state.position());
+            double nearest = Math.min(r0, r1);
+            if (path.passesPeriapsisWithin(coasting)) {
+                nearest = Math.min(nearest, path.periapsis());
+            }
             // Vis-viva: the coast is fastest where it is closest to the body.
             double fastest = Math.sqrt(Math.max(0.0, v0 * v0 + 2.0 * mu * (1.0 / nearest - 1.0 / r0)));
-            guaranteed = guaranteed && diagnostics.accuracyGuaranteed()
-                    && supported(nearest, norm(success.state().position()),
-                            Math.max(fastest, norm(success.state().velocity())));
-            return new Outcome(success.state(), left, guaranteed, null);
+            guaranteed = guaranteed && end.guaranteed
+                    && supported(nearest, r1, Math.max(fastest, norm(end.state.velocity())));
+            return new Outcome(end.state, left, guaranteed, null);
         }
-        Outcome end = coast(sample.state(), left, coasting, coastingLow, true);
+        Outcome end = straight(sample.state(), left, coasting, coastingLow, true);
         if (end.failure != null) {
             return end;
         }
@@ -273,19 +291,19 @@ public final class FlightPath {
         return timeScale && farthest <= 1e12 && fastest <= 1e5;
     }
 
-    /** A coast of {@code elapsed + elapsedLow} seconds. */
-    private Outcome coast(StateVector from, double propellant, double elapsed, double elapsedLow,
-            boolean linearInRange) {
-        if (mu > 0.0) {
-            PropagationResult result =
-                    MicrosecondPropagation.propagate(from, mu, elapsed, elapsedLow);
-            if (result instanceof PropagationResult.Failure failure) {
-                return coastFailed(failure);
-            }
-            PropagationResult.Success success = (PropagationResult.Success) result;
-            return new Outcome(success.state(), propellant,
-                    success.diagnostics().accuracyGuaranteed(), null);
+    /** A coast about the body; the guarantee is the one of the state it starts from. */
+    private static Outcome coasted(PreparedCoast path, PreparedCoast.Outcome end,
+            double propellant) {
+        if (end.state() == null) {
+            return Outcome.failed(FlightFailure.COAST_FAILED,
+                    end.reason().name() + ": " + end.message());
         }
+        return new Outcome(end.state(), propellant, path.supported(), null);
+    }
+
+    /** A coast of {@code elapsed + elapsedLow} seconds without gravity. */
+    private static Outcome straight(StateVector from, double propellant, double elapsed,
+            double elapsedLow, boolean inRange) {
         Vector3 r = from.position();
         Vector3 v = from.velocity();
         Vector3 moved = new Vector3(Math.fma(v.x(), elapsed, r.x()),
@@ -299,12 +317,7 @@ public final class FlightPath {
             return Outcome.failed(FlightFailure.NUMERICAL_FAILURE,
                     "position after coasting " + elapsed + " s is not representable");
         }
-        return new Outcome(new StateVector(moved, v), propellant, linearInRange, null);
-    }
-
-    private static Outcome coastFailed(PropagationResult.Failure failure) {
-        return Outcome.failed(FlightFailure.COAST_FAILED,
-                failure.reason().name() + ": " + failure.message());
+        return new Outcome(new StateVector(moved, v), propellant, inRange, null);
     }
 
     private static double norm(Vector3 v) {

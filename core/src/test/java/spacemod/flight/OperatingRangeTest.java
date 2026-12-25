@@ -115,7 +115,9 @@ class OperatingRangeTest {
         assertFalse(success(free.at(30L * 86400 * SECOND + 1)).accuracyGuaranteed());
         FlightPath orbit = path(EARTH, SMALL, anchor(leo(), 100));
         assertTrue(success(orbit.at(86400 * SECOND)).accuracyGuaranteed());
-        assertFalse(success(orbit.at(40L * 86400 * SECOND)).accuracyGuaranteed());
+        // CORE-14 R5: a coast about a body has no limit on its length.
+        assertTrue(success(orbit.at(40L * 86400 * SECOND)).accuracyGuaranteed());
+        assertTrue(success(orbit.at(1L << 62)).accuracyGuaranteed());
     }
 
     @Test

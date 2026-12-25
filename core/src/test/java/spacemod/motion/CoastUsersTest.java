@@ -1,0 +1,207 @@
+package spacemod.motion;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.math.RoundingMode;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.SplittableRandom;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import spacemod.bodies.BodyCatalog;
+import spacemod.events.Event;
+import spacemod.events.EventKind;
+import spacemod.events.EventSchedule;
+import spacemod.events.EventSearch;
+import spacemod.events.Subject;
+import spacemod.flight.Burn;
+import spacemod.flight.FlightPath;
+import spacemod.flight.FlightResult;
+import spacemod.flight.FlightState;
+import spacemod.flight.Propulsion;
+import spacemod.frames.AstroState;
+import spacemod.orbit.StateVector;
+import spacemod.orbit.Vector3;
+import spacemod.time.UniverseClock;
+import spacemod.trajectory.KeplerCoast;
+
+/** CORE-14 R5 and R6: everything that coasts is {@link Coast}, however far from the anchor. */
+class CoastUsersTest {
+    private static final BodyCatalog CATALOG = new BodyCatalog();
+    private static final double MU = CATALOG.body(BodyCatalog.EARTH).mu();
+    private static final double RADIUS = CATALOG.body(BodyCatalog.EARTH).radius();
+    private static final long S = 1_000_000L;
+    private static final long YEAR = CoastCases.YEAR;
+    private static final EventSearch SEARCH = new EventSearch(CATALOG);
+
+    /** At periapsis on the x axis, in the xy plane. */
+    private static StateVector atPeriapsis(double rp, double e) {
+        return new StateVector(new Vector3(rp, 0, 0), new Vector3(0, Math.sqrt(MU * (1 + e) / rp), 0));
+    }
+
+    private static AstroState coasted(AstroState from, long t) {
+        return assertInstanceOf(CoastResult.Success.class, Coast.of(from, MU).at(t)).state();
+    }
+
+    private static FlightResult.Success flown(FlightPath path, long t) {
+        return assertInstanceOf(FlightResult.Success.class, path.at(t), () -> "at " + t);
+    }
+
+    private static AstroState boundary(FlightPath path, long t) {
+        return new AstroState(BodyCatalog.EARTH, t, flown(path, t).state().state());
+    }
+
+    @Test
+    void flightPathCoastsAreCoasts() {
+        long first = 40 * YEAR;
+        long second = 3000 * YEAR + 12_345;
+        FlightPath path = new FlightPath(MU, new Propulsion(5000, 200_000, 3400),
+                new FlightState(9, atPeriapsis(8e6, 0.3), 15_000),
+                List.of(new Burn(first, first + 60 * S, 1, new Vector3(0, 1, 0), Vector3.ZERO),
+                        new Burn(second, second + 30 * S, 0.5, new Vector3(1, 0, 0), Vector3.ZERO)));
+        long[][] coasts = {{9, first}, {first + 60 * S, second}, {second + 30 * S, 1L << 62}};
+        for (long[] c : coasts) {
+            AstroState from = boundary(path, c[0]);
+            for (long t : new long[] {c[0] + 1, c[0] + 31 * 86_400 * S, c[0] + (c[1] - c[0]) / 2 + 1, c[1]}) {
+                FlightResult.Success out = flown(path, t);
+                assertEquals(coasted(from, t).state(), out.state().state(), "from " + c[0] + " to " + t);
+                assertTrue(out.accuracyGuaranteed());
+            }
+        }
+    }
+
+    @Test
+    void aCoastThatFailsInAFlightNamesTheReason() {
+        FlightPath fall = new FlightPath(MU, new Propulsion(5000, 200_000, 3400),
+                new FlightState(0, new StateVector(new Vector3(7e6, 0, 0), new Vector3(0, 1e-3, 0)), 0), List.of());
+        FlightResult.Failure failure = assertInstanceOf(FlightResult.Failure.class, fall.at(YEAR));
+        assertTrue(failure.message().contains("UNSUPPORTED_MIN_DISTANCE"), failure.message());
+    }
+
+    @Test
+    void theCoastAfterThePropellantRunsOutIsAccurate() {
+        // Dry after 85 s of a burn planned for six hours; then nearly four revolutions.
+        FlightPath path = new FlightPath(MU, new Propulsion(5000, 200_000, 3400),
+                new FlightState(0, atPeriapsis(RADIUS + 400e3, 0), 5000),
+                List.of(new Burn(0, 21_600 * S, 1, new Vector3(0, 0, 1), Vector3.ZERO)));
+        long dry = path.propellantExhaustedAt().orElseThrow();
+        assertTrue(dry < 100 * S);
+        StateVector from = flown(path, dry + 1).state().state();
+        for (long t = dry + 100 * S; t <= 21_600 * S; t += 977 * S) {
+            FlightResult.Success out = flown(path, t);
+            assertTrue(out.accuracyGuaranteed());
+            // The state it starts from is itself a double, hence the room.
+            assertTrue(new CoastReference(from, MU).at(dry + 1, t).overLimit(from, out.state().state()) < 0.1);
+        }
+    }
+
+    /** Whether the exact motion is climbing at {@code t}. */
+    private static boolean climbing(CoastReference exact, long anchor, long t) {
+        exact.at(anchor, t);
+        return CoastReference.dot(exact.pos, exact.vel).signum() > 0;
+    }
+
+    @Test
+    void apsidesAreFoundOnceAndOnTimeHoweverFarAway() {
+        long anchor = 555_555_555L;
+        double[][] orbits = {{RADIUS + 300e3, 0.0011}, {RADIUS + 300e3, 0.3}, {RADIUS + 200e3, 0.95}, {2 * RADIUS, 0.9999}};
+        for (double[] o : orbits) {
+            StateVector start = CoastCases.conic(new SplittableRandom(3), MU, o[0], o[1], 1.3);
+            KeplerCoast coast = new KeplerCoast(CATALOG, new AstroState(BodyCatalog.EARTH, anchor, start), false);
+            Subject craft = Subject.object(new UUID(0, 1), coast);
+            CoastReference exact = new CoastReference(start, MU);
+            BigDecimal period = exact.period().multiply(BigDecimal.valueOf(S));
+            long p = period.longValue();
+            for (long years : new long[] {0, 1, 1000, 100_000, 146_000}) {
+                long from = anchor + years * YEAR + 12_345;
+                List<Event> events = SEARCH.apsides(craft, from, from + 5 * p + p / 4);
+                assertTrue(events.size() == 10 || events.size() == 11, "found " + events.size());
+                for (int i = 0; i < events.size(); i++) {
+                    long t = events.get(i).instant();
+                    boolean periapsis = events.get(i).kind() == EventKind.PERIAPSIS;
+                    assertEquals(!periapsis, climbing(exact, anchor, t - 10), "before " + i);
+                    assertEquals(periapsis, climbing(exact, anchor, t + 10), "after " + i);
+                    if (i > 0) {
+                        assertNotEquals(events.get(i - 1).kind(), events.get(i).kind());
+                        assertEquals(period.doubleValue() / 2, t - events.get(i - 1).instant(), 1.5);
+                    }
+                }
+                // However the span is divided, each is in exactly one part.
+                List<Event> parts = new ArrayList<>();
+                for (Event e : events) {
+                    parts.addAll(SEARCH.apsides(craft, e.instant() - 1, e.instant()));
+                    assertEquals(List.of(), SEARCH.apsides(craft, e.instant(), e.instant() + p / 100));
+                }
+                assertEquals(events, parts);
+            }
+        }
+    }
+
+    @Test
+    void theNumberOfApsidesOverCenturiesIsExact() {
+        StateVector start = atPeriapsis(3e8, 0.5);
+        KeplerCoast coast = new KeplerCoast(CATALOG, new AstroState(BodyCatalog.EARTH, 0, start), false);
+        long span = 5000 * YEAR;
+        BigInteger halves = new BigDecimal(2 * span).divide(new CoastReference(start, MU).period()
+                .multiply(BigDecimal.valueOf(S)), 0, RoundingMode.FLOOR).toBigInteger();
+        assertEquals(halves.intValueExact(), SEARCH.apsides(Subject.object(new UUID(0, 1), coast), 0, span).size());
+    }
+
+    @Test
+    void noApsisIsReportedOnceThereIsNoState() {
+        // Climbs, and then falls past the centre: the apoapsis is found and the periapsis is not.
+        StateVector up = new StateVector(new Vector3(7e6, 0, 0), new Vector3(5000, 1e-3, 0));
+        KeplerCoast coast = new KeplerCoast(CATALOG, new AstroState(BodyCatalog.EARTH, 0, up), false);
+        List<Event> events = SEARCH.apsides(Subject.object(new UUID(0, 1), coast), 0, YEAR);
+        assertEquals(1, events.size());
+        assertEquals(EventKind.APOAPSIS, events.get(0).kind());
+    }
+
+    @Test
+    void theAtmosphereIsCrossedOnTimeAThousandYearsAway() {
+        double top = RADIUS + CATALOG.body(BodyCatalog.EARTH).atmosphereLimit();
+        StateVector start = CoastCases.conic(new SplittableRandom(4), MU, RADIUS + 80e3, 0.4, 2.0);
+        Subject craft = Subject.object(new UUID(0, 1),
+                new KeplerCoast(CATALOG, new AstroState(BodyCatalog.EARTH, 0, start), false));
+        Subject earth = Subject.body(CATALOG, BodyCatalog.EARTH);
+        CoastReference exact = new CoastReference(start, MU);
+        for (long years : new long[] {1000, 146_000}) {
+            long from = years * YEAR;
+            EventSearch.Crossings found = SEARCH.crossings(craft, earth, top, from, from + 86_400 * S);
+            assertEquals(EventSearch.End.COMPLETE, found.end());
+            assertTrue(found.instants().size() >= 12, "found " + found.instants().size());
+            for (long t : found.instants()) {
+                assertNotEquals(exact.at(0, t - 2).distance() <= top, exact.at(0, t + 2).distance() <= top, "at " + t);
+            }
+        }
+    }
+
+    /** A schedule started at the end of time finds what one started at the anchor would. */
+    @Test
+    void aScheduleRunsUpToTheClockLimit() {
+        long limit = 1L << 62;
+        long now = limit - 40 * 86_400 * S;
+        KeplerCoast coast = new KeplerCoast(CATALOG, new AstroState(BodyCatalog.EARTH, 0,
+                atPeriapsis(RADIUS + 90e3, 0.1)), false);
+        UniverseClock clock = UniverseClock.ofMicros(now);
+        EventSchedule schedule = new EventSchedule(CATALOG, clock, EventSchedule.Settings.defaults());
+        UUID id = new UUID(0, 1);
+        schedule.add(id, new EventSchedule.Registration(coast, 10));
+        assertEquals(Long.MAX_VALUE, schedule.predictableUntil(id));
+        int apsides = 0;
+        while (clock.micros() < limit) {
+            for (Event event : schedule.advance(limit).events()) {
+                if (event.kind() == EventKind.APOAPSIS || event.kind() == EventKind.PERIAPSIS) {
+                    apsides++;
+                }
+            }
+        }
+        assertEquals(SEARCH.apsides(Subject.object(id, coast), now, limit).size(), apsides);
+        assertTrue(apsides > 1000);
+    }
+}
