@@ -2,7 +2,7 @@
 
 Roadmap node: CORE-14 (status in `docs/roadmap.md`). Task spec: `docs/tasks/CORE-14-long-duration-coasting.md`, which is binding where this plan differs; R1 to R11 below refer to it. This ExecPlan is a living document. The sections `Progress`, `Surprises & Discoveries`, `Decision Log` and `Outcomes & Retrospective` must be kept up to date as work proceeds. It is maintained in accordance with `PLANS.md` at the repository root.
 
-Contract revision: 53a399bada33d27155789690d25900f2cb45613d (candidate C3; C1 and C2 used b0e576f60479182987c8bcacd7d463f9ed475d17). Before each candidate, read it again with `git log -1 --format=%H main -- <the spec and the contract documents it lists>` and record it here and in the candidate's message.
+Contract revision: 18a48d4433ba67c3eec8b71ff2a36ec8dcf4671b (candidate C4, with CR-2; C3 used 53a399bada33d27155789690d25900f2cb45613d, C1 and C2 b0e576f60479182987c8bcacd7d463f9ed475d17). Before each candidate, read it again with `git log -1 --format=%H main -- <the spec and the contract documents it lists>` and record it here and in the candidate's message.
 
 ## Purpose / Big Picture
 
@@ -25,7 +25,8 @@ You can see it in the game. Place a craft with `/spacemod craft orbit <id> earth
 - [x] (2026-12-25) CR-1 approved by the requester and written into the task spec.
 - [x] (2026-12-25) Milestone 5: CR-1 in `FlightPath`; candidate C3.
 - [x] (2026-12-25) CR-2: cause reviewed on `main` (`docs/decisions/CORE-14-cause-review.md`), which recommends it; written into the task spec at the requester's instruction.
-- [ ] Milestone 6: candidate C4 on the contract revision that CR-2 gives, and its independent verification.
+- [x] (2026-12-25) Milestone 6: a test of R6 on dives, `docs/powered-flight.md`, candidate C4. No production code changed.
+- [ ] Independent verification of C4.
 
 ## Surprises & Discoveries
 
@@ -80,11 +81,14 @@ In this section "u" is 2^-53, the relative rounding error of one `double` operat
 - Observation (2026-12-25): with CR-1, a coast after running dry that dives deep into the body is now guaranteed, where C2 judged the whole path and refused it. It is what the spec says, since a coast is judged by its starting state, but it brings CR-2 with it.
   Evidence: 6,000 random paths on C2 and C3. All 24,203 results up to `T` are bit-identical; after `T` and within 6 h of ignition the states differ by at most 0.3% of R6's position limit; every changed flag went from false to true, 1,475 past 6 h and 12 within it, those 12 on such dives.
 
+- Observation (2026-12-25): the dives of Milestone 6 meet R6 from ignition with a wide margin wherever it applies.
+  Evidence: `DryTankDiveTest`, 60 dives about the Earth and the Moon, all passing below a time scale of 100 s, compared at the crossings of that limit and between: at most 0.002 of the position limit and 0.013 of the velocity limit. The test fails on C2's code (no guarantee) and with the burn's steps 16 times longer (6 to 77 times the limits).
+
 ## Change requests
 
 ### CR-2 (approved): R6 after the tank runs dry, deep inside the body
 
-The binding text and record are in the task spec. This is the proposal as the implementer made it. In force once `space-agent CORE-14 approve` has published the spec.
+The binding text and record are in the task spec, published on `main` at 18a48d4. This is the proposal as the implementer made it.
 
 - Requirement: task spec, "Replaced statements", CORE-06 R6: after `T`, R6 measured from the start `b` of the interval "applies after it only while `t − b` is at most 6 h".
 - Problem: the flag is true at every instant of a supported coast (R3), and R6 applies wherever the flag is true. R2 exempts instants where the time scale at `|r|` is under 100 s; this clause does not. There R6 cannot be met.
@@ -169,6 +173,9 @@ The binding text and record are in the task spec. This is the proposal as the im
   Date/Author: 2026-12-25, implementer.
 
 ## Outcomes & Retrospective
+
+Candidate C4 (2026-12-25) is C3's production code on the contract with CR-2, with `DryTankDiveTest` added and `docs/powered-flight.md` corrected.
+`build` (691 core and 127 mod tests), `:core:check :core:slowTest` (13), the 82 game tests, the server smoke run and `restart-check.sh restart` and `far` pass. P9 and the JMH cost figures were not measured again, because the machine was busy (load average about 7) and no production code changed since C3; C2's figures below stand.
 
 Candidate C3 (2026-12-25) implements CR-1 in `FlightPath`. Four new tests in `CoastUsersTest` fail on C2.
 `build` (689 core and 127 mod tests), `:core:check :core:slowTest`, the 82 game tests, the server smoke run and `restart-check.sh restart` and `far` pass. P9 and the JMH cost figures were not measured again: no propagator or coast calculation changed. The figures below for C2 stand.
@@ -323,3 +330,5 @@ Revision 2026-12-24 (planning): first version.
 Revision 2026-12-25 (planning): CR-1 approved and written into the task spec, with a new arc when the tank runs dry; Milestone 5 added for it.
 
 Revision 2026-12-25 (planning): CR-2 written into the task spec after its cause review; Milestone 6 added for it.
+
+Revision 2026-12-25 (implementation): Milestone 6 done; contract revision, evidence and outcome of candidate C4 recorded.
