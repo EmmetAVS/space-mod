@@ -1,17 +1,17 @@
 # CORE-14 acceptance suite — freeze record
 
-Suite revision: acceptance/CORE-14/v3
+Suite revision: acceptance/CORE-14/v4
 Contract revision: b0e576f60479182987c8bcacd7d463f9ed475d17
 
 - Node: CORE-14 (long-duration coasting accuracy). Spec:
   `docs/tasks/CORE-14-long-duration-coasting.md`, with the contract documents it lists.
   Verification level V1.
-- Tag `acceptance/CORE-14/v3` on commit `e5bd9247ed7cdec53fca2bc1a1871bb071d29903`. v1 was frozen before the first evaluation, on
+- Tag `acceptance/CORE-14/v4` on commit `34ea0a8ea56277ef8c49a9dcd5ee5631291acf82`. v1 was frozen before the first evaluation, on
   commit `3564ee05beedee0f49af65130dc005c2e591518b`; see "Versions".
 - Sources: `acceptance/src/test/java/core14/`, `acceptance/src/test/resources/core14/`,
   `acceptance/core14/`, and the changed assertions of four accepted suites (below). The shared
   `acceptance/build.gradle.kts` is unchanged; the rest is wired by an init script.
-- Manifest: `acceptance/CORE-14.MANIFEST.sha256`, SHA-256 of the manifest file `205c4befb2529cc943fb4b32df270b812731498c19cf98d623c413a8b4eb528e`.
+- Manifest: `acceptance/CORE-14.MANIFEST.sha256`, SHA-256 of the manifest file `34805c9c0c58057294eab417509aa197f6f8c5f9b6f6ea0661e09a1c0b58a82a`.
 - Frozen 2026-12-25 by the verification agent (session verify-CORE-14). Candidate C1 (`814ac80`) had
   been committed by then. It had not been built or run, and neither its diff nor its message had
   been read.
@@ -19,6 +19,23 @@ Contract revision: b0e576f60479182987c8bcacd7d463f9ed475d17
 How to run it: `acceptance/core14/README.md`. Restore all of `acceptance/` from the tag.
 
 ## Versions
+
+**v4 (2026-12-25)** corrects the reference after the first run of C2. No tolerance, sampled range or expected behaviour
+changes. For `k = |r0| |v0|^2 / mu` above about 1.4 × 10^17 the reference returned wrong states: its first
+bracket for the root was about `4 sqrt(k)` in hyperbolic angle, the exponent of e to that power overflowed an `int` in `Big`,
+and the check of the bracket passed on the overflowed number. The bracket now starts at the refined end, and an exponent
+that does not fit is an error instead of a wrong number. The evidence does not use the candidate:
+
+- a separate 400-digit script in Python (another formula, solved by bisection) gives other states than v3 on all 24
+  inputs that v3 reported, and the same as v4;
+- on 3,999 random near-radial escapes, 127 of them with `k` above 10^17, v4 and that script (at 160 digits) round to the
+  same doubles;
+- the new case `ReferenceTest.javaReferenceReturnsTheTimeOnNearRadialEscapes`, which recovers the elapsed time from the
+  classical anomalies, fails on v3's reference and passes on v4's.
+
+v3's sentence about v2's reference, that "it never returned a wrong state", was therefore wrong for v2 and v3. The exact
+stand-in could not show it, because it uses the same reference. By now the author had also read C2's commit message and
+its changes to `docs/`. The runs on the exact stand-in were not repeated.
 
 **v3 (2026-12-25)** changes `ModCoastTest.coastingOrbitIsTheCoast` only; every other file is as in v2. The test compared
 `CoastingOrbit` with a `Coast` made from the state given to its constructor. R5 says "for its anchor", and
@@ -74,7 +91,7 @@ not repeated. The other four suites are as tagged with v1.
 | `TrajectoryTest` | 26 |
 | `UsersTest` | 14 |
 | `CoastTest` | 13 |
-| `ReferenceTest` (384 fixtures) | 3 |
+| `ReferenceTest` (384 fixtures) | 4 |
 | `EarlierTest`, `ShippedClassesTest` (`core14Test`) | 7 |
 | `ModCoastTest` (`core14ModTest`) | 2 |
 | `Core14Test` (`core14ServerTest`) | 3 |
@@ -184,4 +201,4 @@ the candidate.
   the build (`core14.init.gradle` extracts `b0e576f` from Git unread).
 - Subject lines of commits on the node branch, seen while looking for candidates. No case was written from them.
 - Not read: `prototypes/CORE-14/`, which exists on `main`; any ExecPlan, development test or implementation
-  source; the node's worktree; C1's diff or message.
+  source; the node's worktree; C1's diff or message. This describes v1; "Versions" says what was read later.
