@@ -24,8 +24,8 @@ You can see it in the game. Place a craft with `/spacemod craft orbit <id> earth
 - [x] (2026-12-25) Independent verification of C2: report R002, incomplete. No defect; P9 and the development tests are left to the requester, and CR-1 was open.
 - [x] (2026-12-25) CR-1 approved by the requester and written into the task spec.
 - [x] (2026-12-25) Milestone 5: CR-1 in `FlightPath`; candidate C3.
-- [ ] Independent verification of C3.
-- [ ] CR-2 (proposed, below): the requester's decision. No code waits for it.
+- [ ] CR-2 (proposed, below): a roadmap session's cause review, then the requester's decision. No code waits for it.
+- [ ] A candidate on the contract revision that CR-2 gives, and its independent verification.
 
 ## Surprises & Discoveries
 
@@ -91,6 +91,9 @@ In this section "u" is 2^-53, the relative rounding error of one `double` operat
 - Evidence, the extent: 1,500 retrograde burns that leave 0.2% to 30% of the circular speed. At time scales of 100 s or more the worst used 0.03 of R6's position limit and 0.06 of its velocity limit, dives included. Below, velocity reached 0.84 of the limit at 30 to 100 s, 2.4 at 10 to 30 s, 24 at 1 to 10 s and 1.4e7 under 1 s. Against C2, which coasted from the unrounded state at exhaustion, the rounding at `T` alone reaches 2.25e4 times the velocity limit under 1 s.
 - Proposed: add to that clause "and at instants where the time scale at `|r|` is at least 100 s", the condition of R2. It changes no code. All the instants concerned are inside the body (R2: within 0.25 radii of the Earth's centre).
 - Alternative, not recommended: refuse the guarantee to such coasts. That makes a coast's flag depend on more than its saved state, against R3, and differ between `FlightPath` and `Coast`, against R5.
+- Where the cause is: task spec, "Replaced statements", CORE-06 R6, as CR-1 wrote it. Before CR-1, CORE-06 R7 judged the whole coast and so withheld the guarantee from these paths.
+- Inherited by: none.
+- Second change request on the same requirement as CR-1 (`docs/verification/README.md` §2, "Second exception"): the node stops until a roadmap session has reviewed the cause in a record in `docs/decisions/` on `main`, and the entry in the task spec names it (`Cause review:`).
 
 ## Decision Log
 
