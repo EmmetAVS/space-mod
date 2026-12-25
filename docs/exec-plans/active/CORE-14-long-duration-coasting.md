@@ -24,8 +24,8 @@ You can see it in the game. Place a craft with `/spacemod craft orbit <id> earth
 - [x] (2026-12-25) Independent verification of C2: report R002, incomplete. No defect; P9 and the development tests are left to the requester, and CR-1 was open.
 - [x] (2026-12-25) CR-1 approved by the requester and written into the task spec.
 - [x] (2026-12-25) Milestone 5: CR-1 in `FlightPath`; candidate C3.
-- [ ] CR-2 (proposed, below): a roadmap session's cause review, then the requester's decision. No code waits for it.
-- [ ] A candidate on the contract revision that CR-2 gives, and its independent verification.
+- [x] (2026-12-25) CR-2: cause reviewed on `main` (`docs/decisions/CORE-14-cause-review.md`), which recommends it; written into the task spec at the requester's instruction.
+- [ ] Milestone 6: candidate C4 on the contract revision that CR-2 gives, and its independent verification.
 
 ## Surprises & Discoveries
 
@@ -82,7 +82,9 @@ In this section "u" is 2^-53, the relative rounding error of one `double` operat
 
 ## Change requests
 
-### CR-2 (proposed): R6 after the tank runs dry, deep inside the body
+### CR-2 (approved): R6 after the tank runs dry, deep inside the body
+
+The binding text and record are in the task spec. This is the proposal as the implementer made it. In force once `space-agent CORE-14 approve` has published the spec.
 
 - Requirement: task spec, "Replaced statements", CORE-06 R6: after `T`, R6 measured from the start `b` of the interval "applies after it only while `t − b` is at most 6 h".
 - Problem: the flag is true at every instant of a supported coast (R3), and R6 applies wherever the flag is true. R2 exempts instants where the time scale at `|r|` is under 100 s; this clause does not. There R6 cannot be met.
@@ -96,6 +98,10 @@ In this section "u" is 2^-53, the relative rounding error of one `double` operat
 - Second change request on the same requirement as CR-1 (`docs/verification/README.md` §2, "Second exception"): the node stops until a roadmap session has reviewed the cause in a record in `docs/decisions/` on `main`, and the entry in the task spec names it (`Cause review:`).
 
 ## Decision Log
+
+- Decision: CR-2 (approved). After `T`, CORE-06 R6 applies only where the time scale at `|r|` is at least 100 s. R6's table limits, which CR-1 brought in after `T`, stay.
+  Rationale: the requester's decision, on the recommendation of the cause review. The spec says "when `μ > 0`", because there is no time scale without gravity. STAR-01 inherits the exemption if it adds very dense bodies.
+  Date/Author: 2026-12-25, requester; recorded by the planner.
 
 - Decision: CR-1 (approved). When the tank runs dry inside a burn interval, CORE-06 R7's conditions on that interval, including its length, apply up to exhaustion only. The rest of the interval is a coast interval that starts at `T = propellantExhaustedAt()` from the state `at(T)` returns, with 30 days when `μ = 0`; CORE-06 R6 applies after `T` only up to 6 h from ignition. This settles the decision below to leave the guarantee as in C1.
   Rationale: the requester's decision on the verifier's proposal in R001 and on the planner's addition. A tank that runs dry ends a burn just as a command does, so it starts a new arc; making R6 hold from ignition instead would need precision that the game loses at each commit. The record is in the task spec, "Change requests".
@@ -242,6 +248,14 @@ Development tests:
 
 Update "Supported range" and the accuracy paragraph below it in `docs/powered-flight.md`, and the parts of `docs/orbit-engine.md` that describe the coast after exhaustion, if any. Then commit `CORE-14: candidate C3`.
 
+### Milestone 6: the contract with CR-2
+
+CR-2 changes no production code. What it needs:
+
+- A development test of CORE-06 R6 on dives, unless one exists: retrograde burns that run dry and then fall towards the centre, measured from ignition against finer integration, within 6 h and at time scales of 100 s or more. Every state there keeps the guarantee and R6's table limits. `CoastUsersTest.theCoastAfterThePropellantRunsOutIsAccurate` is not enough: it stays in low orbit and measures from just after `T`, not from ignition.
+- In `docs/powered-flight.md`, the accuracy paragraph below "Supported range" cites CR-2 in this ExecPlan. Point it to the task spec.
+- Record the new contract revision at the top of this plan, run the commands under "Before the candidate", and commit `CORE-14: candidate C4`.
+
 ## Concrete Steps
 
 Work in the node's worktree, from its root. If `java` is not found, set `JAVA_HOME` to a JDK 21, for example `/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home`.
@@ -307,3 +321,5 @@ Later nodes that build on this: TIME-02 (warp uses these coasts and the clock li
 Revision 2026-12-24 (planning): first version.
 
 Revision 2026-12-25 (planning): CR-1 approved and written into the task spec, with a new arc when the tank runs dry; Milestone 5 added for it.
+
+Revision 2026-12-25 (planning): CR-2 written into the task spec after its cause review; Milestone 6 added for it.
