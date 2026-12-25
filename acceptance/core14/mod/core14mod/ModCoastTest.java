@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import core14.ModCases;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Random;
 import org.junit.jupiter.api.Test;
 import spacemod.bodies.BodyCatalog;
@@ -23,6 +24,12 @@ class ModCoastTest {
         return new long[] {Double.doubleToRawLongBits(s.position().x()), Double.doubleToRawLongBits(s.position().y()),
             Double.doubleToRawLongBits(s.position().z()), Double.doubleToRawLongBits(s.velocity().x()),
             Double.doubleToRawLongBits(s.velocity().y()), Double.doubleToRawLongBits(s.velocity().z())};
+    }
+
+    private static double[] six(AstroState s) {
+        var r = s.state().position();
+        var v = s.state().velocity();
+        return new double[] {r.x(), r.y(), r.z(), v.x(), v.y(), v.z()};
     }
 
     private static void same(Coast rule, CoastingOrbit orbit, long t, String where) {
@@ -46,15 +53,22 @@ class ModCoastTest {
             if (anchor == null) {
                 continue;
             }
-            Coast rule = Coast.of(anchor, CATALOG.body(anchor.body()).mu());
             var orbit = new CoastingOrbit(anchor, CATALOG);
+            // R5: "for its anchor". It has always stored -0.0 as 0.0, as NBT does; == ignores that.
+            AstroState kept = orbit.anchor();
+            for (int j = 0; j < 6; j++) {
+                assertTrue(six(anchor)[j] == six(kept)[j], "the anchor is " + kept + ", not " + anchor);
+            }
+            assertEquals(List.of(anchor.body(), anchor.t()), List.of(kept.body(), kept.t()));
+            Coast rule = Coast.of(kept, CATALOG.body(anchor.body()).mu());
             for (int k = 0; k < 10; k++) {
                 long t = k == 0 ? anchor.t() : k == 1 ? anchor.t() + 2_592_000_000_001L
                     : (long) Math.exp(g.nextDouble() * Math.log(0x1p62));
                 same(rule, orbit, t, anchor + " at " + t);
                 failures += rule.at(t) instanceof CoastResult.Failure ? 1 : 0;
             }
-            assertEquals(anchor, orbit.anchor(), "a query must not move the anchor");
+            assertTrue(Arrays.equals(bits(kept.state()), bits(orbit.anchor().state())) && kept.t() == orbit.anchor().t(),
+                "a query must not move the anchor");
         }
         assertTrue(failures > 100, "suite defect: failing coasts " + failures);
     }
