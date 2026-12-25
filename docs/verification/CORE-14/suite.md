@@ -1,17 +1,17 @@
 # CORE-14 acceptance suite — freeze record
 
-Suite revision: acceptance/CORE-14/v6
-Contract revision: 53a399bada33d27155789690d25900f2cb45613d
+Suite revision: acceptance/CORE-14/v7
+Contract revision: 18a48d4433ba67c3eec8b71ff2a36ec8dcf4671b
 
 - Node: CORE-14 (long-duration coasting accuracy). Spec:
   `docs/tasks/CORE-14-long-duration-coasting.md`, with the contract documents it lists.
   Verification level V1.
-- Tag `acceptance/CORE-14/v6` on commit `3ae10477afed9d8b68108606adff798544e105d1`. v1 was frozen before the first evaluation, on
+- Tag `acceptance/CORE-14/v7` on commit `f109e6e3c90123cc6ed26c0d79d4e0102dfc201e`. v1 was frozen before the first evaluation, on
   commit `3564ee05beedee0f49af65130dc005c2e591518b`; see "Versions".
 - Sources: `acceptance/src/test/java/core14/`, `acceptance/src/test/resources/core14/`,
   `acceptance/core14/`, and the changed assertions of four accepted suites (below). The shared
   `acceptance/build.gradle.kts` is unchanged; the rest is wired by an init script.
-- Manifest: `acceptance/CORE-14.MANIFEST.sha256`, SHA-256 of the manifest file `11cd187f018b5f370dec51478d57d2a80506539f06620b35d4edadd264e2461b`.
+- Manifest: `acceptance/CORE-14.MANIFEST.sha256`, SHA-256 of the manifest file `2347e2e7ed3a38fe33e2b2553d844e51839c5da784b2ec8a0d0f3fe3eafdaca2`.
 - v1 frozen 2026-12-25 by the verification agent (session verify-CORE-14). Candidate C1 (`814ac80`) had
   been committed by then. It had not been built or run, and neither its diff nor its message had
   been read.
@@ -20,10 +20,22 @@ Contract revision: 53a399bada33d27155789690d25900f2cb45613d
   before it were seen just after the tag.
 - v6 frozen 2026-12-25, after C3's message (which proposes CR-2) had been read and while C3's v5 run had
   only started its first task. That run was stopped and nothing from it is used.
+- v7 frozen 2026-12-25, after CR-2 was approved. No candidate contained the new contract revision then. A v6
+  run of C3 had been stopped in its first task; nothing from it is used.
 
 How to run it: `acceptance/core14/README.md`. Restore all of `acceptance/` from the tag.
 
 ## Versions
+
+**v7 (2026-12-25)** follows CR-2, approved at contract revision `18a48d4`: after `T`, CORE-06 R6 applies only at
+instants where the time scale at `|r|` is at least 100 s. The table's limits stay.
+
+- `AfterExhaustionTest`'s second case required R6 inside 100 s. It now dives to 500 km, 50 km, 6.6 km, 1 km and
+  200 m and requires R6 wherever the time scale is at least 100 s again: on the way in, on the way out, at the
+  edge of 100 s and over later revolutions up to 6 h. At the passes themselves it requires the flag only.
+- No other test changes.
+- Validation, on `main` at `18a48d4` with `standin=quick` and `users=true`: all 1,064 cases of CORE-06 v4 with
+  this file run, and only the dependency check fails, as before.
 
 **v6 (2026-12-25)** corrects v5 and CORE-06's suite, which both allowed wider limits after exhaustion than the
 contract does. The spec's "Supersedes" lists "R6, the limits for `t` after an exhaustion inside the interval", and
@@ -187,8 +199,8 @@ suites of CORE-11 and CORE-13, which must be compiled with it applied.
   The suite only requires the right instant there, to a relative 10⁻⁶.
 - At `T` itself the flag of a path whose state there is unsupported may be either: the coast from it has not
   begun.
-- CORE-06 R6 after `T`, up to 6 h from the start of the interval, has the table's limits; the wider ones are
-  superseded.
+- CORE-06 R6 after `T`, up to 6 h from the start of the interval, has the table's limits where the time scale at
+  `|r|` is at least 100 s (CR-2); the wider ones are superseded.
 - Without gravity the 30 days run from `T` for the coast after exhaustion, and from the burn's end for the arc
   after it. CORE-06 R7's margin of 1 % leaves 29.7 to 30 days open.
 - CORE-07 R5.6 (at most 64 evaluations for each segment where nothing is near the threshold) is applied to two
