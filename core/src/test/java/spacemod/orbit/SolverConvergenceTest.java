@@ -1,11 +1,13 @@
 package spacemod.orbit;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -73,5 +75,29 @@ class SolverConvergenceTest {
         }
         System.out.println(log);
         assertTrue(reached, log::toString);
+    }
+
+    /**
+     * CORE-13 report R001: spans of some 10⁵ revolutions that succeed with three iterations, and
+     * did so before CORE-13. Removing their periods more precisely must not change what the first
+     * solve starts from, or it needs a fourth. The result is the one the default limit gives.
+     */
+    @ParameterizedTest
+    @CsvSource({
+        "6732.133174351573, -4205.5519582792695, 17261.147296954605, 111819.78461303466,"
+                + " 73409.30480967506, -30194.113037879048, -61503.413795166394",
+        "-877.1485349505015, 8649.450354825847, 5251.12168495043, -156337.6163635107,"
+                + " 39405.78298879728, -90207.50193455062, -73664.4121521387",
+        "12446.920900826524, -1925.9947674630246, -60.940740446892576, -25600.465436308816,"
+                + " -122508.25474990463, 113284.19985955927, 80590.33742187975"})
+    void preciseSpansNeedNoExtraIteration(double x, double y, double z, double vx, double vy,
+            double vz, double dt) {
+        KeplerPropagator three = new KeplerPropagator(new SolverSettings(3, 0x1p-51, 1e-6));
+        StateVector initial = new StateVector(new Vector3(x, y, z), new Vector3(vx, vy, vz));
+        PropagationResult.Success capped = assertInstanceOf(PropagationResult.Success.class,
+                three.propagate(initial, 3.98600435507e14, dt));
+        PropagationResult.Success full = assertInstanceOf(PropagationResult.Success.class,
+                new KeplerPropagator().propagate(initial, 3.98600435507e14, dt));
+        assertEquals(full.state(), capped.state());
     }
 }

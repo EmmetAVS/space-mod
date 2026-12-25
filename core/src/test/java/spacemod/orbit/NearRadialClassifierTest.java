@@ -22,14 +22,18 @@ import org.junit.jupiter.api.Test;
  */
 class NearRadialClassifierTest {
 
-    private record Row(String id, double mu, Vector3 r, Vector3 v, double dt, double f,
+    record Row(String id, double mu, Vector3 r, Vector3 v, double dt, double f,
             boolean inside) {
     }
 
     private static List<Row> boundaryRows() {
+        return rows("near_radial_boundary.csv");
+    }
+
+    static List<Row> rows(String fixture) {
         List<Row> rows = new ArrayList<>();
         try (InputStream in = NearRadialClassifierTest.class
-                .getResourceAsStream("/reference/near_radial_boundary.csv");
+                .getResourceAsStream("/reference/" + fixture);
                 BufferedReader b = new BufferedReader(
                         new InputStreamReader(in, StandardCharsets.UTF_8))) {
             b.readLine();

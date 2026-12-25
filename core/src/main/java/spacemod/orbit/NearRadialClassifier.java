@@ -3,6 +3,7 @@ package spacemod.orbit;
 import java.math.BigDecimal;
 import java.math.MathContext;
 import java.math.RoundingMode;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -49,7 +50,7 @@ final class NearRadialClassifier {
     }
 
     /** Precisions (decimal digits) tried after the double filter. */
-    private static final int[] PRECISIONS = {50, 100, 200, 400, 800, 1600, 3200};
+    private static final List<Integer> PRECISIONS = List.of(50, 100, 200, 400, 800, 1600, 3200);
 
     /** How often the {@link BigDecimal} fallback ran, by stage; for tests and diagnostics. */
     static final AtomicLong EXACT_STAGE1 = new AtomicLong();
@@ -197,23 +198,24 @@ final class NearRadialClassifier {
             return Decision.UNKNOWN;
         }
 
-        // Double seeds from the closed forms.
-        double aD = alpha.approx();
-        double eD = ecc.approx();
-        double rpD = rp.approx();
-        double deltaSeed = anomalySeed(aD, eD, Math.max(c.approx() - rpD, 0.0));
-        if (!Double.isFinite(deltaSeed)) {
+        // τ_c is measured from the nearer apse, like the start in nearestPassage, so its anomaly
+        // stays within about a quarter period. Measured from periapsis, a c just inside apoapsis
+        // lies so close to half a period that no bracket around it can be certified.
+        Num tau;
+        if (conic > 0 && one.sub(alpha.mul(c)).negative() && alpha.positive()) {
+            Num ra = one.add(ecc).div(alpha);
+            // Radius c lies at ±δ from apoapsis, the root of c + e·U2(δ) = r_a.
+            Num fromApo = timeToRadius(k, alpha, c, ecc, ra, ra, ra.sub(c), true);
+            tau = fromApo == null ? null : k.twoPi().div(alpha.mul(alpha.sqrt()))
+                    .div(two).sub(fromApo).div(sqrtMu);
+        } else {
+            // Radius c lies at ±δ from periapsis, the root of r_p + e·U2(δ) = c.
+            Num fromPeri = timeToRadius(k, alpha, rp, ecc, c, rp, c.sub(rp), true);
+            tau = fromPeri == null ? null : fromPeri.div(sqrtMu);
+        }
+        if (tau == null) {
             return Decision.UNKNOWN;
         }
-        // Radius c lies at ±δ from periapsis, the root of r_p + e·U2(δ) = c, and
-        // τ_c = (r_pU1 + U3)(δ)/√μ: measured from an apse (σ = 0), r_a·U1 + U3 adds terms of one
-        // sign and increases with the anomaly.
-        Num[] d = bracketRadius(k, alpha, rp, ecc, c, deltaSeed, true);
-        if (d == null) {
-            return Decision.UNKNOWN;
-        }
-        Num tau = timeFromApse(k, alpha, rp, d[0]).lowerPoint()
-                .hull(timeFromApse(k, alpha, rp, d[1]).upperPoint()).div(sqrtMu);
         Num loN = k.of(lo);
         Num hiN = k.of(hi);
 
@@ -294,9 +296,6 @@ final class NearRadialClassifier {
     private static Passage nearestPassage(Ctx k, Num alpha, Num s, Num ecc, Num rp,
             Num oneMinusAlphaR0, Num sqrtMu, int conic, int radialSign) {
         Num one = k.of(1.0);
-        double aD = alpha.approx();
-        double eD = ecc.approx();
-        double rpD = rp.approx();
         // The start, measured from the nearer apse so that its anomaly stays within a quarter
         // period, where the radius equation is well conditioned:
         //   inner half (|r₀| ≤ a, or not an ellipse): Δ₀ from periapsis, r_p + e·U2(Δ₀) = |r₀|;
@@ -310,14 +309,11 @@ final class NearRadialClassifier {
                 return null;
             }
             Num ra = one.add(ecc).div(alpha);
-            double startSeed = anomalySeed(aD, eD, Math.max(ra.approx() - s.approx(), 0.0));
-            Num[] start = Double.isFinite(startSeed)
-                    ? bracketRadius(k, alpha, s, ecc, ra, startSeed, true) : null;
-            if (start == null) {
+            Num fromApo = timeToRadius(k, alpha, s, ecc, ra, ra, ra.sub(s), true);
+            if (fromApo == null) {
                 return null;
             }
-            Num fromApo = timeFromApse(k, alpha, ra, start[0]).lowerPoint()
-                    .hull(timeFromApse(k, alpha, ra, start[1]).upperPoint()).div(sqrtMu);
+            fromApo = fromApo.div(sqrtMu);
             period = k.twoPi().div(sqrtMu.mul(alpha).mul(alpha.sqrt()));
             // Apoapsis is fromApo after the start when outbound, before it when inbound; a
             // periapsis passage is half a period before apoapsis.
@@ -327,14 +323,11 @@ final class NearRadialClassifier {
             if (radialSign == 0) {
                 return null; // σ₀ = 0 off apoapsis is periapsis, excluded by r_p < c
             }
-            double startSeed = anomalySeed(aD, eD, Math.max(s.approx() - rpD, 0.0));
-            Num[] start = Double.isFinite(startSeed)
-                    ? bracketRadius(k, alpha, rp, ecc, s, startSeed, false) : null;
-            if (start == null) {
+            Num fromPeri = timeToRadius(k, alpha, rp, ecc, s, rp, s.sub(rp), false);
+            if (fromPeri == null) {
                 return null;
             }
-            Num fromPeri = timeFromApse(k, alpha, rp, start[0]).lowerPoint()
-                    .hull(timeFromApse(k, alpha, rp, start[1]).upperPoint()).div(sqrtMu);
+            fromPeri = fromPeri.div(sqrtMu);
             tP = radialSign > 0 ? fromPeri.neg() : fromPeri;
         }
         return new Passage(tP, period);
@@ -476,6 +469,22 @@ final class NearRadialClassifier {
             return Decision.FALSE;
         }
         return a == Decision.TRUE && b == Decision.TRUE ? Decision.TRUE : Decision.UNKNOWN;
+    }
+
+    /**
+     * √μ times the time from an apse at distance {@code apse} to the anomaly Δ > 0 where
+     * base + e·U2(Δ) = radius, or null if this arithmetic cannot enclose it. {@code gap} is
+     * radius − base in the arithmetic of {@code k}: as a difference of doubles it would vanish
+     * next to the apse, and the seed with it. Measured from an apse (σ = 0) the time
+     * apse·U1 + U3 adds terms of one sign and increases with the anomaly.
+     */
+    private static Num timeToRadius(Ctx k, Num alpha, Num base, Num ecc, Num radius, Num apse,
+            Num gap, boolean zeroBelow) {
+        double seed = anomalySeed(alpha.approx(), ecc.approx(), Math.max(gap.approx(), 0.0));
+        Num[] d = Double.isFinite(seed)
+                ? bracketRadius(k, alpha, base, ecc, radius, seed, zeroBelow) : null;
+        return d == null ? null : timeFromApse(k, alpha, apse, d[0]).lowerPoint()
+                .hull(timeFromApse(k, alpha, apse, d[1]).upperPoint());
     }
 
     private static Num timeFromApse(Ctx k, Num alpha, Num rp, Num delta) {
