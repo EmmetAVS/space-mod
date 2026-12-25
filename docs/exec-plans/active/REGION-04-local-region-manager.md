@@ -31,7 +31,7 @@ To see it: start a dedicated server with two clients, put two craft in the same 
 - [x] (2026-12-24) The verifier found a server that never finishes stopping, before its report on C1. Cause found, fixed in `ChunkMapMixin`, with a game test and `stop+<ticks>` cases in `tools/region/restarts.py`; for candidate C2.
 - [x] (2026-12-24) Candidate C2.
 - [x] (2026-12-24) Report R001 on C1: F1 is that hang, and F2, a returning player who gets no region, has the same cause. Cases `again+<ticks>` added; candidate C3, whose product code is C2's.
-- [x] (2026-12-24) Report R002 on C3: F1 and F2 are gone; F3, two game tests that sometimes fail. Both causes found, in the tests; for candidate C4.
+- [x] (2026-12-24) Report R002 on C3: F1 and F2 are gone; F3, two game tests that sometimes fail. Both causes found, in the tests. Candidate C4: 30 game test runs in a row passed; the product code is C3's.
 - [ ] The verifier's reports and the requester's checks in the game.
 
 
@@ -99,6 +99,9 @@ To see it: start a dedicated server with two clients, put two craft in the same 
 
 - Observation: `chunksWantedAgainDoNotHoldUpAStop` could be over before its first chunk was made (R002, F3).
   Evidence: in the failures its 1200 ticks had taken 340 to 505 ms, and the chunk was at one of the first steps of being generated, with nothing in the queue for unloading; where it passed, the chunk had taken 266 to 724 ms.
+
+- Observation: under heavy CPU load, with runs 4 to 5 times slower, two more game tests failed.
+  Evidence: `recentringKeepsALongerInterval` in 6 of 12 runs, as its craft passes 1 km/s and chunks ahead of it had 10 ms a tick instead of the 50 of a real server. With 50 ms it passed in 9 of 9, under somewhat less load. `eightCraftMoveWithinATick` in 1 of the 9 runs that reached it: it holds a tick to 100 ms of real time, which takes about 16 on a machine that is not overloaded, and is left as it is.
 
 
 ## Decision Log
