@@ -32,8 +32,9 @@ original blocks back beside the structure, over whatever is there (6 blocks outs
 ASSY-02 has to decide this; see the recommendations.
 
 A held craft is also solid to players (R13): they stand and walk on it and in it, are carried when it moves,
-and are held back from falling while their game does not yet have it. This rests on tests with a client
-without a window; **no person has yet walked on a craft in a game**. See "Walking on a held craft".
+and are held back from falling while their game does not yet have it. The requester walked on one in a game
+and found it working; their session also showed the server pulling them back while the craft turned. That is
+fixed, and **the fix has not been tried in a game**. See "Walking on a held craft".
 
 What was not tested is listed at the end.
 
@@ -239,6 +240,10 @@ used or broken.
 - **Carrying.** When a craft moves, the server moves those aboard at once and remembers by how much. Their
   movement packets, still measured from the old place, have that added until their game says it has moved
   too. A rider's game moves the craft and the player in one step.
+- **Turning, and every other change.** A player's movement is worked out against the craft as their game has
+  it, a moment behind the server. The game says which message about a craft it has applied; until then the
+  server's check of that player's movement leaves that craft out, and on hearing it moves the player out of
+  anything they ended up inside. The check counts them as standing on something meanwhile.
 - **Waiting.** A player whose game does not yet have the craft under them (at assembly, on joining, after
   being moved far) is held still until it does, and the server keeps the craft's chunk ticking meanwhile.
 - **Never inside a block.** After a craft moves, turns or is put back, a player left inside a block is moved
@@ -287,7 +292,13 @@ test's player climbed; at 80 it could not. ASSY-02 has to decide whether that is
   chunk is kept ticking for them. Its drawing, though, is one entity at its centre: past the view distance a
   player may stand on a craft that their game does not draw. ASSY-02 should send a large craft in parts, or by
   other means than an entity.
-- Movement the server rejects is still logged and corrected by the game; none was seen in the final runs.
+- A floor that turns into a standing player pushes them out in steps of a quarter block. In the requester's
+  words the walking step "all seems to work" and "looks good"; a smooth ride on a turning deck would need
+  collision in the craft's own frame (below).
+- While a game has not caught up with a craft, the server does not check its player against it: a changed
+  client could walk through a craft while it turns or moves, and for up to 100 ticks by never answering.
+- Movement the server rejects is still logged and corrected by the game. None was seen in the tests or the
+  rehearsal since the fix; no game window has run it.
 - Other players see a rider move with the usual smoothing, the craft with its own, so the two can part by a
   little while it moves. Not measured.
 
@@ -305,7 +316,9 @@ test's player climbed; at 80 it could not. ASSY-02 has to decide whether that is
 
 ## The requester's session
 
-One session so far, before R13: 2026-12-24, at commit `e5acfef`, on an Apple M5 Pro. All 11 steps ran, with 18 of 18 automatic checks and no
+Two sessions, both on an Apple M5 Pro.
+
+**First, before R13:** 2026-12-24, at commit `e5acfef`. All 11 steps ran, with 18 of 18 automatic checks and no
 failure. Seen to be right: the chest's contents after putting back, the furnace still smelting, belts and
 wheels running, flowers dropped as items, the refusals, the craft after the restart. Ratings given: assembly
 with a chest open 1 (no fault was named), the held craft 4, afterwards 4, after the restart 5; the other steps
@@ -323,10 +336,25 @@ were not rated. What was wrong:
   in the wall that ends up on top of it.
 - **No collision with the held craft.** The requester asked for it in this node; CR-1 added it as R13.
 
-**Not yet done:** the session R9 now asks for, with walking on and inside a held craft. The script has it as
-step 10 and rehearses all 12 steps without a window (31 of 31 checks, no movement complaint from the server,
-flying not allowed). The drawing as fixed and the walking have not been seen by a person: the implementing
-agent's sandbox cannot open a game window.
+**Second, with walking:** 2026-12-24, at commit `94a05db`. All 12 steps ran, with 21 of 21 automatic checks
+and no failure. Seen to be right: the chest, the furnace, belts and wheels, the refusals, the fallen tower,
+walking on and in the craft, the craft and the player after the restart. Ratings given at the end of a step:
+moving 5 (4, then corrected in a note), afterwards 5, the occupied place 5, the fallen craft 5, walking 5;
+the other steps were not rated. What was wrong:
+
+- **A block was invisible** ("one block is still like completely invisible"). It was the prototype's own test
+  machine, which had no model and did not say it was drawn. Its contents were right throughout. Fixed.
+- **The server pulled the player back**, 10 times, each while a craft turned. The requester did not report
+  it; the log did. This broke R13. Fixed: see "Turning" above. The tests and the rehearsal had missed it:
+  their player stood still while a craft turned, or it turned at once. A test with a delayed client now fails
+  without the fix (2 and 6 pull-backs), and so does the rehearsal (11 complaints).
+- The log also had 38 "moved too quickly" lines from the session's own teleports, which the game measures
+  from where the player was a tick before. The session now tells the game where it put them.
+
+Also said, outside this node: a fallen craft should fall with physics, not be set down a block lower.
+
+Neither fix has been tried in a game: the implementing agent's sandbox cannot open a window. Step 10 alone
+can be run again with `python3 prototypes/ASSY-01/tools/session.py --step 10`.
 
 ## Measurements
 
@@ -441,8 +469,8 @@ session and the measurement, so "upright" laid a craft down.
 
 No restart case fails, and no R11 comparison fails. No open failure is known besides the laid multi-block above.
 
-Not tested: walking on a craft in a real game, with its latency and frame rate, and so the client's hooks for
-riding (`client/Riding.java`), which no test runs; mods' blocks as ground;
+Not tested: the fixes that followed the requester's second session, in a real game; the client's hooks for
+riding (`client/Riding.java`), which no automatic test runs; real latency; mods' blocks as ground;
 two players on one craft seen by each other; power loss and a failing disk (only process death and injected write failures); other mods and
 versions; a dimension other than the overworld for restarts; real players holding containers through a network;
 two players operating at once; chunk unloading during an operation (operations are within one tick);

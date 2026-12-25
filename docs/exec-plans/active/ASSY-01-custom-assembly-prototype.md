@@ -35,6 +35,8 @@ After this work, an operator on a test server can build a structure, type a comm
 - [x] (2026-12-24) The requester approved CR-1; `main` has R13 (`3ebcb06`).
 - [x] (2026-12-24) Milestone 9: a held craft is solid to players (R13), with GameTests, the session's walking step, the R8 row and the report. The short look in a window was not possible; no person has walked on a craft yet.
 - [x] (2026-12-24) Candidate C3. The requester's session with walking is still to come.
+- [x] (2026-12-24) The requester's session at C3: an invisible block, and pull-backs while a craft turned (R13). Both fixed.
+- [ ] Candidate C4.
 
 
 ## Surprises & Discoveries
@@ -106,6 +108,11 @@ All from planning. The full account is `prototypes/ASSY-01/planning/spike-result
 
 - Observation: (implementation) R8's timings depend on what else the machine does. One run of the final code gave 833 ms at 50,000 blocks against a target of 500; the next gave 221.
   Evidence: `results/measurements-loaded.md` and `results/measurements.md`.
+
+- Observation: (implementation) The server's movement check refused players moving while a craft turned: it had the craft's new attitude a moment before their client. Neither the tests nor the rehearsal had a player moving during a slow turn.
+  Evidence: 10 pull-backs in `server-1.log` of the requester's session of 2026-12-24; `movesWhileTheCraftTurns` failed with 2 and 6 before the fix.
+- Observation: (implementation) `BaseEntityBlock` is `RenderShape.INVISIBLE`; the test machine had neither the override nor a model, and no test looks at a screen.
+  Evidence: the requester's note "one block is still like completely invisible"; `client.log`: missing model for `assy01:machine`.
 
 ## Decision Log
 
@@ -191,6 +198,9 @@ All from planning. The full account is `prototypes/ASSY-01/planning/spike-result
 
 - Decision: (implementation, R13) a craft's entity is sent to whoever is within 16 blocks of anywhere the craft may reach, whatever their view distance (`TrackedEntityMixin`), and its chunk is kept ticking while such a player is there.
   Rationale: without it a player at the end of a long craft has nothing under them on their own side, and is held in place.
+  Date/Author: 2026-12-24, implementer.
+- Decision: (implementation) The client acknowledges each pose it applies (`Carry.Heard`, sent after its movement for that tick); until then the server's movement check leaves that craft out for that player, then frees them.
+  Rationale: exact at any latency, as the game's own teleport confirmation is. A fixed grace period would fail beyond its length; a tolerance in the check cannot cover a turning floor. The cost is that a changed client is not checked against a moving craft, which a prototype can accept.
   Date/Author: 2026-12-24, implementer.
 
 ## Outcomes & Retrospective
