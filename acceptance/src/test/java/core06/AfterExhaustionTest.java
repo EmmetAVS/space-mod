@@ -19,12 +19,14 @@ import spacemod.flight.FlightPath;
 import spacemod.flight.FlightResult;
 
 /**
- * Part of CORE-14's suite, in this package for CORE-06's reference. CORE-06 R6 as CR-1 left it: in a
- * burn interval in which the tank runs dry, measured from the start of the interval, up to 6 h after
- * it. The wider limits it had after exhaustion are superseded, so the table's apply.
+ * Part of CORE-14's suite, in this package for CORE-06's reference. CORE-06 R6 as CR-1 and CR-2 left it:
+ * in a burn interval in which the tank runs dry, measured from the start of the interval, up to 6 h
+ * after it, and after exhaustion only where the time scale at {@code |r|} is at least 100 s. The wider
+ * limits it had after exhaustion are superseded, so the table's apply.
  *
- * <p>The two halves are apart because CORE-06 R6 names no time scale: the first samples where it is at
- * least 100 s, the second deep inside the body, where it is shorter.
+ * <p>The first case samples ordinary paths; the second dives deep inside the body and requires R6
+ * wherever the time scale is long enough again, before, between and after the passes. The flag does not
+ * depend on the instant.
  */
 @Timeout(1200)
 class AfterExhaustionTest {
@@ -142,10 +144,42 @@ class AfterExhaustionTest {
         return C.len(C.arr(C.ok(path, t).state().state().position()));
     }
 
+    /** Just outside the radius at which the time scale is 100 s. */
+    private static final double EDGE = 1.0005 * Math.cbrt(1e4 * EARTH);
+
+    /** The instant of least radius near {@code guess}. */
+    private static long pass(FlightPath path, long guess, long reach) {
+        long from = guess - reach;
+        long to = guess + reach;
+        while (to - from > 2) {
+            long m1 = from + (to - from) / 3;
+            long m2 = to - (to - from) / 3;
+            if (radius(path, m1) < radius(path, m2)) {
+                to = m2;
+            } else {
+                from = m1;
+            }
+        }
+        return (from + to) / 2;
+    }
+
+    /** The first instant at or outside {@code EDGE}, going from {@code inside} to {@code outside}. */
+    private static long edge(FlightPath path, long inside, long outside) {
+        while (Math.abs(outside - inside) > 1) {
+            long mid = (inside + outside) >>> 1;
+            if (radius(path, mid) < EDGE) {
+                inside = mid;
+            } else {
+                outside = mid;
+            }
+        }
+        return outside;
+    }
+
     @Test
-    void afterExhaustionDeepInsideTheBody() {
+    void afterADiveWhereTheTimeScaleIsAtLeast100sAgain() {
         List<String> failures = new ArrayList<>();
-        for (double q : new double[] {500_000, 50_000, 6600}) {
+        for (double q : new double[] {500_000, 50_000, 6600, 1000, 200}) {
             C.Spec s = retrograde(propellantFor(q));
             FlightPath path = s.path();
             long dry = path.propellantExhaustedAt().orElseThrow();
@@ -157,28 +191,41 @@ class AfterExhaustionTest {
                     break;
                 }
             }
-            long from = best - 2 * S;
-            long to = best + 2 * S;
-            while (to - from > 2) {
-                long m1 = from + (to - from) / 3;
-                long m2 = to - (to - from) / 3;
-                if (radius(path, m1) < radius(path, m2)) {
-                    to = m2;
-                } else {
-                    from = m1;
-                }
-            }
-            long pass = (from + to) / 2;
-            double reached = radius(path, pass);
+            long first = pass(path, best, 2 * S);
+            double reached = radius(path, first);
             assertTrue(reached < 1.5 * q && reached > 0.5 * q, "suite defect: passes at " + reached + " for " + q);
-            for (long off : new long[] {-100 * S, -10 * S, -S / 10, 0, S / 10, 10 * S, 100 * S}) {
+            // The period of the coast, to choose instants by.
+            var at = C.ok(path, dry).state().state();
+            double speed = C.len(C.arr(at.velocity()));
+            double axis = 1 / (2 / C.len(C.arr(at.position())) - speed * speed / EARTH);
+            long period = (long) (2 * Math.PI * Math.sqrt(axis * axis * axis / EARTH) * 1e6);
+            long last = (SIX_HOURS - first - period / 2) / period;
+            assertTrue(last > 2, "suite defect: " + last);
+            List<Long> instants = new ArrayList<>(List.of(SIX_HOURS));
+            for (long k : new long[] {0, 1, 2, last}) {
+                long nearest = pass(path, first + k * period, 30 * S);
+                long in = edge(path, nearest, nearest - period / 2);
+                long out = edge(path, nearest, nearest + period / 2);
+                for (long t : new long[] {in, in - 10 * S, out, out + 10 * S, out + 100 * S, nearest + period / 2}) {
+                    instants.add(t);
+                }
+                // At the pass itself only the flag stands.
+                assertTrue(C.ok(path, nearest).accuracyGuaranteed(), "R7 at the pass, " + q);
+            }
+            int checked = 0;
+            for (long t : instants) {
+                if (t <= dry || t > SIX_HOURS || radius(path, t) < EDGE) {
+                    continue;
+                }
                 try {
-                    check(s, path, pass + off, "periapsis " + q + " m");
+                    check(s, path, t, "periapsis " + q + " m");
+                    checked++;
                 } catch (AssertionError e) {
                     failures.add(e.getMessage());
                     break;      // one for each periapsis
                 }
             }
+            assertTrue(checked > 15 || !failures.isEmpty(), "suite defect: " + checked + " for " + q);
         }
         assertTrue(failures.isEmpty(), String.join("\n\n", failures));
     }
