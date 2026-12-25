@@ -162,6 +162,7 @@ In this section "u" is 2^-53, the relative rounding error of one `double` operat
 ## Outcomes & Retrospective
 
 Candidate C3 (2026-12-25) implements CR-1 in `FlightPath`. Four new tests in `CoastUsersTest` fail on C2.
+`build` (689 core and 127 mod tests), `:core:check :core:slowTest`, the 82 game tests, the server smoke run and `restart-check.sh restart` and `far` pass. P9 and the JMH cost figures were not measured again: no propagator or coast calculation changed. The figures below for C2 stand.
 
 Candidate C2 (2026-12-25) corrects the defects R001 found in C1. The figures below still hold; the random cases are now 200,000, with the fast, nearly radial family added. In hindsight the test families followed the spec's list by name and not the edges of the supported coast: "near-radial" was sampled only up to twice the escape speed.
 
