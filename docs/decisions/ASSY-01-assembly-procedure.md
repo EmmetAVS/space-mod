@@ -235,7 +235,8 @@ were not rated. What was wrong:
   matched.
 - **The fallen tower's chest could not be found.** It was shut inside the hollow tower. There is now a hole
   in the wall that ends up on top of it.
-- **No collision with the held craft.** Recorded above; not changed.
+- **No collision with the held craft.** The requester asked for it in this node; it is a change of
+  requirements, proposed as CR-1 in the ExecPlan. Not built.
 
 The drawing as fixed has not been seen: the implementing agent's sandbox cannot open a game window.
 

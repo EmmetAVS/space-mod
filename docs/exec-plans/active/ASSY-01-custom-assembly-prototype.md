@@ -29,7 +29,7 @@ After this work, an operator on a test server can build a structure, type a comm
 - [x] (2026-12-23) Milestone 6: restart harness (`restart/Harness`, `tools/restarts.py`): 42 of 42 cases pass with real servers; the baseline loses or duplicates as expected (`results/restarts.md`). 
 - [x] (2026-12-23) Milestone 7: drawing (`CraftLook`, `client/`), `/assy01` commands, the session (`session/`, `tools/session.py`, `TEST-SESSION.md`), rehearsed headless with all 11 steps and 18 of 18 checks. The drawing and the panel have not been seen: no window was opened.
 - [x] (2026-12-24) Milestone 8: measurements (`results/measurements.md`), report and candidate C1.
-- [x] (2026-12-24) The requester's session, at C1. Its findings on drawing, movement and layout fixed for candidate C2; see the report. Collision with a held craft is not in the spec and was not added.
+- [x] (2026-12-24) The requester's session, at C1. Its findings on drawing, movement and layout fixed for candidate C2; see the report. Collision with a held craft is not in the spec: CR-1 (proposed).
 - [ ] The fixed drawing seen by the requester (`session.py --step 4`).
 
 
@@ -157,6 +157,32 @@ Written at candidate C1, revised at C2. Implemented at the advanced tier. The re
 
 The procedure meets R6 in every case run, and the block handling planned at the spike held up. What the plan did not foresee lay around it: data a mod keeps outside its blocks, and what a turned multi-block does when it is broken later. Comparing states, data and censuses at the time of a move passed all of those; only acting on the result afterwards (pouring in after the last save, breaking a part) found them. ASSY-02 and the integrations should test that way from the start. One hazard is left open, a multi-block laid on its side (see Surprises).
 
+
+## Change requests
+
+### CR-1 (proposed): a held craft is solid to players
+
+- Requirement: new, R13, with a step added to R9. No approved requirement asks for collision; R7 covers only how a held craft appears and moves.
+- Cause: at the session on C1 (2026-12-24) the requester found that a held craft has no collision, and on the same day asked for it in this node as "a pretty foundational part to rocket assembly". Evidence: the note "also no collision in the entity state" at step 6 of `run/session-20261224-173544/session.tsv`; the report's "The requester's session".
+- Where the cause is: the spec (this node). `CraftEntity` sets `noPhysics` and has no collision shape; VEH-01 listed collision against a craft's blocks as not built.
+- Fix at the source: this is it. It needs collision of players against a rotated set of block shapes (the game's own entity collision knows only boxes aligned with the world), on both the client that moves the player and the server that checks the move. Not a small change; to be planned.
+- Inherited by: none. ASSY-02 and DEPLOY-01 would reuse or rebuild it.
+
+Proposed wording, for the planner to settle with the requester:
+
+> ### R13. A held craft is solid
+> - A player cannot pass through the blocks of a held craft, and can stand and walk on them and inside the craft. Each block has the collision shape that it has in the world.
+> - This holds for a craft at rest at any attitude.
+> - A craft that is moved without turning carries the players standing on or in it. A craft that turns, or comes down on a player, never leaves them inside a block.
+> - The server accepts the movement of a player on a craft: it neither pulls them back nor counts them as flying.
+> - Out of scope (ASSY-02): collision of anything but players, pointing at, using, breaking or placing blocks on a held craft, and collision of a craft with the world or another craft.
+> - R8 also measures what collision costs the client and the server at 2,000 and 50,000 blocks.
+>
+> Added to what R9 shows: the requester walks on and inside a held craft, level and tilted, and stands on it while it moves.
+
+Open choices: whether walking is needed on a tilted craft or only on a level one (the wording above: any attitude, at rest), and whether a player is carried while the craft turns (the wording above: no).
+
+Work that depends on this is stopped until the requester decides. The rest of candidate C2 does not depend on it.
 
 ## Context and Orientation
 
