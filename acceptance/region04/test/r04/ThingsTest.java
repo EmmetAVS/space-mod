@@ -252,7 +252,7 @@ class ThingsTest {
             String b = g.launch("B", Space.offset(g.structure(structure).numbers("state", 6), apart(300), 0, 0));
             g.assertDifferentRegions(a, b);
             g.viewDistance(32);
-            g.await("B visits", 300, () -> g.regionOf(b).equals(g.structure(structure).get("region")));
+            g.await("B visits", 300, () -> Game.shared(g.regionOf(b), g.structure(structure).get("region")));
             s.ticks(100);
             String region = g.regionOf(a);
             double[] atB = g.entity(b).pos();

@@ -275,7 +275,7 @@ class PlayerTest {
                 String name = names[i];
                 g.arrive(name, stand[i][0], stand[i][1], stand[i][2]);
                 g.await(name + " is in the structure's region", 100,
-                        () -> g.regionOfPlayer(name).equals(g.structure(structure).get("region")));
+                        () -> Game.shared(g.regionOfPlayer(name), g.structure(structure).get("region")));
                 places[i] = g.player(name).pos();
             }
             open = g.stateOfPlayer("FAR", Space.EARTH);
@@ -337,7 +337,7 @@ class PlayerTest {
             String structure = g.structures().get(0);
             g.arrive("P", x + 0.5, y + 1, z + 0.5);
             g.await("P at the structure", 100,
-                    () -> g.regionOfPlayer("P").equals(g.structure(structure).get("region")));
+                    () -> Game.shared(g.regionOfPlayer("P"), g.structure(structure).get("region")));
             double[] offset = Space.sub(g.player("P").pos(), g.structure(structure).numbers("anchor", 3));
             g.leave("P");
             double[] its = g.structure(structure).numbers("state", 6);

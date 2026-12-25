@@ -9,7 +9,6 @@ import static r04.Game.merge;
 import static r04.Game.split;
 
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -258,11 +257,8 @@ class RuleTest {
             String merged = g.regionOf(p.a());
             g.viewDistance(2);
             g.await("split", 200, () -> !g.regionOf(p.a()).equals(g.regionOf(p.b())));
-            List<String> a = new ArrayList<>(List.of(p.a(), Universe.offline("A").toString()));
-            List<String> b = new ArrayList<>(List.of(p.b(), Universe.offline("B").toString()));
-            java.util.Collections.sort(a);
-            java.util.Collections.sort(b);
-            boolean aStays = a.get(0).compareTo(b.get(0)) < 0;
+            // A group is of members, and a player in a seat is none (Terms), so only the craft count.
+            boolean aStays = p.a().compareTo(p.b()) < 0;
             assertEquals(merged, g.regionOf(aStays ? p.a() : p.b()), "smallest craft or player ID as text");
         }
     }

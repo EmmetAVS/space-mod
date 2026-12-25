@@ -311,6 +311,11 @@ public final class Game {
         return craft(craft).get("region");
     }
 
+    /** Whether both are in one region. Two that are in none share none. */
+    public static boolean shared(String region, String other) {
+        return !region.equals("none") && region.equals(other);
+    }
+
     private List<String> idLines(String command) {
         return s.ok(command).lines().stream().filter(l -> l.matches("^[0-9a-f]{8}.*"))
                 .map(l -> l.substring(0, 8)).toList();

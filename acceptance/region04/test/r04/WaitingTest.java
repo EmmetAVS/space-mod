@@ -64,7 +64,7 @@ class WaitingTest {
             g.assertSeated("A", sc.a(), 2);
             g.assertDifferentRegions(sc.a(), sc.b());
             g.await("the merge happens once the chunks are ready", 3 * HOLD,
-                    () -> g.regionOf(sc.a()).equals(g.regionOf(sc.b())));
+                    () -> Game.shared(g.regionOf(sc.a()), g.regionOf(sc.b())));
             s.ticks(40);
             assertEquals(sc.rb(), g.regionOf(sc.a()));
             Map<String, String> after = PreservationTest.fixed(g, sc.a());
@@ -131,7 +131,7 @@ class WaitingTest {
             Map<String, Set<Integer>> had = PreservationTest.views(g, expected);
             g.mark();
             s.request("viewDistance", 10);
-            g.await("merged", 3 * HOLD, () -> g.regionOf(sc.a()).equals(g.regionOf(sc.b())));
+            g.await("merged", 3 * HOLD, () -> Game.shared(g.regionOf(sc.a()), g.regionOf(sc.b())));
             s.ticks(60);
             PreservationTest.assertNothingRemoved(g, had);
         }

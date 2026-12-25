@@ -201,7 +201,7 @@ class StructureTest {
                     () -> !g.regionOf(b).equals(g.structure(two).get("region")));
             g.orbit(b, Space.offset(base, 90, 0, 0));
             g.await("B is with the nearer structure", 100,
-                    () -> g.regionOf(b).equals(g.structure(two).get("region")));
+                    () -> Game.shared(g.regionOf(b), g.structure(two).get("region")));
             String first = g.structure(one).get("region");
             String second = g.structure(two).get("region");
             assertNotEquals("none", first);
@@ -220,7 +220,7 @@ class StructureTest {
             g.tp("F", nativeOfX(g, first, 55, base));
             double[] moved = Space.offset(state, 30, 0, 0);
             g.await("F changes to the second", 100,
-                    () -> g.regionOfPlayer("F").equals(g.structure(two).get("region")));
+                    () -> Game.shared(g.regionOfPlayer("F"), g.structure(two).get("region")));
             s.ticks(10);
             assertArrayEquals(Space.pos(moved), Space.pos(g.stateOfPlayer("F", Space.EARTH)), 0.05,
                     "the change moves nothing in space");
@@ -232,7 +232,7 @@ class StructureTest {
             // Nearer by 20 m: F changes back.
             g.tp("F", nativeOfX(g, now, 30, base));
             g.await("F changes back", 100,
-                    () -> g.regionOfPlayer("F").equals(g.structure(one).get("region")));
+                    () -> Game.shared(g.regionOfPlayer("F"), g.structure(one).get("region")));
         }
     }
 
@@ -272,7 +272,7 @@ class StructureTest {
             assertArrayEquals(anchor, now.numbers("anchor", 3), 0.0);
             String b = g.launch("B", Space.offset(now.numbers("state", 6), 0, 60, 0));
             g.await("the visitor shares its region", 100,
-                    () -> g.structure(structure).get("region").equals(g.regionOf(b)));
+                    () -> Game.shared(g.structure(structure).get("region"), g.regionOf(b)));
             assertTrue(g.isBlock((int) Math.floor(anchor[0]), (int) Math.floor(anchor[1]),
                     (int) Math.floor(anchor[2]), "minecraft:stone"), "the block is where it was");
             g.assertPlaced(b);
