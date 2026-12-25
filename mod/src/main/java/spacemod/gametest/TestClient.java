@@ -10,6 +10,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundBundlePacket;
 import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
@@ -109,6 +110,22 @@ final class TestClient {
                 Thread.onSpinWait();
             }
         }
+    }
+
+    /**
+     * Waits out the 50 ms a real server's tick takes, running queued tasks and loading chunks as a
+     * server does that is idle. By itself Minecraft does not load any here once the test server is
+     * behind its clock, which it is after a few slow ticks.
+     */
+    static void awaitRealTick(GameTestHelper helper) {
+        MinecraftServer server = TestSupport.server(helper);
+        long end = System.nanoTime() + 50_000_000;
+        server.managedBlock(() -> {
+            for (ServerLevel level : server.getAllLevels()) {
+                while (System.nanoTime() < end && level.getChunkSource().pollTask()) { }
+            }
+            return System.nanoTime() >= end;
+        });
     }
 
     static void watch(Runnable watch) {

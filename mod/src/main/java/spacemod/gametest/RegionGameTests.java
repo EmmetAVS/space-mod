@@ -338,7 +338,7 @@ public final class RegionGameTests {
                     pilots[0] = o.pilot(a);
                     pilots[1] = o.pilot(b);
                 }))
-                .thenWaitUntil(o.until(() -> check(helper, o.seated(pilots[0], a) && o.seated(pilots[1], b), "not seated")))
+                .thenWaitUntil(o.slowlyUntil(() -> check(helper, o.seated(pilots[0], a) && o.seated(pilots[1], b), "not seated")))
                 .thenExecute(o.step(() -> {
                     Region first = o.regions.regionOf(o.record(a));
                     Region second = o.regions.regionOf(o.record(b));
@@ -604,7 +604,7 @@ public final class RegionGameTests {
         Vec3[] offset = new Vec3[1];
         helper.startSequence()
                 .thenExecute(o.step(() -> who[0] = o.pilot(a)))
-                .thenWaitUntil(o.until(() -> check(helper, o.seated(who[0], a), "not seated")))
+                .thenWaitUntil(o.slowlyUntil(() -> check(helper, o.seated(who[0], a), "not seated")))
                 .thenExecute(o.step(() -> {
                     Vec3 centre = o.entity(a).position();
                     who[1] = o.player(inside);
@@ -719,7 +719,7 @@ public final class RegionGameTests {
         AstroState[] was = new AstroState[1];
         helper.startSequence()
                 .thenExecute(o.step(() -> pilot[0] = o.pilot(a)))
-                .thenWaitUntil(o.until(() -> check(helper, o.seated(pilot[0], a), "not seated")))
+                .thenWaitUntil(o.slowlyUntil(() -> check(helper, o.seated(pilot[0], a), "not seated")))
                 .thenExecute(o.step(() -> {
                     Vec3 centre = o.entity(a).position();
                     things[0] = o.item(centre.add(1, 0, 1), 5); // In the cabin.
@@ -745,7 +745,7 @@ public final class RegionGameTests {
                     }
                     pilot[0] = o.pilot(a);
                 }))
-                .thenWaitUntil(o.until(() -> check(helper, o.seated(pilot[0], a), "not seated")))
+                .thenWaitUntil(o.slowlyUntil(() -> check(helper, o.seated(pilot[0], a), "not seated")))
                 .thenIdle(30)
                 .thenExecute(o.step(() -> {
                     for (int i = 0; i < 4; i++) {
@@ -784,7 +784,7 @@ public final class RegionGameTests {
         Vec3[] at = new Vec3[2];
         helper.startSequence()
                 .thenExecute(o.step(() -> who[0] = o.pilot(a)))
-                .thenWaitUntil(o.until(() -> check(helper, o.seated(who[0], a), "not seated")))
+                .thenWaitUntil(o.slowlyUntil(() -> check(helper, o.seated(who[0], a), "not seated")))
                 .thenExecute(o.step(() -> {
                     Vec3 centre = o.entity(a).position();
                     ItemEntity item = o.item(centre.add(0, 10, 0), 1);
@@ -880,7 +880,7 @@ public final class RegionGameTests {
                             "in no region, but " + craft);
                     who[0] = o.pilot(a);
                 }))
-                .thenWaitUntil(o.until(() -> check(helper, o.seated(who[0], a), "not seated")))
+                .thenWaitUntil(o.slowlyUntil(() -> check(helper, o.seated(who[0], a), "not seated")))
                 .thenExecute(o.step(() -> {
                     Vec3 by = o.entity(a).position().add(10, 0, 0);
                     who[1] = o.player();

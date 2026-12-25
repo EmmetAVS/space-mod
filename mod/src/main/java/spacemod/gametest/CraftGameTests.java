@@ -764,6 +764,14 @@ public final class CraftGameTests {
             return new Vec3(x + dx, 64 + dy, z + dz);
         }
 
+        /**
+         * A place of the scene's own that nobody in it loads. Halfway to the next row, as every scene
+         * counts all craft within 1000 blocks in x and z as its own and destroys them when it ends.
+         */
+        Vec3 elsewhere() {
+            return new Vec3(x, 70, z - 2048);
+        }
+
         String coords(double dx, double dy, double dz) {
             Vec3 p = at(dx, dy, dz);
             return p.x + " " + p.y + " " + p.z;

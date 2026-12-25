@@ -31,6 +31,7 @@ To see it: start a dedicated server with two clients, put two craft in the same 
 - [x] (2026-12-24) The verifier found a server that never finishes stopping, before its report on C1. Cause found, fixed in `ChunkMapMixin`, with a game test and `stop+<ticks>` cases in `tools/region/restarts.py`; for candidate C2.
 - [x] (2026-12-24) Candidate C2.
 - [x] (2026-12-24) Report R001 on C1: F1 is that hang, and F2, a returning player who gets no region, has the same cause. Cases `again+<ticks>` added; candidate C3, whose product code is C2's.
+- [x] (2026-12-24) Report R002 on C3: F1 and F2 are gone; F3, two game tests that sometimes fail. Both causes found, in the tests; for candidate C4.
 - [ ] The verifier's reports and the requester's checks in the game.
 
 
@@ -92,6 +93,12 @@ To see it: start a dedicated server with two clients, put two craft in the same 
 
 - Observation: the same fault kept returning players without a region (R001, F2).
   Evidence: in a sprint no tick has time to spare, so the chunks around a player who has left stay in the queue; when the player comes back at once, the tasks left over use up the time in which the chunks they wait for would load. The report's sequence, the player joining 0 or 1 ticks after the sprint: without the fix no region after 100 ticks in 15 of 18 runs, with it in none of 18.
+
+- Observation: a game test could wait 17 minutes for a player to be seated (R002, F3), because another test had destroyed the craft. The mod was not at fault; the test is as old as PERSIST-01, and `main` has it too.
+  Evidence: `aPlayerIsBroughtToAnUnloadedCraft` put its craft 3000 blocks east of its own place, which is 952 from the place of scene 407, and `Scene.close` destroys every craft within 1000 blocks as its own. A log of what each scene destroys showed scene 407 taking that very craft, "offset 952.0", while the player was waiting for the chunks around it; from then on the craft had no record, nobody asked for its chunks, and the wait ran into the test's limit of 20,000 ticks at 50 ms each. It was seen in 2 of 21 runs in which the test server was put 5 s behind its clock at the join. Being behind makes the time in which it can happen longer: Minecraft then loads no chunks in the test's own waiting, and seating took 55 to 200 ticks instead of 4 to 6. The two unexplained hangs of the game tests while C1 was made may have been this; they left no log to compare.
+
+- Observation: `chunksWantedAgainDoNotHoldUpAStop` could be over before its first chunk was made (R002, F3).
+  Evidence: in the failures its 1200 ticks had taken 340 to 505 ms, and the chunk was at one of the first steps of being generated, with nothing in the queue for unloading; where it passed, the chunk had taken 266 to 724 ms.
 
 
 ## Decision Log
@@ -188,6 +195,10 @@ To see it: start a dedicated server with two clients, put two craft in the same 
 
 - Decision: Minecraft's fault in unloading chunks is fixed here, for every dimension, by ending a task whose chunk is no longer to be unloaded.
   Rationale: R11 rests on stops that finish. Such a task would do nothing when its turn came, so nothing else changes. Waiting before the stop, or limiting the time of `processUnloads`, would leave the lost ticks and the hang of other dimensions.
+  Date/Author: 2026-12-24, implementer.
+
+- Decision: game tests that wait for chunks do so at the pace of a real server, and give the chunks that time also when the test server is behind its clock (`TestClient.awaitRealTick`, `Orbiters.slowlyUntil`). A test's second place comes from `Scene.elsewhere`, which no other scene reaches.
+  Rationale: a limit in ticks says nothing about time on a server that runs 1200 of them in 0.4 s. No limit was raised; the wait for the seat now ends after the 100 ticks it may take, instead of 20,000, and says whether the craft is gone.
   Date/Author: 2026-12-24, implementer.
 
 

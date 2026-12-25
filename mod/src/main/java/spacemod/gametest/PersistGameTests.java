@@ -497,7 +497,8 @@ public final class PersistGameTests {
         ServerPlayer[] away = new ServerPlayer[1];
         UUID[] id = new UUID[1];
         long[] joined = new long[1];
-        Vec far = new Vec(s.x + 3000, 70, s.z);
+        Vec3 elsewhere = s.elsewhere();
+        Vec far = new Vec(elsewhere.x, elsewhere.y, elsewhere.z);
         s.start()
                 .thenExecute(s.step(() -> s.ok(s.operator(), "spawn " + s.coords(0, 0, 0))))
                 .thenIdle(2)
@@ -519,12 +520,16 @@ public final class PersistGameTests {
                     away[0] = s.join(profile);
                 }))
                 .thenWaitUntil(() -> {
-                    awaitRealTick(helper);
-                    check(helper, away[0].getVehicle() instanceof CraftEntity c
-                            && c.craftId().equals(id[0]) && c.seatOf(away[0]) == 3, "not yet seated");
+                    TestClient.awaitRealTick(helper);
+                    // No longer than it may take: a test that waits for its own time limit waits for 17 minutes.
+                    check(helper, away[0].getVehicle() instanceof CraftEntity
+                            || universe(s).micros() - joined[0] > 100 * 50_000, "not yet seated");
                 })
                 .thenExecute(s.step(() -> {
-                    check(helper, universe(s).micros() - joined[0] <= 100 * 50_000, "took over 100 ticks");
+                    check(helper, universe(s).craft(id[0]).isPresent(), "the craft is gone");
+                    check(helper, universe(s).micros() - joined[0] <= 100 * 50_000, "not seated in 100 ticks");
+                    check(helper, away[0].getVehicle() instanceof CraftEntity c
+                            && c.craftId().equals(id[0]) && c.seatOf(away[0]) == 3, "in another seat");
                     check(helper, away[0].position().distanceTo(new Vec3(far.x(), far.y(), far.z())) < 8, "not there");
                     s.ok(s.operator(), "remove " + id[0]);
                 }))
@@ -625,16 +630,6 @@ public final class PersistGameTests {
                 }))
                 .thenExecute(s::close)
                 .thenSucceed();
-    }
-
-    /**
-     * Waits out the 50 ms a real server's tick takes, running queued tasks as an idle server does.
-     * The test server runs ticks back to back, but chunks load in real time: a test that counts the
-     * ticks a load takes needs this.
-     */
-    private static void awaitRealTick(GameTestHelper helper) {
-        long until = System.nanoTime() + 50_000_000;
-        server(helper).managedBlock(() -> System.nanoTime() >= until);
     }
 
     private static Universe universe(Scene s) {

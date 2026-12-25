@@ -72,7 +72,8 @@ public final class RegionLimitGameTests {
     /**
      * R11: chunks that are wanted again while they are being unloaded do not keep the server from
      * stopping, which works through its unloading without a time limit. In a batch of its own because
-     * it has the dimension's chunk code tick several times in one tick.
+     * it has the dimension's chunk code tick several times in one tick. Waits at the pace of a real
+     * server: 1200 ticks can be over in 0.4 s here, before the first chunk is made.
      */
     @GameTest(template = "empty", batch = "regionUnloading", timeoutTicks = 1200)
     public static void chunksWantedAgainDoNotHoldUpAStop(GameTestHelper helper) {
@@ -83,7 +84,10 @@ public final class RegionLimitGameTests {
         int[] asked = {0};
         chunks.addRegionTicket(WANTED, first, 0, first);
         helper.startSequence()
-                .thenWaitUntil(() -> check(helper, chunks.getChunkNow(first.x, first.z) != null, "not loaded"))
+                .thenWaitUntil(() -> {
+                    TestClient.awaitRealTick(helper);
+                    check(helper, chunks.getChunkNow(first.x, first.z) != null, "not loaded");
+                })
                 .thenExecuteAfter(20, () -> {
                     chunks.removeRegionTicket(WANTED, first, 0, first);
                     // No time left in any of these: chunks are dropped, 200 at a time, and stay in the queue.
@@ -97,9 +101,15 @@ public final class RegionLimitGameTests {
                     chunks.tick(() -> ++asked[0] < limit, false);
                     check(helper, asked[0] < limit, "unloading does not come to an end");
                 })
-                .thenWaitUntil(() -> check(helper, chunks.getChunkNow(second.x, second.z) != null, "not loaded again"))
+                .thenWaitUntil(() -> {
+                    TestClient.awaitRealTick(helper);
+                    check(helper, chunks.getChunkNow(second.x, second.z) != null, "not loaded again");
+                })
                 .thenExecute(() -> chunks.removeRegionTicket(WANTED, second, 0, second))
-                .thenWaitUntil(() -> check(helper, !chunks.hasChunk(second.x, second.z), "not unloaded"))
+                .thenWaitUntil(() -> {
+                    TestClient.awaitRealTick(helper);
+                    check(helper, !chunks.hasChunk(second.x, second.z), "not unloaded");
+                })
                 .thenSucceed();
     }
 
@@ -116,7 +126,7 @@ public final class RegionLimitGameTests {
         List<Long> times = new ArrayList<>();
         helper.startSequence()
                 .thenExecute(o.step(() -> pilot[0] = o.pilot(a)))
-                .thenWaitUntil(o.until(() -> check(helper, o.seated(pilot[0], a), "not seated")))
+                .thenWaitUntil(o.slowlyUntil(() -> check(helper, o.seated(pilot[0], a), "not seated")))
                 .thenExecute(o.step(() -> {
                     System.clearProperty(INTERVAL); // The region has it now.
                     AstroState[] origin = {o.regions.regionOf(o.record(a)).origin().anchor()};
@@ -201,7 +211,7 @@ public final class RegionLimitGameTests {
                     pilots[0] = o.pilot(a);
                     pilots[1] = o.pilot(b);
                 }))
-                .thenWaitUntil(o.until(() -> check(helper, o.seated(pilots[0], a) && o.seated(pilots[1], b),
+                .thenWaitUntil(o.slowlyUntil(() -> check(helper, o.seated(pilots[0], a) && o.seated(pilots[1], b),
                         "not seated")))
                 .thenExecute(o.step(() -> {
                     for (int i = 0; i < 2; i++) {
@@ -265,7 +275,7 @@ public final class RegionLimitGameTests {
                         things.add(o.add(EntityType.COW, new Vec3(o.s.x - 6, y, o.s.z)));
                     }
                 }))
-                .thenWaitUntil(o.until(() -> check(helper, o.seated(who[0], a), "not seated")))
+                .thenWaitUntil(o.slowlyUntil(() -> check(helper, o.seated(who[0], a), "not seated")))
                 .thenIdle(150)
                 .thenExecute(o.step(() -> {
                     for (int i = 1; i < 3; i++) {
@@ -292,7 +302,7 @@ public final class RegionLimitGameTests {
                     who[0] = o.pilot(a);
                     who[1] = o.pilot(b);
                 }))
-                .thenWaitUntil(o.until(() -> check(helper, o.seated(who[0], a) && o.seated(who[1], b), "not seated")))
+                .thenWaitUntil(o.slowlyUntil(() -> check(helper, o.seated(who[0], a) && o.seated(who[1], b), "not seated")))
                 .thenExecute(o.step(() -> o.record(a).setLocation(new Location.Orbiting(new CoastingOrbit(
                         new AstroState(BodyCatalog.EARTH, o.now(),
                                 new StateVector(new Vector3(9e6, 0, 0), new Vector3(100, 0, 0))), Bodies.CATALOG)))))
@@ -353,7 +363,7 @@ public final class RegionLimitGameTests {
                     who[0] = o.pilot(a);
                     who[1] = o.pilot(b);
                 }))
-                .thenWaitUntil(o.until(() -> check(helper, o.seated(who[0], a) && o.seated(who[1], b), "not seated")))
+                .thenWaitUntil(o.slowlyUntil(() -> check(helper, o.seated(who[0], a) && o.seated(who[1], b), "not seated")))
                 .thenExecute(o.step(() -> {
                     Vec3 beside = o.entity(b).position();
                     who[2] = o.player();
@@ -437,7 +447,7 @@ public final class RegionLimitGameTests {
                     NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, ServerTickEvent.Pre.class, pre);
                     craft.forEach(id -> who.add(o.pilot(id)));
                 }))
-                .thenWaitUntil(o.until(() -> {
+                .thenWaitUntil(o.slowlyUntil(() -> {
                     for (int i = 0; i < 8; i++) {
                         check(helper, o.seated(who.get(i), craft.get(i)), "not seated");
                     }
@@ -479,7 +489,7 @@ public final class RegionLimitGameTests {
                     who[0] = o.pilot(a);
                     who[1] = o.pilot(b);
                 }))
-                .thenWaitUntil(o.until(() -> check(helper, o.seated(who[0], a) && o.seated(who[1], b), "not seated")))
+                .thenWaitUntil(o.slowlyUntil(() -> check(helper, o.seated(who[0], a) && o.seated(who[1], b), "not seated")))
                 .thenExecute(o.step(() -> {
                     server(helper).tickRateManager().setFrozen(true);
                     o.record(b).setLocation(new Location.Orbiting(new CoastingOrbit(
