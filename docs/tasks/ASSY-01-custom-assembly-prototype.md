@@ -109,6 +109,7 @@ The report states each figure as measured, with the hardware, settings and metho
 | The same in a world with a view distance of 10 around two players and recent changes in many chunks | 2,000 and 50,000 | Measured |
 | Size of a craft's record on disk and of what a client is sent | as above | Measured |
 | Server time per tick of a held craft against none | 50,000 | Measured |
+| Client and server time per tick for a player walking on and in a held craft (R13), against none | 2,000 and 50,000 | Measured |
 
 ### R9. Session
 
@@ -120,7 +121,7 @@ The requester carries out a session of at most about 30 minutes in one game wind
 - it ends by itself, collects its logs and writes its own analysis. A step can be repeated later by its number;
 - the candidate has rehearsed every step without a window, and the instructions fit on one page and say what to do if something is wrong.
 
-It shows: a structure with filled chests and running vanilla and modded machines, assembled, seen as a craft, moved, and put back upright; the inventories afterwards; grass on the landing place; a refusal at an occupied place; an assembly with a chest open; a fallen craft propped up by blocks, which the requester breaks where the script marks them, and which is then put back lying on its side; and a restart while the craft is held.
+It shows: a structure with filled chests and running vanilla and modded machines, assembled, seen as a craft, moved, and put back upright; the inventories afterwards; grass on the landing place; a refusal at an occupied place; an assembly with a chest open; a fallen craft propped up by blocks, which the requester breaks where the script marks them, and which is then put back lying on its side; and a restart while the craft is held. The requester also walks on and inside a held craft, level and tilted, and stands on it while it moves.
 
 ### R10. Report
 
@@ -171,9 +172,30 @@ For a craft lying on its side:
 
 The report lists what becomes of each vanilla block and of the R11 setups when laid on its side, and upright after a quarter turn, and what is no longer as built when a craft that lay on its side is assembled again and stood up.
 
+### R13. A held craft is solid to players
+
+- A player cannot pass through the blocks of a held craft, and can stand and walk on them and inside the craft. This holds for a craft at rest at any attitude, for every player, whether they were on or in the structure when it was assembled, came to the craft later, or joined the server there.
+- Each block has the collision shape that its state has in the world. When the craft is turned by right angles only, the solid surface is that shape; at any other attitude it is within 1/8 of a block of it. Where a shape depends on who touches the block, or on data that clients are not sent (R7), the craft may be solid where the world would let a player in, never the other way round. The report lists these blocks.
+- On a surface no steeper than 45° a player stands without sliding, and can walk up and down it. The report says what steeper surfaces do, beyond holding the player out.
+- A craft that is moved without turning, however far, carries the players standing on or in it.
+- After a craft moves or turns, or is put back as blocks, no player is left inside a block of the craft or of the world.
+- The server accepts the movement of a player on or in a craft, with its settings at their defaults: it neither pulls them back nor counts them as flying.
+- Out of scope (ASSY-02): collision of anything but players; pointing at, using, breaking and placing the blocks of a held craft; what blocks do to a player other than hold them out (climbing, bouncing, slipping, harm, fluids); collision of a craft with the world or with another craft.
+- The report says how this was built, where it goes wrong, and what ASSY-02 needs for it.
+
 ## Acceptance
 
-The requester reviews the report and the candidate's summary against R1 to R12. The candidate's message names the test commands, their results and the number of restart cases passed.
+The requester reviews the report and the candidate's summary against R1 to R13. The candidate's message names the test commands, their results and the number of restart cases passed.
+
+## Change requests
+
+### CR-1: a held craft is solid to players
+
+- Requirement: new R13; also R8 (one measurement), R9 (what the session shows) and Acceptance
+- Cause: no requirement asked for collision. At the session on candidate C1 (2026-12-24) the requester found that players pass through a held craft, and asked for collision in this node as "a pretty foundational part to rocket assembly".
+- Where the cause is: this specification (ASSY-01). R7 covers only how a held craft appears and moves. VEH-01, which is done, listed collision against a craft's blocks as not built.
+- Fix at the source: this change. Players collide with the craft's turned block shapes, on the client that moves them and on the server that checks the move. It is not a small change. Proposed.
+- Inherited by: none. ASSY-02 and DEPLOY-01 may reuse what is built. DR-001's rule that players stay seated in flight is unchanged, and nothing here decides whether the product lets players walk on a held craft.
 
 ## Change history
 
@@ -182,3 +204,4 @@ The requester reviews the report and the candidate's summary against R1 to R12. 
 | 2026-12-23 | First version | Planning |
 | 2026-12-23 | R11 (existing mods) and R12 (upright or lying) added; plants no longer block disassembly; the session is fully scripted | Requester's review before approval |
 | 2026-12-23 | R11: the game's own chunk loading is the standard, and refusing is not a way out; the refusals in R2 that contradicted it removed. R12: the player clears blocks in the way, nothing is broken automatically; blocks that cannot lie sideways drop as items | Requester's second review; study of Create, Valkyrien Skies and Create Aeronautics |
+| 2026-12-24 | CR-1: R13 added (a held craft is solid to players); R8, R9 and Acceptance extended | The requester's session at C1 |

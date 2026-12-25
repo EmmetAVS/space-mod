@@ -2,9 +2,9 @@
 
 This ExecPlan is a living document. The sections `Progress`, `Surprises & Discoveries`, `Decision Log`, and `Outcomes & Retrospective` must be kept up to date as work proceeds. It is maintained in accordance with `PLANS.md` at the repository root.
 
-It implements roadmap node ASSY-01 (`docs/roadmap.md`), a `research` node at verification level `review`. The binding requirements are in `docs/tasks/ASSY-01-custom-assembly-prototype.md`, cited here as R1 to R12. That file wins over this one. The implementer never edits it; a requirement that proves wrong, ambiguous or infeasible is recorded here as `CR-<n> (proposed)` with evidence, and the work that depends on it stops until the requester decides.
+It implements roadmap node ASSY-01 (`docs/roadmap.md`), a `research` node at verification level `review`. The binding requirements are in `docs/tasks/ASSY-01-custom-assembly-prototype.md`, cited here as R1 to R13. That file wins over this one. The implementer never edits it; a requirement that proves wrong, ambiguous or infeasible is recorded here as `CR-<n> (proposed)` with evidence, and the work that depends on it stops until the requester decides.
 
-Contract revision: `824249119787d8fc92212c89b58cd11032261855` (`git log -1 --format=%H main -- docs/tasks/ASSY-01-custom-assembly-prototype.md`). Name it in every candidate message.
+Contract revision: `git log -1 --format=%H main -- docs/tasks/ASSY-01-custom-assembly-prototype.md`. Name it in every candidate message. Candidates C1 and C2 were built on `824249119787d8fc92212c89b58cd11032261855`, which has no R13; C3 needs the revision that the approval of CR-1 makes.
 
 
 ## Purpose / Big Picture
@@ -31,6 +31,9 @@ After this work, an operator on a test server can build a structure, type a comm
 - [x] (2026-12-24) Milestone 8: measurements (`results/measurements.md`), report and candidate C1.
 - [x] (2026-12-24) The requester's session, at C1. Its findings on drawing, movement and layout fixed for candidate C2; see the report. Collision with a held craft is not in the spec: CR-1 (proposed).
 - [ ] The fixed drawing seen by the requester (`session.py --step 4`).
+- [x] (2026-12-24, planning) CR-1 written into the spec as R13, and Milestone 9 planned. Read the game's movement and movement-check code; nothing built or run.
+- [ ] The requester approves CR-1 (`space-agent ASSY-01 approve`).
+- [ ] Milestone 9: a held craft is solid to players (R13), the report extended, candidate C3.
 
 
 ## Surprises & Discoveries
@@ -84,6 +87,10 @@ All from planning. The full account is `prototypes/ASSY-01/planning/spike-result
 - Observation: `prototypes/REGION-02` no longer compiles, because it replaces the product's `CraftEntity.java` with an older copy. This prototype therefore uses no product source.
 - Observation: an access transformer of the prototype's own makes the build tool rebuild Minecraft, which fails without network in the planning sandbox. Mixins and mixin invokers need no rebuild.
 - Observation: with all four mods in one test server, the sweeps took nearly two minutes and one mod's leftovers fell into the next one's test. One server per mod, side by side, takes about 36 seconds.
+
+
+- Observation: (planning, CR-1) movement, stepping up, `noCollision` (poses, the sneaking edge) and the server's check of a player's move all take entity shapes from `getEntityCollisions`, which `Level` does not override. The server's flying check does not: `noBlocksAround` looks only at world blocks, so a player standing on a craft high in the air would be disconnected.
+  Evidence: read in `neoforge-21.1.268-sources.jar`: `Entity.collide`, `CollisionGetter.noCollision` and `getCollisions`, `ServerGamePacketListenerImpl.handleMovePlayer`. Not run.
 
 
 ## Decision Log
@@ -151,6 +158,13 @@ All from planning. The full account is `prototypes/ASSY-01/planning/spike-result
   Rationale: what stayed behind of the former would still drop the whole when broken, a duplicate.
   Date/Author: 2026-12-23, implementer.
 
+- Decision: (planning, CR-1) players collide with the craft through the game's own collision, fed with shapes of the craft's blocks near them; where the craft is turned by other than right angles, each shape is filled with world-aligned boxes of 1/8 block.
+  Rationale: stepping up, jumping, sneaking, falling and the server's check then work unchanged, and 1/8 keeps within R13's tolerance. The alternative, an own solver for an upright box against turned boxes, is exact but has to redo all of those. It is the fallback if the boxes prove too slow or walking on them too rough.
+  Date/Author: 2026-12-24, planner.
+- Decision: (planning, CR-1) added to the wording the requester confirmed: the cases of assembling under a player, joining and putting back; the 45° limit for standing and walking; the 1/8 tolerance and the allowance for shapes a client cannot know; and the list of what blocks do that is out of scope.
+  Rationale: without them "cannot pass through" and "walk on" have no pass criteria. The requester decides them by approving.
+  Date/Author: 2026-12-24, planner.
+
 ## Outcomes & Retrospective
 
 Written at candidate C1, revised at C2. Implemented at the advanced tier. The requester launched the implementation and, after a usage limit stopped it, asked it to continue, and carried out the session at C1. The session found what no test without a window could: the drawing of one mod's multi-block, unsmoothed movement, and two faults of the scripted scene. It found nothing lost or duplicated.
@@ -168,21 +182,7 @@ The procedure meets R6 in every case run, and the block handling planned at the 
 - Fix at the source: this is it. It needs collision of players against a rotated set of block shapes (the game's own entity collision knows only boxes aligned with the world), on both the client that moves the player and the server that checks the move. Not a small change; to be planned.
 - Inherited by: none. ASSY-02 and DEPLOY-01 would reuse or rebuild it.
 
-Proposed wording, for the planner to settle with the requester:
-
-> ### R13. A held craft is solid
-> - A player cannot pass through the blocks of a held craft, and can stand and walk on them and inside the craft. Each block has the collision shape that it has in the world.
-> - This holds for a craft at rest at any attitude.
-> - A craft that is moved without turning carries the players standing on or in it. A craft that turns, or comes down on a player, never leaves them inside a block.
-> - The server accepts the movement of a player on a craft: it neither pulls them back nor counts them as flying.
-> - Out of scope (ASSY-02): collision of anything but players, pointing at, using, breaking or placing blocks on a held craft, and collision of a craft with the world or another craft.
-> - R8 also measures what collision costs the client and the server at 2,000 and 50,000 blocks.
->
-> Added to what R9 shows: the requester walks on and inside a held craft, level and tilted, and stands on it while it moves.
-
-Two choices in this wording, confirmed by the requester in the implementation session (2026-12-24): walking on and inside a craft at rest at any attitude, not only level; and being carried when the craft moves without turning, with no more than not being left inside a block while it turns. This settles what to propose, not the requirement: it has no force until it is in the approved spec.
-
-Work that depends on this is stopped until the requester decides. The rest of candidate C2 does not depend on it.
+The wording is now in the spec on this branch: R13, with R8, R9, Acceptance and the record under "Change requests". It takes effect when the requester runs `space-agent ASSY-01 approve`. Until then, work that depends on it (Milestone 9) is stopped. The implementer changes this entry's label to `(approved)` once `main` has R13, since `accept` refuses `(proposed)`.
 
 ## Context and Orientation
 
@@ -313,6 +313,27 @@ Acceptance: the requester's session. Until it has taken place, say so in the can
 Measure R8 with the machine otherwise idle: a GameTest for the step times and sizes, and a dedicated server with two simulated players for the busy world. Write the report with R10's contents, move or delete what is left of the spike, run everything once more, and commit `ASSY-01: candidate C1` with the evidence.
 
 
+### Milestone 9: a held craft is solid to players (CR-1, R13)
+
+Start only when `main` has R13. At the end the requester can walk about in a held craft, level or tilted, and ride it while it moves.
+
+Put the geometry in `assy01.Solid`, used by both sides: from a craft's cells (`CraftLook`, which both have), its place and attitude, return the shapes that touch a given world box. Turn the box into craft coordinates to find the few cells near it, so that the cost does not grow with the craft. At right angles the turned block shapes are exact. Otherwise fill each with 1/8 boxes, take those whose centre is inside, merge them, and keep them while the craft rests. Feed them into collision for players only, with a mixin that gives `Level` its own `getEntityCollisions`: the usual result plus the craft's shapes. A second mixin makes `ServerGamePacketListenerImpl.noBlocksAround` false for a player with a craft below.
+
+First try this on a craft tilted 30° about two axes, with a simulated player on the server and a short look in a window if one can be opened: standing, walking up, stepping over, being against a wall. If it snags or costs too much, change to the own solver (Decision Log) before going on.
+
+Then the three places where the game gives nothing:
+
+1. Carrying. The client moves its own player, and it draws a moved craft over a few ticks while the server moves it at once. Move the client's player by each step of the drawn craft, move the server's copy by the craft's own step, and make the server's check allow for the difference. A plain relative teleport of the player is the fallback. Test with `/assy01 move` by small and large distances, standing, walking and in mid-jump.
+2. Pushing out. The game ignores a shape that a player is already inside. After a turn, a move, an assembly, a disassembly and a join, find players who overlap and move them to the nearest free place, upwards first.
+3. Arrival. At assembly and on joining, the client must have the craft's shapes before the world blocks under the player go, or before the player falls. Send the craft in the same tick and hold the player until it has arrived.
+
+GameTests, on the server: the shapes of a slab, stairs, a fence and an open door at a right angle equal the turned world shapes; at 30° no point further than 1/8 from the true surface is wrong; a simulated player falling on a level and a tilted craft comes to rest on it, is stopped by its walls and steps up a slab; assembly under their feet leaves them on the craft; a turn and both kinds of disassembly leave them in no block. The movement check and the flying check need a real client: the session covers them, and the server log must show no `moved wrongly` and no kick.
+
+Add a session step before the restart step: walk on and inside a level craft, then tilted by about 20° and 90°, then stand on it while the script moves it, then walk on it high above the ground for more than ten seconds (the flying check). Keep the session within 30 minutes. Add the R8 row: time the client's and the server's collision query per tick at 2,000 and 50,000 blocks. Extend the report (the procedure's limits, the list of approximated shapes, what ASSY-02 needs) and commit `ASSY-01: candidate C3`.
+
+Acceptance: `runGameTestServer`, `mods.py`, `restarts.py` and `session.py --headless` pass, and the requester has walked on the craft.
+
+
 ## Concrete Steps
 
 All commands run from the root of the node's worktree. In a sandbox that may not write to `~/.gradle` or to Java's default temporary directory, first run:
@@ -382,6 +403,11 @@ No libraries beyond NeoForge. The four mods are present only at run time in the 
         static Contents load(CompoundTag tag, HolderLookup.Provider registries);
     }
 
+    /** (Milestone 9) The shapes of a held craft's blocks that touch a box, for both sides. */
+    final class Solid {
+        static List<VoxelShape> shapes(CraftLook look, Vec3 center, Quaternionf attitude, AABB box);
+    }
+
     /** Silent changes to the world. Server thread only. */
     public final class Blocks {
         static Contents capture(ServerLevel level, BlockPos origin, Collection<BlockPos> positions);
@@ -409,3 +435,4 @@ Revision note (2026-12-23): after the requester's review, added existing mods (M
 Revision note (2026-12-23): after the requester's second review, chunk loading became the standard for keeping blocks and refusing was ruled out as a way out (Milestone 3); the player, not the prototype, clears blocks in the way, and blocks that cannot lie sideways drop as items instead of going into a barrel (Milestone 4, step DROP). Based on `planning/other-mods.md` and a control run.
 Revision note (2026-12-23): implementation to candidate C1: progress, discoveries, decisions and outcomes recorded; milestone 8 done except the requester's session.
 Revision note (2026-12-24): after the requester's session, candidate C2: drawing uses model data, movement is smoothed, the scene's machines stand on the deck and the tower's chest is visible.
+Revision note (2026-12-24): CR-1 written into the spec as R13 at the requester's instruction, and Milestone 9 added for it.
