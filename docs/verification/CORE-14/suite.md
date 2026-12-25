@@ -1,0 +1,157 @@
+# CORE-14 acceptance suite — freeze record
+
+Suite revision: acceptance/CORE-14/v1
+Contract revision: b0e576f60479182987c8bcacd7d463f9ed475d17
+
+- Node: CORE-14 (long-duration coasting accuracy). Spec:
+  `docs/tasks/CORE-14-long-duration-coasting.md`, with the contract documents it lists.
+  Verification level V1.
+- Tag `acceptance/CORE-14/v1` on commit `3564ee05beedee0f49af65130dc005c2e591518b`.
+- Sources: `acceptance/src/test/java/core14/`, `acceptance/src/test/resources/core14/`,
+  `acceptance/core14/`, and the changed assertions of four accepted suites (below). The shared
+  `acceptance/build.gradle.kts` is unchanged; the rest is wired by an init script.
+- Manifest: `acceptance/CORE-14.MANIFEST.sha256`, SHA-256 of the manifest file `5f40cb6207884db928ed88c429c7c042f22ff4376916dda07b4f8b958b3c5a20`.
+- Frozen 2026-12-25 by the verification agent (session verify-CORE-14). Candidate C1 (`814ac80`) had
+  been committed by then. It had not been built or run, and neither its diff nor its message had
+  been read.
+
+How to run it: `acceptance/core14/README.md`. Restore all of `acceptance/` from the tag.
+
+## Coverage
+
+| Spec | Criterion | Cases |
+| --- | --- | --- |
+| R1 API, own instant, failures and precedence, exact elapsed time, determinism | 2 | `CoastTest`, `ReferenceTest` |
+| R2 accuracy | 1 | `AccuracyTest`: seven families about each of the Sun, the Earth, the Moon and other `μ`; random instants, passages, half periods, the marked years and the clock limit; then a search from the 24 worst. `ReferenceTest`: 384 cases of the second reference. Reports by elapsed time in `build/reports/core14/accuracy-*.txt` |
+| R3 flag | 2 | `CoastTest.theFlagAtEachBound`, and every state of the other tests |
+| R3 S1 and S2, K = 2048 | 3 | `SmoothnessTest` |
+| R4 | 4, 6 | `UsersTest.oneStepManyStepsAnyOrderAndThreads`; `ModCoastTest`; `Core14Test.savedStatesStayAThousandYearsOut` |
+| R5 | 4 | `UsersTest` (`KeplerCoast`, `FlightPath` before, between and after burns and after exhaustion, changes of body); `ModCoastTest` (the mod's `CoastingOrbit`) |
+| R6 | 5 | `TrajectoryTest` |
+| R7 | 6 | `Core14Test.aHundredCraftAnAgeFromTheClock`; PERSIST-01's `ClockLimitTest`, `DamageTest` and `AccuracyTest` as changed below |
+| R8 | 6 | `EarlierTest.existingOrbitsHardlyMove`; `Core14Test.aWorldOfTheApprovedBuild` |
+| R9 | 7 | `EarlierTest` (`KeplerPropagator`, `ExactPropagation`, `HopCoast` and `BodyCatalog` bit for bit against `b0e576f`); `ShippedClassesTest`; CORE-13's suite |
+| R10 | 7 | `core14Performance`; CORE-11's `core11Performance` for P9; CORE-06's `CostTest` for its R8 |
+| R11 | — | read by hand at evaluation |
+| Everything else | 8 | `./gradlew build`, `:mod:runGameTestServer`, and the suites of CORE-06, 07, 11, 13 and PERSIST-01 |
+
+## Case counts
+
+| Part | Cases |
+| --- | --- |
+| `AccuracyTest` | 28 |
+| `SmoothnessTest` | 18 |
+| `TrajectoryTest` | 26 |
+| `UsersTest` | 14 |
+| `CoastTest` | 13 |
+| `ReferenceTest` (384 fixtures) | 3 |
+| `EarlierTest`, `ShippedClassesTest` (`core14Test`) | 7 |
+| `ModCoastTest` (`core14ModTest`) | 2 |
+| `Core14Test` (`core14ServerTest`) | 3 |
+| `core14Performance` | 4 averages, 1 ratio, 1 search for a slow call |
+
+A case is a JUnit test; most cover thousands of coasts. The build runs the first six rows with a tenth of the samples
+(`core14.effort` 0.1); `core14Search` runs them with 5.
+
+## Changes to accepted suites
+
+Only assertions of statements that the spec lists under "Supersedes", each to CORE-14's text.
+
+**CORE-06**, tag `acceptance/CORE-06/v3`, manifest `555972e5638e71f579e6e0c627c4d07f7d2018ecb534058237788456d3e19f9c`
+
+- `CoastTest.assertIsCore01` and `MultiIntervalTest.checkInterval`: a coast interval is that of `Coast` with the state at
+  the boundary as its anchor, instead of `ExactPropagation` (R5).
+- `RangeFlagTest.coastsFollowCore01`: the expected flags follow R3 and are written out; a circular coast of 40 days is
+  guaranteed now.
+
+**CORE-07**, tag `acceptance/CORE-07/v3`, manifest `24d26dc4bddb3d9544cb3b513a4bdd76f129723c930b5af97721403dbe7c94c1`
+
+- `ProviderTest`: the rule is `Coast` instead of `HopCoast` (R5); one segment to `Long.MAX_VALUE` (R6); no failure allowed
+  beyond 2²⁰ hops (R1, R6); a coast that recedes beyond 1.5 × 10¹³ m stays guaranteed and in the smooth range (R3).
+  Removed: re-anchoring at a hop is bit-identical.
+- `ApsidesTest`: expected apsides come from the one conic of the anchor, and the exception near hop boundaries is gone (R6).
+- `ScheduleStateTest.predictableUntil`: the receding coast is predictable without end (R3).
+- `ErrorsTest`: removed "coast bound past its segment", which no `long` can be.
+- `LateHopTest.slowCrossingsNearAnApsis`: a check of the suite's own setup required more than two changes of side. They
+  came from the jitter of the superseded coasts; a smoother coast has fewer. It requires one.
+- `ApiTest`, `ScheduleTest`, `SplitShiftTest`: only `@SuppressWarnings("deprecation")`.
+
+**CORE-11**, tag `acceptance/CORE-11/v4`, manifest `bd33be1ffaf0ec3bdc197bb256b84de2541d0ecd4d2b77e0bca4618c08a18ba0`
+
+- `UsersTest`: coast intervals of `FlightPath` and their failures follow `Coast` (R5).
+- `CoastingOrbitTest`: `stateAt` follows `Coast`; the parts on `advanceTo`, which is removed, are gone; the class refers
+  to `Coast` and not to `HopCoast` (R5).
+
+**PERSIST-01**, tag `acceptance/PERSIST-01/v4`, manifest `709d15b17973865a44f79235ed3478adb810a8c352cd8d274f2a7462a9a93a32`
+
+- `Universe.MAX_CLOCK` is 2^62 (R7), which moves the limits of `DamageTest`, `ClockLimitTest` and the file checker.
+- `Coast.assertCoasting`: states from `Coast`, and the saved anchor is the one last set, bit for bit (R4, R5).
+- `RestartTest`: every stored anchor is unchanged, instead of `Clock − Time` within one hop (R4).
+- `AccuracyTest`: time passing never sets "accuracy lost"; a saved true value stays (R7).
+- `README.md`: the two mentions of `HopCoast` and 2^53.
+
+CORE-13's suite has no superseded assertion and is unchanged. `HopCoast`, `KeplerCoast.HOP_MICROS` and
+`Segment.Cause.REANCHOR` are deprecated now and the shared build script makes warnings errors, so
+the core07 tests that name them suppress that warning, and `core14.init.gradle` switches it off for the
+suites of CORE-11 and CORE-13, which must be compiled with it applied.
+
+## Interpretations
+
+- Beyond the clock limit (elapsed times up to the difference of any two `long` values) R2 sets no figures.
+  The suite only requires the right instant there, to a relative 10⁻⁶.
+- The state at exhaustion inside a burn is not visible, only its value rounded at the next microsecond. The
+  coast after it is compared after fitting one time-scale factor within 10⁻¹³ of 1 at the clock
+  limit; every other instant must then meet R2.
+- CORE-07 R5.6 (at most 64 evaluations for each segment where nothing is near the threshold) is applied to two
+  subjects about one centre. A coast against a body on rails about another centre is only reported.
+- Grazing passages, within a few micrometres of a threshold or of the eccentricity threshold, are left out,
+  because which side they are on is decided by rounding.
+- R10's "no single call takes more than 1 ms because of its inputs": each call is timed, slow ones again up to
+  20 times, and the fastest counts, so that pauses of the machine do not.
+- R8's "every saved number unchanged" is applied bit for bit to everything except a craft's attitude, for which
+  PERSIST-01 R4's 10⁻¹² applies.
+- "Loading and ticks take no longer" (R7) is measured on servers against the same 100 craft saved at the clock
+  itself, with an allowance for a busy machine.
+- The held-out set of CORE-01 is rerun only if `KeplerPropagator` or a class it uses changed beyond the
+  visibility of members; decided from the diff at evaluation.
+
+## Validation
+
+No candidate was used. The suite was tried on `main` at `b651ef2` with engines written by the verifier
+(`acceptance/core14/standin/`).
+
+- **References.** The 77-digit reference in Java and an independent 110-digit generator in Python, checked at 150 digits,
+  agree on 384 cases to a relative 2.3 × 10⁻⁵⁸.
+- **Exact engine** (the rounded reference, with a `KeplerCoast`, `Apsides` and `FlightPath` that use it): all 102 cases in
+  `core` pass, at 0.02 of the samples because it is slow. Its largest error is under 0.01 of the limits, so
+  the limits leave room for a real engine.
+- **Wrong engines**, all rejected (failed cases): 30-day hops (at least 30, run stopped early), the period in double precision (29), elapsed
+  time in double seconds (43), the guarantee ending after 30 days (31), the minimum-distance instant 2 ms late (8), elapsed
+  time that wraps around (1), and 4096 ε of noise on every third microsecond (51).
+- **`main` itself**, without `Coast`: 32 of 38 cases on trajectories and flights failed before the run was stopped, because
+  hopping over centuries is slow. On servers, `main` moves saved anchors, refuses a clock at 2^62 and fails each server case where
+  CORE-14 differs from it; it passes the step in which nothing differs.
+- **Changed suites.** CORE-06 and CORE-07 pass in full (1,529 cases) on an engine that removes whole periods exactly and
+  calls CORE-01's propagator for the rest, except CORE-06's check that `spacemod.flight` depends on nothing else,
+  which the verifier's `FlightPath` breaks. CORE-11's `UsersTest` passes on it. The changed tests of PERSIST-01 and
+  `CoastingOrbitTest` compile but have only run against `main`, which fails them; no mod with CORE-14 has been run.
+- **Performance gate**: runs, and fails the slow engine.
+
+A failure at the first evaluation is checked against the contract for a suite error before it is reported against
+the candidate.
+
+## Not covered
+
+- Clients, and what is drawn.
+- The spec's figures under "Limitations", which are estimates and not requirements.
+
+## What the author read
+
+- The spec; CORE-02 §3; CORE-04 §3 and §4; CORE-01's failure reasons and ranges; CORE-06, CORE-07, CORE-11,
+  CORE-13, FLY-01, PERSIST-01 and PLAT-03 where the spec refers to them; `docs/verification/README.md`; the
+  roadmap row of CORE-14; earlier suites, their freeze records and their build files.
+- Public signatures (`javap`) of `core` and `mod` classes on `main`, and `core`'s public sources only through
+  the build (`core14.init.gradle` extracts `b0e576f` from Git unread).
+- Subject lines of commits on the node branch, seen while looking for candidates. No case was written from them.
+- Not read: `prototypes/CORE-14/`, which exists on `main`; any ExecPlan, development test or implementation
+  source; the node's worktree; C1's diff or message.
