@@ -35,7 +35,10 @@ Today it prints a success after about 11 seconds. After the change it prints a f
 - [x] (2026-12-24) Planner: at the requester's instruction, CR-3 revised to the stronger wording in the cause review; C3 checked against it (Surprises & Discoveries). Awaiting approval of the revision. Once published, the next session marks CR-3 (approved).
 - [x] (2026-12-24) CR-3 published with `space-agent CORE-13 approve` (`a324d3f`).
 - [x] (2026-12-24) Candidate C4 on the revised contract: C3's source meets the new wording; `ImmutableStateTest` added.
-- [ ] Final evaluation of C4.
+- [x] (2026-12-24) Report R003 on C4: failed on one point. The three private static tables are still writable, which R4 forbids; reading them as safe because nothing hands them out was wrong. It also asks for the stand-in benchmark to be repeated on the next candidate (C4 runs were on a slow machine).
+- [x] (2026-12-24) The three tables made unwritable for C5 (Decision Log); result bits unchanged.
+- [x] (2026-12-24) C5 evidence: clean build (`core` 652, `mod` 130) and slow tests (8) pass; R5 envelope with C4 and C5 jars in turn (load 2.6 to 3.2 of 15 cores): C5 510, 515, 511 ns, C4 506, 512, 515 ns, limit 518.8. The same C3 source read 479 to 483 ns earlier in the day, so the absolute figure depends on the machine's state and the margin is now 4 to 9 ns.
+- [ ] Final evaluation of C5.
 
 ## Surprises & Discoveries
 
@@ -221,6 +224,10 @@ No extension point is added now: none of these nodes has a design that would use
 
 - Decision: C4 changes no production source. `ImmutableStateTest` guards what reflection can see of R4's last paragraph.
   Rationale: the revised wording is what C3 was checked against. Every static field and every field of `KeplerPropagator` is `final`; the static arrays (`PRECISIONS`, `INVERSE_FACTORIAL`, `SERIES`) are private and no method hands one out; the three `NearRadialClassifier` counters can be changed but no production code reads them. The test fails when `RESTART_CANCELLATION` loses its `final`.
+  Date/Author: 2026-12-24, implementer.
+
+- Decision: the Stumpff series coefficients are compile-time constants passed to an unrolled Horner step; `INVERSE_FACTORIAL` and `PRECISIONS` are `List.of` lists. This replaces C4's reading that a private array nobody hands out is enough.
+  Rationale: R4 makes no exception for private arrays (R003). `evaluate` is on the solver's inner path, where a list of boxed `Double` would cost time; the other two tables are used only on the precise paths. The factorials are multiplied in the old order, so every coefficient keeps its bits: compared with the C4 jar, 2 million `double` series arguments, 300,000 double-double ones and 3 million spans gave no difference. `ImmutableStateTest` now checks what each static field holds, and names the three tables on C4's classes. The counters stay: nothing reads them in production, and R003 accepts them. Enums' compiler-made `$VALUES` arrays remain, as in any Java enum.
   Date/Author: 2026-12-24, implementer.
 
 ## Outcomes & Retrospective

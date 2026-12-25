@@ -1,5 +1,8 @@
 package spacemod.orbit;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * The end of a propagation in double-double arithmetic (an unevaluated sum of two doubles, about
  * 31 digits), for the rare spans whose rounding in double could exceed the accuracy target. It
@@ -88,14 +91,18 @@ final class PreciseLeg {
     }
 
     /** 1/2! … 1/27!, as far as the series for |z| ≤ 1/2 needs. */
-    private static final DD[] INVERSE_FACTORIAL = new DD[28];
+    private static final List<DD> INVERSE_FACTORIAL = inverseFactorials();
 
-    static {
+    /** 1/i! at index i; a list that cannot be written (CORE-13 R4). */
+    private static List<DD> inverseFactorials() {
+        List<DD> table = new ArrayList<>();
         DD x = DD.of(1.0);
-        for (int i = 1; i < INVERSE_FACTORIAL.length; i++) {
+        table.add(x);
+        for (int i = 1; i < 28; i++) {
             x = x.over(DD.of(i));
-            INVERSE_FACTORIAL[i] = x;
+            table.add(x);
         }
+        return List.copyOf(table);
     }
 
     /** c0…c3 of z: series at z/4ⁿ, then n quadruplings of the argument (half-angle formulas). */
@@ -111,15 +118,15 @@ final class PreciseLeg {
         // Terms from 1/18! on are below 2^-53 of the sum, so doubles carry them.
         double t3 = 0.0;
         double t2 = 0.0;
-        for (int i = INVERSE_FACTORIAL.length - 1; i > 18; i -= 2) {
-            t3 = Math.fma(t3, minus.hi, INVERSE_FACTORIAL[i].hi);
-            t2 = Math.fma(t2, minus.hi, INVERSE_FACTORIAL[i - 1].hi);
+        for (int i = INVERSE_FACTORIAL.size() - 1; i > 18; i -= 2) {
+            t3 = Math.fma(t3, minus.hi, INVERSE_FACTORIAL.get(i).hi);
+            t2 = Math.fma(t2, minus.hi, INVERSE_FACTORIAL.get(i - 1).hi);
         }
         DD c3 = DD.of(t3);
         DD c2 = DD.of(t2);
         for (int i = 17; i >= 3; i -= 2) {
-            c3 = c3.times(minus).plus(INVERSE_FACTORIAL[i]);
-            c2 = c2.times(minus).plus(INVERSE_FACTORIAL[i - 1]);
+            c3 = c3.times(minus).plus(INVERSE_FACTORIAL.get(i));
+            c2 = c2.times(minus).plus(INVERSE_FACTORIAL.get(i - 1));
         }
         DD c1 = DD.of(1.0).minus(x.times(c3));
         DD c0 = DD.of(1.0).minus(x.times(c2));

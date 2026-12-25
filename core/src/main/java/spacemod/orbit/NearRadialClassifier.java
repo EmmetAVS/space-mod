@@ -3,6 +3,7 @@ package spacemod.orbit;
 import java.math.BigDecimal;
 import java.math.MathContext;
 import java.math.RoundingMode;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -49,7 +50,7 @@ final class NearRadialClassifier {
     }
 
     /** Precisions (decimal digits) tried after the double filter. */
-    private static final int[] PRECISIONS = {50, 100, 200, 400, 800, 1600, 3200};
+    private static final List<Integer> PRECISIONS = List.of(50, 100, 200, 400, 800, 1600, 3200);
 
     /** How often the {@link BigDecimal} fallback ran, by stage; for tests and diagnostics. */
     static final AtomicLong EXACT_STAGE1 = new AtomicLong();
