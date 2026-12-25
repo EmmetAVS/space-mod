@@ -180,7 +180,7 @@ Proposed wording, for the planner to settle with the requester:
 >
 > Added to what R9 shows: the requester walks on and inside a held craft, level and tilted, and stands on it while it moves.
 
-Open choices: whether walking is needed on a tilted craft or only on a level one (the wording above: any attitude, at rest), and whether a player is carried while the craft turns (the wording above: no).
+Two choices in this wording, confirmed by the requester in the implementation session (2026-12-24): walking on and inside a craft at rest at any attitude, not only level; and being carried when the craft moves without turning, with no more than not being left inside a block while it turns. This settles what to propose, not the requirement: it has no force until it is in the approved spec.
 
 Work that depends on this is stopped until the requester decides. The rest of candidate C2 does not depend on it.
 
