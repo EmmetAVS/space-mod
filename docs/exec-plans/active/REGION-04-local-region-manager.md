@@ -3,7 +3,7 @@
 
 This ExecPlan is a living document. The sections `Progress`, `Surprises & Discoveries`, `Decision Log`, and `Outcomes & Retrospective` must be kept up to date as work proceeds. It is maintained in accordance with `PLANS.md` at the repository root.
 
-It implements roadmap node REGION-04 (`docs/roadmap.md` holds its status). The binding requirements are in `docs/tasks/REGION-04-local-region-manager.md`, called "the spec" here; R1 to R13 are its requirements. If this plan and the spec differ, the spec wins. If a requirement proves wrong, record `CR-1 (proposed)` with evidence and stop the work that depends on it.
+It implements roadmap node REGION-04 (`docs/roadmap.md` holds its status). The binding requirements are in `docs/tasks/REGION-04-local-region-manager.md`, called "the spec" here; R1 to R13 are its requirements. If this plan and the spec differ, the spec wins. If a requirement proves wrong, propose a requirement change with evidence, as CLAUDE.md describes, and stop the work that depends on it.
 
 
 ## Purpose / Big Picture
