@@ -391,6 +391,11 @@ public final class PreparedCoast {
         for (int i = 0; i < 2 && Math.abs(tau.hi()) > halfPeriod; i++) {
             tau = tau.minus(period.times(DD.of(Math.rint(tau.hi() / period.hi()))));
         }
+        if (Math.abs(tau.hi()) > 1.00000001 * halfPeriod) {
+            // More than about 10³⁰ revolutions, far outside the supported range.
+            return Outcome.failed(FailureReason.NUMERICAL_FAILURE,
+                    "too many revolutions to tell where in the orbit the time falls");
+        }
         return fromPeriapsis(tau.hi());
     }
 
@@ -404,15 +409,14 @@ public final class PreparedCoast {
         double r = rp;
         if (target > 0.0) {
             StumpffFunctions c = new StumpffFunctions();
+            // r is never less than r_p, so χ is at most this; for a short time it is about this.
+            double most = target / rp;
             double lo = 0.0;
-            double hi = alpha > 0.0 ? 1.0000001 * Math.PI / Math.sqrt(alpha)
-                    : Double.POSITIVE_INFINITY;
+            double hi = 1.0000001 * (alpha > 0.0
+                    ? Math.min(most, Math.PI / Math.sqrt(alpha)) : most);
             double chi = guess(target);
-            if (!(chi > 0.0)) {
-                chi = target / rp;
-            }
-            if (!(chi < hi)) {
-                chi = alpha > 0.0 ? hi : 1.0;
+            if (!(chi > 0.0 && chi < hi)) {
+                chi = hi < Double.POSITIVE_INFINITY ? hi : 1.0;
             }
             for (int i = 1; ; i++) {
                 double x2 = chi * chi;
