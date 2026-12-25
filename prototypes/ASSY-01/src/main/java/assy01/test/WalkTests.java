@@ -256,6 +256,53 @@ public final class WalkTests {
         tilted(helper, 114, 45, "steep");
     }
 
+    /**
+     * What a surface steeper than 45 degrees does: R13 asks for no more than that it holds the player out,
+     * and for the report to say the rest, so the rest is only recorded.
+     */
+    @GameTest(template = "empty", batch = "steeper", timeoutTicks = 2000)
+    public static void steeperSurfaces(GameTestHelper helper) {
+        Scene scene = new Scene(helper, 121, "climber");
+        GameTestSequence sequence = helper.startSequence().thenIdle(Plots.READY).thenExecute(() -> {
+            for (int x = 0; x < WIDTH; x++) {
+                for (int z = 0; z < LENGTH; z++) {
+                    scene.set(x, 0, z, Blocks.STONE.defaultBlockState());
+                }
+            }
+            var chosen = Choice.box(scene.level, scene.at, scene.at.offset(WIDTH - 1, 0, LENGTH - 1));
+            Operation.Result result = Operation.assemble(scene.level, chosen.positions());
+            scene.craft = Crafts.of(scene.level.getServer()).get(result.craft());
+            scene.join(5.5, 8, 6.5, 1);
+        });
+        for (int degrees : new int[] {50, 60, 70, 80}) {
+            Vec3[] rest = new Vec3[1];
+            double[] top = new double[1];
+            sequence = over(sequence, 10, t -> scene.client.tick(Vec3.ZERO), () -> {
+                Crafts crafts = Crafts.of(scene.level.getServer());
+                scene.craft.attitude.identity();
+                crafts.tilt(scene.craft, degrees, 0, 0, 1);
+                // Just above the low half of the slope: the deck's top is half a block from its middle.
+                Vector3d top2 = scene.craft.attitude.transform(new Vector3d(-2, 0.5, 0)).add(scene.craft.center);
+                double clear = 0.3 * Math.tan(Math.toRadians(degrees)) + 0.3;
+                scene.client.server.connection.teleport(top2.x, top2.y + clear, top2.z, 0, 0);
+            });
+            sequence = over(sequence, 60, t -> scene.client.tick(Vec3.ZERO), () -> {
+                rest[0] = scene.client.body.position();
+                scene.client.settled();
+            });
+            sequence = over(sequence, 40, t -> scene.client.tick(Vec3.ZERO), () ->
+                    top[0] = scene.client.body.position().distanceTo(rest[0]));
+            sequence = over(sequence, 30, t -> scene.client.tick(new Vec3(0.2, 0, 0)), () -> {
+                Vec3 now = scene.client.body.position();
+                Check.LOG.info("ASSY01 steep {} degrees: slid {} standing; walking up for 30 ticks went {} east and {} up; "
+                        + "put {}, inside {}", degrees, top[0], now.x - rest[0].x, now.y - rest[0].y,
+                        scene.client.put, scene.client.inside());
+                Check.that(!scene.client.inside() && scene.client.connected(), "not held out at " + degrees);
+            });
+        }
+        over(sequence, 1, t -> {}, scene::end).thenSucceed();
+    }
+
     /** On its side the wall is the floor. */
     @GameTest(template = "empty", batch = "walk", timeoutTicks = 900)
     public static void walksOnACraftOnItsSide(GameTestHelper helper) {

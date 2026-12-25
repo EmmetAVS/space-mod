@@ -5,6 +5,8 @@ import assy01.Choice;
 import assy01.CraftLook;
 import assy01.Crafts;
 import assy01.Faults;
+import assy01.Fit;
+import assy01.test.SimClient;
 import assy01.HeldCraft;
 import assy01.Operation;
 import assy01.test.Players;
@@ -17,6 +19,10 @@ import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Supplier;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.EventPriority;
+import org.joml.Vector3d;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.MinecraftServer;
@@ -58,23 +64,57 @@ public final class Measure {
     private static long tickBegan;
     private static List<Long> timing;
 
+    private static final int WALK_TICKS = 600;
+    /** How high the craft that is walked on hangs. */
+    private static final int WALK_HEIGHT = 20;
+    private static SimClient walker;
+    private static Walk walking;
+
+    /** A player walking to and fro about {@code start}, and what each tick of it took. */
+    private static final class Walk {
+        final Vec3 start;
+        final List<Long> server = new ArrayList<>();
+        final List<Long> client = new ArrayList<>();
+        long playerNanos;
+        int ticks;
+
+        Walk(Vec3 start) {
+            this.start = start;
+        }
+    }
+
     private static void then(int ticks, Runnable action) {
         QUEUE.add(action);
         PAUSES.add(ticks);
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
     static void before(ServerTickEvent.Pre event) {
+        if (walker != null) {
+            // Its game window's share of the tick, and the server's handling of what that window sends.
+            if (walking == null) {
+                walker.follow();
+            } else {
+                double way = walking.ticks++ / 20 % 2 == 0 ? 0.2 : -0.2;
+                walker.tick(new Vec3(0, 0, way));
+                walking.playerNanos = walker.serverNanos;
+                walking.client.add(walker.clientNanos);
+            }
+        }
         tickBegan = System.nanoTime();
     }
 
-    @SubscribeEvent
+    // Last, so that the prototype's own work at the end of the tick is in the time.
+    @SubscribeEvent(priority = EventPriority.LOWEST)
     static void tick(ServerTickEvent.Post event) {
         if (OUT == null) {
             return;
         }
         if (timing != null) {
             timing.add(System.nanoTime() - tickBegan);
+        }
+        if (walking != null && walking.ticks > walking.server.size()) {
+            walking.server.add(System.nanoTime() - tickBegan + walking.playerNanos);
         }
         MinecraftServer server = event.getServer();
         if (!started) {
@@ -147,6 +187,104 @@ public final class Measure {
             then(1, () -> ticks(blocks, "none", none));
             then(40, () -> clear(level, size));
         }
+        if (!BUSY) {
+            planWalks(level);
+        }
+    }
+
+    /**
+     * R8's row for R13: a player walking on a held craft and in it, level and leaning, against one walking
+     * with no craft about. The crafts are the sizes' own boxes with a passage 3 wide and high cut through,
+     * what was cut being stood along one side.
+     */
+    private static void planWalks(ServerLevel level) {
+        then(1, () -> walker = new SimClient(Players.join(level, AT.offset(-30, 1, 8), "walker"), 0));
+        then(200, () -> {});
+        for (int[] size : new int[][] {{20, 5, 20}, {50, 20, 50}}) {
+            int blocks = size[0] * size[1] * size[2];
+            walk(level, blocks, "walk none", () -> new Vec3(AT.getX() - 30, AT.getY(), AT.getZ() + 8));
+            int[] craft = new int[1];
+            then(60, () -> {
+                build(level, size);
+                passage(level, size);
+            });
+            then(20, () -> {
+                var chosen = Choice.box(level, AT, AT.offset(size[0], size[1] - 1, size[2] - 1));
+                check(chosen.positions().size() == blocks, "chose " + chosen.positions().size());
+                craft[0] = Operation.assemble(level, chosen.positions()).craft();
+                Crafts.of(level.getServer()).move(Crafts.of(level.getServer()).get(craft[0]), 0, WALK_HEIGHT, 0);
+            });
+            for (double lean : new double[] {0, 20}) {
+                String how = lean == 0 ? "level" : "leaning";
+                then(20, () -> {
+                    Crafts crafts = Crafts.of(level.getServer());
+                    HeldCraft held = crafts.get(craft[0]);
+                    held.attitude.identity();
+                    crafts.tilt(held, lean, 1, 0, 0);
+                });
+                int mid = size[0] / 2;
+                walk(level, blocks, "walk on " + how, () -> onCraft(level, craft[0], mid + 4.5, size[1], 6));
+                walk(level, blocks, "walk in " + how, () -> onCraft(level, craft[0], mid + 0.5, 1, 6));
+            }
+            then(20, () -> {
+                Crafts crafts = Crafts.of(level.getServer());
+                walker.server.connection.teleport(AT.getX() - 30, AT.getY(), AT.getZ() + 8, 0, 0);
+                crafts.discard(crafts.get(craft[0]));
+            });
+        }
+    }
+
+    private static void walk(ServerLevel level, int blocks, String where, Supplier<Vec3> from) {
+        then(20, () -> {
+            Vec3 start = from.get();
+            walker.server.connection.teleport(start.x, start.y + 0.4, start.z, 0, 0);
+        });
+        // Time to arrive and to come to rest.
+        then(60, () -> {});
+        then(1, () -> walking = new Walk(walker.position()));
+        then(WALK_TICKS + 1, () -> {});
+        then(1, () -> {
+            Walk walk = walking;
+            walking = null;
+            check(Math.abs(walker.position().y - walk.start.y) < 12 && !walker.inside(), where + ": walked from "
+                    + walk.start + " to " + walker.position());
+            spread(blocks, where, "server ms", walk.server, 1e6);
+            spread(blocks, where, "client us", walk.client, 1e3);
+        });
+    }
+
+    /** Where a point of the craft's own frame, its blocks' corner at nought, is now. */
+    private static Vec3 onCraft(ServerLevel level, int id, double x, double y, double z) {
+        HeldCraft held = Crafts.of(level.getServer()).get(id);
+        Vector3d at = held.attitude.transform(new Vector3d(x, y, z).sub(Fit.middle(held.contents))).add(held.center);
+        return new Vec3(at.x, at.y, at.z);
+    }
+
+    private static void passage(ServerLevel level, int[] size) {
+        int cut = 0;
+        for (int x = size[0] / 2 - 1; x <= size[0] / 2 + 1; x++) {
+            for (int y = 1; y <= 3; y++) {
+                for (int z = 0; z < size[2]; z++, cut++) {
+                    BlockPos pos = AT.offset(x, y, z);
+                    level.removeBlockEntity(pos);
+                    level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+                }
+            }
+        }
+        for (int y = 0; y < size[1] && cut > 0; y++) {
+            for (int z = 0; z < size[2] && cut > 0; z++, cut--) {
+                level.setBlock(AT.offset(size[0], y, z), Blocks.STONE.defaultBlockState(),
+                        Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+            }
+        }
+        check(cut == 0, cut + " blocks had nowhere to go");
+    }
+
+    private static void spread(int blocks, String operation, String unit, List<Long> times, double per) {
+        List<Long> sorted = times.stream().sorted().toList();
+        row(blocks, operation, unit + " median", 0, sorted.get(sorted.size() / 2) / per);
+        row(blocks, operation, unit + " mean", 0, sorted.stream().mapToLong(Long::longValue).average().orElse(0) / per);
+        row(blocks, operation, unit + " p95", 0, sorted.get(sorted.size() * 95 / 100) / per);
     }
 
     private static void check(boolean right, String what) {

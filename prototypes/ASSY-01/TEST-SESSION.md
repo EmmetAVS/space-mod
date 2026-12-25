@@ -1,6 +1,7 @@
 # ASSY-01 test session
 
-About 15 minutes in one game window. You watch, and now and then open a chest or break four blocks.
+About 20 minutes in one game window. You watch, now and then open a chest or break four blocks, and near
+the end walk about on a held craft.
 
 ## Start
 
@@ -29,6 +30,13 @@ You are in creative mode and flying (double-tap space if you drop; space up, shi
 
 At one step the server stops and starts again. The game loses its connection and joins again by itself;
 do nothing. At the end the game closes by itself.
+
+## Walking on a held craft (step 10)
+
+A cabin hangs in the air as a craft, and you stop flying: move and jump as you would in survival. The panel
+says what to try: the door, the walls, the stairs to the roof; the floor leaning; a wall as floor; standing
+on the roof while it moves. A fall cannot hurt you, and you are put back. Watch for being pulled back,
+sinking in, jitter, or standing on nothing. Press M when it happens.
 
 ## Afterwards
 

@@ -9,6 +9,7 @@ import assy01.HeldCraft;
 import assy01.Operation;
 import assy01.census.Census;
 import assy01.test.Players;
+import assy01.test.SimClient;
 import com.mojang.logging.LogUtils;
 import java.io.IOException;
 import java.io.Reader;
@@ -31,6 +32,9 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -96,6 +100,13 @@ public final class Session {
     private BlockPos chest = World.CHEST;
     private BlockPos chestLocal = BlockPos.ZERO;
     private String chestHeld = "";
+    /** The held cabin that is walked on, and where the player stood on it when the server stopped. */
+    private int cabin;
+    private Vector3d seat = new Vector3d();
+
+    /** The client of the player without a window. */
+    private static SimClient sim;
+    private boolean simStepped;
 
     private Session(MinecraftServer server, Path directory) {
         this.server = server;
@@ -114,12 +125,19 @@ public final class Session {
         if (player == null) {
             joinedFor = 0;
             if (HEADLESS && server.getTickCount() == 20) {
-                Players.join(server.overworld(), World.HOME.offset(17, 20, -12), PLAYER);
+                // After a restart, back to where the player left, as a game would be.
+                ServerPlayer joined = Files.exists(Path.of(DIRECTORY, "state.properties"))
+                        ? Players.rejoin(server.overworld(), PLAYER)
+                        : Players.join(server.overworld(), World.HOME.offset(17, 20, -12), PLAYER);
+                sim = new SimClient(joined, 0);
             }
             return;
         }
         // Not before the client has had time to receive the world.
         if (++joinedFor < 60) {
+            if (sim != null) {
+                sim.follow();
+            }
             return;
         }
         if (current == null || current.server != server) {
@@ -130,7 +148,11 @@ public final class Session {
                 }
             };
         }
+        current.simStepped = false;
         current.run(player);
+        if (sim != null && !(current != null && current.simStepped)) {
+            sim.follow();
+        }
     }
 
     @SubscribeEvent
@@ -145,6 +167,7 @@ public final class Session {
     static void stopped(ServerStoppedEvent event) {
         current = null;
         joinedFor = 0;
+        sim = null;
     }
 
     private ServerLevel level() {
@@ -224,6 +247,7 @@ public final class Session {
         ServerPlayer player = player();
         player.closeContainer();
         player.setGameMode(GameType.CREATIVE);
+        player.removeAllEffects();
         queue.addAll(prepare(step().needs()));
         queue.addAll(step().acts().get());
         if (step().rate()) {
@@ -584,17 +608,20 @@ public final class Session {
                 }),
                 wait(5)));
         fallen();
+        walk();
         step("restart", "Restart while held", Needs.HELD, false, () -> List.of(
                 once(() -> crafts().move(main(), 17 - main().center.x, World.GROUND + 16 - main().center.y,
                         11 - main().center.z)),
                 once(() -> main().attitude.identity()),
                 once(() -> crafts().tilt(main(), 0, 0, 1, 0)),
-                look(point(-10, 26, -14), point(17, 14, 11)),
-                say("The craft is held. The server now stops and starts again; your game joins it again by itself. "
-                        + "Do nothing."),
-                wait(10),
+                once(this::ensureCabin),
+                once(() -> stand(ROOF)),
+                say("You stand on the roof of the cabin, and the structure is held beside you. The server now stops "
+                        + "and starts again; your game joins it again by itself. Do nothing."),
+                stroll(10, ROOF, List.of()),
                 once(() -> {
-                    log("restart", "stopping with craft " + craft);
+                    seat = new Vector3d(player().getX(), player().getY(), player().getZ()).sub(cabin().center);
+                    log("restart", "stopping with craft " + craft + " and cabin " + cabin);
                     index++;
                     save();
                     index--;
@@ -605,14 +632,227 @@ public final class Session {
         step("after-restart", "After the restart", Needs.HELD, true, () -> List.of(
                 once(() -> log("check", "after the restart the craft " + craft
                         + (main() != null ? " is there ok" : " is DIFFERS missing"))),
+                say("The same two crafts should be where you left them, and you still standing on the cabin."),
+                stroll(15, null, List.of()),
+                once(() -> {
+                    ServerPlayer player = player();
+                    double moved = cabin() == null ? Double.NaN : new Vector3d(player.getX(), player.getY(),
+                            player.getZ()).sub(cabin().center).distance(seat);
+                    // The requester may have walked off meanwhile; without a window, nobody does.
+                    log("check", "after the restart the player is " + String.format(Locale.ROOT, "%.2f", moved)
+                            + " from where they stood on the cabin" + (!HEADLESS || moved < 0.5 && supported()
+                                    ? " ok" : " DIFFERS"));
+                }),
                 look(point(-10, 26, -14), point(17, 14, 11)),
-                say("The same craft should be where you left it."),
-                wait(15),
-                say("Now it is put back on the ground."),
+                say("Now the structure is put back on the ground."),
                 fly(this::main, landing(), quarter(), 5),
                 once(this::disassemble),
                 look(overLanding, landed),
                 wait(20)));
+    }
+
+    // Walking on a held craft (R13). Points are in the cabin's own frame, from its floor's near left corner.
+
+    private static final Vector3d PORCH = new Vector3d(4.5, 1, -1);
+    private static final Vector3d ROOF = new Vector3d(4.5, 5, 7);
+    /** On the inside of the wall that is underneath once the cabin lies on that side. */
+    private static final Vector3d ON_WALL = new Vector3d(1, 2, 5);
+    private static final double CABIN_HEIGHT = 18;
+
+    private void walk() {
+        step("walk", "Walking on a held craft", Needs.NOTHING, true, () -> List.of(
+                once(this::ensureCabin),
+                once(() -> stand(PORCH)),
+                say("This cabin is a held craft, in mid-air, and you no longer fly. Walk in through the door, walk "
+                        + "into the walls, jump, and climb the stairs to the roof. If you fall off you are put "
+                        + "back."),
+                wait(3),
+                stroll(75, PORCH, List.of(
+                        new double[] {4.5, 2, 1}, new double[] {-2, 2, 1.3}, new double[] {7.5, 2, 1},
+                        new double[] {7.5, 7.5, 5}, new double[] {4.5, 7.5, 5})),
+                fly(this::cabin, cabinAt(), new Quaterniond().rotationX(Math.toRadians(-20)), 3),
+                once(() -> stand(new Vector3d(4.5, 1.4, 4))),
+                say("Now it leans 20 degrees. Walk up and down the floor, and stand still on the slope."),
+                slope(45),
+                fly(this::cabin, cabinAt(), new Quaterniond().rotationZ(Math.toRadians(90)), 4),
+                once(() -> stand(ON_WALL)),
+                say("It lies on its side: what was a wall is now the floor. Walk on it."),
+                slope(30),
+                fly(this::cabin, cabinAt(), new Quaterniond(), 3),
+                once(() -> stand(ROOF)),
+                say("Stand still on the roof while the cabin moves; then walk about while it goes on moving."),
+                wait(3),
+                ride(new Vector3d(cabinAt()).add(12, 4, -6), 8),
+                ride(cabinAt(), 8),
+                once(() -> log("check", "on the cabin after it has moved " + (!HEADLESS || supported()
+                        ? "ok" : "DIFFERS not standing on it")))));
+    }
+
+    private static Vector3d cabinAt() {
+        return point(44.5, CABIN_HEIGHT, 63);
+    }
+
+    private HeldCraft cabin() {
+        return crafts().get(cabin);
+    }
+
+    /** Builds, takes and lifts the cabin if there is none, and sets it level where it is walked on. */
+    private void ensureCabin() {
+        if (cabin == 0 || cabin() == null || cabin == craft) {
+            for (BlockPos pos : BlockPos.betweenClosed(World.CABIN.offset(0, 0, -2), World.CABIN.offset(8, 5, 10))) {
+                level().setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+            }
+            World.buildCabin(level());
+            var chosen = Choice.box(level(), World.CABIN.offset(0, 0, -2), World.CABIN.offset(8, 4, 10));
+            counted("assemble the cabin", List.of(), () -> {
+                Operation.Result result = Operation.assemble(level(), chosen.positions());
+                cabin = result.craft();
+                return result;
+            });
+        }
+        HeldCraft held = cabin();
+        Vector3d to = cabinAt();
+        crafts().move(held, to.x - held.center.x, to.y - held.center.y, to.z - held.center.z);
+        held.attitude.identity();
+        crafts().tilt(held, 0, 0, 1, 0);
+        save();
+    }
+
+    /** Where a point of the cabin's frame is in the world now. */
+    private Vector3d onCabin(Vector3d local) {
+        HeldCraft held = cabin();
+        BlockPos origin = held.contents.origin();
+        Vector3d out = new Vector3d(local).add(World.CABIN.getX() - origin.getX(), World.CABIN.getY() - origin.getY(),
+                World.CABIN.getZ() - origin.getZ()).sub(Fit.middle(held.contents));
+        return held.attitude.transform(out).add(held.center);
+    }
+
+    /** Puts the player on the cabin, on foot: no flying, and nothing that a fall could do to them. */
+    private void stand(Vector3d local) {
+        ServerPlayer player = player();
+        player.setGameMode(GameType.ADVENTURE);
+        player.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, MobEffectInstance.INFINITE_DURATION, 4,
+                false, false));
+        Vector3d to = onCabin(local);
+        player.teleportTo(level(), to.x, to.y + 0.4, to.z, 0, 15);
+    }
+
+    /** Whether something is right under the player's feet. */
+    private boolean supported() {
+        ServerPlayer player = player();
+        return !level().noCollision(player, player.getBoundingBox().move(0, -0.05, 0));
+    }
+
+    private void rescue(Vector3d local) {
+        if (local != null && player().getY() < cabin().center.y - 10) {
+            log("fell", "put back on the cabin");
+            stand(local);
+        }
+    }
+
+    private void step(Vec3 walk) {
+        sim.tick(walk);
+        simStepped = true;
+    }
+
+    /**
+     * The requester walks about for a while. Without a window the player walks the route instead: each entry
+     * is a place in the level cabin's frame, x and z, and the height it should end at.
+     */
+    private Act stroll(int seconds, Vector3d back, List<double[]> route) {
+        int[] leg = new int[1];
+        int[] spent = new int[1];
+        return ticks -> {
+            if (!HEADLESS) {
+                left = seconds * 20 - ticks;
+                rescue(back);
+                return ticks >= seconds * 20;
+            }
+            if (ticks < 30) {
+                step(Vec3.ZERO);
+                return false;
+            }
+            if (leg[0] >= route.size()) {
+                step(Vec3.ZERO);
+                if (ticks < 30 + seconds) {
+                    return false;
+                }
+                log("check", "standing on the cabin " + (supported() && !sim.inside() ? "ok" : "DIFFERS"));
+                return true;
+            }
+            double[] to = route.get(leg[0]);
+            Vector3d goal = onCabin(new Vector3d(to[0], to[2], to[1]));
+            double dx = goal.x - sim.position().x;
+            double dz = goal.z - sim.position().z;
+            double far = Math.hypot(dx, dz);
+            // The second entry of a route ends against the wall: it is walked until it gets no further.
+            boolean wall = to[0] < 0;
+            if (wall ? spent[0] >= 40 : far < 0.1) {
+                double x = sim.position().x - onCabin(new Vector3d(0, 0, 0)).x;
+                double y = sim.position().y - onCabin(new Vector3d(0, 0, 0)).y;
+                boolean good = wall ? Math.abs(x - to[2]) < 0.02 : Math.abs(y - to[2]) < 0.02;
+                log("check", String.format(Locale.ROOT, "walked to %.2f up %.2f %s", x, y, good ? "ok"
+                        : "DIFFERS expected " + to[2]));
+                leg[0]++;
+                spent[0] = 0;
+                return false;
+            }
+            if (++spent[0] > 200) {
+                log("check", "walking DIFFERS stopped " + far + " short of leg " + leg[0]);
+                return true;
+            }
+            step(new Vec3(dx / far * Math.min(0.15, far), 0, dz / far * Math.min(0.15, far)));
+            return false;
+        };
+    }
+
+    /** Walking on a slope or a wall: without a window, a block each way and then standing still. */
+    private Act slope(int seconds) {
+        Vector3d still = new Vector3d();
+        return ticks -> {
+            if (!HEADLESS) {
+                left = seconds * 20 - ticks;
+                rescue(new Vector3d(4.5, 2.5, 4));
+                return ticks >= seconds * 20;
+            }
+            if (ticks < 30) {
+                step(Vec3.ZERO);
+            } else if (ticks < 50) {
+                step(new Vec3(0, 0, ticks < 40 ? 0.1 : -0.1));
+            } else {
+                if (ticks == 60) {
+                    still.set(sim.position().x, sim.position().y, sim.position().z);
+                }
+                step(Vec3.ZERO);
+            }
+            if (ticks < 100) {
+                return false;
+            }
+            double slid = still.distance(sim.position().x, sim.position().y, sim.position().z);
+            log("check", String.format(Locale.ROOT, "standing on the slope, slid %.3f %s", slid,
+                    slid < 0.01 && supported() && !sim.inside() ? "ok" : "DIFFERS"));
+            return true;
+        };
+    }
+
+    /** The cabin flies to {@code target} with the player on its roof. */
+    private Act ride(Vector3d target, int seconds) {
+        Act flight = fly(this::cabin, target, new Quaterniond(), seconds);
+        int[] flown = new int[1];
+        boolean[] there = new boolean[1];
+        return ticks -> {
+            left = seconds * 20 - ticks;
+            if (!HEADLESS) {
+                rescue(ROOF);
+                return flight.tick(flown[0]++);
+            }
+            if (!there[0]) {
+                there[0] = flight.tick(flown[0]++);
+            }
+            step(Vec3.ZERO);
+            // A moment more, for the last move to have gone there and back.
+            return there[0] && ticks >= flown[0] + 10;
+        };
     }
 
     /** The tower: tipped over onto props, which the requester breaks, then put back on its side. */
@@ -759,6 +999,8 @@ public final class Session {
         out.setProperty("chest", String.valueOf(chest.asLong()));
         out.setProperty("chestLocal", String.valueOf(chestLocal.asLong()));
         out.setProperty("chestHeld", chestHeld);
+        out.setProperty("cabin", String.valueOf(cabin));
+        out.setProperty("seat", seat.x + "," + seat.y + "," + seat.z);
         try (Writer writer = Files.newBufferedWriter(directory.resolve("state.properties"))) {
             out.store(writer, null);
         } catch (IOException e) {
@@ -786,5 +1028,9 @@ public final class Session {
         chest = BlockPos.of(Long.parseLong(in.getProperty("chest")));
         chestLocal = BlockPos.of(Long.parseLong(in.getProperty("chestLocal")));
         chestHeld = in.getProperty("chestHeld");
+        cabin = Integer.parseInt(in.getProperty("cabin", "0"));
+        double[] at = java.util.Arrays.stream(in.getProperty("seat", "0,0,0").split(","))
+                .mapToDouble(Double::parseDouble).toArray();
+        seat = new Vector3d(at[0], at[1], at[2]);
     }
 }

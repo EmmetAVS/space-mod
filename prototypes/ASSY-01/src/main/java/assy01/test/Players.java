@@ -41,7 +41,7 @@ public final class Players {
     }
 
     /** Joins one who has been here before: the game puts them where they left. */
-    static ServerPlayer rejoin(ServerLevel level, String name) {
+    public static ServerPlayer rejoin(ServerLevel level, String name) {
         return place(level, new GameProfile(UUID.nameUUIDFromBytes(name.getBytes()), name));
     }
 

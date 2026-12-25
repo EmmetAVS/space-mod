@@ -61,7 +61,7 @@ def prepare_server(directory):
     (directory / "eula.txt").write_text("eula=true\n")
     (directory / "server.properties").write_text(
         f"online-mode=false\nserver-ip=127.0.0.1\nserver-port={PORT}\nlevel-type=minecraft\\:flat\n"
-        "generate-structures=false\ngamemode=creative\ndifficulty=peaceful\nallow-flight=true\n"
+        "generate-structures=false\ngamemode=creative\ndifficulty=peaceful\n"
         "view-distance=10\nsimulation-distance=10\nspawn-protection=0\nmax-tick-time=-1\n")
     digest = bytearray(hashlib.md5(b"OfflinePlayer:Requester").digest())
     digest[6] = digest[6] & 0x0F | 0x30
@@ -108,11 +108,17 @@ def analyse(session, headless):
     bad = [c for c in checks if "DIFFERS" in c]
     failures = [row for row in rows if row[3] in ("failure", "not-done")]
     ended = any(row[3] == "session-end" for row in rows)
+    # What the server says when it does not accept a player's movement (R13).
+    complaints = [f"- {log.name}: {line}" for log in sorted(session.glob("server-*.log"))
+                  for line in log.read_text(errors="replace").splitlines()
+                  if any(phrase in line for phrase in ("pulled back", "moved wrongly", "moved too quickly",
+                                                       "for floating", "has not said it was carried", "Timed out"))]
     lines = ["# ASSY-01 session", "",
              f"{'Rehearsal without a window' if headless else 'With the requester'}. "
              f"{'Ran to its end.' if ended else 'DID NOT REACH ITS END.'} "
              f"{len(checks) - len(bad)} of {len(checks)} automatic checks pass; "
-             f"{sum(row[3] == 'failure' for row in rows)} failures.", "",
+             f"{sum(row[3] == 'failure' for row in rows)} failures; "
+             f"{len(complaints)} complaints from the server about movement.", "",
              "| step | | rating | marks | notes | how it ended |", "|---|---|---|---|---|---|"]
     for (number, slug), happened in sorted(steps.items()):
         def of(name):
@@ -125,8 +131,9 @@ def analyse(session, headless):
                         ("Failures and things not done", None)):
         found = failures if name is None else [row for row in rows if row[3] == name]
         lines += ["", f"## {title}", ""] + ([f"- step {row[1]} {row[2]}: {row[4]}" for row in found] or ["None."])
+    lines += ["", "## Complaints from the server about movement", ""] + (complaints or ["None."])
     (session / "analysis.md").write_text("\n".join(lines) + "\n")
-    return ended and not bad and not any(row[3] == "failure" for row in rows)
+    return ended and not bad and not complaints and not any(row[3] == "failure" for row in rows)
 
 
 def machine(session):

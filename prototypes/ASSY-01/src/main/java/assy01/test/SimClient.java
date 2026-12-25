@@ -18,6 +18,8 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.protocol.BundlePacket;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
+import net.minecraft.network.protocol.common.ClientboundKeepAlivePacket;
+import net.minecraft.network.protocol.common.ServerboundKeepAlivePacket;
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundSectionBlocksUpdatePacket;
@@ -43,9 +45,10 @@ import net.neoforged.neoforge.network.connection.ConnectionType;
  * {@link Rider}; movement packets that go through the server's real check; and a delay each way.
  *
  * <p>Not covered: the hooks of {@code client/Riding}, and blocks of the world reaching the client late.
+ * The tests and the headless rehearsal of the requester's session use it.
  */
-final class SimClient {
-    final ServerPlayer server;
+public final class SimClient {
+    public final ServerPlayer server;
     /** The client's player. It is in no level's list: only its moving is used. */
     final ServerPlayer body;
     final Map<Integer, CraftEntity> crafts = new HashMap<>();
@@ -66,8 +69,11 @@ final class SimClient {
     int put;
     int held;
     boolean jump;
+    /** Time the last tick took on each side over the player's moving, for measuring. */
+    public long clientNanos;
+    public long serverNanos;
 
-    SimClient(ServerPlayer server, int delay) {
+    public SimClient(ServerPlayer server, int delay) {
         this.server = server;
         this.delay = delay;
         ServerLevel level = server.serverLevel();
@@ -119,6 +125,8 @@ final class SimClient {
                 });
                 send(body.position(), false);
             });
+        } else if (packet instanceof ClientboundKeepAlivePacket alive) {
+            toServer(() -> server.connection.handleKeepAlive(new ServerboundKeepAlivePacket(alive.getId())));
         } else if (packet instanceof ClientboundBlockUpdatePacket update) {
             gone(update.getPos());
         } else if (packet instanceof ClientboundSectionBlocksUpdatePacket update) {
@@ -166,20 +174,17 @@ final class SimClient {
      *
      * @param walk how far the player tries to walk this tick
      */
-    void tick(Vec3 walk) {
+    public void tick(Vec3 walk) {
         now++;
         drain();
-        while (!toServer.isEmpty() && toServerDue.peek() <= now) {
-            toServerDue.poll();
-            toServer.poll().run();
-        }
+        long began = System.nanoTime();
+        deliver(toServer, toServerDue);
         // The server's own tick for this connection, the flying check with it.
         server.connection.tick();
+        serverNanos = System.nanoTime() - began;
+        clientNanos = 0;
         drain();
-        while (!toClient.isEmpty() && toClientDue.peek() <= now) {
-            toClientDue.poll();
-            toClient.poll().run();
-        }
+        deliver(toClient, toClientDue);
         if (loading) {
             return;
         }
@@ -190,7 +195,9 @@ final class SimClient {
                 fall = 0.42;
                 jump = false;
             }
+            long moving = System.nanoTime();
             body.move(MoverType.SELF, new Vec3(walk.x, fall, walk.z));
+            clientNanos = System.nanoTime() - moving;
             if (body.verticalCollision) {
                 fall = 0;
             }
@@ -198,6 +205,33 @@ final class SimClient {
             send(body.position(), body.onGround());
         }
         rider.apply(body, crafts::get, this::carried);
+    }
+
+    /**
+     * A tick in which the player is left to the server: the client only hears, answers and goes where it is
+     * put or carried.
+     */
+    public void follow() {
+        now++;
+        drain();
+        deliver(toServer, toServerDue);
+        // As every server tick does; without it the server measures movement from where it began.
+        server.connection.tick();
+        drain();
+        deliver(toClient, toClientDue);
+        rider.apply(body, crafts::get, this::carried);
+    }
+
+    private void deliver(ArrayDeque<Runnable> actions, ArrayDeque<Integer> due) {
+        while (!actions.isEmpty() && due.peek() <= now) {
+            due.poll();
+            actions.poll().run();
+        }
+    }
+
+    /** The client's player. */
+    public Vec3 position() {
+        return body.position();
     }
 
     private void carried(Carry.Carried message) {
@@ -253,7 +287,7 @@ final class SimClient {
     }
 
     /** Whether the client's player is inside a block of the world or of a craft it has. */
-    boolean inside() {
+    public boolean inside() {
         return !server.serverLevel().noCollision(body, body.getBoundingBox().deflate(1e-4));
     }
 

@@ -104,6 +104,20 @@ def main():
                 lines.append(f"| {world} | {blocks} | " + " | ".join(
                     f"{values[world, blocks, 'tick ' + w, m][0]:.3f}" for w in ("held", "none")
                     for m in ("median", "mean", "p95")) + " |")
+    lines += ["", "## A player walking on and in a held craft (R13), against none", "",
+              "Quiet world, 600 ticks each, the player walking to and fro. `none`: on the ground, no craft near. `on`: on",
+              "the craft's top; `in`: in a passage 3 wide and high through it; `leaning`: at 20 degrees, where the craft is",
+              "solid in cubes of 1/8 block. Server: the whole tick with the server's handling of the player's movement, ms.",
+              "Client: the player's own move against the craft, in microseconds, run by a client without a window in the",
+              "server's process: it is the collision's cost, not a game's frame.", "",
+              "| blocks | walking | server ms: median | mean | p95 | client us: median | mean | p95 |", "|" + "---|" * 8]
+    for blocks in sizes:
+        for where in ("none", "on level", "in level", "on leaning", "in leaning"):
+            key = "quiet", blocks, "walk " + where
+            if key + ("server ms median",) in values:
+                lines.append(f"| {blocks} | {where} | " + " | ".join(
+                    f"{values[key + (unit + ' ' + m,)][0]:.{3 if unit == 'server ms' else 1}f}"
+                    for unit in ("server ms", "client us") for m in ("median", "mean", "p95")) + " |")
     result = ROOT / "results/measurements.md"
     result.write_text("\n".join(lines) + "\n")
     print(result)
