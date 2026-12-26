@@ -1,4 +1,4 @@
-# REGION-04: Cause review of the second change request (2026-12-25)
+# REGION-04: Cause review of the change requests to R4 (2026-12-25, extended 2026-12-26)
 
 Roadmap node: **REGION-04**, in [the roadmap](../roadmap.md). [Verification policy §2](../verification/README.md#2-authority-and-requirement-changes) requires this review before a second change request on the same requirement can go ahead. CR-1 is in the [task spec](../tasks/REGION-04-local-region-manager.md#change-requests). CR-2 is proposed in the ExecPlan on the node branch, read here at `29b9985`. This record recommends; the requester decides.
 
@@ -53,3 +53,50 @@ Whatever moves things by this procedure later, WORLD-04 among them: the shulker 
 ## Next steps
 
 A planning session (`space-agent REGION-04 planner`) narrows CR-2 to this wording, adds `Cause review: docs/decisions/REGION-04-cause-review.md` to its record, and adds the mixin to the ExecPlan. The requester approves with `space-agent REGION-04 approve`. The implementer then makes the fix and submits a new candidate.
+
+## Extension: CR-3 and the slow mobs (2026-12-26)
+
+CR-3 is proposed in verification report R006 (`verify/REGION-04` at `6cbf21e`, candidate C8 `7bd25cf`). It is the third request on R4. The sections above stand: item 2's fix is in C8, and R006 found the slow mobs it covers keeping their velocity.
+
+### CR-3: things that Minecraft fixes to a block
+
+**Cause.** `BlockAttachedEntity.setPos` keeps only the block a place is in, and the entity sits at a fixed spot in that block. A transfer is seldom a whole number of blocks. It is the shulker's cause in another class, in Minecraft and not in this mod or an earlier node. R006 measured 0.88 m and 0.82 m for two item frames.
+
+**What it reaches.** Only an item frame made by command with `Fixed:1b` stays in open space. Other frames, paintings and leash knots have no block to hang on and Minecraft removes them within about 5 s. At a structure a transfer does not move them. Nothing is lost or doubled.
+
+**The error adds up** (by reading, not measured). Each transfer snaps the frame again. Across the face of the frame the error averages out. Along the direction it faces, the spot is 1/32 of a block from the block's side, so almost every error is backwards: about half a block per transfer on average. A craft under steady thrust recentres every 2 s, so a fixed frame beside it would fall behind by about 0.25 m/s. An accepted exception therefore bounds each transfer, not the total.
+
+**Velocity** is not affected: these classes keep the velocity they are given. CR-1 missed the shulker's by measuring position only, so this was checked.
+
+**Recommended: accept the exception.** Fixing it at the source means taking these entities off the block grid in space, although their place and box are computed from a block. That was not tried, and only a command-made decoration would benefit. Reconsider if a later node needs free-floating frames.
+
+### Slow mobs that keep Minecraft's cut-off
+
+C8 keeps a velocity below 0.06 m/s for mobs that coast. Its message and R006 list four cases left out. None is in the spec's R4, so a later evaluation could fail on any of them.
+
+| Case | Finding (by reading, not measured) | Recommended |
+| --- | --- | --- |
+| Type on SPACE-02's leave-alone list (empty by default) | SPACE-02 R10: it behaves as without that node, gravity and drag included. | Exception |
+| On ground or in fluid | Contact slows it anyway. Blocks and fluid make a structure, which is never recentred and whose things are not moved. A thing that is moved can hardly be in this state unless it stands on an entity. | Exception |
+| Wither | The cut-off applies, but so does its own flight, which damps its velocity every tick (SPACE-02 R5). | Exception |
+| Ender Dragon | The cut-off never applies: `EnderDragon.aiStep` does not call `LivingEntity.aiStep`. C8's stated limitation is wrong here. Its own flight changes its velocity, as for the Wither. | Exception for its flight only |
+
+No code change is recommended for any of them.
+
+### Proposed wording of CR-3
+
+In R4, after the boat's sentence, before "Whoever rides something still rides it.":
+
+> A thing that Minecraft fixes to a block (an item frame, painting or leash knot) is an exception, with whatever rides it: a transfer may move it by up to a block along each axis. A thing whose movement Minecraft itself brakes or steers (one on the ground or in fluid, one of a type on SPACE-02's list of entities to leave alone, the Ender Dragon or the Wither) keeps its velocity no better than Minecraft does.
+
+In R6, after the shulker's sentence:
+
+> So is a thing that Minecraft fixes to a block: when it is in the world again it may be up to a block from its place along each axis.
+
+### Inherited by
+
+Whatever moves things by this procedure later, WORLD-04 among them.
+
+### Next steps
+
+As above: a planning session writes CR-3 into the spec with `Cause review: docs/decisions/REGION-04-cause-review.md`, and the requester approves with `space-agent REGION-04 approve`. That makes a new contract revision, so C8's report no longer counts. The implementer submits a new candidate (no product change is needed for CR-3) and the verifier updates the frame case and evaluates it.
