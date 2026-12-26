@@ -91,11 +91,18 @@ C8 keeps a velocity below 0.06 m/s for mobs that coast. Its message and R006 lis
 
 No code change is recommended for any of them.
 
+### Other mods (by reading, not tested)
+
+- **Grid-bound entities.** The whole-block shift does not depend on the class, so it also keeps another mod's entity of this kind in place at recentrings and splits. The wording below therefore names the behaviour, not only Minecraft's classes.
+- **Remembered places.** A position that an entity stores for itself (a bee's hive, or a mod's linked block) is not moved by a transfer, whole-block or not. C8 lists this as a limitation; CR-3 does not change it.
+- **Movement of their own.** A mod's entity that does not use `LivingEntity.aiStep`, or damps itself, keeps or loses slow velocities by its own rules. That is the case of the brakes and steering in the wording below.
+- **The slow-mob mixin.** It requires exactly three uses of the constant in `aiStep`. Another mod that replaces that constant or method could therefore stop the game at startup. The planner should consider letting the mixin do nothing, with a warning, in that case: the loss is under 0.06 m/s, and failing to start is worse for a mod meant to run beside others.
+
 ### Proposed wording of CR-3
 
 In R4, in place of CR-2's sentence on the shulker:
 
-> A thing that Minecraft keeps on the block grid (a shulker that rides nothing, an item frame, painting or leash knot), with whatever rides it, is an exception when a transfer takes it into a region that was already there: a shulker may be moved by up to half a block along each axis, the others by up to a block. A shulker is also given no velocity, so at any transfer its velocity changes by as much as that of the region's origin.
+> A thing whose type keeps it on the block grid (in Minecraft a shulker that rides nothing, an item frame, painting or leash knot), with whatever rides it, is an exception when a transfer takes it into a region that was already there: a shulker may be moved by up to half a block along each axis, the others by up to a block. A shulker is also given no velocity, so at any transfer its velocity changes by as much as that of the region's origin.
 
 In R4, after the boat's sentence, before "Whoever rides something still rides it.":
 
@@ -103,7 +110,7 @@ In R4, after the boat's sentence, before "Whoever rides something still rides it
 
 In R6, after the shulker's sentence:
 
-> So is an item frame, painting or leash knot: when it is in the world again it may be up to a block from its place along each axis.
+> So is any other thing whose type keeps it on the block grid: when it is in the world again it may be up to a block from its place along each axis.
 
 ### Inherited by
 
