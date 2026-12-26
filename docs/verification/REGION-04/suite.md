@@ -1,11 +1,12 @@
 # REGION-04 acceptance suite — freeze record
 
-Suite revision: acceptance/REGION-04/v8
-Contract revision: a830d6b928b3982dcf63cb4f3fa6e3791356e3a2
+Suite revision: acceptance/REGION-04/v9
+Contract revision: 55282d5688866036c972dc5c629a5ad57c29a2aa
 
 - Node: REGION-04 (local-region manager). Spec: `docs/tasks/REGION-04-local-region-manager.md`,
   with the contract documents it lists. Verification level V1.
-- Tag `acceptance/REGION-04/v8` on commit `7af6caa93acf62898d59d9ba22658545ddfe8a4a`.
+- Tag `acceptance/REGION-04/v9` on commit `ea5a99b5b712fe4aef12e8a6101338b7de817aa3`.
+  v8 is tag `acceptance/REGION-04/v8` on `7af6caa93acf62898d59d9ba22658545ddfe8a4a`.
   v7 is tag `acceptance/REGION-04/v7` on `3fba4a9fbc70fb63e5038ef541eed5845d20ebc1`.
   v6 is tag `acceptance/REGION-04/v6` on `93dc33825003d15785dac07d026761c77d696012`.
   v5 is tag `acceptance/REGION-04/v5` on `402b56cf044c19d68986e48f25233182fe56b7ac`.
@@ -16,11 +17,11 @@ Contract revision: a830d6b928b3982dcf63cb4f3fa6e3791356e3a2
 - Sources: `acceptance/region04/` (30 files). The shared `acceptance/build.gradle.kts` is unchanged;
   the suite adds its tasks by init script.
 - Manifest: `acceptance/REGION-04.MANIFEST.sha256`, SHA-256 of the manifest file
-  `6003bb2f16fd33bd619a21bb709de282fc050865c74b0a6bace4597f738d9c07`.
+  `4b6e73501674074febb0a290dd02e8997a51b8a2ac7fecbe0dce10ce0d97b42c`.
 - v1 was frozen by the verification agent (session verify-REGION-04) before any candidate existed;
   v2 to v5 after earlier versions had run on candidate C1, v6 after v5 had passed C5,
-  v7 after v6 had failed two cases on C7, and v8 for the contract revision of 2026-12-25, before any
-  candidate for it existed (below).
+  v7 after v6 had failed two cases on C7, and v8 and v9 for the contract revisions of 2026-12-25,
+  each before any candidate for it existed (below).
 
 How to run it, and how it observes the mod: `acceptance/region04/README.md`.
 
@@ -29,7 +30,7 @@ How to run it, and how it observes the mod: `acceptance/region04/README.md`.
 The suite was written from `07acada5c678b8cdfa0a07256f04f420ddab2e1d`, and "the contract revision" below
 and in its sources means that one. It is also the build that the suite uses as the earlier one.
 
-Two things have changed since, both in v8:
+Three things have changed since, the first two in v8 and the third in v9:
 
 - `a830d6b` approved **CR-1**: R4 has exceptions for a shulker that rides nothing and for a boat that a
   player drives, and R5's keeping pace has a limit when server ticks are late.
@@ -37,7 +38,11 @@ Two things have changed since, both in v8:
   PERSIST-01 are therefore in force: coasts are `Coast`'s and not `HopCoast`'s, time alone never replaces a
   saved orbit, and the clock runs to 2^62 µs. REGION-04's spec reaches these through its contract documents:
   R7 (a structure "coasts like a craft's (PERSIST-01 R3)"), R5, R6 and R10 (`Trajectory`, `Clock`).
-  A candidate has to contain CORE-14, and v8 does not compile on one that does not.
+  A candidate has to contain CORE-14, and v8 and v9 do not compile on one that does not.
+- `55282d5` approved **CR-2**, after the review in `docs/decisions/REGION-04-cause-review.md`: in R4 a lone
+  shulker's velocity changes as its region's origin's does, "with whatever rides it"; in R6 a left one comes
+  back within half a block of its place along each axis, with the origin's velocity. A slow mob gets no
+  exception.
 
 ## Changes in v2
 
@@ -132,7 +137,7 @@ v8 follows the contract revision `a830d6b` and CORE-14 (above). 20 cases more, n
 
 | Change | Ground |
 | --- | --- |
-| `KindsTest`, 2 cases: 13 kinds of things, among them a shulker that rides nothing and one that rides a minecart, through three recentrings, a merge and a split. 1 cm and 1 cm/s for all but the first shulker, which may move half a block (and 1 cm) along each axis and whose velocity is measured but not judged ("Known and not decided"). The merging regions move at 0.71 m/s relative to each other, so that the transfer changes every thing's Minecraft velocity. | R4, first bullet, with CR-1. R005 measured this outside the suite, which had no case for it. |
+| `KindsTest`, 2 cases: 13 kinds of things, among them a shulker that rides nothing and one that rides a minecart, through three recentrings, a merge and a split. 1 cm and 1 cm/s for all but the first shulker, which may move half a block (and 1 cm) along each axis and whose velocity v8 measured but did not judge. The merging regions move at 0.71 m/s relative to each other, so that the transfer changes every thing's Minecraft velocity. | R4, first bullet, with CR-1. R005 measured this outside the suite, which had no case for it. |
 | `KindsTest`, 4 cases: a boat with a driver and a pig in it, still and moving, with packets that take 0 and 3 ticks each way, while the region is recentred. It goes back by no more than was under way, by nothing if it was still, and never sideways or forwards. | R4, first bullet, with CR-1. |
 | `CoastTest`, 3 cases: a craft, a structure, an absent player and a left group whose orbits were saved 400 days and 1,000 years ago, and with the clock at its limit. Saved orbits are kept bit for bit, states are `Coast`'s, and who comes back is where the orbit leads. | CORE-14 R4, R5 and R7. |
 | `FileTest`, 5 kinds of invalid file: a clock below 0 or above 2^62, and a trajectory of a structure, player or left group later than the clock by more than 50,000 µs. Every file the mod writes is checked for the same. | PERSIST-01 R9 with CORE-14 R7. |
@@ -154,39 +159,51 @@ copy, with the one call of `Coast` put back to `HopCoast`, which C7 has. These a
   `SelfCheckTest` passes, 58 of 58.
 - Not exercised by any run: `CoastTest` beyond its first checks at 1,000 years and at the clock limit.
 
-## Known and not decided
+## Changes in v9
 
-CR-1's exception for a lone shulker is about its place only. Three more things do not keep R4's 1 cm or
-1 cm/s, and the suite has **no case** for them, so that the requester can decide first. A report on the next
-candidate has to judge them by the contract as it then stands.
+v9 follows the contract revision `55282d5`. 4 cases more, none removed.
 
-**A lone shulker's velocity.** Minecraft gives a shulker none, so its state's velocity changes with that of
-the region's origin: by 0.35 m/s in each transfer of `KindsTest`'s merge and split on C7. The implementer
-proposed CR-2 for this (`ddd15d4`, 4 to 12 m/s there).
+| Change | Ground |
+| --- | --- |
+| `KindsTest`, the two cases of v8 for all kinds: the lone shulker's velocity is now judged. It has to change by what the origin's does, within 1 cm/s. A second lone shulker, with a chicken on it, is added. | R4 with CR-2. |
+| `KindsTest.aPlayerOnALoneShulkerMovesWithIt`: the same for a player who rides one, through a recentring that changes the origin's velocity by 0.6 m/s; they still ride, and nothing is removed from a client. | R4 with CR-2, "with whatever rides it". |
+| `KindsTest.aSlowMobKeepsItsVelocityAfterATransfer`: seven mobs, one of them with AI, an armour stand, an orb and a minecart are at rest when a recentring changes the origin's velocity by 0.04, -0.03 and 0.05 m/s. 40 ticks later each still moves by that, within 1 cm/s, and is where that takes it. | R4, 1 cm/s, and CR-2: "The small velocity of a mob ... gets no exception: this node is to keep it". |
+| `ThingsTest.aLoneShulkerComesBackOnTheBlockGridAtRestInItsRegion`: left with a chicken on it, for 3,000 ticks. | R6 with CR-2. |
+| `KindsTest.aFixedItemFrameKeepsItsPlace`: an item frame and a glow item frame that a command made with `Fixed:1b`. | R4, 1 cm. See below. |
 
-**A slow mob.** By the same commit, a mob loses a velocity below 0.06 m/s relative to the new origin in the
-tick after a transfer. Not measured by the verifier: the game is frozen where the suite measures.
+**Hanging things.** v8 left these out so that the requester could decide first. The contract has changed since
+and still has no exception for them, and neither CR-2 nor the cause review names them, so R4's 1 cm holds for
+them as for any thing. The case covers the only ones that last in open space. Paintings, leash knots and other
+item frames are not covered: away from a structure Minecraft removes them within seconds for want of a block
+behind them, and at a structure a transfer does not move them.
 
-**Hanging things.** A transfer also moves **item frames, glow item frames, paintings and leash knots**: by 0.61 to 0.88 m on C7,
-in a probe outside the suite. The cause is the same as for the shulker's place, Minecraft's block grid. R4 as
-it stands allows them 1 cm, and neither CR names them. At a structure they are not moved. Away from one,
-Minecraft removes them within seconds for want of a block behind them, except an item frame made by command
-with `Fixed:1b`. Fifteen other kinds that the probe moved kept their places.
+**Validation.** As for v8, on C7 (`1a0c520`) with `Coast` put back to `HopCoast` in the evaluation copy. C7 is
+older than CR-2; these are not results for a candidate.
+
+- `ThingsTest`: 7 of 7 pass. `KindsTest`: 7 of 9 pass.
+- `aSlowMobKeepsItsVelocityAfterATransfer` **fails**, as it should without the fix that CR-2 asks for: every
+  mob and the armour stand stopped, and was 0.14 m from where it should have been after 40 ticks. The orb and
+  the minecart, which Minecraft does not stop, kept their velocity, so the case can be passed.
+- `aFixedItemFrameKeepsItsPlace` **fails**: moved by 0.88 and 0.82 m. An armour stand beside them did not move.
+- Two mistakes of the new cases were corrected before the freeze: a zombie, which a peaceful world removes, and
+  the ridden shulker missing from the list of exceptions.
+- Not run again: the other classes, whose sources are v8's. v9 as frozen, with `Coast`, was not compiled; the
+  file that uses it is v8's, which was.
 
 ## Coverage
 
-Numbers are the spec's acceptance criteria. 227 cases.
+Numbers are the spec's acceptance criteria. 231 cases.
 
 | Criterion | Requirements | Classes (cases) |
 | --- | --- | --- |
-| 1 preservation | R4, R5 | `PreservationTest` (5): merge and split at view distances 2, 5, 10, 32, recentring; `KindsTest` (6): kinds of things, a driven boat |
+| 1 preservation | R4, R5 | `PreservationTest` (5): merge and split at view distances 2, 5, 10, 32, recentring; `KindsTest` (9): kinds of things, a slow mob, a ridden shulker, a fixed item frame, a driven boat |
 | 2 rule | R1, R2 | `RuleTest` (17) |
 | 3 kills | R6, R7, R11, R13 | `KillTest` (29): every kind and step of `haltAt`, and kills between saves |
 | 4 players | R5, R8 (`seat`) | `PlayerTest` (10) |
 | 5 structures | R7 | `StructureTest` (6) |
 | 6 waiting | R4, R13 (`holdChunks`) | `WaitingTest` (4) |
 | long coasts | R5, R6, R7, R10, CORE-14 R4, R5, R7 | `CoastTest` (3) |
-| 7 file | R6, R10 | `FileTest` (62), `Format1Test` (2), `ThingsTest` (6), `UnloadedTest` (4) |
+| 7 file | R6, R10 | `FileTest` (62), `Format1Test` (2), `ThingsTest` (7), `UnloadedTest` (4) |
 | 8 no state, height | R12, R3 | `NoStateTest` (3), `RecentreTest` (1) |
 | 9 interval | R3, R13 (`recentreTicks`) | `RecentreTest` (4) |
 | performance | R4 | `PerformanceTest` (1) |
@@ -246,3 +263,6 @@ commit and, for the reading that R4 asks for, `Transfer.java`, `Destination.java
 
 Before v8: the present REGION-04 spec, the CORE-14 spec, `core`'s `Coast.java` and `HopCoast.java`, which files
 of C7 name `HopCoast`, and the messages of the node branch's commits `98ac4a4` and `ddd15d4`.
+
+Before v9: the change of the spec, `docs/decisions/REGION-04-cause-review.md`, and the messages of the node
+branch's commits up to `0947846`.
