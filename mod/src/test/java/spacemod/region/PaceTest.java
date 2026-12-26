@@ -109,6 +109,20 @@ class PaceTest {
         }
     }
 
+    /** R5's limit (CR-1): ticks up to 300 ms late before a transfer that changes the velocity by 1.33 m/s. */
+    @Test
+    void ticksThatComeUpTo300msLateLeaveAtMostTheLimit() {
+        for (int late = 5; late <= 6; late++) {
+            assertEquals(0, movedByARecentring(late, 0), 0.2, late + " ticks late");
+        }
+    }
+
+    /** CORE-14: the clock runs to 2^62, far past where a double holds every microsecond. */
+    @Test
+    void staysBesideACraftAtTheClockLimit() {
+        assertEquals(0, movedByARecentring((1L << 62) - 1200 * TICK, 0, 0), 1e-3);
+    }
+
     /** Why the frame has to come in one message with the velocity. */
     @Test
     void aFrameThatComesLaterMovesThePlayer() {
@@ -120,11 +134,16 @@ class PaceTest {
      * @param frameLate how many ticks after the new velocity the client learns the new frame
      */
     private static double movedByARecentring(int serverLate, int frameLate) {
-        LongFunction<AstroState> still = coasting(0, 0, 0);
-        LongFunction<AstroState> craft = coasting(15, 20, -2);
+        return movedByARecentring(0, serverLate, frameLate);
+    }
+
+    /** @param start the universe time of the states that the two coast from, one tick before the first */
+    private static double movedByARecentring(long start, int serverLate, int frameLate) {
+        LongFunction<AstroState> still = coasting(start, 0, 0, 0);
+        LongFunction<AstroState> craft = coasting(start, 15, 20, -2);
         int recentred = 600;
-        AstroState a = still.apply(recentred * TICK);
-        AstroState b = craft.apply(recentred * TICK);
+        AstroState a = still.apply(start + recentred * TICK);
+        AstroState b = craft.apply(start + recentred * TICK);
         LongFunction<AstroState> mean = coast(new AstroState(a.body(), a.t(), new StateVector(
                 a.state().position().plus(b.state().position().minus(a.state().position()).scale(2.0 / 3)),
                 a.state().velocity().plus(b.state().velocity().minus(a.state().velocity()).scale(2.0 / 3)))));
@@ -134,7 +153,7 @@ class PaceTest {
         Player player = new Player();
         Vector3 beside = null;
         for (int tick = 1; tick < 2 * recentred; tick++) {
-            long now = tick * TICK;
+            long now = start + tick * TICK;
             if (tick == recentred - 10) {
                 beside = player.at.minus(before.apply(now));
             }
@@ -144,18 +163,18 @@ class PaceTest {
                         still.apply(now).state().velocity().minus(mean.apply(now).state().velocity())).scale(0.05)));
             }
             boolean held = tick < recentred && tick >= recentred - serverLate;
-            clock.tick(held ? (recentred - serverLate) * TICK : now);
+            clock.tick(held ? start + (recentred - serverLate) * TICK : now);
             if (tick == 1) {
                 player.at = before.apply(clock.at(0));
             }
             player.tick(tick < recentred + frameLate ? before : after, clock.at(1), tick == 1);
         }
-        long end = 2 * recentred * TICK;
+        long end = start + 2 * recentred * TICK;
         return player.at.minus(after.apply(end)).minus(beside).norm();
     }
 
-    private static LongFunction<AstroState> coasting(double up, double ahead, double faster) {
-        return coast(new AstroState(BodyCatalog.EARTH, 0, new StateVector(new Vector3(6771008.8 + up, ahead, 0),
+    private static LongFunction<AstroState> coasting(long saved, double up, double ahead, double faster) {
+        return coast(new AstroState(BodyCatalog.EARTH, saved, new StateVector(new Vector3(6771008.8 + up, ahead, 0),
                 new Vector3(0, faster, 7672.6))));
     }
 

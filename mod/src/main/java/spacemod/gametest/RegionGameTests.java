@@ -5,6 +5,7 @@ import static spacemod.gametest.TestSupport.newProfile;
 import static spacemod.gametest.TestSupport.server;
 
 import com.mojang.authlib.GameProfile;
+import com.mojang.logging.LogUtils;
 import io.netty.buffer.Unpooled;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -17,6 +18,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.gametest.framework.GameTestSequence;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
@@ -29,6 +31,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Chicken;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.monster.Shulker;
 import net.minecraft.world.entity.projectile.ThrownEnderpearl;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -38,6 +41,7 @@ import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import org.slf4j.Logger;
 import spacemod.SpaceMod;
 import spacemod.bodies.BodyCatalog;
 import spacemod.coast.Bodies;
@@ -73,6 +77,7 @@ import spacemod.universe.Universe;
 public final class RegionGameTests {
     private static final double MU = 3.98600435507e14;
     private static final double EARTH = 6_371_008.8;
+    private static final Logger LOG = LogUtils.getLogger();
     /** All tests share a server. Each keeps to its own altitude, where nobody else comes near. */
     private static final int LOWEST = 1000;
 
@@ -594,6 +599,61 @@ public final class RegionGameTests {
                 }))
                 .thenExecute(o.step(o::close))
                 .thenSucceed();
+    }
+
+    // R4: Minecraft keeps a shulker that rides nothing on the block grid, so a transfer may move it (CR-1).
+    @GameTest(template = "empty", timeoutTicks = 8000)
+    public static void aShulkerMovesAtMostHalfABlockInATransfer(GameTestHelper helper) {
+        Orbiters o = new Orbiters(helper, 13);
+        UUID a = o.craft(Vector3.ZERO, Vector3.ZERO);
+        ServerPlayer[] players = new ServerPlayer[2];
+        Shulker[] shulker = new Shulker[1];
+        AstroState[] last = new AstroState[1];
+        CoastingOrbit[] origin = new CoastingOrbit[1];
+        int[] transfers = new int[1];
+        startSequenceWithRecentrings(helper.startSequence()
+                .thenExecute(o.step(() -> players[0] = o.pilot(a)))
+                .thenWaitUntil(o.slowlyUntil(() -> check(helper, o.seated(players[0], a), "not seated")))
+                .thenExecute(o.step(() -> {
+                    Vec3 near = o.entity(a).position();
+                    players[1] = o.player();
+                    players[1].teleportTo(o.level, near.x + 12, near.y, near.z, 0, 0);
+                    shulker[0] = o.add(EntityType.SHULKER, near.add(0.3, 12.2, 0.4));
+                    shulker[0].setNoAi(true);
+                }))
+                .thenIdle(10)
+                .thenExecute(o.step(() -> o.watch(() -> {
+                    Region region = o.regions.regionOf(o.record(a));
+                    AstroState state = o.state(region, shulker[0].position(), shulker[0].getDeltaMovement());
+                    if (origin[0] != null && origin[0] != region.origin()) {
+                        StateVector was = ((CoastingOrbit.At) new CoastingOrbit(last[0], Bodies.CATALOG)
+                                .stateAt(o.now())).state().state();
+                        Vector3 moved = state.state().position().minus(was.position());
+                        LOG.info("A transfer moved a shulker by {} m and changed its velocity by {} m/s",
+                                moved, state.state().velocity().minus(was.velocity()).norm());
+                        check(helper, Math.max(Math.abs(moved.x()), Math.max(Math.abs(moved.y()),
+                                Math.abs(moved.z()))) <= 0.5 + 1e-3, "a transfer moved a shulker by " + moved + " m");
+                        transfers[0]++;
+                    }
+                    origin[0] = region.origin();
+                    last[0] = state;
+                }))), o, a, players, transfers)
+                .thenExecute(o.step(o::close))
+                .thenSucceed();
+    }
+
+    /** Three recentrings, each with another velocity of the origin: the craft gains speed, a player moves away. */
+    private static GameTestSequence startSequenceWithRecentrings(GameTestSequence sequence, Orbiters o, UUID craft,
+            ServerPlayer[] players, int[] transfers) {
+        for (int i = 1; i <= 3; i++) {
+            int wanted = i;
+            sequence = sequence.thenExecute(o.step(() -> {
+                o.push(craft, 8, 0, 0);
+                Vec3 at = players[1].position();
+                players[1].teleportTo(o.level, at.x + 175, at.y, at.z, 0, 0);
+            })).thenWaitUntil(o.slowlyUntil(() -> check(o.helper, transfers[0] >= wanted, "not recentred yet")));
+        }
+        return sequence;
     }
 
     // R1: a region is there for connected players, and its cell is free afterwards.

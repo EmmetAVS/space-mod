@@ -119,6 +119,19 @@ class RegionRuleTest {
         assertEquals(1, RegionRule.linkedGroups(List.of(a, b), 320, T).size());
     }
 
+    /** CORE-14: the clock runs to 2^62, and the 20 s are looked for beyond it. */
+    @Test
+    void theRuleWorksAtTheClockLimit() {
+        long limit = 1L << 62;
+        AstroState first = new AstroState(EARTH.id(), limit, Placement.circular(EARTH, 400_000, 52));
+        Member a = craft(1, first);
+        Member still = craft(2, beside(first, 100, 0));
+        Member leaving = craft(3, beside(first, 150, 10));
+        assertEquals(100 - 2 * Member.CRAFT_RADIUS, a.gap(still, limit), 1e-3);
+        assertTrue(RegionRule.staysWithin(a, still, RegionRule.mergeDistance(10), limit));
+        assertFalse(RegionRule.staysWithin(a, leaving, RegionRule.mergeDistance(10), limit));
+    }
+
     @Test
     void whatHasNoStateIsNearNothing() {
         Member lost = Member.craft(id(1), t -> null, 1);

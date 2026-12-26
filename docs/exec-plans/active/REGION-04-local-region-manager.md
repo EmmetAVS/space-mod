@@ -35,7 +35,10 @@ To see it: start a dedicated server with two clients, put two craft in the same 
 - [x] (2026-12-24) Report R004: C5 passes, 203 of 203. Then `main` with CORE-13 was merged (`45d78b5`); every check passed on it unchanged.
 - [x] (2026-12-24) The requester's checks as a session that runs itself, `prototypes/REGION-04/session/`. In its step 4 a floating player moved 0.37 m from their place at a recentring, against R5's 0.1 m. Cause found and fixed, with a regression test; for candidate C6. Going through combinations of cases found more faults, in the mod and in its tests: a boat listed twice, late server ticks, waits that hid failures, and things made where no chunk is loaded.
 - [x] (2026-12-25) `main` with CORE-14's approval merged (`ae7b146`, documents only); contract revision `b0e576f`. Then regression tests for things made in unloaded chunks, on the verifier's request. Every check run on the final code; candidate C6.
-- [ ] The verifier's report on C6, and the rest of the requester's checks in the game (step 4 again, steps 9 and 10).
+- [x] (2026-12-25) C6 was not evaluated, as ASSY-01 had been accepted; C7 (`1a0c520`) is C6 with `main` merged. Report R005: every check passed; F5, a shulker moved by a transfer, became CR-1, approved (`a830d6b`).
+- [x] (2026-12-25) `main` with CORE-14 merged (`98ac4a4`). Anchors no longer move, and the clock limit is 2^62 µs. Tests added for CR-1's two limits and for the clock limit.
+- [ ] Stopped at CR-2 (proposed), below: a second change request on R4, which needs a roadmap session's review of the cause before the node goes on. No candidate until then.
+- [ ] The verifier's report on the next candidate, and the rest of the requester's checks in the game (step 4 again, steps 9 and 10).
 
 
 ## Surprises & Discoveries
@@ -136,6 +139,33 @@ To see it: start a dedicated server with two clients, put two craft in the same 
 - Observation: at a recentring the craft is also drawn about 0.27 m further on at 1.33 m/s, within three ticks, while the server sees nothing move.
   Evidence: the rest of the 0.64 m in the same recording. Craft are drawn by blending server positions, some 0.15 s behind, and the lag in metres changes with the speed in the region. It is the limit the spec accepts until REND-06.
 
+
+- Observation: a shulker's velocity state changes with its region's origin (CR-2).
+  Evidence: `aShulkerMovesAtMostHalfABlockInATransfer` logs, over three recentrings, position changes of at most 0.30 blocks along an axis and velocity changes of 4.0, 12.0 and 8.0 m/s, each the change of the origin's velocity. `Shulker.getDeltaMovement` returns zero and `setDeltaMovement` does nothing; in Minecraft 1.21.1 no other entity class overrides either.
+
+- Observation: a mob's small velocity is lost after a transfer (CR-2, second case).
+  Evidence: a temporary variant of the same test with a `NoAI` cow at rest in the region and a recentring that changed the origin's velocity by 0.040 m/s: the cow's velocity state was off by 5e-7 m/s in the tick of the transfer and by 0.040 m/s from the next tick on. `LivingEntity.aiStep` zeroes velocity components under 0.003 blocks a tick (0.06 m/s), and SPACE-02 R3 allows that. The test was not kept.
+
+- Observation: at 300 ms of late ticks keeping pace is just inside R5's limit.
+  Evidence: `PaceTest`, a change of the origin's velocity of 1.33 m/s: 0.133 m for 5 ticks late and 0.1998 m for 6, against 0.2 m.
+
+## Change requests
+
+CR-1 (approved, in the spec): what a transfer does not keep exactly.
+
+### CR-2 (proposed): a velocity that Minecraft does not keep
+
+The requirement was changed once already (CR-1), so by `docs/verification/README.md` section 2 the node stops until a roadmap session has reviewed the cause in a record in `docs/decisions/` on `main`; the spec's record then adds `Cause review:` with that file.
+
+- Requirement: R4, first bullet, "A floating player's and a thing's state changes by at most 1 cm and 1 cm/s", and the sentence CR-1 added for a shulker.
+- Cause: (a) Minecraft gives a shulker no velocity: `Shulker.getDeltaMovement` is always zero and `setDeltaMovement` does nothing. Its velocity is therefore always that of its region's origin, and changes by as much as that does: 4 to 12 m/s measured, with no upper limit. (b) Minecraft zeroes a living thing's velocity components under 0.06 m/s every tick. A transfer sets the right velocity, and if a component of it, relative to the new origin, is that small, it is gone a tick later: 0.040 m/s measured, at most about 0.1 m/s in all. SPACE-02 R3 allows this zeroing, so for (b) R4 and a contract document disagree. Experience orbs, which SPACE-02 names with mobs, were not measured.
+- Where the cause is: (a) Minecraft's `Shulker`. (b) Minecraft's `LivingEntity.aiStep`, allowed by `docs/tasks/SPACE-02-weightlessness.md` (SPACE-02, `done`). Neither is a fault of this node's `Transfer`, which gives both the velocity of their state.
+- Fix at the source: (a) a mixin that keeps a velocity for a shulker in space without Minecraft moving it by it. Not proposed and not tried: the grid holds the shulker where it is, so its state would say that it moves while it does not. (b) a mixin that leaves small velocities of things other than players alone in space; not tried, and small. It is proposed only if the requester wants R4 kept for mobs as written.
+- Inherited by: whatever moves things by this procedure later, WORLD-04 among them.
+
+Proposed wording, in place of CR-1's sentence on the shulker: "A shulker that rides nothing is an exception, with whatever rides it: Minecraft keeps it on the block grid and gives it no velocity, so a transfer may move it by up to half a block along each axis, and its velocity changes by as much as that of the region's origin. So is a mob's or experience orb's velocity that Minecraft sets to zero because it is small (SPACE-02 R3)."
+
+Related, by reading and not measured: a player riding a shulker has no velocity of their own either, and R6's "the velocity relative to the group that it had when it was left" cannot be given back to a shulker.
 
 ## Decision Log
 
@@ -259,6 +289,10 @@ To see it: start a dedicated server with two clients, put two craft in the same 
   Known and left: a shulker that hangs on nothing is put on the block grid by Minecraft wherever it is moved. What Minecraft notes as a fixed place inside an entity (a bee's hive, the target of an eye of ender) is not moved with it. A structure begun after the movement of a tick, as by a console command, offsets things by one tick of the change of the frame's velocity; a player's block comes between ticks. A spectator looking through another entity was only gone through by reading.
   Date/Author: 2026-12-24, implementer.
 
+- Decision: CORE-14 is taken over by leaving out every move of an anchor (`Universe.advanceAnchors`, `ClientRegion.advanceTo`, the region origins in `RegionManager.tick`). Nothing replaces them.
+  Rationale: a `CoastingOrbit` now computes any instant from its saved state. The clock limit of 2^62 µs needs no change: region code holds times as `long`, and adds at most 20 s to one. It was checked by reading and by unit tests of the rule and of keeping pace at the limit; no server was run with regions at the limit.
+  Date/Author: 2026-12-25, implementer.
+
 - Decision: that a thrown item does not get its thrower's velocity stays as it is in this node.
   Rationale: SPACE-02 R6 asks for it ("The player's own movement is not added"), and it is a contract document. Since craft move in their region, an item thrown from a craft at 10 m/s stays behind, and throws just before and after a merge differ by the closing speed. The requester wants it changed. The place for it is a new node, by now SPACE-06 in the roadmap, whose spec supersedes that sentence, and R7's start speed in the same way. Proposed wording: "In space, a thrown, shot or released thing starts with the velocity of what it comes from, and its own on top. For a player that is the velocity of the craft they sit in, else their own as the server knows it; for a block, that of the structure; for a mob, its own. A thing thrown just before a transfer and one thrown just after it have the same state to within 1 cm/s."
   Date/Author: 2026-12-24, implementer.
@@ -281,7 +315,7 @@ The repository has two Gradle projects. `core` holds orbital mathematics and kno
 
 A region is a patch of the dimension `spacemod:space` standing for a moving patch of real space. It has an anchor, a Minecraft position, and an origin, a coasting orbit. Something at astronomical position `r` appears at the anchor plus `r` minus the origin's position, with axes renamed by a fixed rule. `core`'s `spacemod/frames/RegionFrame.java` does this mapping for one instant and `BodyFrames.convert` changes the central body. A cell is a 100,000-block square of the dimension; each region has its own, and the centre cell is the parking area, where coordinates are plain Minecraft. A floating player is one not in a craft seat. A thing is any entity but a craft or player. A transfer is any change of region, anchor or origin.
 
-`spacemod/universe/Universe.java` holds the clock and one `CraftRecord` per craft, and `UniverseFile.java` reads and writes them as `<world>/data/spacemod_universe.dat`. `Universe.flush(server)` writes the file at once. `spacemod/coast/CoastingOrbit.java` is a craft's orbit. `spacemod/craft/CraftEntity.java` is the Minecraft entity of a craft; `CraftPresence.java` creates it when the chunk at the record's position is ready and seats returning players. `CraftEvents.java` decides what ends a player's being aboard. `OrbitCommands.java` and `CraftCommands.java` hold the commands. `spacemod/clock/ClockTicks.java` runs after each server tick: anchors, clock, `CraftPresence.tick`, then `ClockSync.send`. On the client, `spacemod/client/SkyState.java` picks the craft the sky is drawn from, through `spacemod/sky/CraftAssociation.java`.
+`spacemod/universe/Universe.java` holds the clock and one `CraftRecord` per craft, and `UniverseFile.java` reads and writes them as `<world>/data/spacemod_universe.dat`. `Universe.flush(server)` writes the file at once. `spacemod/coast/CoastingOrbit.java` is a craft's orbit. `spacemod/craft/CraftEntity.java` is the Minecraft entity of a craft; `CraftPresence.java` creates it when the chunk at the record's position is ready and seats returning players. `CraftEvents.java` decides what ends a player's being aboard. `OrbitCommands.java` and `CraftCommands.java` hold the commands. `spacemod/clock/ClockTicks.java` runs after each server tick: clock, `RegionManager.tick` (which calls `CraftPresence.tick`), then `ClockSync.send`. On the client, `spacemod/client/SkyState.java` picks the craft the sky is drawn from, through `spacemod/sky/CraftAssociation.java`.
 
 `prototypes/REGION-02/src/main/java/region02/` contains a working coordinated jump to take over: `Transfer.java` and `Chunks.java` (server), `client/ClientShift.java` (client), `net/Payloads.java`, `math/Slots.java`, and `restart/FakePlayers.java` for tests with players that answer chunk packets. It waits for chunks on the server thread; the product must not. `prototypes/REGION-04/` shows how to keep entities out of chunk files.
 
