@@ -128,6 +128,81 @@ class ThingsTest {
         }
     }
 
+    /** Where the file says a thing of a left group is now, as a Minecraft position in a region. */
+    private static double[] placeOf(Compound group, String tag, Out region, long now) {
+        Compound t = group.compound("Trajectory");
+        double[] saved = new double[6];
+        String[] keys = {"X", "Y", "Z", "VX", "VY", "VZ"};
+        for (int i = 0; i < 6; i++) {
+            saved[i] = (Double) t.get(keys[i]);
+        }
+        String body = (String) t.get("Body");
+        double[] point = Space.toNative(region, Space.at(body, (Long) t.get("Time"), saved, now), body);
+        for (Object o : group.list("Things")) {
+            Compound thing = (Compound) o;
+            if (String.valueOf(thing.compound("Entity").get("Tags")).contains(tag)) {
+                double[] offset = thing.list("Offset").stream().mapToDouble(d -> (Double) d).toArray();
+                return Space.add(Space.pos(point), offset);
+            }
+        }
+        throw new AssertionError(tag + " is not in " + group);
+    }
+
+    /** R6 with CR-2: up to half a block from its place along each axis, and at rest in its region. */
+    @Test
+    void aLoneShulkerComesBackOnTheBlockGridAtRestInItsRegion() {
+        Path dir = Env.freshDir("things-shulker");
+        List<String> tags = List.of("stand", "grid", "perched");
+        Compound root;
+        try (Server s = Server.start(dir)) {
+            Game g = new Game(s);
+            g.freeze();
+            String a = g.launch("A", Space.base());
+            double[] at = g.entity(a).pos();
+            g.arrive("F", at[0] + 60, at[1], at[2]);
+            g.await("F joins", 100, () -> g.regionOfPlayer("F").equals(g.regionOf(a)));
+            s.ok("execute in spacemod:space run summon minecraft:armor_stand " + Game.num(at[0] + 62) + " "
+                    + Game.num(at[1]) + " " + Game.num(at[2] + 6) + " {Tags:[\"stand\"]}");
+            s.ok("execute in spacemod:space run summon minecraft:shulker " + Game.num(at[0] + 66) + " "
+                    + Game.num(at[1]) + " " + Game.num(at[2] + 6) + " {Tags:[\"grid\"],NoAI:1b,PersistenceRequired:1b,"
+                    + "Passengers:[{id:\"minecraft:chicken\",Tags:[\"perched\"],PersistenceRequired:1b}]}");
+            g.advance(2);
+            s.ticks(20);
+            assertEquals(g.thing("grid").uuid(), g.thing("perched").vehicle());
+            g.leave("F");
+            g.leave("A");
+            s.ticks(400);
+            assertEquals(List.of(), g.things(), "unloaded");
+            root = g.save();
+            assertOnce(root, tags);
+            g.advance(3000);
+            s.stop();
+        }
+        try (Server s = Server.start(dir)) {
+            Game g = new Game(s);
+            g.freeze();
+            long now = g.clock();
+            g.join("F");
+            awaitThings(g, tags);
+            s.ticks(40);
+            assertEquals(now, g.clock(), "the clock stands still");
+            Out region = g.region(g.regionOfPlayer("F"));
+            // A control: a thing that is not a shulker is at its place.
+            assertArrayEquals(placeOf(leftWith(root, "stand"), "stand", region, now), g.thing("stand").pos(), 0.05,
+                    "the stand's place in its group");
+            double[] place = placeOf(leftWith(root, "grid"), "grid", region, now);
+            double[] got = g.thing("grid").pos();
+            System.out.printf("MEASURED left shulker %s off its place%n",
+                    java.util.Arrays.toString(Space.sub(got, place)));
+            assertArrayEquals(place, got, 0.55, "half a block from its place");
+            assertEquals(g.thing("grid").uuid(), g.thing("perched").vehicle(), "still ridden");
+            g.advance(40);
+            assertArrayEquals(got, g.thing("grid").pos(), 1e-3, "it moves with its region");
+            assertArrayEquals(new double[3], g.thing("grid").velocity(), 1e-6);
+            assertOnce(g.save(), tags);
+        }
+    }
+
     @Test
     void leftBesideACraftOrStructureTheyKeepTheirPlaceThere() {
         Path dir = Env.freshDir("things-with");

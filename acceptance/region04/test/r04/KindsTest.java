@@ -18,8 +18,8 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * R4's first bullet for things of many kinds: 1 cm and 1 cm/s, but for its two exceptions, a shulker
- * that rides nothing and a boat that a player drives (CR-1). The game is frozen while a transfer is
- * measured, so nothing moves by itself.
+ * that rides nothing, with whatever rides it, and a boat that a player drives (CR-1, CR-2). The game is
+ * frozen while a transfer is measured, so nothing moves by itself.
  */
 class KindsTest {
 
@@ -28,6 +28,9 @@ class KindsTest {
 
     /** Of the two regions that merge, m/s: a thing at rest in the one then moves in the other. */
     private static final double[] RELATIVE = {0.3, -0.4, 0.5};
+
+    /** Lone shulkers, and who rides one: they move with their region. */
+    private static final Set<String> LONE = Set.of("grid", "mount", "perched", "seat");
 
     private static final Map<String, String> KINDS = new LinkedHashMap<>();
 
@@ -45,19 +48,22 @@ class KindsTest {
         KINDS.put("grid", "shulker {NoAI:1b,PersistenceRequired:1b,");
         KINDS.put("carrier", "minecart {Passengers:[{id:\"minecraft:shulker\",NoAI:1b,PersistenceRequired:1b,"
                 + "Tags:[\"rider\"]}],");
+        KINDS.put("mount", "shulker {NoAI:1b,PersistenceRequired:1b,Passengers:[{id:\"minecraft:chicken\","
+                + "PersistenceRequired:1b,Tags:[\"perched\"]}],");
     }
 
-    /** Every tag: those of KINDS, and the shulker that rides the "carrier". */
+    /** Every tag: those of KINDS, the shulker that rides the "carrier" and the chicken on the "mount". */
     private static List<String> tags() {
         List<String> all = new ArrayList<>(KINDS.keySet());
         all.add("rider");
+        all.add("perched");
         return all;
     }
 
-    /** One of each kind, 3 blocks apart, 14 blocks from the place and so out of an orb's reach. */
-    private static void summonAll(Game g, double[] at) {
-        double x = at[0] - 3 * (KINDS.size() - 1) / 2.0;
-        for (Map.Entry<String, String> kind : KINDS.entrySet()) {
+    /** One of each of {@code kinds}, 3 blocks apart, 14 blocks from the place and so out of an orb's reach. */
+    private static void summon(Game g, double[] at, Map<String, String> kinds) {
+        double x = at[0] - 3 * (kinds.size() - 1) / 2.0;
+        for (Map.Entry<String, String> kind : kinds.entrySet()) {
             g.s.ok("execute in spacemod:space run summon minecraft:" + kind.getValue().replaceFirst(" ",
                     " " + Game.num(x) + " " + Game.num(at[1]) + " " + Game.num(at[2] + 14) + " ")
                     + "Tags:[\"" + kind.getKey() + "\"]}");
@@ -66,25 +72,44 @@ class KindsTest {
         // Minecraft puts a summoned rider on its vehicle in the next tick that is not frozen.
         g.advance(2);
         g.s.ticks(30);
-        assertEquals(g.thing("carrier").uuid(), g.thing("rider").vehicle(), "the second shulker rides");
     }
 
-    private static void assertKept(Game g, Map<String, double[]> before, String region) {
-        Map<String, double[]> after = PreservationTest.things(g, tags(), region);
-        // For the report: how far each kind was moved.
-        before.forEach((tag, state) -> System.out.printf("MEASURED %s %.4f m %.4f m/s%n", tag,
-                Space.distance(Space.pos(state), Space.pos(after.get(tag))),
-                Space.distance(Space.vel(state), Space.vel(after.get(tag)))));
-        before.forEach((tag, state) -> {
-            assertArrayEquals(Space.pos(state), Space.pos(after.get(tag)), tag.equals("grid") ? ON_THE_GRID : 0.01,
-                    "position of " + tag);
-            // Not the lone shulker's: Minecraft gives a shulker no velocity at all. See "Known and not decided"
-            // in suite.md.
-            if (!tag.equals("grid")) {
-                assertArrayEquals(Space.vel(state), Space.vel(after.get(tag)), 0.01, "velocity of " + tag);
-            }
-        });
+    private static void summonAll(Game g, double[] at) {
+        summon(g, at, KINDS);
+        assertRidden(g);
+    }
+
+    private static void assertRidden(Game g) {
         assertEquals(g.thing("carrier").uuid(), g.thing("rider").vehicle(), "whoever rides something still rides it");
+        assertEquals(g.thing("mount").uuid(), g.thing("perched").vehicle(), "whoever rides something still rides it");
+    }
+
+    /** The states of things in a region, and the velocity of its origin at the same moment. */
+    private record Moment(Map<String, double[]> states, double[] origin) {}
+
+    private static double[] origin(Game g, String region) {
+        return Space.vel(g.region(region).numbers("origin", 6));
+    }
+
+    private static Moment moment(Game g, List<String> tags, String region) {
+        return new Moment(PreservationTest.things(g, tags, region), origin(g, region));
+    }
+
+    private static void assertKept(Game g, Moment before, String region) {
+        Moment after = moment(g, List.copyOf(before.states().keySet()), region);
+        double[] change = Space.sub(after.origin(), before.origin());
+        System.out.printf("MEASURED origin %.4f m/s%n", Space.norm(change));
+        // For the report: how far each kind was moved.
+        before.states().forEach((tag, state) -> System.out.printf("MEASURED %s %.4f m %.4f m/s%n", tag,
+                Space.distance(Space.pos(state), Space.pos(after.states().get(tag))),
+                Space.distance(Space.vel(state), Space.vel(after.states().get(tag)))));
+        before.states().forEach((tag, state) -> {
+            boolean lone = LONE.contains(tag);
+            double[] now = after.states().get(tag);
+            assertArrayEquals(Space.pos(state), Space.pos(now), lone ? ON_THE_GRID : 0.01, "position of " + tag);
+            assertArrayEquals(lone ? Space.add(Space.vel(state), change) : Space.vel(state), Space.vel(now), 0.01,
+                    "velocity of " + tag);
+        });
     }
 
     private static Map<String, Set<Integer>> inView(Game g, String player) {
@@ -108,7 +133,7 @@ class KindsTest {
                 g.advance(60);
                 s.ticks(20);
                 Map<String, Set<Integer>> had = inView(g, "A");
-                Map<String, double[]> before = PreservationTest.things(g, tags(), region);
+                Moment before = moment(g, tags(), region);
                 double[] craft = g.entity(a).pos();
                 g.mark();
                 g.tp("F", Space.add(craft, away));
@@ -116,6 +141,7 @@ class KindsTest {
                 s.ticks(20);
                 assertEquals(region, g.regionOf(a));
                 assertKept(g, before, region);
+                assertRidden(g);
                 PreservationTest.assertNothingRemoved(g, had);
                 g.tp("F", Space.add(g.entity(a).pos(), new double[] {8, 0, 0}));
             }
@@ -141,7 +167,7 @@ class KindsTest {
             String home = g.regionOf(a);
             summonAll(g, g.entity(b).pos());
             Map<String, Set<Integer>> had = inView(g, "B");
-            Map<String, double[]> before = PreservationTest.things(g, tags(), g.regionOf(b));
+            Moment before = moment(g, tags(), g.regionOf(b));
             g.mark();
             g.viewDistance(32);
             g.await("merged", 400, () -> Game.shared(g.regionOf(b), home));
@@ -149,9 +175,10 @@ class KindsTest {
             assertTrue(Space.norm(g.thing("cart").velocity()) * 20 > 0.2, "the transfer changed what is at rest: "
                     + g.thing("cart"));
             assertKept(g, before, home);
+            assertRidden(g);
             PreservationTest.assertNothingRemoved(g, had);
 
-            before = PreservationTest.things(g, tags(), home);
+            before = moment(g, tags(), home);
             g.mark();
             g.viewDistance(2);
             g.await("split", 400, () -> !g.regionOf(b).equals(g.regionOf(a)));
@@ -159,7 +186,146 @@ class KindsTest {
             assertEquals(home, g.regionOf(a), "the side with more players stays");
             assertNotEquals("none", g.regionOf(b));
             assertKept(g, before, g.regionOf(b));
+            assertRidden(g);
             PreservationTest.assertNothingRemoved(g, had);
+        }
+    }
+
+    /**
+     * What a transfer leaves a mob with stays, however slow that is: Minecraft would set each component below
+     * 0.06 m/s to zero in the mob's next tick, and CR-2 makes no exception for it.
+     */
+    @Test
+    void aSlowMobKeepsItsVelocityAfterATransfer() {
+        Map<String, String> kinds = new LinkedHashMap<>();
+        for (String mob : List.of("pig", "chicken", "bee", "cow", "wolf", "villager")) {
+            kinds.put(mob, mob + " {NoAI:1b,PersistenceRequired:1b,Invulnerable:1b,");
+        }
+        kinds.put("thinking", "pig {PersistenceRequired:1b,Invulnerable:1b,");
+        kinds.put("stand", "armor_stand {");
+        kinds.put("orb", "experience_orb {Value:3,Age:-32768,");
+        kinds.put("cart", "minecart {");
+        try (Server s = Server.start(Env.freshDir("kinds-slow"), Server.options().view(10))) {
+            Game g = new Game(s);
+            g.freeze();
+            String a = g.launch("A", Space.base());
+            summon(g, g.entity(a).pos(), kinds);
+            List<String> tags = List.copyOf(kinds.keySet());
+            String region = g.regionOf(a);
+            // At rest beside the craft they stay where they are.
+            Map<String, double[]> still = places(g, tags);
+            g.advance(60);
+            s.ticks(20);
+            assertPlaces(still, places(g, tags), "at rest before the transfer");
+
+            // A craft that joins 120 blocks above moves the mean by 60 blocks and by 0.04, -0.03, 0.05 m/s.
+            Moment before = moment(g, tags, region);
+            double[] craft = g.entity(a).pos();
+            g.unmanned(Space.offset(g.craft(a).numbers("state", 6), new double[] {0.7, 120.6, 0.3},
+                    new double[] {0.08, -0.06, 0.1}));
+            g.await("recentred", 300, () -> Space.distance(g.entity(a).pos(), craft) > 1);
+            s.ticks(20);
+            assertEquals(region, g.regionOf(a));
+            double[] change = Space.m(Space.sub(origin(g, region), before.origin()));
+            for (double c : change) {
+                assertTrue(Math.abs(c) > 0.02 && Math.abs(c) < 0.058, "each component is one that Minecraft cuts: "
+                        + java.util.Arrays.toString(change));
+            }
+            assertKept(g, before, region);
+
+            // 40 ticks later they move as the transfer left them.
+            Map<String, double[]> from = places(g, tags);
+            g.advance(40);
+            Map<String, double[]> to = places(g, tags);
+            from.replaceAll((tag, place) -> Space.sub(place, Space.scale(change, 40 * 0.05)));
+            tags.forEach(tag -> System.out.printf("MEASURED %s after 40 ticks %.4f m off, %s m/s%n", tag,
+                    Space.distance(from.get(tag), to.get(tag)),
+                    java.util.Arrays.toString(Space.scale(g.thing(tag).velocity(), 20))));
+            for (String tag : tags) {
+                assertArrayEquals(Space.scale(change, -1), Space.scale(g.thing(tag).velocity(), 20), 0.01,
+                        "velocity of " + tag + " 40 ticks after the transfer");
+            }
+            // 1 cm/s for 2 s.
+            assertPlaces(from, to, "40 ticks after the transfer");
+        }
+    }
+
+    private static Map<String, double[]> places(Game g, List<String> tags) {
+        Map<String, double[]> out = new LinkedHashMap<>();
+        tags.forEach(tag -> out.put(tag, g.thing(tag).pos()));
+        return out;
+    }
+
+    private static void assertPlaces(Map<String, double[]> expected, Map<String, double[]> got, String when) {
+        expected.forEach((tag, place) -> assertArrayEquals(place, got.get(tag), 0.02, tag + ", " + when));
+    }
+
+    /** CR-2, "with whatever rides it": the rider moves as the shulker does, and still rides. */
+    @Test
+    void aPlayerOnALoneShulkerMovesWithIt() {
+        try (Server s = Server.start(Env.freshDir("kinds-rider"), Server.options().view(10))) {
+            Game g = new Game(s);
+            g.freeze();
+            String a = g.launch("A", Space.base());
+            double[] at = g.entity(a).pos();
+            g.arrive("R", at[0], at[1], at[2] + 14);
+            summon(g, at, Map.of("seat", "shulker {NoAI:1b,PersistenceRequired:1b,"));
+            s.ok("ride R mount @e[tag=seat,limit=1]");
+            g.advance(60);
+            s.ticks(20);
+            String region = g.regionOf(a);
+            assertEquals(region, g.regionOfPlayer("R"));
+            assertTrue(g.player("R").passenger());
+            Map<String, Set<Integer>> had = PreservationTest.views(g, Map.of(
+                    "A", List.of(g.thing("seat").entityId(), g.player("R").entityId()),
+                    "R", List.of(g.thing("seat").entityId(), g.entity(a).entityId())));
+            Moment before = moment(g, List.of("seat"), region);
+            double[] player = g.stateOfPlayer("R", Space.EARTH);
+            double[] craft = g.entity(a).pos();
+            // Three members, one of them 120 blocks up and moving at 1.8 m/s: the mean moves by 40 and 0.6 m/s.
+            g.unmanned(Space.offset(g.craft(a).numbers("state", 6), new double[] {0.7, 120.6, 0.3},
+                    new double[] {1.2, 0.6, -1.2}));
+            g.mark();
+            g.await("recentred", 300, () -> Space.distance(g.entity(a).pos(), craft) > 1);
+            s.ticks(20);
+            assertEquals(region, g.regionOf(a));
+            double[] change = Space.sub(origin(g, region), before.origin());
+            assertTrue(Space.norm(change) > 0.3, "the origin's velocity changed: " + java.util.Arrays.toString(change));
+            assertKept(g, before, region);
+            assertEquals(region, g.regionOfPlayer("R"));
+            assertTrue(g.player("R").passenger(), "still rides");
+            double[] now = g.stateOfPlayer("R", Space.EARTH);
+            assertArrayEquals(Space.pos(player), Space.pos(now), ON_THE_GRID, "position of the rider");
+            assertArrayEquals(Space.add(Space.vel(player), change), Space.vel(now), 0.01, "velocity of the rider");
+            PreservationTest.assertNothingRemoved(g, had);
+        }
+    }
+
+    /**
+     * An item frame made by command to hang on nothing, the one hanging thing that Minecraft lets be in open
+     * space. R4 has no exception for it.
+     */
+    @Test
+    void aFixedItemFrameKeepsItsPlace() {
+        try (Server s = Server.start(Env.freshDir("kinds-frame"), Server.options().view(10))) {
+            Game g = new Game(s);
+            g.freeze();
+            String a = g.launch("A", Space.base());
+            double[] at = g.entity(a).pos();
+            g.arrive("F", at[0] + 8, at[1], at[2]);
+            List<String> tags = List.of("frame", "glow", "stand");
+            summon(g, at, Map.of("frame", "item_frame {Fixed:1b,Facing:3b,", "glow",
+                    "glow_item_frame {Fixed:1b,Facing:1b,", "stand", "armor_stand {"));
+            g.advance(60);
+            s.ticks(20);
+            String region = g.regionOf(a);
+            Moment before = moment(g, tags, region);
+            double[] craft = g.entity(a).pos();
+            g.tp("F", Space.add(craft, new double[] {180.8, 0.7, 0.6}));
+            g.await("recentred", 150, () -> Space.distance(g.entity(a).pos(), craft) > 1);
+            s.ticks(20);
+            assertEquals(region, g.regionOf(a));
+            assertKept(g, before, region);
         }
     }
 
