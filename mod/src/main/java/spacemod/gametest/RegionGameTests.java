@@ -15,6 +15,8 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -30,6 +32,9 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Chicken;
 import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.entity.decoration.ItemFrame;
+import net.minecraft.world.entity.decoration.Painting;
+import net.minecraft.world.entity.decoration.PaintingVariants;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Shulker;
 import net.minecraft.world.entity.projectile.ThrownEnderpearl;
@@ -190,6 +195,13 @@ public final class RegionGameTests {
             T entity = type.create(level);
             entity.moveTo(at.x, at.y, at.z, 0, 0);
             check(helper, level.addFreshEntity(entity), "could not add " + type);
+            things.add(entity);
+            return entity;
+        }
+
+        /** An entity that has its place already. */
+        <T extends Entity> T hang(T entity) {
+            check(helper, level.addFreshEntity(entity), "could not add " + entity);
             things.add(entity);
             return entity;
         }
@@ -682,6 +694,219 @@ public final class RegionGameTests {
                 }))
                 .thenExecute(o.step(o::close))
                 .thenSucceed();
+    }
+
+    /**
+     * Follows where something is, as opposed to how it moves: what its place stands for, coasting with the
+     * region, may not change in a transfer by more than {@code allowed} along an axis, nor its velocity, if
+     * it has one of its own, by more than R4 allows.
+     */
+    private static final class Kept {
+        private final Orbiters o;
+        private final String name;
+        private final UUID id;
+        private final boolean velocity;
+        /** m along each axis */
+        double allowed = 0.01;
+        int transfers;
+        private CoastingOrbit origin;
+        private AstroState place;
+        private AstroState moving;
+
+        Kept(Orbiters o, String name, Entity entity, boolean velocity) {
+            this.o = o;
+            this.name = name;
+            this.id = entity.getUUID();
+            this.velocity = velocity;
+            o.watch(this::look);
+        }
+
+        private void look() {
+            Entity entity = o.level.getEntity(id);
+            Region region = entity == null ? null : o.regions.regions().stream()
+                    .filter(r -> r.cell().contains(entity.getX(), entity.getZ())).findFirst().orElse(null);
+            if (region == null) {
+                origin = null;
+                return;
+            }
+            AstroState here = o.state(region, entity.position(), Vec3.ZERO);
+            AstroState going = o.state(region, entity.position(), entity.getDeltaMovement());
+            boolean moved = origin != null && origin != region.origin();
+            AstroState before = place;
+            AstroState went = moving;
+            origin = region.origin();
+            place = here;
+            moving = going;
+            if (!moved) {
+                return;
+            }
+            transfers++;
+            Vector3 off = here.state().position().minus(coasted(before).position());
+            check(o.helper, Math.max(Math.abs(off.x()), Math.max(Math.abs(off.y()), Math.abs(off.z()))) <= allowed,
+                    name + " moved by " + off + " m in a transfer");
+            if (velocity) {
+                double faster = going.state().velocity().minus(coasted(went).velocity()).norm();
+                check(o.helper, faster < 0.01, name + " changed its velocity by " + faster + " m/s");
+            }
+        }
+
+        private StateVector coasted(AstroState state) {
+            return ((CoastingOrbit.At) new CoastingOrbit(state, Bodies.CATALOG).stateAt(o.now())).state().state();
+        }
+    }
+
+    // R4, R6 (CR-3): what Minecraft keeps on the block grid stays in its place through a recentring and a
+    // split, as the move is a whole number of blocks. Into a region that is there already it may move by up
+    // to a block, and so may what was left.
+    @GameTest(template = "empty", batch = "regionGrid", timeoutTicks = 8000)
+    public static void whatTheBlockGridHoldsKeepsItsPlace(GameTestHelper helper) {
+        Orbiters o = new Orbiters(helper, 15);
+        UUID a = o.craft(Vector3.ZERO, Vector3.ZERO);
+        ServerPlayer[] pilot = new ServerPlayer[1];
+        ServerPlayer[] rider = new ServerPlayer[1];
+        ServerPlayer[] far = new ServerPlayer[3];
+        Entity[] things = new Entity[4];
+        Kept[] kept = new Kept[4];
+        Vec3[] near = new Vec3[1];
+        Vec3[] inCabin = new Vec3[1];
+        helper.startSequence()
+                .thenExecute(o.step(() -> pilot[0] = o.pilot(a)))
+                .thenWaitUntil(o.slowlyUntil(() -> check(helper, o.seated(pilot[0], a), "not seated")))
+                .thenExecute(o.step(() -> {
+                    near[0] = o.entity(a).position();
+                    rider[0] = o.player();
+                    Vec3 at = near[0].add(16, -6, 0);
+                    rider[0].teleportTo(o.level, at.x, at.y, at.z, 0, 0);
+                    TestClient.of(rider[0]).connected = true;
+                    for (int i = 0; i < 3; i++) {
+                        far[i] = o.player();
+                        far[i].teleportTo(o.level, near[0].x + 12, near[0].y + 3 * i, near[0].z, 0, 0);
+                        TestClient.of(far[i]).connected = true;
+                    }
+                    things[2] = o.add(EntityType.SHULKER, near[0].add(12, -10, 0));
+                    things[3] = o.add(EntityType.SHULKER, at);
+                    ((Shulker) things[2]).setNoAi(true);
+                    ((Shulker) things[3]).setNoAi(true);
+                }))
+                .thenIdle(10)
+                .thenExecute(o.step(() -> {
+                    check(helper, rider[0].startRiding(things[3], true), "the player would not ride the shulker");
+                    Region region = o.regions.regionOf(o.record(a));
+                    region.setRecentring(region.recentring().withTicks(1));
+                    things[0] = hangFixedFrame(o, near[0].add(12, 6, 0));
+                    // Gone after 100 ticks for want of a wall: the recentrings and the split come first.
+                    things[1] = hangPainting(o, near[0].add(12, 12, 0));
+                }))
+                .thenIdle(3)
+                .thenExecute(o.step(() -> {
+                    kept[0] = new Kept(o, "the item frame", things[0], true);
+                    kept[1] = new Kept(o, "the painting", things[1], true);
+                    kept[2] = new Kept(o, "the shulker", things[2], false);
+                    kept[3] = new Kept(o, "the ridden shulker", things[3], false);
+                    // The mean goes 81 blocks along x, and the velocity it is measured with changes.
+                    o.push(a, 8, 0, 0);
+                    for (int i = 0; i < 3; i++) {
+                        far[i].teleportTo(o.level, near[0].x + 130, near[0].y + 3 * i, near[0].z, 0, 0);
+                    }
+                }))
+                .thenWaitUntil(o.slowlyUntil(() -> check(helper, kept[0].transfers >= 1, "not recentred yet")))
+                .thenExecute(o.step(() -> {
+                    o.push(a, 8, 0, 0);
+                    Vec3 by = o.entity(a).position();
+                    for (int i = 0; i < 3; i++) {
+                        far[i].teleportTo(o.level, by.x + 12, by.y + 3 * i, by.z + 150, 0, 0);
+                    }
+                }))
+                .thenWaitUntil(o.slowlyUntil(() -> check(helper, kept[0].transfers >= 2, "not recentred twice yet")))
+                .thenExecute(o.step(() -> {
+                    // Three players stay, and the craft with its pilot, the rider and the things go.
+                    Vec3 by = o.entity(a).position();
+                    for (int i = 0; i < 3; i++) {
+                        far[i].teleportTo(o.level, by.x + 12, by.y + 3 * i, by.z + 600, 0, 0);
+                    }
+                }))
+                .thenWaitUntil(o.slowlyUntil(() -> check(helper, o.regions.regionOf(o.record(a))
+                        != o.regions.regionOf(far[0]), "not split yet")))
+                .thenIdle(3)
+                .thenExecute(o.step(() -> {
+                    Region region = o.regions.regionOf(o.record(a));
+                    Vector3 beside = region.anchor().minus(region.cell().anchor());
+                    check(helper, Math.max(Math.abs(beside.x()), Math.max(Math.abs(beside.y()), Math.abs(beside.z())))
+                            <= 0.5 + 1e-6, "a new region is anchored " + beside + " from its cell's centre");
+                    for (int i = 0; i < 4; i++) {
+                        check(helper, things[i].isAlive() && region.cell().contains(things[i].getX(), things[i].getZ()),
+                                things[i] + " did not go with the craft");
+                        check(helper, kept[i].transfers >= 3, "the watch of " + things[i] + " saw "
+                                + kept[i].transfers + " transfers");
+                    }
+                    check(helper, rider[0].getVehicle() == things[3], "the rider fell off");
+                    things[1].discard();
+                    // To where the craft is, in their own region's measure, with the craft at rest in it.
+                    Region theirs = o.regions.regionOf(far[0]);
+                    StateVector craft = ((CoastingOrbit.At) o.record(a).orbit().stateAt(o.now())).state().state();
+                    AstroState origin = ((CoastingOrbit.At) theirs.origin().stateAt(o.now())).state();
+                    AstroState rest = new AstroState(origin.body(), origin.t(),
+                            new StateVector(craft.position(), origin.state().velocity()));
+                    o.record(a).setLocation(new Location.Orbiting(new CoastingOrbit(rest, Bodies.CATALOG)));
+                    Vector3 there = theirs.frame(o.now()).toNative(rest).position();
+                    for (int i = 0; i < 3; i++) {
+                        far[i].teleportTo(o.level, there.x() + 12, there.y() + 3 * i, there.z(), 0, 0);
+                    }
+                    for (Kept one : kept) {
+                        one.allowed = 1;
+                    }
+                    kept[2].allowed = 0.5 + 0.01;
+                    kept[3].allowed = 0.5 + 0.01;
+                    kept[0].transfers = 0;
+                }))
+                .thenWaitUntil(o.slowlyUntil(() -> check(helper, o.regions.regionOf(o.record(a))
+                        == o.regions.regionOf(far[0]), "not merged yet")))
+                .thenIdle(3)
+                .thenExecute(o.step(() -> {
+                    check(helper, kept[0].transfers >= 1, "the frame was not seen to be moved");
+                    // Into the cabin, whose place it keeps while it is left.
+                    Vec3 centre = o.entity(a).position();
+                    Vec3 to = centre.add(1, 0, 1);
+                    things[0].setPos(to.x, to.y, to.z);
+                    inCabin[0] = things[0].position().subtract(centre);
+                    kept[0].allowed = Double.MAX_VALUE; // Put there by hand.
+                    for (ServerPlayer player : far) {
+                        o.s.leave(player);
+                    }
+                    o.s.leave(rider[0]);
+                    o.s.leave(pilot[0]);
+                }))
+                .thenIdle(20)
+                .thenExecute(o.step(() -> {
+                    UUID id = things[0].getUUID();
+                    check(helper, o.copies(id) == 0 && o.left(id) == 1, "the frame is not left once");
+                    pilot[0] = o.pilot(a);
+                }))
+                .thenWaitUntil(o.slowlyUntil(() -> check(helper, o.seated(pilot[0], a)
+                        && o.copies(things[0].getUUID()) == 1, "not back yet")))
+                .thenExecute(o.step(() -> {
+                    Entity back = o.level.getEntity(things[0].getUUID());
+                    Vec3 off = back.position().subtract(o.entity(a).position()).subtract(inCabin[0]);
+                    check(helper, Math.max(Math.abs(off.x), Math.max(Math.abs(off.y), Math.abs(off.z))) <= 1 + 1e-3,
+                            "a frame that was left is " + off + " m from its place");
+                }))
+                .thenExecute(o.step(o::close))
+                .thenSucceed();
+    }
+
+    private static Entity hangFixedFrame(Orbiters o, Vec3 at) {
+        ItemFrame frame = new ItemFrame(o.level, BlockPos.containing(at), Direction.NORTH);
+        CompoundTag tag = frame.saveWithoutId(new CompoundTag());
+        tag.putBoolean("Fixed", true);
+        frame.load(tag);
+        return o.hang(frame);
+    }
+
+    /** Two blocks wide and high, so that its own position is on the edge of a block. */
+    private static Entity hangPainting(Orbiters o, Vec3 at) {
+        Painting painting = new Painting(o.level, BlockPos.containing(at), Direction.NORTH, o.level.registryAccess()
+                .registryOrThrow(Registries.PAINTING_VARIANT).getHolderOrThrow(PaintingVariants.MATCH));
+        return o.hang(painting);
     }
 
     // R4: Minecraft stops a mob that moves at less than 0.06 m/s along an axis. A mob at rest in a region

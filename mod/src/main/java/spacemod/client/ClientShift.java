@@ -4,6 +4,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.decoration.BlockAttachedEntity;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -12,6 +13,7 @@ import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import spacemod.SpaceMod;
 import spacemod.craft.CraftEntity;
 import spacemod.region.ShiftMessage;
+import spacemod.region.Transfer;
 
 /**
  * The client's part of a transfer: moves everything at once, with previous positions and the targets
@@ -51,6 +53,14 @@ final class ClientShift {
     }
 
     private static void move(Entity entity, Vec3 shift) {
+        if (entity instanceof BlockAttachedEntity attached) {
+            // Its setPos, in which lerpTo ends too, keeps only a block: as on the server.
+            Vec3 to = Transfer.onGrid(attached, shift);
+            entity.setPos(to.x, to.y, to.z);
+            entity.setOldPosAndRot();
+            entity.getPassengers().forEach(rider -> move(rider, shift));
+            return;
+        }
         double x = entity.lerpTargetX() + shift.x;
         double y = entity.lerpTargetY() + shift.y;
         double z = entity.lerpTargetZ() + shift.z;

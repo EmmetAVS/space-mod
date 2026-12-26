@@ -1,6 +1,8 @@
 package spacemod.region;
 
 import java.util.function.Predicate;
+import spacemod.frames.AstroState;
+import spacemod.frames.RegionFrame;
 import spacemod.orbit.Vector3;
 
 /**
@@ -18,9 +20,25 @@ public final class Cells {
     public record Cell(int i, int j) {
         public static final Cell PARKING = new Cell(0, 0);
 
-        /** Where a region in this cell is anchored: the middle of the block at the cell's centre. */
+        /** The middle of the block at the cell's centre, where or beside which a region is anchored. */
         public Vector3 anchor() {
             return new Vector3(i * WIDTH + 0.5, HEIGHT, j * WIDTH + 0.5);
+        }
+
+        /**
+         * An anchor for a region of {@code origin} in this cell with which what comes into it from
+         * {@code from} moves by a whole number of blocks along each axis, so that what Minecraft holds
+         * on the block grid keeps its place (REGION-04 R4). It is within half a block of
+         * {@link #anchor()} along each axis.
+         *
+         * @param origin of the same time as {@code from}'s, about any body
+         */
+        public Vector3 anchor(RegionFrame from, AstroState origin) {
+            Vector3 centre = anchor();
+            Vector3 shift = new RegionFrame(centre, origin)
+                    .toNative(Member.in(origin.body(), from.origin())).position().minus(from.anchor());
+            return centre.plus(new Vector3(Math.rint(shift.x()) - shift.x(), Math.rint(shift.y()) - shift.y(),
+                    Math.rint(shift.z()) - shift.z()));
         }
 
         public boolean contains(double x, double z) {

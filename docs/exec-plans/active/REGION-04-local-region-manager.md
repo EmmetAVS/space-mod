@@ -44,7 +44,7 @@ To see it: start a dedicated server with two clients, put two craft in the same 
 - [x] (2026-12-25) Milestone 8 (`bcd3002`): a coasting mob keeps its small velocity, with regression tests for it and for the shulker's exceptions. Every check run on it; candidate C8.
 - [x] (2026-12-26) Report R006 on C8: fail, F6, an item frame that hangs on nothing moved 0.88 m by a recentring; it proposed CR-3. The cause review was extended on `main`.
 - [x] (2026-12-26) CR-3 written into the spec, with milestone 9 here.
-- [ ] The requester approves the revised spec (`space-agent REGION-04 approve`). No candidate until then.
+- [x] (2026-12-26) The requester approved the revised spec; the contract revision is `9fc8689`.
 - [ ] Milestone 9: whole-block shifts at recentrings and splits, the slow-mob mixin made optional, regression tests; commit candidate C9.
 - [ ] The verifier's report on C9, and the rest of the requester's checks in the game (step 4 again, steps 9 and 10).
 
@@ -181,9 +181,9 @@ CR-1 (approved, in the spec): what a transfer does not keep exactly.
 The record, with the wording, is in the spec under `## Change requests`, approved with `55282d5`. It was first proposed here (`ddd15d4`) with two cases, and the cause review, `docs/decisions/REGION-04-cause-review.md`, split them. The shulker's velocity is accepted as an exception to R4, and, by the check that the review asked for, to R6 as well. A mob's small velocity gets no exception and is fixed in milestone 8. The first proposal also named experience orbs; `ExperienceOrb` has no such cut-off, so they need nothing.
 
 
-### CR-3 (proposed): things that Minecraft fixes to a block
+### CR-3 (approved): things that Minecraft fixes to a block
 
-Proposed in report R006 and narrowed by the cause review, `docs/decisions/REGION-04-cause-review.md`, "Extension". The record, with the wording, is in the spec on this branch under `## Change requests`; it waits for the requester. Where the spec's wording differs from the review's: the exception also covers a transfer into a structure's region that begins just then, whose anchor is the structure's and so as fixed as that of a region already there; and the shulker's velocity sentence names its riders, as CR-2's did.
+Proposed in report R006 and narrowed by the cause review, `docs/decisions/REGION-04-cause-review.md`, "Extension". The record, with the wording, is in the spec under `## Change requests`, approved with `9fc8689`. Where the spec's wording differs from the review's: the exception also covers a transfer into a structure's region that begins just then, whose anchor is the structure's and so as fixed as that of a region already there; and the shulker's velocity sentence names its riders, as CR-2's did.
 
 
 ## Decision Log

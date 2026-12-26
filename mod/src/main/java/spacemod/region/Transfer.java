@@ -11,6 +11,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.RelativeMovement;
+import net.minecraft.world.entity.decoration.BlockAttachedEntity;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.PacketDistributor;
 import spacemod.coast.Bodies;
@@ -144,7 +145,11 @@ public final class Transfer {
                 player.connection.send(new ClientboundSetEntityMotionPacket(player));
             }
         } else {
-            entity.setPos(to.x(), to.y(), to.z());
+            Vec3 at = Coordinates.vec3(to);
+            if (entity instanceof BlockAttachedEntity attached) {
+                at = onGrid(attached, at.subtract(entity.position()));
+            }
+            entity.setPos(at.x, at.y, at.z);
             entity.setOldPosAndRot();
             entity.setDeltaMovement(velocity);
             placeRiders(entity);
@@ -152,6 +157,17 @@ public final class Transfer {
                 hasMoved(driver.connection, entity);
             }
         }
+    }
+
+    /**
+     * What to give {@code setPos} of an item frame, painting or leash knot that moves by {@code shift}.
+     * Minecraft keeps only the block that it is given, and a painting with an even side has its own
+     * position on a block's edge, so it is the middle of the block that it is attached to, moved by
+     * whole blocks.
+     */
+    public static Vec3 onGrid(BlockAttachedEntity entity, Vec3 shift) {
+        return Vec3.atCenterOf(entity.getPos().offset((int) Math.round(shift.x), (int) Math.round(shift.y),
+                (int) Math.round(shift.z)));
     }
 
     /** What {@code resetPosition} is for a player on foot. */

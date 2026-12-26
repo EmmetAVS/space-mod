@@ -81,8 +81,13 @@ public final class Region {
         return recentredAt;
     }
 
-    void recentre(CoastingOrbit newOrigin, long tick) {
-        anchor = cell.anchor();
+    /** Before a new region is first used. */
+    void anchorAt(Vector3 newAnchor) {
+        anchor = newAnchor;
+    }
+
+    void recentre(Vector3 newAnchor, CoastingOrbit newOrigin, long tick) {
+        anchor = newAnchor;
         origin = newOrigin;
         recentredAt = tick;
     }

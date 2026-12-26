@@ -774,11 +774,13 @@ public final class RegionManager {
             Vector3 offset = place(frame, mean.anchor()).position().minus(region.anchor());
             // From the centre of the cell, to which the anchor returns after a structure has ended.
             Vector3 centre = region.anchor().minus(region.cell().anchor());
+            boolean displaced = centre.norm() > 1; // Else it is only beside the centre, as R1 allows.
             if (region.recentring().due(offset, tick - region.recentredAt())
-                    || region.recentring().due(offset.plus(centre), tick - region.recentredAt())) {
+                    || displaced && region.recentring().due(offset.plus(centre), tick - region.recentredAt())) {
+                Vector3 anchor = region.cell().anchor(frame, mean.anchor());
                 move(Kind.RECENTRE, "recentre:" + region.id(), party, region, region,
-                        new RegionFrame(region.cell().anchor(), mean.anchor()), List.of(),
-                        () -> region.recentre(mean, tick));
+                        new RegionFrame(anchor, mean.anchor()), List.of(),
+                        () -> region.recentre(anchor, mean, tick));
             }
         }
     }
@@ -978,16 +980,21 @@ public final class RegionManager {
             draft.cell = Cells.nearest(this::mayBeFree);
         }
         Region region = new Region(made++, draft.cell, origin, recentring());
-        Vector3 anchor = region.anchor();
-        if (!chunks.ready(space, key, List.of(anchor), kind)) {
+        Vector3 centre = draft.cell.anchor();
+        if (!chunks.ready(space, key, List.of(centre), kind)) {
             return false;
         }
-        if (!isEmpty(Coordinates.chunk(anchor))) {
+        if (!isEmpty(Coordinates.chunk(centre))) {
             occupied.put(draft.cell, tick + OCCUPIED_TICKS);
             draft.cell = null;
             return false;
         }
-        boolean done = move(kind, key, party, source, region, region.frame(now), List.of(anchor),
+        RegionFrame from = source == null ? null : source.frame(now);
+        if (from != null) {
+            // A split: what was on the block grid stays on it.
+            region.anchorAt(draft.cell.anchor(from, origin.anchor()));
+        }
+        boolean done = move(kind, key, party, source, region, region.frame(now), List.of(centre),
                 () -> regions.put(region.id(), region));
         if (done) {
             drafts.remove(key);
