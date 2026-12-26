@@ -163,11 +163,43 @@ Identical inputs on the same build and runtime give bit-identical results. All t
 
 ## Exact-time propagation
 
-Universe time is an integer number of microseconds, and a long duration does not fit a `double`. `spacemod.motion.ExactPropagation.propagate(state, mu, micros)` splits it into the nearest seconds `hi` and a remainder `lo`, runs `KeplerPropagator` over `hi`, and carries the state over `lo` to first order (`r + v·lo`, `v + a·lo`). The split and correction live in `spacemod.orbit.MicrosecondPropagation`, so that `spacemod.flight` and `spacemod.bodies` can use them. `spacemod.motion.HopCoast` holds the one 30-day hop rule; the mod's `CoastingOrbit`, and the body catalog and flight paths through the same split, use these.
+Universe time is an integer number of microseconds, and a long duration does not fit a `double`. `spacemod.motion.ExactPropagation.propagate(state, mu, micros)` splits it into the nearest seconds `hi` and a remainder `lo`, runs `KeplerPropagator` over `hi`, and carries the state over `lo` to first order (`r + v·lo`, `v + a·lo`). The split and correction live in `spacemod.orbit.MicrosecondPropagation`, so that `spacemod.flight` and `spacemod.bodies` can use them. The body catalog uses the same split. Coasting craft do not use this: see the next section. `spacemod.motion.HopCoast`, the former rule of replacing the anchor every 30 days, is deprecated (`@Deprecated`) and unused.
 
 With that and the earlier restart, computed positions about the Sun, Earth and Moon, at least half the body's mean radius from its centre, have a second difference over three neighbouring microseconds of at most 2048 ε × distance (ε = 2⁻⁵³). The CORE-11 task spec states the claim and its limits. The constant comes from samples, not a proof; `SmoothnessTest` in `core` repeats them.
 
+## Coasting for any length of time
+
+`spacemod.motion.Coast` (CORE-14) gives the state of an unpowered craft at any universe time from one saved state, its anchor:
+
+    Coast coast = Coast.of(new AstroState(BodyCatalog.EARTH, t0, start), mu);   // prepare once, keep
+    CoastResult result = coast.at(t);                                           // any long, before or after t0
+
+`KeplerCoast`, `FlightPath` and the mod's `CoastingOrbit` all use it, so a predicted and a flown state have the same bits. Nothing moves the anchor as time passes; only a change of the orbit makes a new one.
+
+**Method** (`spacemod.orbit.PreparedCoast`). The orbit is described once from its periapsis: two directions, the periapsis distance, the eccentricity and 1/a, formed in double-double arithmetic (about 31 digits). The time since periapsis and the period stay double-double. A query adds the elapsed time, an exact integer of microseconds, and removes the nearest whole number of periods in double-double. At most half a period is left, which is solved in `double` from periapsis, where nothing cancels. One path of code serves every conic. A coast with k = |r₀|·|v₀|²/μ above about 10²⁴ is the exception: gravity then changes nothing that a `double` can show, so it is calculated as a straight line, which also serves speeds whose square no `double` can hold. Lengths and times are first scaled by powers of two, which is exact.
+
+**Supported coast.** μ from 1e-2 to 2e20 m³/s²; |r₀| from 10 m to 1.5e13 m; eccentricity at most 10; time scale √(|r₀|³/μ) at least 100 s; not exactly radial. Speed has no limit of its own. `accuracyGuaranteed` is true for every state of a supported coast and false for every state of any other. It depends on the anchor only, never on the time asked for.
+
+**Limits (R2).** Measured from the exact two-body motion of the anchor's doubles, at every instant up to the clock limit of 2^62 µs (about 146,000 years) in either direction, wherever the time scale at |r| is at least 100 s:
+
+- position error at most 0.01 m + 1e-14·max(|r₀|, |r|);
+- velocity error at most 1e-5 m/s + 1e-14·max(|v₀|, |v|).
+
+They contain neither the elapsed time nor the number of revolutions. That is about 1 cm for any orbit within 1e9 m of the Earth or the Moon and 1.2 cm at 1 au from the Sun. An escaping craft's limit grows with its distance: 1.4 km after 146,000 years at 30 km/s. `CoastAccuracyTest` compares every kind of path with a 100-digit reference; the worst of 200,000 random cases and a targeted search used 0.19 of the limit. `CoastSmoothnessTest` finds second differences of at most 52 of the 2048 units allowed.
+
+**Failures** have CORE-01's reasons and order. `UNSUPPORTED_MIN_DISTANCE` starts within 1 ms of the exact instant. An unsupported coast can also give `NUMERICAL_FAILURE`, for a state no `double` can hold or more revolutions than double-double can count.
+
+**Limitations.**
+
+- An orbit placed by command as circular is not exactly circular, because its speed is rounded to a `double`. By estimate a low orbit drifts from the ideal circle by up to about 10 m in 146,000 years. This belongs to the saved state and is not an error of the coast.
+- The Earth and the Moon still follow one propagation from their epoch. They are by definition where the catalog puts them, so craft about them are unaffected. After 146,000 years they are 82 m and 0.6 m from the exact motion of their elements.
+- Rotation angles come from seconds in a `double`: by estimate, a point on the Earth's equator is placed to about 1 mm at 285 years and about half a metre at the clock limit.
+- Error that 30-day replacement had already put into a saved state stays there (at most 3 cm after ten years in the low orbits sampled). Nothing is added to it.
+- Builds before CORE-14 refuse a universe file whose clock is above 2^53 µs, and change nothing.
+
 ## Performance
+
+**`Coast` (CORE-14 R10).** Over 2,048 supported ellipses and hyperbolas: `at` takes 128 ns within 30 days of the anchor and 148 ns 100,000 years from it (limits: 1 µs, and a ratio of 1.5), and making a coast 1.15 µs (limit 5 µs). Measured on 2026-12-25 with `CoastBenchmark -f 2 -wi 3 -i 5`, load average about 2. `CoastCostTest` finds no input, supported or not, for which making a coast and asking it once takes more than 0.2 ms (limit 1 ms for each).
 
 **Threshold (P9).** The baseline is B = 345.9 ns and the regression limit is 1.5 × B = 518.8 ns on the `envelope` workload. The requester measured B on 2026-12-21 as two runs of `-f 5 -wi 5 -i 10 -prof gc`: `envelope` means of 345.857 ± 1.950 and 341.194 ± 0.601 ns, with the propagator code last changed in `a4b01cd`. The machine's load and the time between the runs were not recorded. B is the larger mean (DR-003, finding 10).
 
@@ -219,8 +251,8 @@ The envelope maxima are its ill-conditioned cases. The 12.7 m is on a hyperbola 
 
 - **Two-body model only.** The central body is a point mass with no radius, so surface impact is not detected. There is no thrust, drag, non-spherical gravity or third body.
 - **Radial and near-radial spans.** Purely radial trajectories are rejected, and so are spans passing strictly inside 1e-6·|r₀| (or the configured fraction).
-- **Supported range.** Accuracy is promised only inside the range above and up to 30 days, and is verified on the listed fixtures rather than proven for every input. At ±1 year it is reported but not enforced.
+- **Supported range.** For `KeplerPropagator`, accuracy is promised only inside the range above and up to 30 days, and is verified on the listed fixtures rather than proven for every input. At ±1 year it is reported but not enforced.
 - **Ill-conditioned cases.** Where the problem is ill-conditioned (huge revolution counts, far-out hyperbolas), the answer is only as good as κ allows; see the accuracy targets.
 - **Cost of extreme cases.** A call takes about a microsecond for ordinary orbits. A span that ends very close to a deep periapsis takes about a millisecond (D36). Finite inputs far outside the supported range (for example speeds of 1e35 m/s) can spend seconds in the exact near-radial classification.
-- **Chained calls.** Chained calls accumulate rounding: about 2e-5 m after a day of 1/20 s steps in low Earth orbit (`ChainedStepTest`). Game code should propagate inactive craft from a saved epoch state ("anchor to epochs") rather than chain calls indefinitely.
+- **Chained calls.** Chained calls accumulate rounding: about 2e-5 m after a day of 1/20 s steps in low Earth orbit (`ChainedStepTest`). Game code computes a coasting craft from its saved state with `Coast` instead.
 - **Cross-platform bit-identity** is expected but has not yet been demonstrated on a second platform.

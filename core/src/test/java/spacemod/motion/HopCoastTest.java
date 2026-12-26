@@ -14,6 +14,7 @@ import spacemod.orbit.StateVector;
 import spacemod.orbit.Vector3;
 
 /** CORE-11 R5.1. */
+@SuppressWarnings("deprecation") // the former 30-day hops
 class HopCoastTest {
     private static final double MU = 3.98600435507e14;
     private static final long HOP = HopCoast.HOP_MICROS;

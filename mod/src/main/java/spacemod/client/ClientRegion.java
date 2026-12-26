@@ -73,13 +73,6 @@ public final class ClientRegion {
                 ? new RegionFrame(anchor, at.state()) : null;
     }
 
-    /** Keeps {@link #state} from repeating whole hops of an old anchor. Display copy only. */
-    static void advanceTo(long t) {
-        if (origin != null) {
-            origin.advanceTo(t);
-        }
-    }
-
     /** The state that a position in the player's region stands for, or null. */
     static AstroState state(Vec3 position, long t) {
         RegionFrame frame = frame(t);

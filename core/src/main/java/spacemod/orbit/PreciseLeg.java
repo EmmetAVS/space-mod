@@ -106,7 +106,7 @@ final class PreciseLeg {
     }
 
     /** c0…c3 of z: series at z/4ⁿ, then n quadruplings of the argument (half-angle formulas). */
-    private static DD[] stumpff(DD z) {
+    static DD[] stumpff(DD z) {
         int n = 0;
         double scale = 1.0;
         while (Math.abs(z.hi) * scale > 0.5) {
@@ -140,7 +140,7 @@ final class PreciseLeg {
     }
 
     /** A double-double number. */
-    private record DD(double hi, double lo) {
+    record DD(double hi, double lo) {
         static final DD TWO_PI = new DD(2.0 * Math.PI, 2.4492935982947064e-16);
 
         static DD of(double x) {
@@ -152,7 +152,7 @@ final class PreciseLeg {
             return new DD(p, Math.fma(a, b, -p));
         }
 
-        private static DD normal(double a, double b) {
+        static DD normal(double a, double b) {
             double s = a + b;
             return new DD(s, b - (s - a));
         }

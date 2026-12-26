@@ -179,12 +179,11 @@ final class C {
     static void assertWithinR6(Spec s, FlightState from, FlightState got, Hp.Solution ref, String what) {
         double[] rb = arr(from.state().position());
         double[] vb = arr(from.state().velocity());
-        boolean loose = s.mu > 0 && ref.exhaustedAfter() != null
-            && ref.exhaustedAfter().compareTo(Hp.seconds(got.time() - from.time())) < 0;
+        // CORE-14 CR-1: after exhaustion the same limits, not the wider ones it replaced.
         double rScale = Math.max(len(rb), Hp.norm(ref.r()).doubleValue());
         double vScale = Math.max(len(vb), Hp.norm(ref.v()).doubleValue());
-        double rLimit = (loose ? 1.0 : 0.01) + 1e-12 * rScale;
-        double vLimit = (loose ? 1e-3 : 1e-5) + 1e-12 * vScale;
+        double rLimit = 0.01 + 1e-12 * rScale;
+        double vLimit = 1e-5 + 1e-12 * vScale;
         double pLimit = 1e-9 + 1e-12 * (s.dry + from.propellant());
         double rErr = Hp.distance(ref.r(), arr(got.state().position()));
         double vErr = Hp.distance(ref.v(), arr(got.state().velocity()));

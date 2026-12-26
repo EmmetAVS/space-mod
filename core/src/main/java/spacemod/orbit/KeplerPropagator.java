@@ -764,7 +764,7 @@ public final class KeplerPropagator {
     }
 
     /** Returns a message naming the offending input, or null if the input is valid. */
-    private static String validate(StateVector s, double mu, double duration) {
+    static String validate(StateVector s, double mu, double duration) {
         if (!Double.isFinite(mu)) {
             return "mu must be finite";
         }

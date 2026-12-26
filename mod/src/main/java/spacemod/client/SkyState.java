@@ -92,12 +92,6 @@ public final class SkyState {
         ClockSync received = ClockSync.received();
         if (received != null) {
             CLOCK.tick(received.micros());
-            long t = CLOCK.at(0);
-            ClientRegion.advanceTo(t);
-            if (player.getVehicle() instanceof CraftEntity craft) {
-                // Keeps frames from repeating whole hops of an old anchor. Display copy only.
-                craft.orbit().ifPresent(orbit -> orbit.advanceTo(t));
-            }
         }
     }
 

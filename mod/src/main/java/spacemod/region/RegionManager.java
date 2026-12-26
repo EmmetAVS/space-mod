@@ -284,7 +284,6 @@ public final class RegionManager {
         chunks.tick(server.getTickCount());
         drafts.values().removeIf(draft -> draft.asked < tick - 1);
         occupied.values().removeIf(until -> until < tick);
-        regions.values().forEach(region -> region.origin().advanceTo(now));
         structures.tick();
         wakeStructures();
         dropGone();

@@ -386,15 +386,15 @@ class CrossingsTest {
     }
 
     @Test
-    void subjectsThatNeverMeetCostAtMostSixtyFourEvaluationsPerSegment() {
+    void subjectsThatNeverMeetCostAtMostSixtyFourEvaluationsForEachMonth() {
         Subject a = Subject.object(Orbits.id(1), Orbits.coast(Orbits.circular(400e3, 0, 0), 0));
         Subject b = Subject.object(Orbits.id(2),
                 Orbits.coast(Orbits.circular(35_786e3, 0, 1.0), 0));
         long year = 365 * Orbits.DAY;
         EventSearch.Crossings r = cross(a, b, 1000, 0, year);
         assertEquals(List.of(), r.instants());
-        long segments = 2 * (year / spacemod.trajectory.KeplerCoast.HOP_MICROS + 1);
-        assertTrue(r.evaluations() <= 64 * segments, "evaluations " + r.evaluations());
+        long months = 2 * (year / (30 * Orbits.DAY) + 1);
+        assertTrue(r.evaluations() <= 64 * months, "evaluations " + r.evaluations());
         assertEquals(year, r.completeThrough());
     }
 

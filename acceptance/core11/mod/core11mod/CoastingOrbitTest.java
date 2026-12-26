@@ -14,12 +14,12 @@ import org.junit.jupiter.api.Test;
 import spacemod.bodies.BodyCatalog;
 import spacemod.coast.CoastingOrbit;
 import spacemod.frames.AstroState;
+import spacemod.motion.Coast;
 import spacemod.motion.CoastResult;
-import spacemod.motion.HopCoast;
 import spacemod.orbit.StateVector;
 import spacemod.orbit.Vector3;
 
-/** R5.4: the mod's CoastingOrbit against HopCoast, and FLY-01 R2. */
+/** R5.4: the mod's CoastingOrbit against core's Coast, and FLY-01 R2. */
 class CoastingOrbitTest {
     private static final BodyCatalog CATALOG = new BodyCatalog();
     private static final long HOP = 2_592_000_000_000L;
@@ -53,41 +53,31 @@ class CoastingOrbitTest {
         }
     }
 
+    /** R5.4 as replaced by CORE-14 R5. */
     @Test
-    void stateAtAndAdvanceFollowHopCoast() {
+    void stateAtFollowsTheCoast() {
         Random g = new Random(4);
         for (AstroState anchor : anchors()) {
-            double mu = CATALOG.body(anchor.body()).mu();
+            Coast coast = Coast.of(anchor, CATALOG.body(anchor.body()).mu());
             CoastingOrbit orbit = new CoastingOrbit(anchor, CATALOG);
-            AstroState held = anchor;
-            assertEquals(held, orbit.anchor());
             long t = anchor.t();
             for (int i = 0; i < 40; i++) {
                 t += i % 5 == 0 ? (long) (g.nextDouble() * 3 * HOP) : (long) (g.nextDouble() * HOP / 3) + 1;
-                for (long at : new long[] {t, t + 1, t - 12_345, held.t()}) {
-                    same(HopCoast.stateAt(held, mu, at), orbit.stateAt(at), "stateAt(" + at + ") from " + held);
-                    assertEquals(held, orbit.anchor(), "a query must not move the anchor");
+                for (long at : new long[] {t, t + 1, t - 12_345, anchor.t(), anchor.t() + HOP, anchor.t() + HOP + 1}) {
+                    same(coast.at(at), orbit.stateAt(at), "stateAt(" + at + ") from " + anchor);
+                    assertEquals(anchor, orbit.anchor(), "a query must not move the anchor");
                 }
-                long now = i % 7 == 3 ? held.t() + HOP : i % 7 == 4 ? held.t() + HOP + 1 : t;
-                CoastResult re = HopCoast.reanchor(held, mu, now);
-                orbit.advanceTo(now);
-                if (re instanceof CoastResult.Success s) {
-                    held = s.state();
-                }
-                assertEquals(held, orbit.anchor(), "advanceTo(" + now + ")");
-                t = Math.max(t, now);
             }
         }
     }
 
     @Test
-    void failedAdvanceLeavesTheAnchor() {
+    void aFailureLeavesTheAnchor() {
         var anchor = new AstroState(BodyCatalog.EARTH, 0,
             new StateVector(new Vector3(7e6, 0, 0), Vector3.ZERO));
         var orbit = new CoastingOrbit(anchor, CATALOG);
-        orbit.advanceTo(5 * HOP);
-        assertEquals(anchor, orbit.anchor());
         assertTrue(orbit.stateAt(5 * HOP) instanceof CoastingOrbit.Failed);
+        assertEquals(anchor, orbit.anchor());
         assertTrue(orbit.stateAt(0) instanceof CoastingOrbit.At);
     }
 
@@ -108,7 +98,6 @@ class CoastingOrbitTest {
             while (t < 1000 + HOP) {
                 t += 1 + (long) (g.nextDouble() * HOP / 200);
                 long at = Math.min(t, 1000 + HOP);
-                orbit.advanceTo(at);
                 var got = ((CoastingOrbit.At) orbit.stateAt(at)).state();
                 assertEquals(got, ((CoastingOrbit.At) idle.stateAt(at)).state());
                 double angle = Math.sqrt(mu / r / r / r) * ((at - 1000) / 1e6);
@@ -123,20 +112,21 @@ class CoastingOrbitTest {
         }
     }
 
-    /** R5.4: no hop or propagation rule of its own. */
+    /** CORE-14 R5: no hop or propagation rule of its own. */
     @Test
-    void coastingOrbitCallsOnlyHopCoast() throws IOException, java.net.URISyntaxException {
+    void coastingOrbitCallsOnlyTheCoast() throws IOException, java.net.URISyntaxException {
         Path dir = Path.of(CoastingOrbit.class.getProtectionDomain().getCodeSource().getLocation().toURI())
             .resolve("spacemod/coast");
-        boolean hop = false;
+        boolean coast = false;
         try (var files = Files.list(dir)) {
             for (Path file : files.filter(f -> f.getFileName().toString().startsWith("CoastingOrbit")).toList()) {
                 String text = new String(Files.readAllBytes(file), StandardCharsets.ISO_8859_1);
                 assertTrue(!text.contains("spacemod/orbit/KeplerPropagator"), file + " calls the propagator");
                 assertTrue(!text.contains("spacemod/motion/ExactPropagation"), file + " propagates on its own");
-                hop |= text.contains("spacemod/motion/HopCoast");
+                assertTrue(!text.contains("spacemod/motion/HopCoast"), file + " hops");
+                coast |= text.contains("spacemod/motion/Coast");
             }
         }
-        assertTrue(hop, "CoastingOrbit does not use HopCoast");
+        assertTrue(coast, "CoastingOrbit does not use Coast");
     }
 }

@@ -26,6 +26,7 @@ import spacemod.orbit.Vector3;
  * three neighbouring microseconds; S2 is the excess of the departure from {@code p(s) + v(s) τ}
  * over {@code A τ² / 2}. Both are read in units of {@code ε × distance} and must not exceed K.
  */
+@SuppressWarnings("deprecation") // the former 30-day hops
 class SmoothnessTest {
     private static final double EPS = 0x1p-53;
     private static final double K = 2048;

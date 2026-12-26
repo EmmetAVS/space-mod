@@ -18,7 +18,16 @@ public record Segment(long start, long end, String body, double mu, String model
         boolean warpEligible, Cause cause) {
 
     /** Why a segment begins. The first segment of a trajectory has cause {@code ANCHOR}. */
-    public enum Cause { ANCHOR, REANCHOR, BURN_START, BURN_END, PROPELLANT_EXHAUSTED, MODEL_CHANGE }
+    public enum Cause {
+        ANCHOR,
+        /**
+         * @deprecated it marked the 30-day hops of a coast, which CORE-14 removed, and no provider
+         *     uses it. It stays so that existing code compiles.
+         */
+        @Deprecated
+        REANCHOR,
+        BURN_START, BURN_END, PROPELLANT_EXHAUSTED, MODEL_CHANGE
+    }
 
     public Segment {
         Objects.requireNonNull(body, "body");

@@ -251,9 +251,9 @@ class RestartTest {
         }
     }
 
-    /** R3: states before, at and after hop boundaries, and re-anchoring of unloaded craft. */
+    /** R3: states at any time, around the instants of the former 30-day hops too, and saved anchors that stay (CORE-14 R4). */
     @Test
-    void statesAcrossHopBoundaries() {
+    void statesAtAnyTimeAndAnchorsThatStay() {
         Path dir = Env.freshDir("hops");
         List<String> crafts;
         Map<String, Rec> origin;
@@ -297,7 +297,7 @@ class RestartTest {
                 s.ok("save-all flush");
                 assertEquals(0, s.request("chunks").getAsJsonArray("loads").size(),
                         "R2: no chunk loaded because of a craft that is not loaded");
-                assertHopsBounded(Universe.read(copy), origin);
+                assertAnchorsKept(Universe.read(copy), origin);
                 for (String craft : crafts) {
                     Rec r = g.record(craft);
                     assertFalse(r.loaded());
@@ -307,14 +307,13 @@ class RestartTest {
                 }
                 s.stop();
             }
-            assertHopsBounded(Universe.read(copy), origin);
+            assertAnchorsKept(Universe.read(copy), origin);
             Env.delete(copy);
         }
     }
 
-    /** R3, second bullet, and that every stored anchor lies on the craft's own hop grid. */
-    private static void assertHopsBounded(Compound root, Map<String, Rec> origin) {
-        long clock = Universe.clock(root);
+    /** CORE-14 R4: every stored anchor is the one last set, bit for bit, however late the clock. */
+    private static void assertAnchorsKept(Compound root, Map<String, Rec> origin) {
         for (Map.Entry<UUID, Compound> e : Universe.craft(root).entrySet()) {
             Rec from = origin.get(e.getKey().toString());
             if (!from.orbiting()) {
@@ -322,11 +321,8 @@ class RestartTest {
                 continue;
             }
             Compound t = e.getValue().compound("Trajectory");
-            long time = t.longValue("Time");
-            assertTrue(clock - time <= Coast.HOP + Coast.SECOND,
-                    "Clock - Time = " + (clock - time) + " for " + e.getKey());
-            assertEquals(0, (time - from.anchorTime()) % Coast.HOP);
-            double[] expected = Coast.six(Coast.stateAt(from.anchor(), time).state());
+            assertEquals(from.anchorTime(), t.longValue("Time"), "Time of " + e.getKey());
+            double[] expected = from.anchorState();
             double[] stored = {(Double) t.get("X"), (Double) t.get("Y"), (Double) t.get("Z"),
                 (Double) t.get("VX"), (Double) t.get("VY"), (Double) t.get("VZ")};
             assertArrayEquals(expected, stored, 0.0, "stored anchor of " + e.getKey());

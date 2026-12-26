@@ -18,6 +18,7 @@ import spacemod.trajectory.TrajectoryResult;
  * Trajectories written by the tests, not by core: closed-form motion with honest bounds, and
  * wrappers that count calls, hide bounds, loosen them or fail from an instant.
  */
+@SuppressWarnings("deprecation") // the former 30-day hops
 final class Synthetic {
     static final double EPS = 0x1p-53;
 
