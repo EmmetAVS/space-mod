@@ -53,15 +53,15 @@ class AccuracyTest {
     }
 
     @Test
-    void anUnguaranteedHopSetsItAndItStays() {
+    void timePassingNeverSetsItAndASavedOneStays() {
         Path dir = Env.freshDir("lost-hop");
         String c = world(dir);
         double[] far = sun(3e13);
         AstroState origin = edit(dir, c, 0, 0, far);
         long hops = 2 * Coast.HOP + 5 * Coast.SECOND;
-        assertFalse(Coast.reanchor(origin, hops).accuracyGuaranteed(), "suite case: an unguaranteed hop");
+        assertFalse(Coast.stateAt(origin, hops).accuracyGuaranteed(), "suite case: an unguaranteed coast");
 
-        // Before the anchor moves, nothing is lost, though the state is not guaranteed.
+        // The anchor does not move, so nothing is lost, though the state is not guaranteed.
         edit(dir, c, 10 * Coast.SECOND, 0, far);
         assertFalse(Coast.stateAt(origin, 10 * Coast.SECOND).accuracyGuaranteed(), "suite case");
         try (Server s = Server.start(dir)) {
@@ -78,21 +78,22 @@ class AccuracyTest {
             Game g = new Game(s);
             s.ticks(30);
             Rec r = g.record(c);
-            assertTrue(r.accuracyLost(), "an unguaranteed hop moved the anchor: " + r.values());
+            assertFalse(r.accuracyLost(), "only a burn sets it (CORE-14 R7): " + r.values());
             assertFalse(r.stateGuaranteed());
             Coast.assertCoasting(origin, r);
             readClockAndStop(s);
         }
-        assertTrue(storedLost(dir, c), "saved");
+        assertFalse(storedLost(dir, c), "saved");
 
-        // More hops, a load and unload, and another restart.
+        // Lost in the file: more time, a load and unload, and another restart.
         Compound root = Universe.read(dir);
+        Universe.craft(root).get(UUID.fromString(c)).compound("Trajectory").put("AccuracyLost", (byte) 1);
         Universe.dataOf(root).put("Clock", 5 * Coast.HOP);
         Nbt.write(Universe.file(dir), root);
         try (Server s = Server.start(dir)) {
             Game g = new Game(s);
             s.ticks(30);
-            assertTrue(g.record(c).accuracyLost(), "through later hops");
+            assertTrue(g.record(c).accuracyLost(), "through more time");
             g.forceload(8, 8);
             s.ticks(20);
             g.entity(c);
@@ -116,6 +117,9 @@ class AccuracyTest {
 
         // A placement over a trajectory that has lost accuracy, without clearing first.
         edit(dir, c, 5 * Coast.HOP, 0, far);
+        root = Universe.read(dir);
+        Universe.craft(root).get(UUID.fromString(c)).compound("Trajectory").put("AccuracyLost", (byte) 1);
+        Nbt.write(Universe.file(dir), root);
         try (Server s = Server.start(dir)) {
             Game g = new Game(s);
             s.ticks(30);
@@ -163,7 +167,7 @@ class AccuracyTest {
         try (Server s = Server.start(dir)) {
             Game g = new Game(s);
             s.ticks(30);
-            assertTrue(g.record(c).accuracyLost(), "through a restart and hops");
+            assertTrue(g.record(c).accuracyLost(), "through a restart and more time");
             s.stop();
         }
     }

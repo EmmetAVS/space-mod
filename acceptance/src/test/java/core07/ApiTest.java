@@ -76,6 +76,7 @@ final class ApiTest {
     }
 
     @Test
+    @SuppressWarnings("deprecation")     // HOP_MICROS
     void trajectoryTypes() throws ReflectiveOperationException {
         assertTrue(Trajectory.class.isInterface());
         hasMethod(Trajectory.class, false, "long start()");

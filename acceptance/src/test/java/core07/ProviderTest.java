@@ -26,8 +26,8 @@ import spacemod.flight.FlightResult;
 import spacemod.flight.FlightState;
 import spacemod.flight.Propulsion;
 import spacemod.frames.AstroState;
+import spacemod.motion.Coast;
 import spacemod.motion.CoastResult;
-import spacemod.motion.HopCoast;
 import spacemod.orbit.StateVector;
 import spacemod.orbit.Vector3;
 import spacemod.trajectory.BodyTrajectories;
@@ -60,12 +60,12 @@ final class ProviderTest {
             new Anchor("hyperbola", K.EARTH, 0, K.elements(K.MU_EARTH, -2e7, 1.5, -2, 0.3, 0, 0)));
     }
 
-    /** Anchors whose paths leave the smooth range: through the Earth, a drop, and beyond CORE-01's range. */
+    /** Anchors whose paths leave the smooth range, through the Earth and a drop, and one that recedes beyond 1.5e13 m. */
     static Stream<Anchor> deep() {
         return Stream.of(
             new Anchor("through the body", K.EARTH, 0, K.sv(K.R_EARTH + 200_000, 0, 0, 0, 4000, 0)),
             new Anchor("near-radial drop", K.EARTH, 3, K.sv(K.R_EARTH + 200_000, 0, 0, 0, 100, 0)),
-            new Anchor("leaving the range", K.SUN, 0, K.sv(1.495e13, 0, 0, 30_000, 2000, 0)));
+            new Anchor("receding", K.SUN, 0, K.sv(1.495e13, 0, 0, 30_000, 2000, 0)));
     }
 
     static Stream<Anchor> allAnchors() {
@@ -78,14 +78,14 @@ final class ProviderTest {
     }
 
     private static CoastResult rule(Anchor a, long t) {
-        return HopCoast.stateAt(new AstroState(a.body(), a.t(), a.state()), K.CATALOG.body(a.body()).mu(), t);
+        return Coast.of(new AstroState(a.body(), a.t(), a.state()), K.CATALOG.body(a.body()).mu()).at(t);
     }
 
     private static boolean guaranteed(Anchor a, long t) {
         return rule(a, t) instanceof CoastResult.Success s && s.accuracyGuaranteed();
     }
 
-    /** R3.1: the state of {@code HopCoast.stateAt}, bit for bit. */
+    /** R3.1 as replaced by CORE-14 R5: the state of core's {@code Coast}, bit for bit. */
     private static void assertFollowsRule(KeplerCoast c, Anchor a, long t, boolean lost) {
         CoastResult rule = rule(a, t);
         TrajectoryResult r = c.at(t);
@@ -103,7 +103,7 @@ final class ProviderTest {
 
     @ParameterizedTest
     @MethodSource("allAnchors")
-    void coastStatesFollowTheHopRule(Anchor a) {
+    void coastStatesFollowTheRule(Anchor a) {
         KeplerCoast c = new KeplerCoast(K.CATALOG, new AstroState(a.body(), a.t(), a.state()), false);
         assertEquals(new AstroState(a.body(), a.t(), a.state()), c.anchor());
         assertEquals(a.t(), c.start());
@@ -144,59 +144,36 @@ final class ProviderTest {
     void coastSegments(Anchor a) {
         KeplerCoast c = K.coast(a.body(), a.t(), a.state());
         double mu = K.CATALOG.body(a.body()).mu();
-        for (int k = 0; k < 5; k++) {
-            long start = a.t() + k * K.HOP;
-            Segment expected = new Segment(start, start + K.HOP, a.body(), mu, KeplerCoast.MODEL, true,
-                k == 0 ? Segment.Cause.ANCHOR : Segment.Cause.REANCHOR);
-            assertEquals(expected, c.segment(start));
-            assertEquals(expected, c.segment(start + 1));
-            assertEquals(expected, c.segment(start + K.HOP - 1));
+        // CORE-14 R6: one segment, from the anchor on.
+        Segment expected = new Segment(a.t(), Long.MAX_VALUE, a.body(), mu, KeplerCoast.MODEL, true,
+            Segment.Cause.ANCHOR);
+        for (long t : times(a.t())) {
+            assertEquals(expected, c.segment(t));
         }
-        Segment last = c.segment(Long.MAX_VALUE - 1);
-        assertEquals(Long.MAX_VALUE, last.end());
-        assertTrue(last.start() <= Long.MAX_VALUE - 1 && last.start() > Long.MAX_VALUE - 2 * K.HOP);
-        assertEquals(last.start(), c.segment(last.start() - 1).end());
+        assertEquals(expected, c.segment(Long.MAX_VALUE - 1));
     }
 
-    @ParameterizedTest
-    @MethodSource("anchors")
-    void coastReanchoringAtAHopIsBitIdentical(Anchor a) {
-        KeplerCoast c = K.coast(a.body(), a.t(), a.state());
-        for (int k = 1; k <= 3; k++) {
-            long hop = a.t() + k * K.HOP;
-            KeplerCoast again = new KeplerCoast(K.CATALOG, K.ok(c, hop).state(), false);
-            for (long dt : new long[] {0, 1, K.DAY, K.HOP - 1, K.HOP, K.HOP + 1, 2 * K.HOP + 5}) {
-                assertEquals(K.ok(c, hop + dt).state(), K.ok(again, hop + dt).state(), "hop " + k + " +" + dt);
-            }
-        }
-    }
-
+    /** CORE-14 R3: the guarantee belongs to the anchor, so it does not go as time passes. */
     @Test
-    void accuracyLostPartWayStaysLost() {
+    void accuracyDoesNotDependOnTime() {
         StateVector outward = K.sv(1.495e13, 0, 0, 30_000, 2000, 0);
-        Anchor a = new Anchor("leaving", K.SUN, 0, outward);
+        Anchor a = new Anchor("receding", K.SUN, 0, outward);
         KeplerCoast c = K.coast(K.SUN, 0, outward);
-        assertTrue(guaranteed(a, K.HOP) && !guaranteed(a, K.HOP + 1), "suite setup");
         for (long t : new long[] {1, K.DAY, K.HOP, K.HOP + 1, K.HOP + K.S, 2 * K.HOP, 4 * K.HOP + 3}) {
             assertFollowsRule(c, a, t, false);
+            assertTrue(K.ok(c, t).accuracyGuaranteed(), "at " + t);
         }
     }
 
-    /** R3.1: states to 2^20 hops; beyond that a failure is allowed, an exception never. */
+    /** CORE-14 R1 and R5: the rule holds at any distance in time. */
     @Test
     void coastFarFromTheAnchor() {
         Anchor a = anchors().findFirst().orElseThrow();
         KeplerCoast c = K.coast(a.body(), a.t(), a.state());
         long limit = a.t() + (1L << 20) * K.HOP;
-        assertFollowsRule(c, a, limit, false);
-        assertFollowsRule(c, a, limit - 12_345, false);
-        for (long t : new long[] {limit + 1, limit + 5 * K.HOP, Long.MAX_VALUE / 2, Long.MAX_VALUE}) {
-            assertDoesNotThrow(() -> c.at(t), "at " + t);
-            if (c.at(t) instanceof TrajectoryResult.Success s) {
-                assertEquals(((CoastResult.Success) rule(a, t)).state(), s.state(), "at " + t);
-            } else {
-                assertFalse(((TrajectoryResult.Failure) c.at(t)).reason().isEmpty());
-            }
+        for (long t : new long[] {limit - 12_345, limit, limit + 1, limit + 5 * K.HOP, Long.MAX_VALUE / 2,
+            Long.MAX_VALUE}) {
+            assertFollowsRule(c, a, t, false);
         }
         KeplerCoast early = K.coast(a.body(), -10, a.state());
         assertDoesNotThrow(() -> early.at(Long.MAX_VALUE));
@@ -228,7 +205,7 @@ final class ProviderTest {
             assertTrue(!lost || !s.accuracyGuaranteed(), "accuracy came back at " + t);
             lost |= !s.accuracyGuaranteed();
         }
-        assertEquals(new Segment(a.t(), a.t() + K.HOP, a.body(), mu, KeplerCoast.MODEL, true, Segment.Cause.ANCHOR),
+        assertEquals(new Segment(a.t(), Long.MAX_VALUE, a.body(), mu, KeplerCoast.MODEL, true, Segment.Cause.ANCHOR),
             c.segment(a.t() + 1));
     }
 
@@ -487,8 +464,7 @@ final class ProviderTest {
             8000 * K.S, true, 100_000)));
         out.add(leaving("powered through the body", DeepPathTest.poweredThrough(), 8000 * K.S, false, 100_000));
         Anchor gone = deep().skip(2).findFirst().orElseThrow();
-        out.add(leaving("coast " + gone.name(), K.coast(gone.body(), gone.t(), gone.state()), 3 * K.HOP, true,
-            K.HOP / 2000));
+        out.add(new Sample("coast " + gone.name(), K.coast(gone.body(), gone.t(), gone.state()), 3 * K.HOP, true));
         return out.stream();
     }
 

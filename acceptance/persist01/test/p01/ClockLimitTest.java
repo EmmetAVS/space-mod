@@ -13,7 +13,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import p01.Nbt.Compound;
 
-/** R9 and R10: the clock does not advance beyond 2^53, and an old clock value up to it is continued. */
+/** R9 and R10: the clock does not advance beyond 2^62 (CORE-14 R7), and an old clock value up to it is continued. */
 class ClockLimitTest {
 
     private static final long MAX = Universe.MAX_CLOCK;

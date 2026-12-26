@@ -284,7 +284,7 @@ final class ScheduleStateTest {
         assertEquals(Long.MAX_VALUE, run.schedule.predictableUntil(K.uuid(1)));
         assertEquals(NOW, run.schedule.predictableUntil(K.uuid(2)), "powered flight is not warp eligible");
         assertEquals(NOW, run.schedule.predictableUntil(K.uuid(3)), "accuracy already lost");
-        assertEquals(K.HOP + 1, run.schedule.predictableUntil(K.uuid(4)), "accuracy lost part way");
+        assertEquals(Long.MAX_VALUE, run.schedule.predictableUntil(K.uuid(4)), "accuracy does not depend on time (CORE-14 R3)");
         assertEquals(500 * K.S + 1, run.schedule.predictableUntil(K.uuid(5)));
         assertEquals(NOW, run.schedule.predictableUntil(K.uuid(6)));
         assertEquals(400 * K.S, run.schedule.predictableUntil(K.uuid(7)));

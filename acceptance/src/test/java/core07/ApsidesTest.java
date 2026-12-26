@@ -47,9 +47,9 @@ final class ApsidesTest {
             K.elements(K.MU_EARTH, -2e7, 1.5, -2.2, 0.3, 0, 0), 0, 0, 10 * K.DAY));
         out.add(new Orbit("lunar hyperbola, inbound", K.MOON,
             K.elements(K.MU_MOON, -5e6, 1.5, -2.0, 0.3, 0, 0), 0, 0, 40 * K.DAY));
-        out.add(new Orbit("heliocentric hyperbola, periapsis in the third hop", K.SUN,
+        out.add(new Orbit("heliocentric hyperbola, periapsis after 70 days", K.SUN,
             farOut(), 0, 0, 200 * K.DAY));
-        out.add(new Orbit("starting in a later hop", K.EARTH, K.elements(K.MU_EARTH, 1e7, 0.2, 1, 1, 0, 0),
+        out.add(new Orbit("starting later", K.EARTH, K.elements(K.MU_EARTH, 1e7, 0.2, 1, 1, 0, 0),
             0, 2 * K.HOP + 12_345, 3 * K.HOP + 5 * K.DAY));
         return out.stream();
     }
@@ -64,32 +64,26 @@ final class ApsidesTest {
 
     @ParameterizedTest
     @MethodSource("orbits")
-    void apsidesAtTheExactTimesOfEachHop(Orbit o) {
+    void apsidesAtTheExactTimes(Orbit o) {
         double mu = K.CATALOG.body(o.body()).mu();
         KeplerCoast coast = K.coast(o.body(), o.anchor(), o.state());
         List<Apsis> expected = new ArrayList<>();
-        StateVector hopState = o.state();
-        for (long start = o.anchor(); start < o.to(); start += K.HOP) {
-            long end = start + K.HOP;
-            if (end > o.from()) {
-                Kep k = new Kep(hopState, mu);
-                assertTrue(k.eccentricity() >= 1e-3, "suite setup: e " + k.eccentricity());
-                double limit = K.HOP / 1e6 - 1e-7;
-                for (double x : k.periapsides(0, limit)) {
-                    expected.add(new Apsis(EventKind.PERIAPSIS, start + x, k.periapsisDistance()));
-                }
-                for (double x : k.apoapsides(0, limit)) {
-                    expected.add(new Apsis(EventKind.APOAPSIS, start + x, k.apoapsisDistance()));
-                }
-            }
-            hopState = K.propagate(hopState, mu, K.HOP / 1e6);
+        // CORE-14 R6: one conic, that of the anchor.
+        Kep k = new Kep(o.state(), mu);
+        assertTrue(k.eccentricity() >= 1e-3, "suite setup: e " + k.eccentricity());
+        double limit = (o.to() - o.anchor()) / 1e6;
+        for (double x : k.periapsides(0, limit)) {
+            expected.add(new Apsis(EventKind.PERIAPSIS, o.anchor() + x, k.periapsisDistance()));
+        }
+        for (double x : k.apoapsides(0, limit)) {
+            expected.add(new Apsis(EventKind.APOAPSIS, o.anchor() + x, k.apoapsisDistance()));
         }
         Subject object = new Subject(K.uuid(1).toString(), coast, 7);
         List<Event> got = K.search().apsides(object, o.from(), o.to());
         assertTrue(!expected.isEmpty(), "suite setup: no apsis");
 
         for (Apsis a : expected) {
-            if (nearBoundary(o, a.micros()) || a.micros() <= o.from() + 10 || a.micros() > o.to() - 10) {
+            if (a.micros() <= o.from() + 10 || a.micros() > o.to() - 10) {
                 continue;
             }
             List<Event> match = got.stream()
@@ -104,7 +98,7 @@ final class ApsidesTest {
             assertTrue(e.instant() > o.from() && e.instant() <= o.to(), "outside the span: " + e.instant());
             assertTrue(e.instant() >= previous, "not in order");
             previous = e.instant();
-            assertTrue(nearBoundary(o, e.instant()) || expected.stream().anyMatch(
+            assertTrue(expected.stream().anyMatch(
                     a -> a.kind() == e.kind() && Math.abs(e.instant() - a.micros()) <= 10),
                 "unexpected " + e.kind() + " at " + e.instant());
         }
@@ -126,11 +120,6 @@ final class ApsidesTest {
         String parent = K.CATALOG.body(body).parentId();
         return parent == null ? new AstroState(body, t, K.sv(0, 0, 0, 0, 0, 0))
             : new AstroState(parent, t, K.CATALOG.state(body, t));
-    }
-
-    private static boolean nearBoundary(Orbit o, double t) {
-        long k = Math.round((t - o.anchor()) / K.HOP);
-        return k >= 1 && Math.abs(t - (o.anchor() + k * K.HOP)) <= 10;
     }
 
     @Test

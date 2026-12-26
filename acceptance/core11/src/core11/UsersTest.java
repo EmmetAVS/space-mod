@@ -14,6 +14,9 @@ import spacemod.flight.FlightFailure;
 import spacemod.flight.FlightPath;
 import spacemod.flight.FlightResult;
 import spacemod.flight.FlightState;
+import spacemod.frames.AstroState;
+import spacemod.motion.Coast;
+import spacemod.motion.CoastResult;
 import spacemod.motion.ExactPropagation;
 import spacemod.orbit.PropagationResult;
 import spacemod.orbit.StateVector;
@@ -29,7 +32,7 @@ class UsersTest {
     }
 
     @Test
-    void coastIntervalsAreExactPropagation() {
+    void coastIntervalsAreTheCoast() {
         Random g = C.rng("r52");
         C.Failures bad = new C.Failures();
         int checked = 0;
@@ -51,20 +54,22 @@ class UsersTest {
                     times.add(b + C.logMicros(g, 1, e - b));
                     times.add(b + 1 + (long) (g.nextDouble() * (e - b - 1)));
                 }
+                // R5.2 as replaced by CORE-14 R5.
+                Coast coast = Coast.of(new AstroState("spacemod:any", b, from.state().state()), f.body().mu());
                 for (long t : times) {
                     if (t <= b || t > e) {
                         continue;
                     }
                     checked++;
-                    var want = ExactPropagation.propagate(from.state().state(), f.body().mu(), t - b);
+                    var want = coast.at(t);
                     FlightResult got = path.at(t);
-                    if (want instanceof PropagationResult.Success w) {
-                        if (!(got instanceof FlightResult.Success s) || !s.state().state().equals(w.state())
+                    if (want instanceof CoastResult.Success w) {
+                        if (!(got instanceof FlightResult.Success s) || !s.state().state().equals(w.state().state())
                                 || s.state().time() != t || s.state().propellant() != from.state().propellant()) {
                             bad.add(f.describe() + " b=" + b + " t=" + t + " expected " + w.state() + " got " + got);
                         }
                     } else {
-                        String reason = ((PropagationResult.Failure) want).reason().name();
+                        String reason = ((CoastResult.Failure) want).reason().name();
                         if (!(got instanceof FlightResult.Failure x && x.reason() == FlightFailure.COAST_FAILED
                                 && x.message().contains(reason))) {
                             bad.add(f.describe() + " t=" + t + " expected COAST_FAILED " + reason + " got " + got);
@@ -84,14 +89,14 @@ class UsersTest {
             var path = new FlightPath(C.EARTH, propulsion,
                 new FlightState(9, C.state(C.a(7e6, 0, 0), v), 500), List.of());
             for (long dt : new long[] {1, 50_000, 2000 * C.S + 1, 1234567}) {
-                var want = ExactPropagation.propagate(C.state(C.a(7e6, 0, 0), v), C.EARTH, dt);
+                var want = Coast.of(new AstroState("spacemod:any", 9, C.state(C.a(7e6, 0, 0), v)), C.EARTH).at(9 + dt);
                 FlightResult got = path.at(9 + dt);
-                if (want instanceof PropagationResult.Failure w) {
+                if (want instanceof CoastResult.Failure w) {
                     var x = (FlightResult.Failure) got;
                     assertEquals(FlightFailure.COAST_FAILED, x.reason());
                     assertTrue(x.message().contains(w.reason().name()), x.message());
                 } else {
-                    assertEquals(((PropagationResult.Success) want).state(),
+                    assertEquals(((CoastResult.Success) want).state().state(),
                         ((FlightResult.Success) got).state().state());
                 }
             }
