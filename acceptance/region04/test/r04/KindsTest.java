@@ -17,14 +17,20 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 /**
- * R4's first bullet for things of many kinds: 1 cm and 1 cm/s, but for its two exceptions, a shulker
- * that rides nothing, with whatever rides it, and a boat that a player drives (CR-1, CR-2). The game is
- * frozen while a transfer is measured, so nothing moves by itself.
+ * R4's first bullet for things of many kinds: 1 cm and 1 cm/s, but for its exceptions (CR-1, CR-2, CR-3):
+ * a thing that its type keeps on the block grid, with whatever rides it, and a boat that a player drives.
+ * The game is frozen while a transfer is measured, so nothing moves by itself.
  */
 class KindsTest {
 
-    /** A shulker that rides nothing: half a block along each axis, and the 1 cm of everything. */
-    private static final double ON_THE_GRID = 0.51;
+    /** What holds for everything, and for everything at a recentring and at a split into a new region. */
+    private static final double KEPT = 0.01;
+
+    /** Into a region that was already there: a shulker that rides nothing, half a block along each axis. */
+    private static final double HALF_A_BLOCK = 0.5 + KEPT;
+
+    /** The same for a thing that hangs on a block. */
+    private static final double A_BLOCK = 1 + KEPT;
 
     /** Of the two regions that merge, m/s: a thing at rest in the one then moves in the other. */
     private static final double[] RELATIVE = {0.3, -0.4, 0.5};
@@ -32,7 +38,12 @@ class KindsTest {
     /** Lone shulkers, and who rides one: they move with their region. */
     private static final Set<String> LONE = Set.of("grid", "mount", "perched", "seat");
 
+    private static final Set<String> HANGING = Set.of("frame", "glow", "painting", "knot");
+
     private static final Map<String, String> KINDS = new LinkedHashMap<>();
+
+    /** Without a block to hang on, Minecraft removes these at their 101st tick: for short cases only. */
+    private static final Map<String, String> BRIEF = new LinkedHashMap<>();
 
     static {
         KINDS.put("pig", "pig {NoAI:1b,PersistenceRequired:1b,");
@@ -50,11 +61,16 @@ class KindsTest {
                 + "Tags:[\"rider\"]}],");
         KINDS.put("mount", "shulker {NoAI:1b,PersistenceRequired:1b,Passengers:[{id:\"minecraft:chicken\","
                 + "PersistenceRequired:1b,Tags:[\"perched\"]}],");
+        // A command can make a frame that hangs on nothing and lasts.
+        KINDS.put("frame", "item_frame {Fixed:1b,Facing:3b,");
+        KINDS.put("glow", "glow_item_frame {Fixed:1b,Facing:1b,");
+        BRIEF.put("painting", "painting {variant:\"minecraft:kebab\",facing:1b,");
+        BRIEF.put("knot", "leash_knot {");
     }
 
-    /** Every tag: those of KINDS, the shulker that rides the "carrier" and the chicken on the "mount". */
-    private static List<String> tags() {
-        List<String> all = new ArrayList<>(KINDS.keySet());
+    /** The tags of {@code kinds}, the shulker that rides the "carrier" and the chicken on the "mount". */
+    private static List<String> tags(Map<String, String> kinds) {
+        List<String> all = new ArrayList<>(kinds.keySet());
         all.add("rider");
         all.add("perched");
         return all;
@@ -74,8 +90,8 @@ class KindsTest {
         g.s.ticks(30);
     }
 
-    private static void summonAll(Game g, double[] at) {
-        summon(g, at, KINDS);
+    private static void summonAll(Game g, double[] at, Map<String, String> kinds) {
+        summon(g, at, kinds);
         assertRidden(g);
     }
 
@@ -95,7 +111,12 @@ class KindsTest {
         return new Moment(PreservationTest.things(g, tags, region), origin(g, region));
     }
 
+    /** At a recentring, and at a split into a region without a structure. */
     private static void assertKept(Game g, Moment before, String region) {
+        assertKept(g, before, region, KEPT, KEPT);
+    }
+
+    private static void assertKept(Game g, Moment before, String region, double lonePlace, double hangingPlace) {
         Moment after = moment(g, List.copyOf(before.states().keySet()), region);
         double[] change = Space.sub(after.origin(), before.origin());
         System.out.printf("MEASURED origin %.4f m/s%n", Space.norm(change));
@@ -106,34 +127,39 @@ class KindsTest {
         before.states().forEach((tag, state) -> {
             boolean lone = LONE.contains(tag);
             double[] now = after.states().get(tag);
-            assertArrayEquals(Space.pos(state), Space.pos(now), lone ? ON_THE_GRID : 0.01, "position of " + tag);
+            assertArrayEquals(Space.pos(state), Space.pos(now), lone ? lonePlace
+                    : HANGING.contains(tag) ? hangingPlace : KEPT, "position of " + tag);
             assertArrayEquals(lone ? Space.add(Space.vel(state), change) : Space.vel(state), Space.vel(now), 0.01,
                     "velocity of " + tag);
         });
     }
 
-    private static Map<String, Set<Integer>> inView(Game g, String player) {
-        List<Integer> ids = tags().stream().map(t -> g.thing(t).entityId()).toList();
+    private static Map<String, Set<Integer>> inView(Game g, String player, List<String> tags) {
+        List<Integer> ids = tags.stream().map(t -> g.thing(t).entityId()).toList();
         return PreservationTest.views(g, Map.of(player, ids));
     }
 
-    /** None of the ways a region is recentred by is a whole number of blocks. */
+    /**
+     * The mean of craft and players never moves by a whole number of blocks here. What is on the block grid
+     * has to stay in place all the same (CR-3), each time and so without falling behind.
+     */
     @Test
     void recentringKeepsEveryKind() {
+        List<String> tags = tags(KINDS);
         try (Server s = Server.start(Env.freshDir("kinds-recentre"), Server.options().view(10))) {
             Game g = new Game(s);
             g.freeze();
             String a = g.launch("A", Space.base());
             double[] at = g.entity(a).pos();
             g.arrive("F", at[0] + 8, at[1], at[2]);
-            summonAll(g, at);
+            summonAll(g, at, KINDS);
             String region = g.regionOf(a);
             assertEquals(region, g.regionOfPlayer("F"));
             for (double[] away : new double[][] {{180.8, 0, 0.6}, {0.7, 110.9, 0}, {0.3, 1.1, -170.9}}) {
                 g.advance(60);
                 s.ticks(20);
-                Map<String, Set<Integer>> had = inView(g, "A");
-                Moment before = moment(g, tags(), region);
+                Map<String, Set<Integer>> had = inView(g, "A", tags);
+                Moment before = moment(g, tags, region);
                 double[] craft = g.entity(a).pos();
                 g.mark();
                 g.tp("F", Space.add(craft, away));
@@ -147,12 +173,15 @@ class KindsTest {
             }
             g.save();
             Nbt.Compound root = Universe.read(s.dir);
-            tags().forEach(t -> assertEquals(1, Universe.countTag(root, t), t + " in the universe file"));
+            tags.forEach(t -> assertEquals(1, Universe.countTag(root, t), t + " in the universe file"));
         }
     }
 
     @Test
     void mergingAndSplittingKeepEveryKind() {
+        Map<String, String> kinds = new LinkedHashMap<>(KINDS);
+        kinds.putAll(BRIEF);
+        List<String> tags = tags(kinds);
         try (Server s = Server.start(Env.freshDir("kinds-merge"), Server.options().view(2))) {
             Game g = new Game(s);
             g.freeze();
@@ -165,20 +194,21 @@ class KindsTest {
                     new double[] {apart(300) + 0.37, 20.45, 10.3}, RELATIVE));
             g.assertDifferentRegions(a, b);
             String home = g.regionOf(a);
-            summonAll(g, g.entity(b).pos());
-            Map<String, Set<Integer>> had = inView(g, "B");
-            Moment before = moment(g, tags(), g.regionOf(b));
+            summonAll(g, g.entity(b).pos(), kinds);
+            Map<String, Set<Integer>> had = inView(g, "B", tags);
+            Moment before = moment(g, tags, g.regionOf(b));
             g.mark();
             g.viewDistance(32);
             g.await("merged", 400, () -> Game.shared(g.regionOf(b), home));
             s.ticks(40);
             assertTrue(Space.norm(g.thing("cart").velocity()) * 20 > 0.2, "the transfer changed what is at rest: "
                     + g.thing("cart"));
-            assertKept(g, before, home);
+            assertKept(g, before, home, HALF_A_BLOCK, A_BLOCK);
             assertRidden(g);
             PreservationTest.assertNothingRemoved(g, had);
 
-            before = moment(g, tags(), home);
+            // B's side gets a region of its own, without a structure: nothing is moved on the block grid.
+            before = moment(g, tags, home);
             g.mark();
             g.viewDistance(2);
             g.await("split", 400, () -> !g.regionOf(b).equals(g.regionOf(a)));
@@ -262,7 +292,7 @@ class KindsTest {
         expected.forEach((tag, place) -> assertArrayEquals(place, got.get(tag), 0.02, tag + ", " + when));
     }
 
-    /** CR-2, "with whatever rides it": the rider moves as the shulker does, and still rides. */
+    /** CR-2, "with whatever rides it": the rider's velocity changes as the shulker's does, and they still ride. */
     @Test
     void aPlayerOnALoneShulkerMovesWithIt() {
         try (Server s = Server.start(Env.freshDir("kinds-rider"), Server.options().view(10))) {
@@ -297,28 +327,27 @@ class KindsTest {
             assertEquals(region, g.regionOfPlayer("R"));
             assertTrue(g.player("R").passenger(), "still rides");
             double[] now = g.stateOfPlayer("R", Space.EARTH);
-            assertArrayEquals(Space.pos(player), Space.pos(now), ON_THE_GRID, "position of the rider");
+            assertArrayEquals(Space.pos(player), Space.pos(now), KEPT, "position of the rider");
             assertArrayEquals(Space.add(Space.vel(player), change), Space.vel(now), 0.01, "velocity of the rider");
             PreservationTest.assertNothingRemoved(g, had);
         }
     }
 
-    /**
-     * An item frame made by command to hang on nothing, the one hanging thing that Minecraft lets be in open
-     * space. R4 has no exception for it.
-     */
+    /** CR-3: every thing that hangs on a block keeps its place at a recentring, as an armour stand does. */
     @Test
-    void aFixedItemFrameKeepsItsPlace() {
+    void whatHangsKeepsItsPlaceWhenRecentred() {
         try (Server s = Server.start(Env.freshDir("kinds-frame"), Server.options().view(10))) {
             Game g = new Game(s);
             g.freeze();
             String a = g.launch("A", Space.base());
             double[] at = g.entity(a).pos();
             g.arrive("F", at[0] + 8, at[1], at[2]);
-            List<String> tags = List.of("frame", "glow", "stand");
-            summon(g, at, Map.of("frame", "item_frame {Fixed:1b,Facing:3b,", "glow",
-                    "glow_item_frame {Fixed:1b,Facing:1b,", "stand", "armor_stand {"));
+            // Past the recentring interval since the region began, and before BRIEF is removed.
             g.advance(60);
+            Map<String, String> kinds = new LinkedHashMap<>(BRIEF);
+            List.of("frame", "glow", "stand").forEach(tag -> kinds.put(tag, KINDS.get(tag)));
+            List<String> tags = List.copyOf(kinds.keySet());
+            summon(g, g.entity(a).pos(), kinds);
             s.ticks(20);
             String region = g.regionOf(a);
             Moment before = moment(g, tags, region);

@@ -222,8 +222,11 @@ class PreservationTest {
                 double[] mine = g.entity(a).pos();
                 double[] theirs = g.player("F").pos();
                 double[] mean = Space.scale(Space.add(mine, theirs), 0.5);
-                assertArrayEquals(anchor, mean, 1.0, "the mean of craft and floating players is at the anchor");
-                assertArrayEquals(anchor, g.region(region).numbers("anchor", 3), 1e-9);
+                // R3: the mean becomes the origin, and the anchor may be anywhere within 1 block of the centre.
+                anchor = g.region(region).numbers("anchor", 3);
+                assertArrayEquals(anchor, mean, 0.02, "the mean of craft and floating players is at the anchor");
+                assertArrayEquals(new double[] {100_000.0 * Game.cell(anchor[0]), 128, 100_000.0 * Game.cell(anchor[2])},
+                        anchor, 1.0, "anchored within 1 block of the centre of its cell at y 128");
                 assertEquals(craft, fixed(g, a));
                 g.assertPlaced(a);
                 assertArrayEquals(Space.pos(player), Space.pos(g.stateOfPlayer("F", Space.EARTH)), 0.01);
@@ -237,7 +240,6 @@ class PreservationTest {
                 g.tp("F", beside[0] + 8, beside[1], beside[2]);
                 g.advance(60);
                 s.ticks(20);
-                anchor = g.region(region).numbers("anchor", 3);
             }
         }
     }

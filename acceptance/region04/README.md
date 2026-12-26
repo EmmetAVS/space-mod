@@ -53,7 +53,7 @@ server's game directory and console logs stay under `acceptance/build/region04/r
   tells sooner loses less. With `n` ticks each way this client loses `4n + 1` steps, and the cases allow
   `4n + 4`.
 - `KindsTest` and `ThingsTest` print lines beginning `MEASURED`: how far a transfer moved each kind of
-  thing, and how far a left shulker was from its place.
+  thing, and how far a left shulker and a left item frame were from their places.
 - Everything else is observed through commands, the universe file, the chunk files (both read by
   the suite's own NBT code), the log and process exit.
 - Expected states come from `core`'s `Coast` (CORE-14), `BodyCatalog` and CORE-02's mapping, computed in
@@ -67,8 +67,9 @@ server's game directory and console logs stay under `acceptance/build/region04/r
 - A client: what is drawn, the sky, keeping pace, and the floating player's velocity after a jump
   (the client applies it). That includes R5's limit when server ticks are late (CR-1): the offset it
   speaks of exists on the client only. The requester checks of the spec remain.
-- Paintings, leash knots and item frames that need a block: away from a structure Minecraft soon removes
-  them, and at one a transfer does not move them. Item frames made with `Fixed:1b` are covered.
+- Paintings and leash knots for longer than Minecraft leaves them in open space, about 5 s, and so not when
+  left behind (R6). Item frames made with `Fixed:1b`, which last, are covered.
+- A slow velocity of what Minecraft itself brakes or steers, for which R4 has an exception (CR-3).
 - A left thing's velocity relative to its group, when it is a slow mob's (R6).
 - R4 "the destination names its dimension": the spec assigns it to a development test and a
   reading of the candidate.

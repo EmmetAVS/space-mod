@@ -128,16 +128,20 @@ class ThingsTest {
         }
     }
 
-    /** Where the file says a thing of a left group is now, as a Minecraft position in a region. */
-    private static double[] placeOf(Compound group, String tag, Out region, long now) {
+    /** Where the file says a left group is now. */
+    private static double[] stateOf(Compound group, long now) {
         Compound t = group.compound("Trajectory");
         double[] saved = new double[6];
         String[] keys = {"X", "Y", "Z", "VX", "VY", "VZ"};
         for (int i = 0; i < 6; i++) {
             saved[i] = (Double) t.get(keys[i]);
         }
-        String body = (String) t.get("Body");
-        double[] point = Space.toNative(region, Space.at(body, (Long) t.get("Time"), saved, now), body);
+        return Space.at((String) t.get("Body"), (Long) t.get("Time"), saved, now);
+    }
+
+    /** Where the file says a thing of a left group is now, as a Minecraft position in a region. */
+    private static double[] placeOf(Compound group, String tag, Out region, long now) {
+        double[] point = Space.toNative(region, stateOf(group, now), (String) group.compound("Trajectory").get("Body"));
         for (Object o : group.list("Things")) {
             Compound thing = (Compound) o;
             if (String.valueOf(thing.compound("Entity").get("Tags")).contains(tag)) {
@@ -148,11 +152,14 @@ class ThingsTest {
         throw new AssertionError(tag + " is not in " + group);
     }
 
-    /** R6 with CR-2: up to half a block from its place along each axis, and at rest in its region. */
+    /**
+     * R6 with CR-2 and CR-3: a lone shulker is up to half a block from its place along each axis and at rest in
+     * its region, and an item frame up to a block from its place, with the velocity that it had in its group.
+     */
     @Test
-    void aLoneShulkerComesBackOnTheBlockGridAtRestInItsRegion() {
+    void whatIsOnTheBlockGridComesBackOnIt() {
         Path dir = Env.freshDir("things-shulker");
-        List<String> tags = List.of("stand", "grid", "perched");
+        List<String> tags = List.of("stand", "grid", "perched", "frame");
         Compound root;
         try (Server s = Server.start(dir)) {
             Game g = new Game(s);
@@ -166,6 +173,8 @@ class ThingsTest {
             s.ok("execute in spacemod:space run summon minecraft:shulker " + Game.num(at[0] + 66) + " "
                     + Game.num(at[1]) + " " + Game.num(at[2] + 6) + " {Tags:[\"grid\"],NoAI:1b,PersistenceRequired:1b,"
                     + "Passengers:[{id:\"minecraft:chicken\",Tags:[\"perched\"],PersistenceRequired:1b}]}");
+            s.ok("execute in spacemod:space run summon minecraft:item_frame " + Game.num(at[0] + 58) + " "
+                    + Game.num(at[1]) + " " + Game.num(at[2] + 6) + " {Tags:[\"frame\"],Fixed:1b,Facing:3b}");
             g.advance(2);
             s.ticks(20);
             assertEquals(g.thing("grid").uuid(), g.thing("perched").vehicle());
@@ -196,6 +205,16 @@ class ThingsTest {
                     java.util.Arrays.toString(Space.sub(got, place)));
             assertArrayEquals(place, got, 0.55, "half a block from its place");
             assertEquals(g.thing("grid").uuid(), g.thing("perched").vehicle(), "still ridden");
+            double[] framePlace = placeOf(leftWith(root, "frame"), "frame", region, now);
+            double[] frame = g.thing("frame").pos();
+            System.out.printf("MEASURED left item frame %s off its place%n",
+                    java.util.Arrays.toString(Space.sub(frame, framePlace)));
+            assertArrayEquals(framePlace, frame, 1.05, "a block from its place");
+            // Both were at rest in the region where they were left, so they move as their groups do.
+            for (String tag : List.of("stand", "frame")) {
+                assertArrayEquals(Space.vel(stateOf(leftWith(root, tag), now)),
+                        Space.vel(g.stateOfThing(tag, g.regionOfPlayer("F"))), 0.02, "velocity of " + tag);
+            }
             g.advance(40);
             assertArrayEquals(got, g.thing("grid").pos(), 1e-3, "it moves with its region");
             assertArrayEquals(new double[3], g.thing("grid").velocity(), 1e-6);
