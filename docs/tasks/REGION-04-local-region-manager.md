@@ -72,7 +72,7 @@ A test should not depend on cases within 1 m of a distance or 1 s of the 20 s.
 
 ### R4. Transfers
 
-- **Nothing changes but the place.** A transfer leaves a craft's ID, trajectory and state (bit for bit), attitude, fuel, engine and controls, seats and riders as they were. A floating player's and a thing's state changes by at most 1 cm and 1 cm/s. Whoever rides something still rides it.
+- **Nothing changes but the place.** A transfer leaves a craft's ID, trajectory and state (bit for bit), attitude, fuel, engine and controls, seats and riders as they were. A floating player's and a thing's state changes by at most 1 cm and 1 cm/s. A shulker that rides nothing is an exception: Minecraft keeps it on the block grid, so a transfer may move it by up to half a block along each axis. So is a boat that a player drives: it, with whoever rides it, may go back by what it moved while the driver's packets were under way. Whoever rides something still rides it.
 - **It is not seen.** For the players it moves, no craft, rider, other floating player or thing that they had in view and that stays in view is removed from their client, and nobody loses their seat. This holds for a jump of any length and at view distances 2, 5, 10 and 32.
 - **The server thread does not wait for chunks.** A transfer is put off until the chunks where players and entities arrive are loaded and run entities, and is decided anew each tick. Until then everything stays usable where it is.
 - With eight craft and eight players in one region at view distance 10, no server tick is longer than 100 ms because of a transfer, on the requester's machine (Apple M5 Pro).
@@ -82,7 +82,7 @@ A test should not depend on cases within 1 m of a distance or 1 s of the 20 s.
 ### R5. Floating players
 
 - A floating player in a region has the state that their Minecraft position and movement correspond to. A player who gets up from an orbiting craft is floating in its region.
-- **Keeping pace.** Where Minecraft brakes a player's movement (creative and spectator flight, and until SPACE-04 all others), it brakes them to rest relative to the nearest craft whose hull is within 32 m or structure whose box is within 32 m, else relative to the region. A player beside a coasting craft who presses nothing stays within 0.1 m of their place beside it for 60 s, at any speed of the craft in the region up to 50 m/s, however slow, and through any transfer.
+- **Keeping pace.** Where Minecraft brakes a player's movement (creative and spectator flight, and until SPACE-04 all others), it brakes them to rest relative to the nearest craft whose hull is within 32 m or structure whose box is within 32 m, else relative to the region. A player beside a coasting craft who presses nothing stays within 0.1 m of their place beside it for 60 s, at any speed of the craft in the region up to 50 m/s, however slow, and through any transfer. One limit: if server ticks are up to 300 ms late just before a transfer that changes the velocity of the region's origin by at most 1.33 m/s, the player may be up to 0.2 m off.
 - **Leaving and coming back.** The universe file records the place of every floating player who is in a region, and of those who disconnected while in one:
   - inside a craft's hull: their place in that craft;
   - at their region's structure: their place at that structure;
@@ -264,10 +264,21 @@ Requester checks before accepting, with a dedicated server and two clients (A an
 - `docs/decisions/REGION-03-local-regions.md`: §6, "Disconnecting, restart" for players inside a craft or beside a structure, "Keeping pace" (how a player is braked) and "Left behind, they stay in their chunk"
 - `docs/decisions/REGION-03-local-regions.md`: §7, that a new structure moves with the player who placed its first block
 
+## Change requests
+
+### CR-1: what a transfer does not keep exactly
+
+- Requirement: R4, first bullet, the 1 cm of a floating player's and a thing's state; R5, "Keeping pace", the 0.1 m through any transfer.
+- Cause: three limits. (a) Minecraft puts a shulker that rides nothing on the block grid whenever it is moved, and a transfer is seldom a whole number of blocks; report R005 measured 0.38 m. (b) A client whose server ticks came late is less far behind than usual when a transfer moves it, and the difference stays as an offset, in proportion to the change of the origin's velocity: at 1.33 m/s, at most 0.07 m for ticks 200 ms late and about 0.2 m for 300 ms. (c) A vehicle that a player drives is moved by that player's client and has no teleport that the client confirms, so packets sent before the client heard of the transfer are refused. (b) and (c) are stated by candidate C7; the verifier measured neither.
+- Where the cause is: (a) Minecraft's `Shulker`, not this mod or an earlier node. (b) Between the client's clock, `mod/src/main/java/spacemod/sky/DisplayClock.java` (FLY-01, `done`), whose steps are shorter when ticks are late, and this node's `Transfer` and `Pace` in `mod/src/main/java/spacemod/region/`. (c) Minecraft's handling of driven vehicles, met by this node's `Transfer`.
+- Fix at the source: none proposed. (a) would mean overriding Minecraft's placing of shulkers in the space dimension, also when a chunk or the universe file is loaded; a shulker floating in space comes only from a command or a spawn egg, and nothing is lost. (b) would mean correcting the client for its own lag at a transfer; not tried, and the server's state of the player, which R4 is about, is right. (c) would need the client to confirm each transfer and the server to shift, instead of refuse, the packets sent before; not tried, and the loss is a few hundredths of a metre at the speeds of a merge.
+- Inherited by: whatever moves players and things by this procedure later, WORLD-04 among them.
+
 ## Change history
 
 | Date | Change | Reason |
 | --- | --- | --- |
+| 2026-12-25 | CR-1: exceptions to R4 for a shulker that rides nothing and a boat that a player drives; a limit to R5's keeping pace when server ticks are late. | Verification report R005, and two limits stated by candidate C7. |
 | 2026-12-23 | Before approval: only what is at a structure (5 m) keeps its place there, instead of everything within 32 m of its box. | The requester's review: things apart from a structure orbit separately. |
 | 2026-12-23 | Before approval: every thing in the space dimension is saved in the universe file, not only those away from structures. | A prototype showed that handing things over between chunk files and the universe file can lose them. |
 | 2026-12-23 | Before approval: a craft's record says either a dimension and position or an orbit; transfers take the destination's dimension; the recentring interval is adjustable. | Three criteria that RMAP-5 added to this node's row in the roadmap. |
