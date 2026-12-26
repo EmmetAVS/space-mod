@@ -24,7 +24,7 @@ class NoStateTest {
     private static final UUID STATION = UUID.fromString("bbbbbbbb-cccc-4ddd-8eee-ffffffffffff");
 
     /** A world in which the players have data in the space dimension. */
-    private static Path world(String name, List<String> players) {
+    static Path world(String name, List<String> players) {
         Path dir = Env.freshDir(name);
         try (Server s = Server.start(dir)) {
             Game g = new Game(s);

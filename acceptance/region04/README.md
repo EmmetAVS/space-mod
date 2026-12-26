@@ -47,10 +47,16 @@ server's game directory and console logs stay under `acceptance/build/region04/r
 - `/summon` refuses a place that is not loaded, so the harness itself creates items there, as a
   dispenser or another mod would, and has a player teleport and throw an item in one tick. It reports
   whether the chunk's entities were loaded, and a case fails if they were.
+- A mock player can drive a boat (`helm`, `drive`): each tick the client's side moves it a step and reports
+  the position, and packets take a chosen number of ticks each way. It learns of a transfer only when the
+  server refuses its next packet and answers with Minecraft's vehicle packet. A real client that the mod
+  tells sooner loses less. With `n` ticks each way this client loses `4n + 1` steps, and the cases allow
+  `4n + 4`.
+- `KindsTest` prints lines beginning `MEASURED`: how far a transfer moved each kind of thing.
 - Everything else is observed through commands, the universe file, the chunk files (both read by
   the suite's own NBT code), the log and process exit.
-- Expected states come from `core`'s `HopCoast`, `BodyCatalog` and CORE-02's mapping, computed in
-  `test/r04/Space.java`.
+- Expected states come from `core`'s `Coast` (CORE-14), `BodyCatalog` and CORE-02's mapping, computed in
+  `test/r04/Space.java`. The suite therefore compiles only on a candidate that contains CORE-14.
 - Most cases run with the game frozen (`/tick freeze`, advanced with `/tick sprint`): universe
   time then stands still while transfers go on, as R4 requires, so positions and states can be
   compared exactly.
@@ -58,7 +64,10 @@ server's game directory and console logs stay under `acceptance/build/region04/r
 ## Not covered
 
 - A client: what is drawn, the sky, keeping pace, and the floating player's velocity after a jump
-  (the client applies it). The requester checks of the spec remain.
+  (the client applies it). That includes R5's limit when server ticks are late (CR-1): the offset it
+  speaks of exists on the client only. The requester checks of the spec remain.
+- What a transfer does to a lone shulker's velocity, a slow mob's, and to item frames, paintings and leash
+  knots; see "Known and not decided" in `suite.md`.
 - R4 "the destination names its dimension": the spec assigns it to a development test and a
   reading of the candidate.
 - A connected floating player who loses their state (R12).

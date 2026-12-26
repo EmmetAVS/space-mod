@@ -4,14 +4,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import spacemod.bodies.BodyCatalog;
 import spacemod.frames.AstroState;
+import spacemod.motion.Coast;
 import spacemod.motion.CoastResult;
-import spacemod.motion.HopCoast;
 import spacemod.orbit.StateVector;
 import spacemod.orbit.Vector3;
 
 /**
  * The astronomy the suite computes for itself: CORE-02's rotation and mapping (§5, §6), states on
- * test orbits, coasting through core's shared {@code HopCoast}, and conversion between bodies.
+ * test orbits, coasting through core's shared {@code Coast} (CORE-14 R5), and conversion between bodies.
  */
 public final class Space {
     private Space() {}
@@ -119,7 +119,7 @@ public final class Space {
     }
 
     public static CoastResult coast(String body, long t0, double[] s, long t) {
-        return HopCoast.stateAt(new AstroState(body, t0, vector(s)), mu(body), t);
+        return Coast.of(new AstroState(body, t0, vector(s)), mu(body)).at(t);
     }
 
     /** The coasted state, from core's function. */

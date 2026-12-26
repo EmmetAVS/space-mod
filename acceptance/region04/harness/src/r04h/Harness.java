@@ -3,7 +3,9 @@ package r04h;
 import com.google.gson.Gson;
 import com.mojang.authlib.GameProfile;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -16,6 +18,7 @@ import net.minecraft.commands.CommandSource;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.UUIDUtil;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.Connection;
@@ -27,11 +30,13 @@ import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.common.ClientboundKeepAlivePacket;
 import net.minecraft.network.protocol.common.ServerboundKeepAlivePacket;
 import net.minecraft.network.protocol.game.ClientboundBundlePacket;
+import net.minecraft.network.protocol.game.ClientboundMoveVehiclePacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
 import net.minecraft.network.protocol.game.ServerboundClientCommandPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
+import net.minecraft.network.protocol.game.ServerboundMoveVehiclePacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerInputPacket;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
@@ -46,6 +51,7 @@ import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.ChatVisiblity;
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
+import net.minecraft.network.protocol.game.ClientboundAddExperienceOrbPacket;
 import net.minecraft.network.protocol.game.ClientboundChunkBatchFinishedPacket;
 import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket;
 import net.minecraft.network.protocol.game.ServerboundChunkBatchReceivedPacket;
@@ -105,6 +111,25 @@ public final class Harness {
         int chunkBatches;
         double[] glide;
         int glideTicks;
+        Drive drive;
+    }
+
+    /** A packet on its way: the tick in which it arrives, and the vehicle position in it. */
+    private record UnderWay(long arrives, double[] pos) {}
+
+    /**
+     * The client of a player who drives a vehicle. It alone decides where the vehicle is: each tick it
+     * moves it and reports the position. It hears of another position by the server's vehicle packet.
+     * Packets take {@code delay} ticks in each direction.
+     */
+    private static final class Drive {
+        double[] pos;
+        double[] step = new double[3];
+        int left;
+        int steps;
+        int delay;
+        final ArrayDeque<UnderWay> up = new ArrayDeque<>();
+        final ArrayDeque<UnderWay> down = new ArrayDeque<>();
     }
 
     public Harness() {
@@ -206,9 +231,33 @@ public final class Harness {
             bot.player.connection.handleMovePlayer(new ServerboundMovePlayerPacket.Pos(
                     bot.player.getX(), bot.player.getY(), bot.player.getZ(), bot.player.onGround()));
         }
+        if (bot.drive != null && bot.player.isPassenger() && !bot.player.isRemoved()) {
+            drive(bot);
+        }
         if (bot.player.isPassenger() && !bot.player.isRemoved()) {
             bot.player.connection.handleMovePlayer(new ServerboundMovePlayerPacket.Rot(
                     bot.player.getYRot(), bot.player.getXRot(), bot.player.onGround()));
+        }
+    }
+
+    private void drive(Bot bot) {
+        Drive d = bot.drive;
+        while (!d.down.isEmpty() && d.down.peek().arrives() <= ticks) {
+            d.pos = d.down.poll().pos();
+        }
+        if (d.left > 0) {
+            d.left--;
+            d.steps++;
+            d.pos = new double[] {d.pos[0] + d.step[0], d.pos[1] + d.step[1], d.pos[2] + d.step[2]};
+        }
+        d.up.add(new UnderWay(ticks + d.delay, d.pos));
+        while (!d.up.isEmpty() && d.up.peek().arrives() <= ticks) {
+            double[] p = d.up.poll().pos();
+            Entity vehicle = bot.player.getRootVehicle();
+            FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
+            buffer.writeDouble(p[0]).writeDouble(p[1]).writeDouble(p[2]);
+            buffer.writeFloat(vehicle.getYRot()).writeFloat(vehicle.getXRot());
+            bot.player.connection.handleMoveVehicle(ServerboundMoveVehiclePacket.STREAM_CODEC.decode(buffer));
         }
     }
 
@@ -226,6 +275,8 @@ public final class Harness {
             }
         } else if (out instanceof ClientboundAddEntityPacket add) {
             bot.known.add(add.getId());
+        } else if (out instanceof ClientboundAddExperienceOrbPacket orb) {
+            bot.known.add(orb.getId());
         } else if (out instanceof ClientboundRemoveEntitiesPacket remove) {
             for (int entity : remove.getEntityIds()) {
                 bot.known.remove(entity);
@@ -235,6 +286,11 @@ public final class Harness {
             bot.chunkBatches++;
         } else if (out instanceof ClientboundKeepAlivePacket keepAlive) {
             bot.keepAlives.add(keepAlive.getId());
+        } else if (out instanceof ClientboundMoveVehiclePacket vehicle) {
+            if (bot.drive != null) {
+                bot.drive.down.add(new UnderWay(ticks + bot.drive.delay,
+                        new double[] {vehicle.getX(), vehicle.getY(), vehicle.getZ()}));
+            }
         } else if (out instanceof ClientboundPlayerPositionPacket position) {
             bot.teleports.add(position.getId());
         } else if (out instanceof ClientboundSetEntityMotionPacket motion
@@ -375,6 +431,25 @@ public final class Harness {
                 yield map();
             }
             case "things" -> map("things", things(server));
+            // A player at the front of a vehicle takes its helm; packets take a[1] ticks each way.
+            case "helm" -> {
+                Bot bot = bot(a[0]);
+                Entity vehicle = bot.player.getRootVehicle();
+                bot.drive = new Drive();
+                bot.drive.delay = Integer.parseInt(a[1]);
+                bot.drive.pos = new double[] {vehicle.getX(), vehicle.getY(), vehicle.getZ()};
+                yield map();
+            }
+            // And moves it by the same step in each of the next a[4] ticks.
+            case "drive" -> {
+                Drive d = bot(a[0]).drive;
+                d.step = new double[] {Double.parseDouble(a[1]), Double.parseDouble(a[2]), Double.parseDouble(a[3])};
+                d.left = Integer.parseInt(a[4]);
+                d.steps = 0;
+                yield map();
+            }
+            case "driven" -> map("left", bot(a[0]).drive.left, "steps", bot(a[0]).drive.steps,
+                    "client", bot(a[0]).drive.pos);
             // A player goes somewhere and throws an item in the same tick, before anything there can load.
             case "throwAt" -> {
                 Bot bot = bot(a[0]);

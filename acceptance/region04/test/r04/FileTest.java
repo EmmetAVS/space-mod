@@ -187,6 +187,15 @@ class FileTest {
         m.put("thingNoEntity", r -> thing(r, 0).remove("Entity"));
         m.put("entityWithoutId", r -> thing(r, 0).compound("Entity").remove("id"));
         m.put("entityIdNotAString", r -> thing(r, 0).compound("Entity").put("id", 5));
+        // The clock and the times of this node's own trajectories (PERSIST-01 R9, CORE-14 R7).
+        m.put("clockNegative", r -> data(r).put("Clock", -1L));
+        m.put("clockAboveTheLimit", r -> data(r).put("Clock", Universe.CLOCK_LIMIT + 1));
+        m.put("structureTimeAfterTheClock", r -> entry(r, "Structures", 0).compound("Trajectory")
+                .put("Time", MAIN_CLOCK + 50_001));
+        m.put("playerTimeAfterTheClock", r -> entry(r, "Players", 2).compound("Trajectory")
+                .put("Time", MAIN_CLOCK + 50_001));
+        m.put("leftTimeAfterTheClock", r -> entry(r, "Left", 2).compound("Trajectory")
+                .put("Time", MAIN_CLOCK + 50_001));
         m.put("takenNotUuids", r -> {
             ListTag list = new ListTag(8);
             list.add("x");

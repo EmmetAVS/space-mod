@@ -42,6 +42,16 @@ class SelfCheckTest {
     }
 
     @Test
+    void theLongCoastsHaveAccurateStates() {
+        for (double[] path : new double[][] {CoastTest.CRAFT, CoastTest.DECK, CoastTest.ADRIFT}) {
+            for (long t : new long[] {400 * CoastTest.DAY, 365_250 * CoastTest.DAY, Universe.CLOCK_LIMIT}) {
+                assertTrue(Space.coast(Space.EARTH, CoastTest.SAVED, path, t) instanceof CoastResult.Success s
+                        && s.accuracyGuaranteed(), "at " + t);
+            }
+        }
+    }
+
+    @Test
     void theStatelessPathsHaveNoState() {
         assertTrue(!has(NoStateTest.RADIAL, 1) && !has(NoStateTest.RADIAL, 100), "radial, after its anchor time");
         assertTrue(has(NoStateTest.PLUNGE, 0) && has(NoStateTest.PLUNGE, 100), "the plunge starts with a state");

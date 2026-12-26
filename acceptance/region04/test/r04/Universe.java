@@ -126,12 +126,16 @@ public final class Universe {
         list.forEach(v -> assertTrue(Double.isFinite((Double) v), "R10: finite " + where + "." + key));
     }
 
-    private static void trajectory(Compound t, String where) {
+    /** CORE-14 R7: universe time ends here, in microseconds. */
+    public static final long CLOCK_LIMIT = 1L << 62;
+
+    private static void trajectory(Compound t, long clock, String where) {
         assertEquals(1, typed(t, "Version", Integer.class, where).intValue());
         assertEquals("spacemod:kepler-coast", typed(t, "Model", String.class, where));
         assertTrue(List.of("spacemod:sun", "spacemod:earth", "spacemod:moon")
                 .contains(typed(t, "Body", String.class, where)), where + " body");
-        typed(t, "Time", Long.class, where);
+        long time = typed(t, "Time", Long.class, where);
+        assertTrue(time >= 0 && time - 50_000 <= clock, "R10: " + where + ".Time " + time + " at clock " + clock);
         for (String key : List.of("X", "Y", "Z", "VX", "VY", "VZ")) {
             assertTrue(Double.isFinite(typed(t, key, Double.class, where)), where + "." + key);
         }
@@ -139,11 +143,11 @@ public final class Universe {
     }
 
     /** Exactly one of Trajectory, With (and Offset unless in Left), or in Left only Position. */
-    private static void place(Compound c, boolean left, Set<UUID> anchors, String where) {
+    private static void place(Compound c, boolean left, Set<UUID> anchors, long clock, String where) {
         int kinds = 0;
         if (c.containsKey("Trajectory")) {
             kinds++;
-            trajectory(typed(c, "Trajectory", Compound.class, where), where);
+            trajectory(typed(c, "Trajectory", Compound.class, where), clock, where);
         }
         if (c.containsKey("With")) {
             kinds++;
@@ -166,7 +170,8 @@ public final class Universe {
         typed(root, "DataVersion", Integer.class, "root");
         Compound data = typed(root, "data", Compound.class, "root");
         assertEquals(2, typed(data, "Format", Integer.class, "data").intValue(), "Format");
-        typed(data, "Clock", Long.class, "data");
+        long clock = typed(data, "Clock", Long.class, "data");
+        assertTrue(clock >= 0 && clock <= CLOCK_LIMIT, "R10: Clock " + clock);
         Set<UUID> ids = new HashSet<>();
         Set<UUID> players = new HashSet<>();
         for (Object r : elements(data, "Retired", int[].class, "data")) {
@@ -183,7 +188,7 @@ public final class Universe {
             if (c.containsKey("Trajectory")) {
                 assertTrue(!c.containsKey("Dimension") && !c.containsKey("Position"),
                         "R10: a craft in orbit has neither Dimension nor Position: " + c.keySet());
-                trajectory(c.compound("Trajectory"), "craft");
+                trajectory(c.compound("Trajectory"), clock, "craft");
             } else {
                 assertEquals("spacemod:space", typed(c, "Dimension", String.class, "craft"));
                 finite(c, "Position", 3, "craft");
@@ -200,7 +205,7 @@ public final class Universe {
             uuidTag(s.get("Id"), "structure Id");
             assertTrue(ids.add(Nbt.uuid(s.get("Id"))), "R10: structure with another's ID");
             anchors.add(Nbt.uuid(s.get("Id")));
-            trajectory(typed(s, "Trajectory", Compound.class, "structure"), "structure");
+            trajectory(typed(s, "Trajectory", Compound.class, "structure"), clock, "structure");
             finite(s, "Anchor", 3, "structure");
             ListTag anchor = s.list("Anchor");
             String cell = Game.cell((Double) anchor.get(0)) + "," + Game.cell((Double) anchor.get(2));
@@ -227,11 +232,11 @@ public final class Universe {
             UUID id = Nbt.uuid(p.get("Player"));
             assertTrue(placed.add(id), "R10: a player twice in Players");
             assertTrue(!players.contains(id), "R10: a player in Players and aboard");
-            place(p, false, anchors, "player");
+            place(p, false, anchors, clock, "player");
         }
         for (Object o : elements(data, "Left", Compound.class, "data")) {
             Compound left = (Compound) o;
-            place(left, true, anchors, "left");
+            place(left, true, anchors, clock, "left");
             List<Object> things = elements(left, "Things", Compound.class, "left");
             assertTrue(!things.isEmpty(), "R10: an empty left group");
             for (Object t : things) {
