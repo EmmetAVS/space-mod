@@ -37,6 +37,7 @@ To see it: start a dedicated server with two clients, put two craft in the same 
 - [x] (2026-12-25) `main` with CORE-14's approval merged (`ae7b146`, documents only); contract revision `b0e576f`. Then regression tests for things made in unloaded chunks, on the verifier's request. Every check run on the final code; candidate C6.
 - [x] (2026-12-25) C6 was not evaluated, as ASSY-01 had been accepted; C7 (`1a0c520`) is C6 with `main` merged. Report R005: every check passed; F5, a shulker moved by a transfer, became CR-1, approved (`a830d6b`).
 - [x] (2026-12-25) `main` with CORE-14 merged (`98ac4a4`). Anchors no longer move, and the clock limit is 2^62 µs. Tests added for CR-1's two limits and for the clock limit.
+- [x] (2026-12-25) Every check of C7 run on `ddd15d4`, all passing: `build --rerun-tasks` (core 691, mod 153 tests), `:mod:runServer -PsmokeStop`, `tools/region/restarts.py` 60 of 60, `tools/persist/restart-check.sh restart` and `far`, `:mod:runGameTestServer` 8 of 8 runs of 111 tests, and the headless session, all steps and 4 and 6 alone. Gradle ran with `--offline` and `GRADLE_USER_HOME=.gradle-home`.
 - [ ] Stopped at CR-2 (proposed), below: a second change request on R4, which needs a roadmap session's review of the cause before the node goes on. No candidate until then.
 - [ ] The verifier's report on the next candidate, and the rest of the requester's checks in the game (step 4 again, steps 9 and 10).
 
