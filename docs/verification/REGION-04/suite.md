@@ -1,11 +1,12 @@
 # REGION-04 acceptance suite — freeze record
 
-Suite revision: acceptance/REGION-04/v9
+Suite revision: acceptance/REGION-04/v10
 Contract revision: 55282d5688866036c972dc5c629a5ad57c29a2aa
 
 - Node: REGION-04 (local-region manager). Spec: `docs/tasks/REGION-04-local-region-manager.md`,
   with the contract documents it lists. Verification level V1.
-- Tag `acceptance/REGION-04/v9` on commit `ea5a99b5b712fe4aef12e8a6101338b7de817aa3`.
+- Tag `acceptance/REGION-04/v10` on commit `baded7451f54a4f1bc07e01fe5af5d798c5938a8`.
+  v9 is tag `acceptance/REGION-04/v9` on `ea5a99b5b712fe4aef12e8a6101338b7de817aa3`.
   v8 is tag `acceptance/REGION-04/v8` on `7af6caa93acf62898d59d9ba22658545ddfe8a4a`.
   v7 is tag `acceptance/REGION-04/v7` on `3fba4a9fbc70fb63e5038ef541eed5845d20ebc1`.
   v6 is tag `acceptance/REGION-04/v6` on `93dc33825003d15785dac07d026761c77d696012`.
@@ -17,11 +18,11 @@ Contract revision: 55282d5688866036c972dc5c629a5ad57c29a2aa
 - Sources: `acceptance/region04/` (30 files). The shared `acceptance/build.gradle.kts` is unchanged;
   the suite adds its tasks by init script.
 - Manifest: `acceptance/REGION-04.MANIFEST.sha256`, SHA-256 of the manifest file
-  `4b6e73501674074febb0a290dd02e8997a51b8a2ac7fecbe0dce10ce0d97b42c`.
+  `d65dcc0e37d7ce1021cb51276cd82b96d333eeee3241e743a213b8a76c229467`.
 - v1 was frozen by the verification agent (session verify-REGION-04) before any candidate existed;
   v2 to v5 after earlier versions had run on candidate C1, v6 after v5 had passed C5,
   v7 after v6 had failed two cases on C7, and v8 and v9 for the contract revisions of 2026-12-25,
-  each before any candidate for it existed (below).
+  each before any candidate for it existed, and v10 after v9 had failed two cases on C8 (below).
 
 How to run it, and how it observes the mod: `acceptance/region04/README.md`.
 
@@ -189,6 +190,18 @@ older than CR-2; these are not results for a candidate.
   the ridden shulker missing from the list of exceptions.
 - Not run again: the other classes, whose sources are v8's. v9 as frozen, with `Coast`, was not compiled; the
   file that uses it is v8's, which was.
+
+## Changes in v10
+
+v9 failed 2 of 231 cases on C8 (`7bd25cf`). One was a fault of the suite:
+
+| Fault in v9 | Evidence | Correction |
+| --- | --- | --- |
+| `KindsTest.aSlowMobKeepsItsVelocityAfterATransfer` wanted mobs made with `NoAI` to have moved 40 ticks after the transfer. Minecraft never moves a mob without AI, whatever its velocity. | Control build, before REGION-04: a pig, cow, villager and bee with `NoAI` and a velocity of 1.2 m/s had not moved after 40 ticks and still had that velocity. A pig, cow, bee, wolf, chicken and villager with AI, and an armour stand, had moved as it says. No contract document asks more. | The mobs have AI. Of one pig without AI only the velocity is asked. |
+
+**The correction was made after seeing the candidate fail.** The case is stricter for mobs with AI, which v9
+had only one of. The validation of v9 on C7 did not show the fault, as the case fails there for the velocity,
+before it looks at places. No case was added or removed and no other source changed.
 
 ## Coverage
 
