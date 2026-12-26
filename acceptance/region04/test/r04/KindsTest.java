@@ -199,9 +199,10 @@ class KindsTest {
     void aSlowMobKeepsItsVelocityAfterATransfer() {
         Map<String, String> kinds = new LinkedHashMap<>();
         for (String mob : List.of("pig", "chicken", "bee", "cow", "wolf", "villager")) {
-            kinds.put(mob, mob + " {NoAI:1b,PersistenceRequired:1b,Invulnerable:1b,");
+            kinds.put(mob, mob + " {PersistenceRequired:1b,Invulnerable:1b,");
         }
-        kinds.put("thinking", "pig {PersistenceRequired:1b,Invulnerable:1b,");
+        // Minecraft never moves a mob without AI, whatever its velocity is: only the velocity can be asked of it.
+        kinds.put("mindless", "pig {NoAI:1b,PersistenceRequired:1b,Invulnerable:1b,");
         kinds.put("stand", "armor_stand {");
         kinds.put("orb", "experience_orb {Value:3,Age:-32768,");
         kinds.put("cart", "minecart {");
@@ -245,6 +246,7 @@ class KindsTest {
                 assertArrayEquals(Space.scale(change, -1), Space.scale(g.thing(tag).velocity(), 20), 0.01,
                         "velocity of " + tag + " 40 ticks after the transfer");
             }
+            from.remove("mindless");
             // 1 cm/s for 2 s.
             assertPlaces(from, to, "40 ticks after the transfer");
         }
