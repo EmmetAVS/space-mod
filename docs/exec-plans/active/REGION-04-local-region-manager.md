@@ -38,7 +38,10 @@ To see it: start a dedicated server with two clients, put two craft in the same 
 - [x] (2026-12-25) C6 was not evaluated, as ASSY-01 had been accepted; C7 (`1a0c520`) is C6 with `main` merged. Report R005: every check passed; F5, a shulker moved by a transfer, became CR-1, approved (`a830d6b`).
 - [x] (2026-12-25) `main` with CORE-14 merged (`98ac4a4`). Anchors no longer move, and the clock limit is 2^62 µs. Tests added for CR-1's two limits and for the clock limit.
 - [x] (2026-12-25) Every check of C7 run on `ddd15d4`, all passing: `build --rerun-tasks` (core 691, mod 153 tests), `:mod:runServer -PsmokeStop`, `tools/region/restarts.py` 60 of 60, `tools/persist/restart-check.sh restart` and `far`, `:mod:runGameTestServer` 8 of 8 runs of 111 tests, and the headless session, all steps and 4 and 6 alone. Gradle ran with `--offline` and `GRADLE_USER_HOME=.gradle-home`.
-- [ ] Stopped at CR-2 (proposed), below: a second change request on R4, which needs a roadmap session's review of the cause before the node goes on. No candidate until then.
+- [x] (2026-12-25) Stopped at CR-2 (proposed), a second change request on R4. The cause review is on `main` (`0c77770`, `docs/decisions/REGION-04-cause-review.md`).
+- [x] (2026-12-25) CR-2 narrowed to the review's wording, extended to R6 after reading the code, and written into the spec.
+- [ ] The requester approves the revised spec (`space-agent REGION-04 approve`). No candidate until then.
+- [ ] Milestone 8: keep a coasting mob's small velocity, add the regression tests, commit candidate C8.
 - [ ] The verifier's report on the next candidate, and the rest of the requester's checks in the game (step 4 again, steps 9 and 10).
 
 
@@ -147,6 +150,9 @@ To see it: start a dedicated server with two clients, put two craft in the same 
 - Observation: a mob's small velocity is lost after a transfer (CR-2, second case).
   Evidence: a temporary variant of the same test with a `NoAI` cow at rest in the region and a recentring that changed the origin's velocity by 0.040 m/s: the cow's velocity state was off by 5e-7 m/s in the tick of the transfer and by 0.040 m/s from the next tick on. `LivingEntity.aiStep` zeroes velocity components under 0.003 blocks a tick (0.06 m/s), and SPACE-02 R3 allows that. The test was not kept.
 
+- Observation: a left shulker gets back neither its velocity nor, in general, its exact place (CR-2).
+  Evidence: by reading, not measured. `Things.add` gives a returning thing its velocity with `setDeltaMovement`, which does nothing for a shulker, and places it with `moveTo`, which ends in `Shulker.setPos`, the block grid. A player riding a shulker: `ServerPlayer.getKnownMovement` and `Floater.findVelocity` both take the vehicle's velocity, which is zero.
+
 - Observation: at 300 ms of late ticks keeping pace is just inside R5's limit.
   Evidence: `PaceTest`, a change of the origin's velocity of 1.33 m/s: 0.133 m for 5 ticks late and 0.1998 m for 6, against 0.2 m.
 
@@ -154,19 +160,10 @@ To see it: start a dedicated server with two clients, put two craft in the same 
 
 CR-1 (approved, in the spec): what a transfer does not keep exactly.
 
-### CR-2 (proposed): a velocity that Minecraft does not keep
+### CR-2 (proposed): a shulker has no velocity
 
-The requirement was changed once already (CR-1), so by `docs/verification/README.md` section 2 the node stops until a roadmap session has reviewed the cause in a record in `docs/decisions/` on `main`; the spec's record then adds `Cause review:` with that file.
+The record, with the wording, is in the spec on this branch under `## Change requests`; it waits for the requester. It was first proposed here (`ddd15d4`) with two cases, and the cause review, `docs/decisions/REGION-04-cause-review.md`, split them. The shulker's velocity is accepted as an exception to R4, and, by the check that the review asked for, to R6 as well. A mob's small velocity gets no exception and is fixed in milestone 8. The first proposal also named experience orbs; `ExperienceOrb` has no such cut-off, so they need nothing.
 
-- Requirement: R4, first bullet, "A floating player's and a thing's state changes by at most 1 cm and 1 cm/s", and the sentence CR-1 added for a shulker.
-- Cause: (a) Minecraft gives a shulker no velocity: `Shulker.getDeltaMovement` is always zero and `setDeltaMovement` does nothing. Its velocity is therefore always that of its region's origin, and changes by as much as that does: 4 to 12 m/s measured, with no upper limit. (b) Minecraft zeroes a living thing's velocity components under 0.06 m/s every tick. A transfer sets the right velocity, and if a component of it, relative to the new origin, is that small, it is gone a tick later: 0.040 m/s measured, at most about 0.1 m/s in all. SPACE-02 R3 allows this zeroing, so for (b) R4 and a contract document disagree. Experience orbs, which SPACE-02 names with mobs, were not measured.
-- Where the cause is: (a) Minecraft's `Shulker`. (b) Minecraft's `LivingEntity.aiStep`, allowed by `docs/tasks/SPACE-02-weightlessness.md` (SPACE-02, `done`). Neither is a fault of this node's `Transfer`, which gives both the velocity of their state.
-- Fix at the source: (a) a mixin that keeps a velocity for a shulker in space without Minecraft moving it by it. Not proposed and not tried: the grid holds the shulker where it is, so its state would say that it moves while it does not. (b) a mixin that leaves small velocities of things other than players alone in space; not tried, and small. It is proposed only if the requester wants R4 kept for mobs as written.
-- Inherited by: whatever moves things by this procedure later, WORLD-04 among them.
-
-Proposed wording, in place of CR-1's sentence on the shulker: "A shulker that rides nothing is an exception, with whatever rides it: Minecraft keeps it on the block grid and gives it no velocity, so a transfer may move it by up to half a block along each axis, and its velocity changes by as much as that of the region's origin. So is a mob's or experience orb's velocity that Minecraft sets to zero because it is small (SPACE-02 R3)."
-
-Related, by reading and not measured: a player riding a shulker has no velocity of their own either, and R6's "the velocity relative to the group that it had when it was left" cannot be given back to a shulker.
 
 ## Decision Log
 
@@ -298,6 +295,11 @@ Related, by reading and not measured: a player riding a shulker has no velocity 
   Rationale: SPACE-02 R6 asks for it ("The player's own movement is not added"), and it is a contract document. Since craft move in their region, an item thrown from a craft at 10 m/s stays behind, and throws just before and after a merge differ by the closing speed. The requester wants it changed. The place for it is a new node, by now SPACE-06 in the roadmap, whose spec supersedes that sentence, and R7's start speed in the same way. Proposed wording: "In space, a thrown, shot or released thing starts with the velocity of what it comes from, and its own on top. For a player that is the velocity of the craft they sit in, else their own as the server knows it; for a block, that of the structure; for a mob, its own. A thing thrown just before a transfer and one thrown just after it have the same state to within 1 cm/s."
   Date/Author: 2026-12-24, implementer.
 
+- Decision: CR-2 asks for an exception for the shulker only, in R4 and R6. A mob's small velocity is kept by a mixin instead.
+  Rationale: the cause review's items 1 and 2. R6 is included because the review asked for that note to be checked and, if it held, decided now; it holds by reading Minecraft's `Shulker` and `Things.add`.
+  Limit: the mixin leaves Minecraft's cut-off in place for mobs on ground or in fluid and for types on SPACE-02's list of entities to leave alone (empty by default). The review counts this as within SPACE-02 R3; R4 has no words for it, so a transfer that left such a mob with a component under 0.06 m/s would still lose it. No such case was measured.
+  Date/Author: 2026-12-25, planner.
+
 
 ## Outcomes & Retrospective
 
@@ -342,6 +344,8 @@ Milestone 6 adds structures. A mixin at the end of `LevelChunk.setBlockState` re
 
 Milestone 7 proves the hard parts. Add the system properties of R13 (`recentreTicks` can come with milestone 3). Write a restart harness from `prototypes/REGION-02/.../restart/` that starts a real server, kills it at each kind and step, starts it again and counts everything. Run the jump tests at view distances 2, 5, 10 and 32, the waiting tests with `holdChunks`, and eight craft with eight players against the 100 ms limit. Measure a write of the universe file with 10,000 and 100,000 things that are not loaded (see the Decision Log for what to do if it is slow). Then review the whole change, update `docs/architecture.md` §5 and §9 where they describe the old behaviour, and commit the candidate.
 
+Milestone 8 keeps a mob's small velocity (CR-2). A region stores a thing's velocity as its Minecraft velocity relative to the region's moving origin, so a transfer can leave a mob with a very small one. `LivingEntity.aiStep` (Minecraft 1.21.1) then sets every component under 0.003 blocks a tick, which is 0.06 m/s, to zero, in three comparisons with that constant. In `spacemod/mixin/LivingEntityMixin.java`, change that constant within `aiStep` so that nothing is zeroed when `Weightlessness.coasts` is true for the entity. That method, in `spacemod/space/Weightlessness.java`, is the test the mod's drag mixins use: in space, not a player, not a listed type, on neither ground nor fluid, not the Ender Dragon or the Wither. Check that all three comparisons are changed and no other. In `spacemod/gametest/RegionGameTests.java` add a test with a mob without AI at rest in a region and a recentring that changes the origin's velocity by about 0.04 m/s; some ticks after the transfer the mob's state must be what it was to within 1 cm/s. It must fail without the mixin. Extend `aShulkerMovesAtMostHalfABlockInATransfer` to the spec's new words: the velocity changes by the origin's change, and a shulker left and brought back is within half a block of its place along each axis and has the origin's velocity. Then run the commands under Concrete Steps, the SPACE-02 game tests among them, and commit `REGION-04: candidate C8`. If the mixin cannot do this, that is new evidence for a change request, not a reason to loosen R4.
+
 If a milestone shows a design choice above to be unworkable, prefer REGION-03's stated fallback (`docs/decisions/REGION-03-local-regions.md` §9) and log it here.
 
 
@@ -368,7 +372,7 @@ Commit at each milestone with a message that starts `REGION-04:`, and the candid
 ## Validation and Acceptance
 
 
-The spec's acceptance criteria apply; an independent verifier writes its own suite from the spec. The development tests must show at least this. Two craft closing at 2 m/s share a region once the gap is within the merge distance, and `craft record` prints the same state doubles before and after. After a kill at every kind and step of R13, with an item, a cow with a rider and blocks present, the restarted server has each exactly once. A player beside a craft moving at 0.05 m/s who presses nothing is within 0.1 m of their place after 60 s. A block placed by `/setblock` just before a kill has a structure after the restart. A world written by the build on `main` opens with every orbit intact.
+The spec's acceptance criteria apply; an independent verifier writes its own suite from the spec. The development tests must show at least this. Two craft closing at 2 m/s share a region once the gap is within the merge distance, and `craft record` prints the same state doubles before and after. After a kill at every kind and step of R13, with an item, a cow with a rider and blocks present, the restarted server has each exactly once. A player beside a craft moving at 0.05 m/s who presses nothing is within 0.1 m of their place after 60 s. A block placed by `/setblock` just before a kill has a structure after the restart. A world written by the build on `main` opens with every orbit intact. A mob at rest keeps its state to within 1 cm/s some ticks after a recentring that changes the origin's velocity by 0.04 m/s.
 
 An agent session cannot open a game window. The candidate's message therefore lists the six requester checks of the spec with exact commands, and says that they were not run.
 
@@ -422,3 +426,5 @@ Revision note, 2026-12-23: took in the three criteria that RMAP-5 added to this 
 Revision note, 2026-12-23: soundness review. The universe file now owns every thing in the dimension; the hand-over at structures is gone, and with it two ways to lose or double a thing. A structure's first write is ordered before its chunk instead of blocking the server thread.
 
 Revision note, 2026-12-23: compared the saving of things with Create, Sable and Valkyrien Skies; added a measurement at 100,000 things.
+
+Revision note, 2026-12-25: CR-2 narrowed as the cause review recommends and extended to R6; milestone 8 added for the mob's small velocity, which gets no exception.
