@@ -1,11 +1,12 @@
 # REGION-04 acceptance suite — freeze record
 
-Suite revision: acceptance/REGION-04/v10
-Contract revision: 55282d5688866036c972dc5c629a5ad57c29a2aa
+Suite revision: acceptance/REGION-04/v11
+Contract revision: 9fc8689675ed8b4921fb44ef2168299cc4c445e5
 
 - Node: REGION-04 (local-region manager). Spec: `docs/tasks/REGION-04-local-region-manager.md`,
   with the contract documents it lists. Verification level V1.
-- Tag `acceptance/REGION-04/v10` on commit `baded7451f54a4f1bc07e01fe5af5d798c5938a8`.
+- Tag `acceptance/REGION-04/v11` on commit `0f0821c9ae3b555a8b3f0332d1beaab80a7e06b3`.
+  v10 is tag `acceptance/REGION-04/v10` on `baded7451f54a4f1bc07e01fe5af5d798c5938a8`.
   v9 is tag `acceptance/REGION-04/v9` on `ea5a99b5b712fe4aef12e8a6101338b7de817aa3`.
   v8 is tag `acceptance/REGION-04/v8` on `7af6caa93acf62898d59d9ba22658545ddfe8a4a`.
   v7 is tag `acceptance/REGION-04/v7` on `3fba4a9fbc70fb63e5038ef541eed5845d20ebc1`.
@@ -18,11 +19,12 @@ Contract revision: 55282d5688866036c972dc5c629a5ad57c29a2aa
 - Sources: `acceptance/region04/` (30 files). The shared `acceptance/build.gradle.kts` is unchanged;
   the suite adds its tasks by init script.
 - Manifest: `acceptance/REGION-04.MANIFEST.sha256`, SHA-256 of the manifest file
-  `d65dcc0e37d7ce1021cb51276cd82b96d333eeee3241e743a213b8a76c229467`.
+  `989f724fa77e46bd974f70eb74db48f670399af51c8a3c01d9ecee3f19b6d55e`.
 - v1 was frozen by the verification agent (session verify-REGION-04) before any candidate existed;
   v2 to v5 after earlier versions had run on candidate C1, v6 after v5 had passed C5,
   v7 after v6 had failed two cases on C7, and v8 and v9 for the contract revisions of 2026-12-25,
-  each before any candidate for it existed, and v10 after v9 had failed two cases on C8 (below).
+  each before any candidate for it existed, v10 after v9 had failed two cases on C8 (below),
+  and v11 for the contract revision of 2026-12-26, before any candidate for it existed.
 
 How to run it, and how it observes the mod: `acceptance/region04/README.md`.
 
@@ -31,7 +33,7 @@ How to run it, and how it observes the mod: `acceptance/region04/README.md`.
 The suite was written from `07acada5c678b8cdfa0a07256f04f420ddab2e1d`, and "the contract revision" below
 and in its sources means that one. It is also the build that the suite uses as the earlier one.
 
-Three things have changed since, the first two in v8 and the third in v9:
+Four things have changed since, the first two in v8, the third in v9 and the fourth in v11:
 
 - `a830d6b` approved **CR-1**: R4 has exceptions for a shulker that rides nothing and for a boat that a
   player drives, and R5's keeping pace has a limit when server ticks are late.
@@ -44,6 +46,11 @@ Three things have changed since, the first two in v8 and the third in v9:
   shulker's velocity changes as its region's origin's does, "with whatever rides it"; in R6 a left one comes
   back within half a block of its place along each axis, with the origin's velocity. A slow mob gets no
   exception.
+- `9fc8689` approved **CR-3**, after the same review was extended: what its type keeps on the block grid (a lone
+  shulker, an item frame, painting or leash knot) may be displaced only by a transfer into a region that was
+  already there or that has a structure, and when it comes back after being left. At a recentring, and at a split
+  into a region without a structure, it keeps its place within 1 cm. A velocity that Minecraft itself brakes or
+  steers gets an exception.
 
 ## Changes in v2
 
@@ -203,13 +210,42 @@ v9 failed 2 of 231 cases on C8 (`7bd25cf`). One was a fault of the suite:
 had only one of. The validation of v9 on C7 did not show the fault, as the case fails there for the velocity,
 before it looks at places. No case was added or removed and no other source changed.
 
+## Changes in v11
+
+v11 follows the contract revision `9fc8689`. 231 cases as before: none added or removed, two renamed.
+
+| Change | Ground |
+| --- | --- |
+| `KindsTest`, the two cases for all kinds: at a recentring and at a split the lone shulkers now have to keep their place within 1 cm, where v10 allowed half a block. At a merge they may still move by half a block, and what hangs on a block by a block. Two `Fixed:1b` item frames are added to both cases, a painting and a leash knot to the merge and split. | R4 with CR-3. |
+| `KindsTest.whatHangsKeepsItsPlaceWhenRecentred` (was `aFixedItemFrameKeepsItsPlace`): a painting and a leash knot too, measured before Minecraft removes them. | R4 with CR-3. |
+| `KindsTest.aPlayerOnALoneShulkerMovesWithIt`: 1 cm for the place of shulker and player, as it is a recentring. | R4 with CR-3. |
+| `ThingsTest.whatIsOnTheBlockGridComesBackOnIt` (was `aLoneShulkerComesBack...`): a `Fixed:1b` item frame is left too. It comes back within a block of its place along each axis, with its velocity in the group. | R6 with CR-3. |
+| `PreservationTest.recentring` wanted the anchor unchanged by a recentring. It now asks for an anchor within 1 block of the cell's centre, and for the mean of craft and player to be at it within 2 cm (v10: 1 m from the old one). | R3: "anchored within 1 block of the centre of its cell", and the origin becomes the mean. v10 asked for more than R3 does, and would have failed a candidate that chooses the anchor as CR-3 expects. |
+
+In the merge case a recentring follows the merge at once. It adds nothing on a candidate that meets CR-3, so
+the limits are those of the merge alone.
+
+No case asks for the slow velocity of a mob on the ground or in fluid, a listed type, the Ender Dragon or the
+Wither. None did before.
+
+**Validation**, on C8 (`7bd25cf`), which is older than CR-3; these are not results for a candidate. The other
+classes, whose sources are v10's, were not run again.
+
+- `PreservationTest` 5 of 5, `ThingsTest` 7 of 7 and `SelfCheckTest` 58 of 58 pass. The left frame came back 0.92 m
+  from its place along one axis.
+- `KindsTest`: 5 of 9 pass. The four that **fail** are those that CR-3 makes stricter: shulkers and hanging
+  things moved by 0.47 to 0.88 m at a recentring, and frames by 1.2 m in the merge with the recentring after it.
+- Two controls with temporary copies of the cases, which are not in the suite. With every move a whole number of
+  blocks, C8 passes the recentring, hanging and merge and split cases, so they can be passed. With the merge's
+  limits set to 2 m, C8 reaches the split and fails there, as it should: frames moved by 0.83 m.
+
 ## Coverage
 
 Numbers are the spec's acceptance criteria. 231 cases.
 
 | Criterion | Requirements | Classes (cases) |
 | --- | --- | --- |
-| 1 preservation | R4, R5 | `PreservationTest` (5): merge and split at view distances 2, 5, 10, 32, recentring; `KindsTest` (9): kinds of things, a slow mob, a ridden shulker, a fixed item frame, a driven boat |
+| 1 preservation | R4, R5 | `PreservationTest` (5): merge and split at view distances 2, 5, 10, 32, recentring; `KindsTest` (9): kinds of things, a slow mob, a ridden shulker, hanging things, a driven boat |
 | 2 rule | R1, R2 | `RuleTest` (17) |
 | 3 kills | R6, R7, R11, R13 | `KillTest` (29): every kind and step of `haltAt`, and kills between saves |
 | 4 players | R5, R8 (`seat`) | `PlayerTest` (10) |
@@ -276,6 +312,8 @@ commit and, for the reading that R4 asks for, `Transfer.java`, `Destination.java
 
 Before v8: the present REGION-04 spec, the CORE-14 spec, `core`'s `Coast.java` and `HopCoast.java`, which files
 of C7 name `HopCoast`, and the messages of the node branch's commits `98ac4a4` and `ddd15d4`.
+
+Before v11: the change of the spec and the extension of `docs/decisions/REGION-04-cause-review.md`.
 
 Before v9: the change of the spec, `docs/decisions/REGION-04-cause-review.md`, and the messages of the node
 branch's commits up to `0947846`.
