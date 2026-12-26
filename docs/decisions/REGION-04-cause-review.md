@@ -64,11 +64,19 @@ CR-3 is proposed in verification report R006 (`verify/REGION-04` at `6cbf21e`, c
 
 **What it reaches.** Only an item frame made by command with `Fixed:1b` stays in open space. Other frames, paintings and leash knots have no block to hang on and Minecraft removes them within about 5 s. At a structure a transfer does not move them. Nothing is lost or doubled.
 
-**The error adds up** (by reading, not measured). Each transfer snaps the frame again. Across the face of the frame the error averages out. Along the direction it faces, the spot is 1/32 of a block from the block's side, so almost every error is backwards: about half a block per transfer on average. A craft under steady thrust recentres every 2 s, so a fixed frame beside it would fall behind by about 0.25 m/s. An accepted exception therefore bounds each transfer, not the total.
+**The error would add up** (by reading, not measured). Each transfer snaps the frame again, and along the direction it faces almost every error is backwards: about half a block per transfer on average. With recentrings every 2 s under steady thrust, a fixed frame beside a craft would fall behind by about 0.25 m/s.
 
 **Velocity** is not affected: these classes keep the velocity they are given. CR-1 missed the shulker's by measuring position only, so this was checked.
 
-**Recommended: accept the exception.** Fixing it at the source means taking these entities off the block grid in space, although their place and box are computed from a block. That was not tried, and only a command-made decoration would benefit. Reconsider if a later node needs free-floating frames.
+**Recommended: fix recentrings and splits in REGION-04; accept the exception only for a transfer into a region that is already there.** This replaces the first version of this extension, which recommended accepting the whole exception, and it corrects item 1 above. Both took it as given that a transfer is seldom a whole number of blocks. That is the mod's own choice: `RegionManager.recentre` anchors the new frame at the exact centre of the cell. R3 allows the anchor anywhere within 1 block of it. Choosing it within half a block along each axis, so that everything moves by a whole number of blocks, keeps a frame or a shulker on its spot in its block. A split can anchor its new region the same way.
+
+- It removes the build-up, since recentrings are the transfers that repeat.
+- It needs no mixin and changes no other requirement. It was not tried.
+- It needs regression tests: a fixed frame and a lone shulker through a recentring and a split, within 1 cm.
+- A merge or join goes into an anchor that is already in use, so it still snaps. So does a left thing that returns. Both are occasional.
+- A shulker's velocity is not affected by this: CR-2's velocity exception stays.
+
+Taking these entities off the block grid would also cover merges and joins. It is not recommended: their place and box are computed from a block, and only command-made things are affected.
 
 ### Slow mobs that keep Minecraft's cut-off
 
@@ -85,13 +93,17 @@ No code change is recommended for any of them.
 
 ### Proposed wording of CR-3
 
+In R4, in place of CR-2's sentence on the shulker:
+
+> A thing that Minecraft keeps on the block grid (a shulker that rides nothing, an item frame, painting or leash knot), with whatever rides it, is an exception when a transfer takes it into a region that was already there: a shulker may be moved by up to half a block along each axis, the others by up to a block. A shulker is also given no velocity, so at any transfer its velocity changes by as much as that of the region's origin.
+
 In R4, after the boat's sentence, before "Whoever rides something still rides it.":
 
-> A thing that Minecraft fixes to a block (an item frame, painting or leash knot) is an exception, with whatever rides it: a transfer may move it by up to a block along each axis. A thing whose movement Minecraft itself brakes or steers (one on the ground or in fluid, one of a type on SPACE-02's list of entities to leave alone, the Ender Dragon or the Wither) keeps its velocity no better than Minecraft does.
+> A thing whose movement Minecraft itself brakes or steers (one on the ground or in fluid, one of a type on SPACE-02's list of entities to leave alone, the Ender Dragon or the Wither) keeps its velocity no better than Minecraft does.
 
 In R6, after the shulker's sentence:
 
-> So is a thing that Minecraft fixes to a block: when it is in the world again it may be up to a block from its place along each axis.
+> So is an item frame, painting or leash knot: when it is in the world again it may be up to a block from its place along each axis.
 
 ### Inherited by
 
@@ -99,4 +111,4 @@ Whatever moves things by this procedure later, WORLD-04 among them.
 
 ### Next steps
 
-As above: a planning session writes CR-3 into the spec with `Cause review: docs/decisions/REGION-04-cause-review.md`, and the requester approves with `space-agent REGION-04 approve`. That makes a new contract revision, so C8's report no longer counts. The implementer submits a new candidate (no product change is needed for CR-3) and the verifier updates the frame case and evaluates it.
+A planning session writes CR-3 into the spec with `Cause review: docs/decisions/REGION-04-cause-review.md` and adds the anchor choice to the ExecPlan. The requester approves with `space-agent REGION-04 approve`. The implementer then makes the change and submits a new candidate, and the verifier updates its cases and evaluates it.
