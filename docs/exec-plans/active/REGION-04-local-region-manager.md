@@ -38,9 +38,9 @@ To see it: start a dedicated server with two clients, put two craft in the same 
 - [x] (2026-12-25) C6 was not evaluated, as ASSY-01 had been accepted; C7 (`1a0c520`) is C6 with `main` merged. Report R005: every check passed; F5, a shulker moved by a transfer, became CR-1, approved (`a830d6b`).
 - [x] (2026-12-25) `main` with CORE-14 merged (`98ac4a4`). Anchors no longer move, and the clock limit is 2^62 µs. Tests added for CR-1's two limits and for the clock limit.
 - [x] (2026-12-25) Every check of C7 run on `ddd15d4`, all passing: `build --rerun-tasks` (core 691, mod 153 tests), `:mod:runServer -PsmokeStop`, `tools/region/restarts.py` 60 of 60, `tools/persist/restart-check.sh restart` and `far`, `:mod:runGameTestServer` 8 of 8 runs of 111 tests, and the headless session, all steps and 4 and 6 alone. Gradle ran with `--offline` and `GRADLE_USER_HOME=.gradle-home`.
-- [x] (2026-12-25) Stopped at CR-2 (proposed), a second change request on R4. The cause review is on `main` (`0c77770`, `docs/decisions/REGION-04-cause-review.md`).
+- [x] (2026-12-25) Stopped at CR-2, then a proposal and the second change request on R4. The cause review is on `main` (`0c77770`, `docs/decisions/REGION-04-cause-review.md`).
 - [x] (2026-12-25) CR-2 narrowed to the review's wording, extended to R6 after reading the code, and written into the spec.
-- [ ] The requester approves the revised spec (`space-agent REGION-04 approve`). No candidate until then.
+- [x] (2026-12-25) The requester approved the revised spec; the contract revision is `55282d5`.
 - [ ] Milestone 8: keep a coasting mob's small velocity, add the regression tests, commit candidate C8.
 - [ ] The verifier's report on the next candidate, and the rest of the requester's checks in the game (step 4 again, steps 9 and 10).
 
@@ -150,6 +150,9 @@ To see it: start a dedicated server with two clients, put two craft in the same 
 - Observation: a mob's small velocity is lost after a transfer (CR-2, second case).
   Evidence: a temporary variant of the same test with a `NoAI` cow at rest in the region and a recentring that changed the origin's velocity by 0.040 m/s: the cow's velocity state was off by 5e-7 m/s in the tick of the transfer and by 0.040 m/s from the next tick on. `LivingEntity.aiStep` zeroes velocity components under 0.003 blocks a tick (0.06 m/s), and SPACE-02 R3 allows that. The test was not kept.
 
+- Observation: `LivingEntityMixin` keeps a mob's small velocity by changing the constant in `aiStep`.
+  Evidence: `aMobKeepsASmallVelocityAfterATransfer`, a change of the origin's velocity of 0.0401 m/s: without the mixin the cow's velocity changed by 0.0401 m/s, against R4's 0.01. The constant 0.003 occurs three times in `aiStep`, in the three comparisons and nowhere else; the mixin requires exactly three.
+
 - Observation: a left shulker gets back neither its velocity nor, in general, its exact place (CR-2).
   Evidence: by reading, not measured. `Things.add` gives a returning thing its velocity with `setDeltaMovement`, which does nothing for a shulker, and places it with `moveTo`, which ends in `Shulker.setPos`, the block grid. A player riding a shulker: `ServerPlayer.getKnownMovement` and `Floater.findVelocity` both take the vehicle's velocity, which is zero.
 
@@ -160,9 +163,9 @@ To see it: start a dedicated server with two clients, put two craft in the same 
 
 CR-1 (approved, in the spec): what a transfer does not keep exactly.
 
-### CR-2 (proposed): a shulker has no velocity
+### CR-2 (approved): a shulker has no velocity
 
-The record, with the wording, is in the spec on this branch under `## Change requests`; it waits for the requester. It was first proposed here (`ddd15d4`) with two cases, and the cause review, `docs/decisions/REGION-04-cause-review.md`, split them. The shulker's velocity is accepted as an exception to R4, and, by the check that the review asked for, to R6 as well. A mob's small velocity gets no exception and is fixed in milestone 8. The first proposal also named experience orbs; `ExperienceOrb` has no such cut-off, so they need nothing.
+The record, with the wording, is in the spec under `## Change requests`, approved with `55282d5`. It was first proposed here (`ddd15d4`) with two cases, and the cause review, `docs/decisions/REGION-04-cause-review.md`, split them. The shulker's velocity is accepted as an exception to R4, and, by the check that the review asked for, to R6 as well. A mob's small velocity gets no exception and is fixed in milestone 8. The first proposal also named experience orbs; `ExperienceOrb` has no such cut-off, so they need nothing.
 
 
 ## Decision Log

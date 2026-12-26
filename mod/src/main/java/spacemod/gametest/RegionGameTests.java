@@ -151,6 +151,11 @@ public final class RegionGameTests {
                     - 2 * CraftPresenceRadius.VALUE;
         }
 
+        /** Now, about the body, in m/s. */
+        Vector3 velocity(CoastingOrbit orbit) {
+            return ((CoastingOrbit.At) orbit.stateAt(now())).state().state().velocity();
+        }
+
         CraftEntity entity(UUID id) {
             CraftEntity entity = CraftPresence.loaded(record(id));
             check(helper, entity != null, "craft " + id + " has no entity");
@@ -601,7 +606,8 @@ public final class RegionGameTests {
                 .thenSucceed();
     }
 
-    // R4: Minecraft keeps a shulker that rides nothing on the block grid, so a transfer may move it (CR-1).
+    // R4, R6: Minecraft keeps a shulker that rides nothing on the block grid and gives it no velocity, so a
+    // transfer, or being left, may move it, and it always has the velocity of its region's origin (CR-1, CR-2).
     @GameTest(template = "empty", timeoutTicks = 8000)
     public static void aShulkerMovesAtMostHalfABlockInATransfer(GameTestHelper helper) {
         Orbiters o = new Orbiters(helper, 13);
@@ -611,6 +617,8 @@ public final class RegionGameTests {
         AstroState[] last = new AstroState[1];
         CoastingOrbit[] origin = new CoastingOrbit[1];
         int[] transfers = new int[1];
+        boolean[] leaving = new boolean[1];
+        Vec3[] place = new Vec3[1];
         startSequenceWithRecentrings(helper.startSequence()
                 .thenExecute(o.step(() -> players[0] = o.pilot(a)))
                 .thenWaitUntil(o.slowlyUntil(() -> check(helper, o.seated(players[0], a), "not seated")))
@@ -623,6 +631,9 @@ public final class RegionGameTests {
                 }))
                 .thenIdle(10)
                 .thenExecute(o.step(() -> o.watch(() -> {
+                    if (leaving[0]) {
+                        return;
+                    }
                     Region region = o.regions.regionOf(o.record(a));
                     AstroState state = o.state(region, shulker[0].position(), shulker[0].getDeltaMovement());
                     if (origin[0] != null && origin[0] != region.origin()) {
@@ -633,11 +644,91 @@ public final class RegionGameTests {
                                 moved, state.state().velocity().minus(was.velocity()).norm());
                         check(helper, Math.max(Math.abs(moved.x()), Math.max(Math.abs(moved.y()),
                                 Math.abs(moved.z()))) <= 0.5 + 1e-3, "a transfer moved a shulker by " + moved + " m");
+                        Vector3 change = o.velocity(region.origin()).minus(o.velocity(origin[0]));
+                        check(helper, state.state().velocity().minus(was.velocity()).minus(change).norm() < 0.01,
+                                "a shulker's velocity did not change as its region's origin's did");
                         transfers[0]++;
                     }
                     origin[0] = region.origin();
                     last[0] = state;
                 }))), o, a, players, transfers)
+                .thenExecute(o.step(() -> {
+                    // Into the cabin, whose place it keeps while it is left.
+                    leaving[0] = true;
+                    Vec3 centre = o.entity(a).position();
+                    shulker[0].setPos(centre.x + 1, centre.y, centre.z + 1);
+                    place[0] = shulker[0].position().subtract(centre);
+                    o.s.leave(players[1]);
+                    o.s.leave(players[0]);
+                }))
+                .thenIdle(20)
+                .thenExecute(o.step(() -> {
+                    UUID id = shulker[0].getUUID();
+                    check(helper, o.copies(id) == 0 && o.left(id) == 1, "the shulker is not left once");
+                    players[0] = o.pilot(a);
+                }))
+                .thenWaitUntil(o.slowlyUntil(() -> check(helper, o.seated(players[0], a), "not seated")))
+                .thenIdle(30)
+                .thenExecute(o.step(() -> {
+                    UUID id = shulker[0].getUUID();
+                    check(helper, o.copies(id) == 1 && o.left(id) == 0, "the shulker is not back once");
+                    Entity back = o.level.getEntity(id);
+                    Vec3 off = back.position().subtract(o.entity(a).position()).subtract(place[0]);
+                    check(helper, Math.max(Math.abs(off.x), Math.max(Math.abs(off.y), Math.abs(off.z))) <= 0.5 + 1e-3,
+                            "a shulker that was left is " + off + " m from its place");
+                    Region region = o.regions.regionOf(o.record(a));
+                    check(helper, o.state(region, back.position(), back.getDeltaMovement()).state().velocity()
+                            .minus(o.velocity(region.origin())).norm() < 0.01, "a shulker moves in its region");
+                }))
+                .thenExecute(o.step(o::close))
+                .thenSucceed();
+    }
+
+    // R4: Minecraft stops a mob that moves at less than 0.06 m/s along an axis. A mob at rest in a region
+    // moves so slowly after a small change of the origin's velocity, and must go on doing so.
+    @GameTest(template = "empty", timeoutTicks = 8000)
+    public static void aMobKeepsASmallVelocityAfterATransfer(GameTestHelper helper) {
+        Orbiters o = new Orbiters(helper, 14);
+        UUID a = o.craft(Vector3.ZERO, Vector3.ZERO);
+        ServerPlayer[] players = new ServerPlayer[2];
+        Cow[] cow = new Cow[1];
+        CoastingOrbit[] origin = new CoastingOrbit[1];
+        AstroState[] was = new AstroState[1];
+        helper.startSequence()
+                .thenExecute(o.step(() -> players[0] = o.pilot(a)))
+                .thenWaitUntil(o.slowlyUntil(() -> check(helper, o.seated(players[0], a), "not seated")))
+                .thenExecute(o.step(() -> {
+                    Vec3 near = o.entity(a).position();
+                    players[1] = o.player();
+                    players[1].teleportTo(o.level, near.x + 12, near.y, near.z, 0, 0);
+                    cow[0] = o.add(EntityType.COW, near.add(0.3, 12.2, 0.4));
+                    cow[0].setNoAi(true);
+                }))
+                .thenIdle(50) // Longer than the recentring interval.
+                .thenExecute(o.step(() -> {
+                    Region region = o.regions.regionOf(o.record(a));
+                    origin[0] = region.origin();
+                    was[0] = o.state(region, cow[0].position(), cow[0].getDeltaMovement());
+                    // The origin becomes the mean of the craft's state and the player's: half of this.
+                    o.push(a, 0.08, 0, 0);
+                    Vec3 at = players[1].position();
+                    players[1].teleportTo(o.level, at.x + 175, at.y, at.z, 0, 0);
+                }))
+                .thenWaitUntil(o.slowlyUntil(() -> check(helper,
+                        o.regions.regionOf(o.record(a)).origin() != origin[0], "not recentred yet")))
+                .thenIdle(10)
+                .thenExecute(o.step(() -> {
+                    Region region = o.regions.regionOf(o.record(a));
+                    double change = o.velocity(region.origin()).minus(o.velocity(origin[0])).norm();
+                    check(helper, change > 0.02 && change < 0.055,
+                            "the origin's velocity changed by " + change + " m/s, which tests nothing");
+                    StateVector wanted = ((CoastingOrbit.At) new CoastingOrbit(was[0], Bodies.CATALOG)
+                            .stateAt(o.now())).state().state();
+                    StateVector is = o.state(region, cow[0].position(), cow[0].getDeltaMovement()).state();
+                    double faster = is.velocity().minus(wanted.velocity()).norm();
+                    LOG.info("The origin's velocity changed by {} m/s and the cow's by {} m/s", change, faster);
+                    check(helper, faster < 0.01, "a mob's velocity changed by " + faster + " m/s");
+                }))
                 .thenExecute(o.step(o::close))
                 .thenSucceed();
     }

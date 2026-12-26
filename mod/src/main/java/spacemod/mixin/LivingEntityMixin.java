@@ -1,5 +1,6 @@
 package spacemod.mixin;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
@@ -24,6 +25,14 @@ abstract class LivingEntityMixin {
             target = "Lnet/minecraft/world/phys/Vec3;scale(D)Lnet/minecraft/world/phys/Vec3;"))
     private double spacemod$noIdleDecay(double factor) {
         return Weightlessness.coasts((Entity) (Object) this) ? 1.0 : factor;
+    }
+
+    // Minecraft stops a movement of less than 0.06 m/s along an axis. In space it is real motion, which a
+    // transfer to a region with nearly the same velocity gives a mob at rest (REGION-04 R4).
+    @ModifyExpressionValue(method = "aiStep", at = @At(value = "CONSTANT", args = "doubleValue=0.003"),
+            require = 3, allow = 3)
+    private double spacemod$keepSlowDrift(double least) {
+        return Weightlessness.coasts((Entity) (Object) this) ? 0.0 : least;
     }
 
     @WrapMethod(method = "knockback")
