@@ -42,7 +42,11 @@ To see it: start a dedicated server with two clients, put two craft in the same 
 - [x] (2026-12-25) CR-2 narrowed to the review's wording, extended to R6 after reading the code, and written into the spec.
 - [x] (2026-12-25) The requester approved the revised spec; the contract revision is `55282d5`.
 - [x] (2026-12-25) Milestone 8 (`bcd3002`): a coasting mob keeps its small velocity, with regression tests for it and for the shulker's exceptions. Every check run on it; candidate C8.
-- [ ] The verifier's report on C8, and the rest of the requester's checks in the game (step 4 again, steps 9 and 10).
+- [x] (2026-12-26) Report R006 on C8: fail, F6, an item frame that hangs on nothing moved 0.88 m by a recentring; it proposed CR-3. The cause review was extended on `main`.
+- [x] (2026-12-26) CR-3 written into the spec, with milestone 9 here.
+- [ ] The requester approves the revised spec (`space-agent REGION-04 approve`). No candidate until then.
+- [ ] Milestone 9: whole-block shifts at recentrings and splits, the slow-mob mixin made optional, regression tests; commit candidate C9.
+- [ ] The verifier's report on C9, and the rest of the requester's checks in the game (step 4 again, steps 9 and 10).
 
 
 ## Surprises & Discoveries
@@ -162,6 +166,12 @@ To see it: start a dedicated server with two clients, put two craft in the same 
 - Observation: at 300 ms of late ticks keeping pace is just inside R5's limit.
   Evidence: `PaceTest`, a change of the origin's velocity of 1.33 m/s: 0.133 m for 5 ticks late and 0.1998 m for 6, against 0.2 m.
 
+- Observation: an item frame that hangs on nothing is moved by a recentring (CR-3).
+  Evidence: report R006, F6: 0.879 m and 0.820 m for an item frame and a glow item frame with `Fixed:1b`, 0.000 m for an armour stand beside them. `BlockAttachedEntity.setPos` keeps only the block of a place.
+
+- Observation: a whole-block shift and a plain `setPos` are not enough for a painting with an even width or height.
+  Evidence: by reading Minecraft 1.21.1, not measured. `Painting.calculateBoundingBox` puts such a painting's position half a block off its block's centre along that side, so on a block boundary. `BlockAttachedEntity.setPos` takes the block that the position is in as the painting's block, which may then be the neighbour, and moves the painting by a further block each time. The client's copy does the same in `ClientShift.move`.
+
 ## Change requests
 
 CR-1 (approved, in the spec): what a transfer does not keep exactly.
@@ -169,6 +179,11 @@ CR-1 (approved, in the spec): what a transfer does not keep exactly.
 ### CR-2 (approved): a shulker has no velocity
 
 The record, with the wording, is in the spec under `## Change requests`, approved with `55282d5`. It was first proposed here (`ddd15d4`) with two cases, and the cause review, `docs/decisions/REGION-04-cause-review.md`, split them. The shulker's velocity is accepted as an exception to R4, and, by the check that the review asked for, to R6 as well. A mob's small velocity gets no exception and is fixed in milestone 8. The first proposal also named experience orbs; `ExperienceOrb` has no such cut-off, so they need nothing.
+
+
+### CR-3 (proposed): things that Minecraft fixes to a block
+
+Proposed in report R006 and narrowed by the cause review, `docs/decisions/REGION-04-cause-review.md`, "Extension". The record, with the wording, is in the spec on this branch under `## Change requests`; it waits for the requester. Where the spec's wording differs from the review's: the exception also covers a transfer into a structure's region that begins just then, whose anchor is the structure's and so as fixed as that of a region already there; and the shulker's velocity sentence names its riders, as CR-2's did.
 
 
 ## Decision Log
@@ -306,6 +321,14 @@ The record, with the wording, is in the spec under `## Change requests`, approve
   Limit: the mixin leaves Minecraft's cut-off in place for mobs on ground or in fluid and for types on SPACE-02's list of entities to leave alone (empty by default). The review counts this as within SPACE-02 R3; R4 has no words for it, so a transfer that left such a mob with a component under 0.06 m/s would still lose it. No such case was measured.
   Date/Author: 2026-12-25, planner.
 
+- Decision: at a recentring, and for the new region of a split, the anchor is chosen within half a block of the cell's centre along each axis so that everything moves by a whole number of blocks.
+  Rationale: the cause review's extension, CR-3. It keeps what Minecraft holds on the block grid in place at the transfers that repeat, needs no mixin and no other requirement changes, and also serves other mods' entities of this kind. It was not tried.
+  Date/Author: 2026-12-26, planner.
+
+- Decision: the slow-mob mixin no longer requires its three uses of the constant; if it changes none, the server runs and logs a warning once.
+  Rationale: the cause review asks the planner to consider it. Another mod that replaces the constant or `aiStep` would otherwise stop the game at startup, over a loss of less than 0.06 m/s, in a mod meant to run beside others. The game test `aMobKeepsASmallVelocityAfterATransfer` still fails here if the mixin stops applying.
+  Date/Author: 2026-12-26, planner.
+
 
 ## Outcomes & Retrospective
 
@@ -352,6 +375,14 @@ Milestone 7 proves the hard parts. Add the system properties of R13 (`recentreTi
 
 Milestone 8 keeps a mob's small velocity (CR-2). A region stores a thing's velocity as its Minecraft velocity relative to the region's moving origin, so a transfer can leave a mob with a very small one. `LivingEntity.aiStep` (Minecraft 1.21.1) then sets every component under 0.003 blocks a tick, which is 0.06 m/s, to zero, in three comparisons with that constant. In `spacemod/mixin/LivingEntityMixin.java`, change that constant within `aiStep` so that nothing is zeroed when `Weightlessness.coasts` is true for the entity. That method, in `spacemod/space/Weightlessness.java`, is the test the mod's drag mixins use: in space, not a player, not a listed type, on neither ground nor fluid, not the Ender Dragon or the Wither. Check that all three comparisons are changed and no other. In `spacemod/gametest/RegionGameTests.java` add a test with a mob without AI at rest in a region and a recentring that changes the origin's velocity by about 0.04 m/s; some ticks after the transfer the mob's state must be what it was to within 1 cm/s. It must fail without the mixin. Extend `aShulkerMovesAtMostHalfABlockInATransfer` to the spec's new words: the velocity changes by the origin's change, and a shulker left and brought back is within half a block of its place along each axis and has the origin's velocity. Then run the commands under Concrete Steps, the SPACE-02 game tests among them, and commit `REGION-04: candidate C8`. If the mixin cannot do this, that is new evidence for a change request, not a reason to loosen R4.
 
+Milestone 9 keeps what Minecraft holds on the block grid in place (CR-3). Start by marking CR-3 above as approved. A region maps a state to a Minecraft position as its anchor plus the distance from its origin, so a transfer between two frames moves everything by the same vector. That vector is a whole number of blocks if the new anchor is chosen for it. Take any one point, such as the source region's anchor, map it into a frame made of the cell's centre (`Cell.anchor()`) and the new origin, let `d` be where it lands minus where it was, and use the cell's centre plus `round(d) - d` along each axis as the anchor; `round(d) - d` lies within half a block. Do this in `RegionManager.recentre`, where `Region.recentre` then takes the anchor, and in `RegionManager.transfer` when it makes a new region and has a source region (a split), before the region's frame is used. A region without a source region, and a structure's region, keep their anchors as they are. Look for code that takes a region's anchor to be exactly its cell's centre.
+
+Entities of Minecraft's class `BlockAttachedEntity` (item frames, paintings, leash knots) need one more step in `Transfer.move` and in `spacemod/client/ClientShift.java`. Their `setPos` keeps only the block of a place, and a painting with an even side has its position on a block boundary, so do not give `setPos` the shifted position: give it the centre of the block `getPos()` shifted along each axis by the move rounded to whole blocks. On the client keep such an entity out of the `lerpTo` call too, which ends in `setPos`.
+
+In `spacemod/mixin/LivingEntityMixin.java` give `spacemod$keepSlowDrift` `require = 0`, keeping `allow = 3`, have the handler note that it ran, and log one warning if a coasting mob has finished `aiStep` and it never has.
+
+In `spacemod/gametest/RegionGameTests.java` add tests that a fixed item frame, a painting with even sides and a lone shulker keep their places within 1 cm through a recentring (two in a row, so that a drift would add up) and through a split, and that a player riding a shulker does too. The frame's case must fail without the chosen anchor. Test that the same frame taken by a merge into a region already there is within a block along each axis, and that a left one comes back so. Then run the commands under Concrete Steps and commit `REGION-04: candidate C9`. Its message no longer lists the Ender Dragon as losing a slow velocity: `EnderDragon.aiStep` does not call `LivingEntity.aiStep`, so the cut-off never applies to it. If the chosen anchor cannot do this, that is new evidence for a change request, not a reason to loosen R4.
+
 If a milestone shows a design choice above to be unworkable, prefer REGION-03's stated fallback (`docs/decisions/REGION-03-local-regions.md` §9) and log it here.
 
 
@@ -378,7 +409,7 @@ Commit at each milestone with a message that starts `REGION-04:`, and the candid
 ## Validation and Acceptance
 
 
-The spec's acceptance criteria apply; an independent verifier writes its own suite from the spec. The development tests must show at least this. Two craft closing at 2 m/s share a region once the gap is within the merge distance, and `craft record` prints the same state doubles before and after. After a kill at every kind and step of R13, with an item, a cow with a rider and blocks present, the restarted server has each exactly once. A player beside a craft moving at 0.05 m/s who presses nothing is within 0.1 m of their place after 60 s. A block placed by `/setblock` just before a kill has a structure after the restart. A world written by the build on `main` opens with every orbit intact. A mob at rest keeps its state to within 1 cm/s some ticks after a recentring that changes the origin's velocity by 0.04 m/s.
+The spec's acceptance criteria apply; an independent verifier writes its own suite from the spec. The development tests must show at least this. Two craft closing at 2 m/s share a region once the gap is within the merge distance, and `craft record` prints the same state doubles before and after. After a kill at every kind and step of R13, with an item, a cow with a rider and blocks present, the restarted server has each exactly once. A player beside a craft moving at 0.05 m/s who presses nothing is within 0.1 m of their place after 60 s. A block placed by `/setblock` just before a kill has a structure after the restart. A world written by the build on `main` opens with every orbit intact. A mob at rest keeps its state to within 1 cm/s some ticks after a recentring that changes the origin's velocity by 0.04 m/s. A fixed item frame keeps its state to within 1 cm through recentrings and a split.
 
 An agent session cannot open a game window. The candidate's message therefore lists the six requester checks of the spec with exact commands, and says that they were not run.
 
@@ -436,3 +467,5 @@ Revision note, 2026-12-23: compared the saving of things with Create, Sable and 
 Revision note, 2026-12-25: CR-2 narrowed as the cause review recommends and extended to R6; milestone 8 added for the mob's small velocity, which gets no exception.
 
 Revision note, 2026-12-25: CR-2 approved; milestone 8 done, with its evidence.
+
+Revision note, 2026-12-26: CR-3 written into the spec from the extended cause review; milestone 9 added, with the anchor choice, the handling of block-attached entities and the optional mixin.
