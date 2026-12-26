@@ -5,19 +5,21 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static spacemod.flight.FlightFixtures.*;
 
 import org.junit.jupiter.api.Test;
-import spacemod.motion.ExactPropagation;
-import spacemod.orbit.PropagationResult;
+import spacemod.frames.AstroState;
+import spacemod.motion.Coast;
+import spacemod.motion.CoastResult;
 import spacemod.orbit.StateVector;
 import spacemod.orbit.Vector3;
 
 /** R3's anchor rule and R4: coasting before, between and after burns. */
 class CoastingTest {
     private static StateVector kepler(StateVector from, long micros) {
-        return ((PropagationResult.Success) ExactPropagation.propagate(from, EARTH, micros)).state();
+        Coast coast = Coast.of(new AstroState("spacemod:earth", 0, from), EARTH);
+        return ((CoastResult.Success) coast.at(micros)).state().state();
     }
 
     @Test
-    void coastsAreBitIdenticalToExactPropagationFromEachBoundary() {
+    void coastsAreBitIdenticalToCoastFromEachBoundary() {
         FlightPath path = path(EARTH, ENGINE, new FlightState(7, leo(), 15000),
                 burn(300_000_007, 400_000_000, Y), burn(900_000_000, 950_000_000, Y));
         for (long t : new long[] {8, 123_456_789, 300_000_007}) {

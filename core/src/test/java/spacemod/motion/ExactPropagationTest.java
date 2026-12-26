@@ -15,6 +15,7 @@ import spacemod.orbit.StateVector;
 import spacemod.orbit.Vector3;
 
 /** CORE-11 R2. */
+@SuppressWarnings("deprecation") // the former 30-day hops
 class ExactPropagationTest {
     private static final double MU = 3.98600435507e14;
     private static final StateVector LEO = new StateVector(

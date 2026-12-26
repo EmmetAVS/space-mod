@@ -198,10 +198,10 @@ class ExtremumApsidesTest {
     }
 
     @Test
-    void apsidesAcrossManyHopsStayOnTheSchedule() {
+    void apsidesOverMonthsStayOnTheSchedule() {
         double rp = Orbits.R_EARTH + 400e3;
         double ra = Orbits.R_EARTH + 5000e3;
-        long span = 100 * Orbits.DAY; // four hops of thirty days
+        long span = 100 * Orbits.DAY;
         Subject craft = Subject.object(Orbits.id(1), periapsisStart(rp, ra));
         List<Event> events = SEARCH.apsides(craft, 0, span);
         BigDecimal half = periodMicros(rp, ra).divide(BigDecimal.TWO);
@@ -211,7 +211,7 @@ class ExtremumApsidesTest {
         for (int k = 1; k <= events.size(); k++) {
             double error = Math.abs(new BigDecimal(events.get(k - 1).instant())
                     .subtract(half.multiply(BigDecimal.valueOf(k))).doubleValue());
-            assertTrue(error < 2_000, "apsis " + k + " drifted by " + error + " µs");
+            assertTrue(error <= 10, "apsis " + k + " drifted by " + error + " µs");
         }
         // Each apsis is where the radial velocity vanishes, by the object's own states.
         for (Event e : events) {
@@ -223,12 +223,12 @@ class ExtremumApsidesTest {
     }
 
     @Test
-    void everyApsisIsReturnedHoweverManyAHopHolds() {
-        // R002 F1: an orbit 20 to 60 km from the centre has a period of 2.5 s, so one hop holds
+    void everyApsisIsReturnedHoweverManyAMonthHolds() {
+        // R002 F1: an orbit 20 to 60 km from the centre has a period of 2.5 s, so a month holds
         // over a million apsides of each kind. R7 asks for all of them.
         double rp = 20_000;
         double ra = 60_000;
-        long span = spacemod.trajectory.KeplerCoast.HOP_MICROS;
+        long span = 30 * Orbits.DAY;
         List<Apsides.Apsis> apsides = Apsides.in(periapsisStart(rp, ra), 0, span);
         BigDecimal half = periodMicros(rp, ra).divide(BigDecimal.TWO);
         int expected = new BigDecimal(span).divide(half, 0, java.math.RoundingMode.FLOOR)

@@ -5,11 +5,15 @@ import spacemod.frames.AstroState;
 import spacemod.orbit.PropagationResult;
 
 /**
- * Unpowered two-body motion from an anchored state, by the 30-day hop rule of CORE-02 §3
+ * Unpowered two-body motion from an anchored state, by the former 30-day hop rule
  * (CORE-11 R5.1). The anchor only ever moves by whole hops, so it stays on the grid
  * {@code t0 + k * HOP_MICROS} and the state at a later time is the same, bit for bit, whichever
  * anchor on that grid it is computed from.
+ *
+ * @deprecated use {@link Coast}, whose error does not grow with time. Nothing in the engine or the
+ *     mod uses this class since CORE-14. It stays, unchanged, so that existing code compiles.
  */
+@Deprecated
 public final class HopCoast {
     public static final long HOP_MICROS = 2_592_000_000_000L;
 

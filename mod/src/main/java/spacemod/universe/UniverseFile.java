@@ -263,8 +263,7 @@ public final class UniverseFile {
         require(tag, "Body", Tag.TAG_STRING);
         require(tag, "Time", Tag.TAG_LONG);
         long time = tag.getLong("Time");
-        // Up to one tick ahead of the clock. Much further, and computing the hops in between
-        // would stall the server.
+        // Up to one tick ahead of the clock. The sum cannot overflow: the clock was checked.
         check(time >= 0 && time <= clock + UniverseClock.NORMAL_TICK_MICROS, "Time is " + time);
         double[] v = new double[6];
         for (int i = 0; i < 6; i++) {
