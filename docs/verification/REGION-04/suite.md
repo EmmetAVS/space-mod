@@ -1,24 +1,26 @@
 # REGION-04 acceptance suite — freeze record
 
-Suite revision: acceptance/REGION-04/v7
-Contract revision: b0e576f60479182987c8bcacd7d463f9ed475d17
+Suite revision: acceptance/REGION-04/v8
+Contract revision: a830d6b928b3982dcf63cb4f3fa6e3791356e3a2
 
 - Node: REGION-04 (local-region manager). Spec: `docs/tasks/REGION-04-local-region-manager.md`,
   with the contract documents it lists. Verification level V1.
-- Tag `acceptance/REGION-04/v7` on commit `3fba4a9fbc70fb63e5038ef541eed5845d20ebc1`.
+- Tag `acceptance/REGION-04/v8` on commit `7af6caa93acf62898d59d9ba22658545ddfe8a4a`.
+  v7 is tag `acceptance/REGION-04/v7` on `3fba4a9fbc70fb63e5038ef541eed5845d20ebc1`.
   v6 is tag `acceptance/REGION-04/v6` on `93dc33825003d15785dac07d026761c77d696012`.
   v5 is tag `acceptance/REGION-04/v5` on `402b56cf044c19d68986e48f25233182fe56b7ac`.
   v4 is tag `acceptance/REGION-04/v4` on `004eed4fad9bd7ede5d567105e89f078cef4ad11`.
   v3 is tag `acceptance/REGION-04/v3` on `e47c8a97d14eadb0d5f95113e95bcb8005c245cc`.
   v2 is tag `acceptance/REGION-04/v2` on `470ae94b22202410b347e77cf63a3af86ea037ef`.
   v1 is tag `acceptance/REGION-04/v1` on `1db4a692fb848bf1772aaa9a6f1d1714bd5eed01`.
-- Sources: `acceptance/region04/` (28 files). The shared `acceptance/build.gradle.kts` is unchanged;
+- Sources: `acceptance/region04/` (30 files). The shared `acceptance/build.gradle.kts` is unchanged;
   the suite adds its tasks by init script.
 - Manifest: `acceptance/REGION-04.MANIFEST.sha256`, SHA-256 of the manifest file
-  `1084906f0b374fc929c8e170ecb7690f38b44e29eee7aee7e27dcf7e2913e16e`.
+  `6003bb2f16fd33bd619a21bb709de282fc050865c74b0a6bace4597f738d9c07`.
 - v1 was frozen by the verification agent (session verify-REGION-04) before any candidate existed;
-  v2 to v5 after earlier versions had run on candidate C1, v6 after v5 had passed C5, and
-  v7 after v6 had failed two cases on C7 (below).
+  v2 to v5 after earlier versions had run on candidate C1, v6 after v5 had passed C5,
+  v7 after v6 had failed two cases on C7, and v8 for the contract revision of 2026-12-25, before any
+  candidate for it existed (below).
 
 How to run it, and how it observes the mod: `acceptance/region04/README.md`.
 
@@ -27,10 +29,15 @@ How to run it, and how it observes the mod: `acceptance/region04/README.md`.
 The suite was written from `07acada5c678b8cdfa0a07256f04f420ddab2e1d`, and "the contract revision" below
 and in its sources means that one. It is also the build that the suite uses as the earlier one.
 
-The approval of CORE-14 (`b0e576f`) changed three of the spec's contract documents: CORE-02's record,
-FLY-01 and PERSIST-01 each gained a note that CORE-14 supersedes parts of them "once that node is
-`done`". It is not done, so nothing that REGION-04 has to meet has changed, and neither has its own spec.
-The suite needed no change for it.
+Two things have changed since, both in v8:
+
+- `a830d6b` approved **CR-1**: R4 has exceptions for a shulker that rides nothing and for a boat that a
+  player drives, and R5's keeping pace has a limit when server ticks are late.
+- **CORE-14 is `done`** (`470d164`). The notes that `b0e576f` put into CORE-02's record, FLY-01 and
+  PERSIST-01 are therefore in force: coasts are `Coast`'s and not `HopCoast`'s, time alone never replaces a
+  saved orbit, and the clock runs to 2^62 µs. REGION-04's spec reaches these through its contract documents:
+  R7 (a structure "coasts like a craft's (PERSIST-01 R3)"), R5, R6 and R10 (`Trajectory`, `Clock`).
+  A candidate has to contain CORE-14, and v8 does not compile on one that does not.
 
 ## Changes in v2
 
@@ -119,24 +126,72 @@ changes nothing that a player sees, and the report on C7 names it for the reques
 
 No case was added or removed.
 
+## Changes in v8
+
+v8 follows the contract revision `a830d6b` and CORE-14 (above). 20 cases more, none removed.
+
+| Change | Ground |
+| --- | --- |
+| `KindsTest`, 2 cases: 13 kinds of things, among them a shulker that rides nothing and one that rides a minecart, through three recentrings, a merge and a split. 1 cm and 1 cm/s for all but the first shulker, which may move half a block (and 1 cm) along each axis and whose velocity is measured but not judged ("Known and not decided"). The merging regions move at 0.71 m/s relative to each other, so that the transfer changes every thing's Minecraft velocity. | R4, first bullet, with CR-1. R005 measured this outside the suite, which had no case for it. |
+| `KindsTest`, 4 cases: a boat with a driver and a pig in it, still and moving, with packets that take 0 and 3 ticks each way, while the region is recentred. It goes back by no more than was under way, by nothing if it was still, and never sideways or forwards. | R4, first bullet, with CR-1. |
+| `CoastTest`, 3 cases: a craft, a structure, an absent player and a left group whose orbits were saved 400 days and 1,000 years ago, and with the clock at its limit. Saved orbits are kept bit for bit, states are `Coast`'s, and who comes back is where the orbit leads. | CORE-14 R4, R5 and R7. |
+| `FileTest`, 5 kinds of invalid file: a clock below 0 or above 2^62, and a trajectory of a structure, player or left group later than the clock by more than 50,000 µs. Every file the mod writes is checked for the same. | PERSIST-01 R9 with CORE-14 R7. |
+| Expected states come from `Coast`. | CORE-14 R5. |
+| The harness counts experience orbs among what a client was told of. Minecraft announces them with a packet of their own. | Found while writing `KindsTest`; no earlier case used an orb. |
+| `SelfCheckTest`, 6 cases for the above. | |
+
+**Validation.** No candidate for this contract exists, so the cases ran on C7 (`1a0c520`), in the evaluation
+copy, with the one call of `Coast` put back to `HopCoast`, which C7 has. These are not results for C7.
+
+- `KindsTest`: 6 of 6 pass. The lone shulker moved by up to 0.65 m in all (within half a block along each
+  axis), every other kind by 0.0000 m and 0.0000 m/s. The moving boat went back by 0.06 m of 0.24 m allowed, and by 0.78 m
+  of 0.96 m; without a transfer it went exactly where it was steered.
+- `CoastTest`: 3 of 3 **fail**, as they should without CORE-14: C7 replaces the saved orbit after 30 days and
+  refuses a clock above 2^53. As a control, the same case with orbits saved one day ago passes.
+- `FileTest`: 62 of 62 pass.
+- The 13 classes besides these and `PerformanceTest`, which was not run again: 155 of 155 cases pass.
+- On `main` at `470d164`, with CORE-14 and without REGION-04, the suite as frozen compiles and
+  `SelfCheckTest` passes, 58 of 58.
+- Not exercised by any run: `CoastTest` beyond its first checks at 1,000 years and at the clock limit.
+
+## Known and not decided
+
+CR-1's exception for a lone shulker is about its place only. Three more things do not keep R4's 1 cm or
+1 cm/s, and the suite has **no case** for them, so that the requester can decide first. A report on the next
+candidate has to judge them by the contract as it then stands.
+
+**A lone shulker's velocity.** Minecraft gives a shulker none, so its state's velocity changes with that of
+the region's origin: by 0.35 m/s in each transfer of `KindsTest`'s merge and split on C7. The implementer
+proposed CR-2 for this (`ddd15d4`, 4 to 12 m/s there).
+
+**A slow mob.** By the same commit, a mob loses a velocity below 0.06 m/s relative to the new origin in the
+tick after a transfer. Not measured by the verifier: the game is frozen where the suite measures.
+
+**Hanging things.** A transfer also moves **item frames, glow item frames, paintings and leash knots**: by 0.61 to 0.88 m on C7,
+in a probe outside the suite. The cause is the same as for the shulker's place, Minecraft's block grid. R4 as
+it stands allows them 1 cm, and neither CR names them. At a structure they are not moved. Away from one,
+Minecraft removes them within seconds for want of a block behind them, except an item frame made by command
+with `Fixed:1b`. Fifteen other kinds that the probe moved kept their places.
+
 ## Coverage
 
-Numbers are the spec's acceptance criteria. 207 cases.
+Numbers are the spec's acceptance criteria. 227 cases.
 
 | Criterion | Requirements | Classes (cases) |
 | --- | --- | --- |
-| 1 preservation | R4, R5 | `PreservationTest` (5): merge and split at view distances 2, 5, 10, 32, recentring |
+| 1 preservation | R4, R5 | `PreservationTest` (5): merge and split at view distances 2, 5, 10, 32, recentring; `KindsTest` (6): kinds of things, a driven boat |
 | 2 rule | R1, R2 | `RuleTest` (17) |
 | 3 kills | R6, R7, R11, R13 | `KillTest` (29): every kind and step of `haltAt`, and kills between saves |
 | 4 players | R5, R8 (`seat`) | `PlayerTest` (10) |
 | 5 structures | R7 | `StructureTest` (6) |
 | 6 waiting | R4, R13 (`holdChunks`) | `WaitingTest` (4) |
-| 7 file | R6, R10 | `FileTest` (57), `Format1Test` (2), `ThingsTest` (6), `UnloadedTest` (4) |
+| long coasts | R5, R6, R7, R10, CORE-14 R4, R5, R7 | `CoastTest` (3) |
+| 7 file | R6, R10 | `FileTest` (62), `Format1Test` (2), `ThingsTest` (6), `UnloadedTest` (4) |
 | 8 no state, height | R12, R3 | `NoStateTest` (3), `RecentreTest` (1) |
 | 9 interval | R3, R13 (`recentreTicks`) | `RecentreTest` (4) |
 | performance | R4 | `PerformanceTest` (1) |
 | commands | R8, R9 | `CommandTest` (6) |
-| the suite itself | | `SelfCheckTest` (52), no server |
+| the suite itself | | `SelfCheckTest` (58), no server |
 
 Also required on a candidate: `./gradlew build`, `./gradlew :mod:runGameTestServer`,
 `./gradlew :mod:runServer -PsmokeStop`, and a reading of the candidate for R4 "the destination
@@ -153,6 +208,8 @@ names its dimension", which the spec leaves to a development test and a reader.
   recentre, return and command, and `moving` of merge, split, recentre and command. Other
   combinations are run and checked for loss and doubling whether or not it ends.
 - Two left things a few blocks apart keep their places relative to each other within 1.5 m.
+- "What it moved while the driver's packets were under way" (R4) is at most `4n + 4` steps for the suite's
+  client, `n` ticks away (README, "How it observes the mod").
 - R4's 100 ms limit: a second run decides if the first one exceeds it.
 
 ## Validation before freezing
@@ -186,3 +243,6 @@ classes the suite calls; subjects of commits on `main`. No ExecPlan or developme
 No implementation source before v1 was frozen. Before v2 to v5: of C1, the message of the candidate
 commit and, for the reading that R4 asks for, `Transfer.java`, `Destination.java` and the lines of
 `RegionChunks.java` and `RegionManager.java` that use them.
+
+Before v8: the present REGION-04 spec, the CORE-14 spec, `core`'s `Coast.java` and `HopCoast.java`, which files
+of C7 name `HopCoast`, and the messages of the node branch's commits `98ac4a4` and `ddd15d4`.
