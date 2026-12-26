@@ -38,11 +38,11 @@ To see it: start a dedicated server with two clients, put two craft in the same 
 - [x] (2026-12-25) C6 was not evaluated, as ASSY-01 had been accepted; C7 (`1a0c520`) is C6 with `main` merged. Report R005: every check passed; F5, a shulker moved by a transfer, became CR-1, approved (`a830d6b`).
 - [x] (2026-12-25) `main` with CORE-14 merged (`98ac4a4`). Anchors no longer move, and the clock limit is 2^62 µs. Tests added for CR-1's two limits and for the clock limit.
 - [x] (2026-12-25) Every check of C7 run on `ddd15d4`, all passing: `build --rerun-tasks` (core 691, mod 153 tests), `:mod:runServer -PsmokeStop`, `tools/region/restarts.py` 60 of 60, `tools/persist/restart-check.sh restart` and `far`, `:mod:runGameTestServer` 8 of 8 runs of 111 tests, and the headless session, all steps and 4 and 6 alone. Gradle ran with `--offline` and `GRADLE_USER_HOME=.gradle-home`.
-- [x] (2026-12-25) Stopped at CR-2, then a proposal and the second change request on R4. The cause review is on `main` (`0c77770`, `docs/decisions/REGION-04-cause-review.md`).
+- [x] (2026-12-25) Stopped at CR-2, then only proposed, the second change request on R4. The cause review is on `main` (`0c77770`, `docs/decisions/REGION-04-cause-review.md`).
 - [x] (2026-12-25) CR-2 narrowed to the review's wording, extended to R6 after reading the code, and written into the spec.
 - [x] (2026-12-25) The requester approved the revised spec; the contract revision is `55282d5`.
-- [ ] Milestone 8: keep a coasting mob's small velocity, add the regression tests, commit candidate C8.
-- [ ] The verifier's report on the next candidate, and the rest of the requester's checks in the game (step 4 again, steps 9 and 10).
+- [x] (2026-12-25) Milestone 8 (`bcd3002`): a coasting mob keeps its small velocity, with regression tests for it and for the shulker's exceptions. Every check run on it; candidate C8.
+- [ ] The verifier's report on C8, and the rest of the requester's checks in the game (step 4 again, steps 9 and 10).
 
 
 ## Surprises & Discoveries
@@ -154,7 +154,10 @@ To see it: start a dedicated server with two clients, put two craft in the same 
   Evidence: `aMobKeepsASmallVelocityAfterATransfer`, a change of the origin's velocity of 0.0401 m/s: without the mixin the cow's velocity changed by 0.0401 m/s, against R4's 0.01. The constant 0.003 occurs three times in `aiStep`, in the three comparisons and nowhere else; the mixin requires exactly three.
 
 - Observation: a left shulker gets back neither its velocity nor, in general, its exact place (CR-2).
-  Evidence: by reading, not measured. `Things.add` gives a returning thing its velocity with `setDeltaMovement`, which does nothing for a shulker, and places it with `moveTo`, which ends in `Shulker.setPos`, the block grid. A player riding a shulker: `ServerPlayer.getKnownMovement` and `Floater.findVelocity` both take the vehicle's velocity, which is zero.
+  Evidence: by reading at first; since milestone 8 `aShulkerMovesAtMostHalfABlockInATransfer` also leaves a shulker in a craft's cabin and finds it within half a block of its place, with its region's origin's velocity. `Things.add` gives a returning thing its velocity with `setDeltaMovement`, which does nothing for a shulker, and places it with `moveTo`, which ends in `Shulker.setPos`, the block grid. A player riding a shulker: `ServerPlayer.getKnownMovement` and `Floater.findVelocity` both take the vehicle's velocity, which is zero.
+
+- Observation: `eightCraftMoveWithinATick` can fail when many servers run at once.
+  Evidence: 147 ms, against 100, in one of four game test runs side by side with three sessions; the other three took 56 to 64 ms at the same time. Alone it took 54 and 55 ms. That load was the cause is inferred. Run it alone to judge it.
 
 - Observation: at 300 ms of late ticks keeping pace is just inside R5's limit.
   Evidence: `PaceTest`, a change of the origin's velocity of 1.33 m/s: 0.133 m for 5 ticks late and 0.1998 m for 6, against 0.2 m.
@@ -431,3 +434,5 @@ Revision note, 2026-12-23: soundness review. The universe file now owns every th
 Revision note, 2026-12-23: compared the saving of things with Create, Sable and Valkyrien Skies; added a measurement at 100,000 things.
 
 Revision note, 2026-12-25: CR-2 narrowed as the cause review recommends and extended to R6; milestone 8 added for the mob's small velocity, which gets no exception.
+
+Revision note, 2026-12-25: CR-2 approved; milestone 8 done, with its evidence.
