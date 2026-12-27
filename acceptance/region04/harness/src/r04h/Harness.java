@@ -30,9 +30,11 @@ import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.common.ClientboundKeepAlivePacket;
 import net.minecraft.network.protocol.common.ServerboundKeepAlivePacket;
 import net.minecraft.network.protocol.game.ClientboundBundlePacket;
+import net.minecraft.network.protocol.game.ClientboundMoveEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundMoveVehiclePacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
+import net.minecraft.network.protocol.game.ClientboundTeleportEntityPacket;
 import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
 import net.minecraft.network.protocol.game.ServerboundClientCommandPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
@@ -112,6 +114,15 @@ public final class Harness {
         double[] glide;
         int glideTicks;
         Drive drive;
+        /**
+         * Where Minecraft's own packets have put each entity. The mod's payloads are not read, so after a
+         * transfer this is off by the way the transfer moved everything, the same for every entity.
+         */
+        final Map<Integer, double[]> told = new HashMap<>();
+        /** The entities whose place was told since the last row of the watch. */
+        final Set<Integer> sent = new LinkedHashSet<>();
+        List<Integer> watched = List.of();
+        final List<Map<String, Object>> rows = new ArrayList<>();
     }
 
     /** A packet on its way: the tick in which it arrives, and the vehicle position in it. */
@@ -184,6 +195,7 @@ public final class Harness {
         }
         for (Bot bot : bots.values()) {
             drain(bot);
+            watch(event.getServer(), bot);
             act(bot);
         }
         waiting.removeIf(w -> {
@@ -193,6 +205,19 @@ public final class Harness {
             emit(map("id", w.id(), "ok", true, "tick", ticks));
             return true;
         });
+    }
+
+    /** One row for each watched entity: where it is at the end of this tick, and what the client was told. */
+    private void watch(MinecraftServer server, Bot bot) {
+        for (int id : bot.watched) {
+            Entity e = level(server, "spacemod:space").getEntity(id);
+            if (e != null) {
+                bot.rows.add(map("tick", ticks, "entity", id, "pos", new double[] {e.getX(), e.getY(), e.getZ()},
+                        "known", bot.known.contains(id), "sent", bot.sent.contains(id),
+                        "told", bot.told.getOrDefault(id, new double[3]).clone()));
+            }
+        }
+        bot.sent.clear();
     }
 
     /**
@@ -275,12 +300,22 @@ public final class Harness {
             }
         } else if (out instanceof ClientboundAddEntityPacket add) {
             bot.known.add(add.getId());
+            tell(bot, add.getId(), add.getX(), add.getY(), add.getZ());
         } else if (out instanceof ClientboundAddExperienceOrbPacket orb) {
             bot.known.add(orb.getId());
         } else if (out instanceof ClientboundRemoveEntitiesPacket remove) {
             for (int entity : remove.getEntityIds()) {
                 bot.known.remove(entity);
                 bot.removed.add(entity);
+            }
+        } else if (out instanceof ClientboundTeleportEntityPacket place) {
+            tell(bot, place.getId(), place.getX(), place.getY(), place.getZ());
+        } else if (out instanceof ClientboundMoveEntityPacket move) {
+            Entity e = move.hasPosition() ? move.getEntity(bot.player.level()) : null;
+            double[] at = e == null ? null : bot.told.get(e.getId());
+            if (at != null) {
+                tell(bot, e.getId(), at[0] + move.getXa() / 4096.0, at[1] + move.getYa() / 4096.0,
+                        at[2] + move.getZa() / 4096.0);
             }
         } else if (out instanceof ClientboundChunkBatchFinishedPacket) {
             bot.chunkBatches++;
@@ -299,6 +334,11 @@ public final class Harness {
         } else if (out.getClass().getSimpleName().contains("Disconnect")) {
             bot.disconnectSeen = true;
         }
+    }
+
+    private static void tell(Bot bot, int id, double x, double y, double z) {
+        bot.told.put(id, new double[] {x, y, z});
+        bot.sent.add(id);
     }
 
     private void register(RegisterCommandsEvent event) {
@@ -423,6 +463,24 @@ public final class Harness {
                     bot.removed.clear();
                 }
                 yield map();
+            }
+            // From now on, a row each tick for each of these entities; "watched" returns them and stops.
+            case "watch" -> {
+                Bot bot = bot(a[0]);
+                List<Integer> ids = new ArrayList<>();
+                for (int i = 1; i < a.length; i++) {
+                    ids.add(Integer.parseInt(a[i]));
+                }
+                bot.rows.clear();
+                bot.watched = ids;
+                yield map();
+            }
+            case "watched" -> {
+                Bot bot = bot(a[0]);
+                bot.watched = List.of();
+                List<Map<String, Object>> rows = new ArrayList<>(bot.rows);
+                bot.rows.clear();
+                yield map("rows", rows);
             }
             case "glide" -> {
                 Bot bot = bot(a[0]);

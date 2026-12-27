@@ -54,6 +54,11 @@ server's game directory and console logs stay under `acceptance/build/region04/r
   `4n + 4`.
 - `KindsTest` and `ThingsTest` print lines beginning `MEASURED`: how far a transfer moved each kind of
   thing, and how far a left shulker and a left item frame were from their places.
+- `SeenTest` lets the game run and has the harness log, each tick, where an entity is and where Minecraft's
+  own packets have put it on a mock player's client. The mod's payloads are not read. A place told in full
+  after a transfer contains the transfer's shift and a step does not, and the case allows for both. An
+  implementation that told a thing's *movement* in a payload of its own would fail without a fault: read
+  such a failure before reporting it.
 - Everything else is observed through commands, the universe file, the chunk files (both read by
   the suite's own NBT code), the log and process exit.
 - Expected states come from `core`'s `Coast` (CORE-14), `BodyCatalog` and CORE-02's mapping, computed in
@@ -64,7 +69,7 @@ server's game directory and console logs stay under `acceptance/build/region04/r
 
 ## Not covered
 
-- A client: what is drawn, the sky, keeping pace, and the floating player's velocity after a jump
+- A client beyond what it is told (`SeenTest`): what is drawn, the sky, keeping pace, and the floating player's velocity after a jump
   (the client applies it). That includes R5's limit when server ticks are late (CR-1): the offset it
   speaks of exists on the client only. The requester checks of the spec remain.
 - Paintings and leash knots for longer than Minecraft leaves them in open space, about 5 s, and so not when
