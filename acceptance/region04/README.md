@@ -59,6 +59,8 @@ server's game directory and console logs stay under `acceptance/build/region04/r
   `ShiftMessage` has one, the place `told` from which the mod's client measures Minecraft's next step. That
   message is not contract. An implementation that tells it in another way would fail without a fault: read
   such a failure before reporting it.
+- The harness runs its commands between two ticks. `StructureTest` also types a line at the server's console,
+  which Minecraft runs within a tick, after entities have moved and before the universe clock does.
 - Everything else is observed through commands, the universe file, the chunk files (both read by
   the suite's own NBT code), the log and process exit.
 - Expected states come from `core`'s `Coast` (CORE-14), `BodyCatalog` and CORE-02's mapping, computed in

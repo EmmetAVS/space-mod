@@ -10,6 +10,8 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import r04.Nbt.Compound;
 
 /** Acceptance item 5: structures (R7). */
@@ -72,6 +74,73 @@ class StructureTest {
             assertArrayEquals(pa, g.entity(a).pos(), 1e-3, "no craft moves");
             assertArrayEquals(pf, g.player("F").pos(), 1e-3, "no player moves");
             assertArrayEquals(pi, g.thing("item").pos(), 1e-3, "no thing moves");
+        }
+    }
+
+    /**
+     * R4: the beginning of a structure changes a region's anchor and origin, so it is a transfer, and a thing's
+     * state changes by at most 1 cm and 1 cm/s. The block is placed beside a craft that moves at 1.6 m/s, whose
+     * velocity the origin takes: while the game is frozen; by the harness, which runs commands between two
+     * ticks; and by a line typed at the server's console, which Minecraft runs within a tick, after entities
+     * have moved. All else is the same, so the first two are controls of the third.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"frozen", "between", "console"})
+    void aThingKeepsItsStateWhenAStructureBegins(String how) {
+        boolean frozen = how.equals("frozen");
+        try (Server s = Server.start(Env.freshDir("structure-begins-" + how))) {
+            Game g = new Game(s);
+            g.freeze();
+            String a = g.launch("A", Space.base());
+            String c = g.unmanned(Space.offset(Space.base(), new double[] {apart(60), 0, 0},
+                    new double[] {0, 1.6, 0}));
+            g.awaitSameRegion(a, c, 100);
+            g.await("the other craft's entity", 100, () -> g.entitiesOf(c).size() == 1);
+            double[] at = g.entity(a).pos();
+            g.summonItem("item", new double[] {at[0] + 6, at[1] + 2, at[2] + 9});
+            s.ticks(20);
+            String region = g.regionOf(a);
+            double[] before = g.stateOfThing("item", region);
+            double[] originBefore = g.region(region).numbers("origin", 6);
+            long from = g.clock();
+
+            s.ok("tick unfreeze");
+            s.ticks(10);
+            if (frozen) {
+                g.freeze();
+                s.ticks(5);
+            }
+            double[] beside = g.entity(c).pos();
+            int[] b = block(new double[] {beside[0] + 15, beside[1], beside[2]});
+            if (how.equals("console")) {
+                s.console("execute in spacemod:space run setblock " + b[0] + " " + b[1] + " " + b[2]
+                        + " minecraft:stone");
+            } else {
+                g.block(b[0], b[1], b[2], "minecraft:stone");
+            }
+            if (frozen) {
+                s.ticks(5);
+                s.ok("tick unfreeze");
+            }
+            s.ticks(10);
+            g.freeze();
+            s.ticks(5);
+
+            assertEquals(1, g.structures().size());
+            assertEquals(region, g.regionOf(a));
+            long to = g.clock();
+            assertTrue(to > from, "the game ran");
+            double[] after = g.stateOfThing("item", region);
+            double[] expected = Space.at(Space.EARTH, from, before, to);
+            double[] origin = Space.at(Space.EARTH, from, originBefore, to);
+            double change = Space.distance(Space.vel(origin), Space.vel(g.region(region).numbers("origin", 6)));
+            double place = Space.distance(Space.pos(expected), Space.pos(after));
+            double speed = Space.distance(Space.vel(expected), Space.vel(after));
+            System.out.printf("MEASURED a structure begins, %s: item %.4f m %.4f m/s, origin %.4f m/s, %d ticks%n",
+                    how, place, speed, change, (to - from) / 50_000);
+            assertTrue(change > 0.5, "the origin's velocity changed: " + change);
+            assertTrue(place <= 0.01, "the thing's place in space changed by " + place + " m");
+            assertTrue(speed <= 0.01, "the thing's velocity in space changed by " + speed + " m/s");
         }
     }
 
