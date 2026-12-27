@@ -10,11 +10,15 @@ import java.util.Random;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import spacemod.bodies.BodyCatalog;
+import spacemod.flight.Burn;
 import spacemod.flight.FlightState;
+import spacemod.flight.Propulsion;
 import spacemod.frames.AstroState;
 import spacemod.orbit.StateVector;
 import spacemod.orbit.Vector3;
 import spacemod.trajectory.Bound;
+import spacemod.trajectory.KeplerCoast;
+import spacemod.trajectory.PoweredTrajectory;
 import spacemod.trajectory.Segment;
 import spacemod.trajectory.Trajectory;
 import spacemod.trajectory.TrajectoryResult;
@@ -288,6 +292,33 @@ class RendezvousTest {
             DepartureWindows windows =
                     Rendezvous.search(new Rendezvous.Case(c.craft(), c.target(), request));
             assertEquals(request.parts(), windows.parts().size());
+        }
+    }
+
+    /**
+     * Verification report R001, F4: flights of a microsecond returned transfers at 10¹¹ to
+     * 10¹³ m/s, where the rounding of a velocity to a double alone breaks item 4's limit of
+     * 1e-4 m/s. No transfer is the only answer that keeps items 1 to 5.
+     */
+    @Test
+    void flightsOfAMicrosecondReturnNoTransfer() {
+        Trajectory burning = new PoweredTrajectory(Fixtures.CATALOG, BodyCatalog.EARTH,
+                Fixtures.SMALL, new FlightState(0, Rendezvous.circle(6.791e6, 9), 200),
+                List.of(new Burn(500_000_000L, 1_100_000_000L, 0.02, new Vector3(1, 0, 0),
+                        new Vector3(0, 0, 1e-3))), false);
+        Trajectory coasting = new KeplerCoast(Fixtures.CATALOG, new AstroState(BodyCatalog.EARTH,
+                0, Rendezvous.circle(6.791e6, 10)), false);
+        StateVector[] starts = {
+            new StateVector(new Vector3(7_000_000, 0, 0), new Vector3(0, 12_000, 0)),
+            new StateVector(new Vector3(2_000, 0, 0), new Vector3(0, 446430.5295939112, 0))};
+        for (StateVector start : starts) {
+            for (Trajectory target : new Trajectory[] {burning, coasting}) {
+                Rendezvous.Case c = new Rendezvous.Case(
+                        Fixtures.craft(BodyCatalog.EARTH, Fixtures.SMALL, start, 200), target,
+                        new RendezvousRequest(0, 1L << 61, 1, 1, 0, Vector3.ZERO));
+                DepartureWindows windows = Rendezvous.search(c);
+                assertEquals(Optional.empty(), windows.best(), () -> windows.toString());
+            }
         }
     }
 

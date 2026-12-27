@@ -59,7 +59,9 @@ Nodes can also be written from a wanted velocity: `ManoeuvreNode.between(time, s
 
 ## How it works
 
-**Plans.** The *intended path* is the motion if every node acted at once. Each burn is one full turn of the engine, at nearly full throttle, with a slowly turning thrust direction: six numbers (start, throttle, two direction angles, two turn rates) that are solved for by Newton's method so that the craft is on the intended path, in position and velocity, when the burn ends. Each burn starts from where the earlier ones really leave the craft, so errors do not add up and no correction burns are needed. When a long coast follows, the velocity at the end is corrected once more, by a fraction of a millimetre per second, so that the craft is on time at the next node; a burn therefore depends very slightly on the node after it.
+**Plans.** The *intended path* is the motion if every node acted at once. Each burn is one full turn of the engine, at nearly full throttle, with a slowly turning thrust direction: six numbers (start, throttle, two direction angles, two turn rates) that are solved for by Newton's method so that the craft is on the intended path, in position and velocity, when the burn ends. Each burn starts from where the earlier ones really leave the craft, so errors do not add up and no correction burns are needed. The intended path is held to about 31 digits (`spacemod.orbit.PreciseState`): rounding it to a `double` at each node would leave an error in the velocity that grows with every coast.
+
+When a long coast follows, throttle and direction are corrected once more, so that the craft is on time at the next node; a burn therefore depends very slightly on the node after it. This moves the final velocity by no more than a few hundredths of a millimetre per second. Over coasts of centuries the correction needed is finer than a `double` state can show, and the planner tries burns that differ in their last digits until one rounds well. There is no limit on the length of a coast as such; if no burn rounds well enough, the plan fails with `NO_BURN_FOUND`. In tests of random chains this did not happen for coasts of up to 40 periods, some of them thousands of years.
 
 **Rendezvous.** For each part, a grid of departure and arrival instants is solved with Lambert's method for every number of whole turns, and the best points are improved by a simplex descent over the two instants. The target is read only through `Trajectory.at`, so it may burn, or be any future kind of trajectory.
 
@@ -74,9 +76,8 @@ Nodes can also be written from a wanted velocity: `ManoeuvreNode.between(time, s
 - Acceleration 0.001 to 150 m/s²; speed 0.2 to 2.5 times the local circular speed; period scale of at least 630 s.
 - At least 1.1 times the propellant the rocket equation asks for.
 - Nodes leave each other room: at least both full-throttle times plus a second apart, and at most 40 periods of coasting between them.
-- Coasts of more than about ten years between nodes can exceed what a `double` velocity can express, on very elongated orbits after centuries; such a plan fails with `NO_BURN_FOUND`.
 - A Hohmann transfer with one node under 0.001 m/s (from an ellipse, to nearly the opposite apsis) gets no burn for it, and arrives some metres off.
-- Near the Sun beyond 100 km/s, or beyond 1e12 m from the body, `trajectory` does not claim `accuracyGuaranteed` (CORE-06 R7).
+- Faster than 100 km/s, or farther than 1e12 m from the body (6.7 au, inside Saturn's orbit), `trajectory` does not claim `accuracyGuaranteed`, because powered flight guarantees it no further (CORE-06 R7). The plan still meets the limits above.
 
 **Rendezvous (R8).** Its transfers are always correct (they arrive, make the turns they state and stay above `lowestDistance`). They are also close to the cheapest when both paths are coasts of eccentricity at most 0.75 that stay above `lowestDistance`, flights and the range of departures are at most 34 of the shorter period, the longest flight is at least half that period, and each part is at least a tenth of it. Outside this, transfers may be dearer or missing. Transfers whose two directions are within 2° of the same or opposite may be missed. Longer flights give cheaper transfers with more turns; `longestFlight` is how the caller trades time against propellant.
 
@@ -86,4 +87,4 @@ A rendezvous with offset zero ends inside the other craft. Ask for a distance.
 
 ## Cost
 
-A node takes milliseconds to plan. A search takes from a fraction of a second to a few seconds for an ordinary request, and up to about two minutes at the far end of the range (34 periods of departures and flights between elongated orbits), so run it off the server thread. A search is as slow as the target's `at`: a target in the middle of a burn of 100 hours takes about 100 s.
+A node takes milliseconds to plan, and up to a second or two where a coast of many years follows it. A search takes from a fraction of a second to a few seconds for an ordinary request, and up to about two minutes at the far end of the range (34 periods of departures and flights between elongated orbits), so run it off the server thread. A search is as slow as the target's `at`: a target in the middle of a burn of 100 hours takes about 100 s.

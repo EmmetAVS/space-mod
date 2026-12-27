@@ -9,6 +9,7 @@ import spacemod.flight.Propulsion;
 import spacemod.frames.AstroState;
 import spacemod.motion.Coast;
 import spacemod.motion.CoastResult;
+import spacemod.orbit.PreciseState;
 import spacemod.orbit.StateVector;
 import spacemod.orbit.Vector3;
 
@@ -22,14 +23,28 @@ import spacemod.orbit.Vector3;
  * <p>One use per burn; not thread-safe.
  */
 final class BurnFitter {
-    /** Below the limits of R3, to leave room for the rounding of the intended path itself. */
+    /** Below the limits of R3, to leave room for an independent integration and coast. */
     private static final double POSITION = 0.08;
     private static final double VELOCITY = 1.7e-5;
     private static final double RELATIVE = 3e-12;
-    /** The most the last corrections move the final velocity off the intended one, m/s. */
+    /**
+     * The most the last corrections move the final velocity off the intended one, m/s: for the
+     * period of the orbit, and in one step for the arrival at the next node.
+     */
     private static final double PERIOD_OFFSET = 1e-5;
-    private static final double TRACK_OFFSET = 5e-6;
-    private static final int LAST_BIT_TRIES = 90;
+    private static final double AIM_OFFSET = 5e-6;
+    /** The change of the final velocity by which the response at the next node is measured. */
+    private static final double AIM_PROBE = 1e-7;
+    /**
+     * The most nudged burns tried for one that is on time at the next node, and the integration
+     * steps they may take together. An evaluation costs at least as much as {@link #LEAST_STEPS}
+     * of them.
+     */
+    private static final int MOST_NUDGES = 5_000;
+    private static final double NUDGE_STEPS = 1e6;
+    private static final double LEAST_STEPS = 200;
+    /** After this many, one well inside the limit there will do. */
+    private static final int ENOUGH_NUDGES = 60;
 
     /** Newton's method solves with an engine this much larger, so that the throttle may pass 1. */
     private static final double ROOM = 1.5;
@@ -49,9 +64,11 @@ final class BurnFitter {
     private final Propulsion engine;
     private final Propulsion larger;
     private final FlightState before;
-    /** The intended path up to the node, and from it. */
+    /** The intended path up to the node. */
     private final Coast coming;
-    private final Coast wanted;
+    /** The intended path from the node: its state there, and a coast from that state rounded. */
+    private final PreciseState wanted;
+    private final Coast wantedCoast;
     private final long node;
     /** The next node, or the node itself if there is none. */
     private final long next;
@@ -61,20 +78,23 @@ final class BurnFitter {
     private final Vector3 e1;
     private final Vector3 e2;
     private int evaluations;
+    /** About how many integration steps one evaluation takes. */
+    private double steps;
     /**
      * From the last {@link #newton}: what it would still add to the start, in µs, if the start did
      * not have to be a whole number.
      */
     private double startFraction;
 
-    private BurnFitter(double mu, Propulsion engine, FlightState before, Coast coming, Coast wanted,
-            Vector3 deltaV, long next) {
+    private BurnFitter(double mu, Propulsion engine, FlightState before, Coast coming,
+            PreciseState wanted, long node, Vector3 deltaV, long next) {
         this.mu = mu;
         this.engine = engine;
         this.before = before;
         this.coming = coming;
         this.wanted = wanted;
-        this.node = wanted.anchor().t();
+        this.wantedCoast = Coast.of(new AstroState("", node, wanted.rounded()), mu);
+        this.node = node;
         this.next = next;
         this.dv = deltaV.norm();
         this.u = deltaV.scale(1 / dv);
@@ -87,26 +107,28 @@ final class BurnFitter {
     }
 
     /**
-     * The burn that takes the craft from {@code before} to the path {@code wanted}, whose anchor is
-     * the node, or null if none is found within the limits of R3.
+     * The burn that takes the craft from {@code before} to the coast through {@code wanted} at the
+     * instant {@code node}, or null if none is found within the limits of R3.
      *
      * @param before the craft at or before the burn, no later than the node
      * @param coming the intended path before the node
      * @param deltaV the change of velocity at the node, in astronomical axes, not zero
      * @param next the time of the next node, or of this node if it is the last
      */
-    static Burn fit(double mu, Propulsion engine, FlightState before, Coast coming, Coast wanted,
-            Vector3 deltaV, long next) {
-        BurnFitter fitter = new BurnFitter(mu, engine, before, coming, wanted, deltaV, next);
+    static Burn fit(double mu, Propulsion engine, FlightState before, Coast coming,
+            PreciseState wanted, long node, Vector3 deltaV, long next) {
+        BurnFitter fitter =
+                new BurnFitter(mu, engine, before, coming, wanted, node, deltaV, next);
         return fitter.fit();
     }
 
     /** Whether a burn's end is close enough to the intended state there. */
-    static boolean meetsLimits(StateVector actual, StateVector intended) {
-        return actual.position().minus(intended.position()).norm()
-                        <= POSITION + RELATIVE * intended.position().norm()
-                && actual.velocity().minus(intended.velocity()).norm()
-                        <= VELOCITY + RELATIVE * intended.velocity().norm();
+    static boolean meetsLimits(StateVector actual, PreciseState intended) {
+        StateVector about = intended.rounded();
+        return intended.positionOff(actual.position()).norm()
+                        <= POSITION + RELATIVE * about.position().norm()
+                && intended.velocityOff(actual.velocity()).norm()
+                        <= VELOCITY + RELATIVE * about.velocity().norm();
     }
 
     /** The mass of propellant the rocket equation needs for {@code deltaV}, kg. */
@@ -158,7 +180,7 @@ final class BurnFitter {
         int counted = 0;
         for (int i = 0; i < samples; i++) {
             long offset = Math.round(micros * ((i + 0.5) / (samples / 2.0) - 1));
-            Coast path = offset < 0 ? coming : wanted;
+            Coast path = offset < 0 ? coming : wantedCoast;
             if (path.at(node + offset) instanceof CoastResult.Success s) {
                 double r = s.state().state().position().norm();
                 double v = s.state().state().velocity().norm();
@@ -168,7 +190,8 @@ final class BurnFitter {
                 counted++;
             }
         }
-        return counted > 0 && !(rate / counted * full <= MOST_STEPS);
+        steps = counted > 0 ? rate / counted * full : 0;
+        return !(steps <= MOST_STEPS);
     }
 
     // The unknowns x: 0 start in µs after the node, 1 throttle, 2 and 3 the direction
@@ -206,8 +229,8 @@ final class BurnFitter {
     }
 
     /** The end of a burn: its residual against the intended path and what it took. */
-    private record End(Burn burn, StateVector actual, StateVector intended, double[] residual,
-            double used, boolean guaranteed) {}
+    private record End(Burn burn, StateVector actual, PreciseState precise, StateVector intended,
+            double[] residual, double used, boolean guaranteed) {}
 
     private End evaluate(double[] x, long duration, double room) {
         long offset = Math.round(x[0]);
@@ -221,15 +244,17 @@ final class BurnFitter {
             return null;
         }
         FlightPath path = new FlightPath(mu, room == 1 ? engine : larger, before, List.of(burn));
-        if (!(path.at(burn.end()) instanceof FlightResult.Success s)
-                || !(wanted.at(burn.end()) instanceof CoastResult.Success w)) {
+        if (!(path.at(burn.end()) instanceof FlightResult.Success s)) {
+            return null;
+        }
+        PreciseState precise = wanted.after(mu, burn.end() - node);
+        if (precise == null) {
             return null;
         }
         StateVector actual = s.state().state();
-        StateVector intended = w.state().state();
-        Vector3 r = actual.position().minus(intended.position());
-        Vector3 v = actual.velocity().minus(intended.velocity());
-        return new End(burn, actual, intended,
+        Vector3 r = precise.positionOff(actual.position());
+        Vector3 v = precise.velocityOff(actual.velocity());
+        return new End(burn, actual, precise, precise.rounded(),
                 new double[] {r.x(), r.y(), r.z(), v.x(), v.y(), v.z()},
                 before.propellant() - s.state().propellant(), s.accuracyGuaranteed());
     }
@@ -241,7 +266,7 @@ final class BurnFitter {
             return null;
         }
         // Before the node the intended path has not had its change of velocity yet.
-        boolean meets = end.burn().end() >= node && meetsLimits(end.actual(), end.intended());
+        boolean meets = end.burn().end() >= node && meetsLimits(end.actual(), end.precise());
         boolean settled = unsettled <= 1e-7 + 1e-11 * end.intended().velocity().norm();
         boolean asRequired = meets && settled && end.guaranteed()
                 && end.burn().start() - node <= 1000
@@ -527,89 +552,204 @@ final class BurnFitter {
 
     /**
      * A burn too short to move the craft cannot undo what the burns before have left in position,
-     * and the velocity cannot be stored more finely than about one part in 10¹⁶. Over coasts of
-     * many orbits, as about the Sun, what is left can grow along the track past the limit. If the
-     * craft would miss the intended path at the next node, change the final speed, well within the
-     * limit on velocity, by what brings it closest there.
+     * and a state of doubles is only so fine. Over long coasts what is left can grow past the
+     * limit. So if the craft would miss the intended path at the next node, change throttle and
+     * direction, well within the limit on velocity, by what brings it closest there.
+     *
+     * <p>Over coasts of years that change is finer than the state at the burn's end can show, and
+     * what decides is how that state happens to round. Then nudge the burn in the directions that
+     * hardly move the craft at the next node: each nudge rounds differently, and one of them
+     * rounds well.
+     *
+     * <p>Leaves the best in {@code x}.
      */
     private void keepTime(double[] x, long duration) {
         if (next <= node) {
             return;
         }
+        PreciseState there = wanted.after(mu, next - node);
         End end = evaluate(x, duration, 1);
-        if (end == null || !(wanted.at(next) instanceof CoastResult.Success there)) {
+        if (there == null || end == null) {
             return;
         }
-        Vector3 point = there.state().state().position();
-        long from = end.burn().end();
-        Vector3 reached = end.actual().position();
-        Vector3 velocity = end.actual().velocity();
-        Vector3 miss = missAtNext(from, reached, velocity, point);
+        double limit = POSITION + RELATIVE * there.rounded().position().norm();
+        Vector3 miss = missAtNext(end, there);
         // A quarter of the limit on position there.
-        if (miss == null || !(miss.norm() > (POSITION + RELATIVE * point.norm()) / 4)) {
+        if (miss == null || !(miss.norm() > limit / 4)) {
             return;
         }
-        double probe = 1e-6;
-        Vector3 ahead = NodeAxes.unit(end.intended().velocity());
-        Vector3 moved = missAtNext(from, reached, velocity.plus(ahead.scale(probe)), point);
-        double[] off = offPeriod(x, duration);
-        double[][] slope = off == null ? null : response(x, duration, off);
-        if (moved == null || slope == null) {
+        Vector3[] response = responseAtNext(x, duration, miss, there);
+        if (response == null) {
             return;
         }
-        Vector3 along = moved.minus(miss).scale(1 / probe);
-        double change = Math.max(-TRACK_OFFSET,
-                Math.min(TRACK_OFFSET, -miss.dot(along) / along.dot(along)));
-        // The change is too fine for the velocity to show it: apply it through the response, and
-        // judge it by the miss.
-        double[] next = Double.isFinite(change)
-                ? corrected(x, slope, new double[] {-change * ahead.x(), -change * ahead.y(),
-                        -change * ahead.z()}) : null;
+        double strongest = Math.max(response[0].norm(),
+                Math.max(response[1].norm(), response[2].norm()));
+        // Leave alone the directions that would need a change far larger than the rest: what
+        // they gain is less than a large change loses in how truly it can be applied.
+        double damping = Math.max(limit / 4 / AIM_OFFSET, 1e-4 * strongest);
         double closest = miss.norm();
-        Vector3 better = next == null ? null : missIfWithinLimits(next, duration, point);
-        if (better != null && better.norm() < closest) {
-            System.arraycopy(next, 0, x, 0, UNKNOWNS);
-            closest = better.norm();
+        double[] tried = x.clone();
+        for (int round = 0; round < 4 && closest > limit / 4; round++) {
+            Vector3 change = aim(response, miss, damping);
+            if (change == null) {
+                break;
+            }
+            tried = nudged(tried, change);
+            End candidate = evaluate(tried, duration, 1);
+            miss = candidate == null ? null : missAtNext(candidate, there);
+            if (miss == null) {
+                break;
+            }
+            if (miss.norm() < closest && acceptable(candidate)) {
+                closest = miss.norm();
+                System.arraycopy(tried, 0, x, 0, UNKNOWNS);
+            }
         }
-        lastBits(x, duration, point, closest);
-    }
+        if (closest <= limit / 4) {
+            return;
+        }
 
-    /** The miss at the next node of this solution, or null if it has none or breaks the limits. */
-    private Vector3 missIfWithinLimits(double[] x, long duration, Vector3 point) {
-        End end = evaluate(x, duration, 1);
-        return end == null || !meetsLimits(end.actual(), end.intended()) ? null
-                : missAtNext(end.burn().end(), end.actual().position(), end.actual().velocity(),
-                        point);
-    }
-
-    /**
-     * Over very long coasts the last bit of the velocity decides, which no solving can steer. Try
-     * solutions that differ by parts in 10¹⁶, which round differently, and keep the one that comes
-     * closest at the next node.
-     */
-    private void lastBits(double[] x, long duration, Vector3 point, double missed) {
-        double wanted = (POSITION + RELATIVE * point.norm()) / 4;
-        double[] base = x.clone();
-        double closest = missed;
-        for (int k = 1; k <= LAST_BIT_TRIES && closest > wanted; k++) {
-            double[] tried = base.clone();
-            // Alternately throttle down and the two directions across, by less than the last bit
-            // of the velocity: only the roundings on the way change.
-            double change = (k + 2) / 3 * 0x1p-56;
-            tried[1 + k % 3] -= k % 3 == 0 ? change * tried[1] : change;
-            Vector3 miss = missIfWithinLimits(tried, duration, point);
-            if (miss != null && miss.norm() < closest) {
+        // Two directions in (throttle, direction) across the one that moves the craft most.
+        Vector3 main = response[0].norm() == strongest ? response[0]
+                : response[1].norm() == strongest ? response[1] : response[2];
+        Vector3 gradient = NodeAxes.unit(new Vector3(response[0].dot(main),
+                response[1].dot(main), response[2].dot(main)));
+        if (gradient == null) {
+            return;
+        }
+        Vector3 across = NodeAxes.unit(gradient.cross(Math.abs(gradient.x()) < 0.6
+                ? new Vector3(1, 0, 0) : new Vector3(0, 1, 0)));
+        Vector3 third = gradient.cross(across);
+        // Far more than the last bit of the velocity, far less than would move the craft.
+        double size = Math.min(1e-10, 1e3 * limit / strongest);
+        double[] best = x.clone();
+        int most = (int) Math.min(MOST_NUDGES, NUDGE_STEPS / Math.max(LEAST_STEPS, steps));
+        for (int k = 1; k <= most && closest > limit / 4
+                && !(k > ENOUGH_NUDGES && closest < 0.75 * limit); k++) {
+            // The search has its own budget: each nudge is one evaluation.
+            evaluations = 0;
+            // Spread evenly over the square, and the same every time.
+            double first = k * 0.7548776662466927 % 1 - 0.5;
+            double second = k * 0.5698402909980532 % 1 - 0.5;
+            tried = nudged(best, across.scale(first * size).plus(third.scale(second * size)));
+            End candidate = evaluate(tried, duration, 1);
+            miss = candidate == null ? null : missAtNext(candidate, there);
+            if (miss != null && miss.norm() < closest && acceptable(candidate)) {
                 closest = miss.norm();
                 System.arraycopy(tried, 0, x, 0, UNKNOWNS);
             }
         }
     }
 
-    /** How far from {@code point} the coast from this state is at the next node, or null. */
-    private Vector3 missAtNext(long time, Vector3 position, Vector3 velocity, Vector3 point) {
-        Coast coast = Coast.of(new AstroState("", time, new StateVector(position, velocity)), mu);
+    /**
+     * {@code x} with its throttle and direction changed, {@code change} being in m/s of final
+     * velocity.
+     */
+    private double[] nudged(double[] x, Vector3 change) {
+        double[] to = x.clone();
+        to[1] = Math.min(1, to[1] + change.x() / dv);
+        to[2] += change.y() / dv;
+        to[3] += change.z() / dv;
+        return to;
+    }
+
+    private boolean acceptable(End end) {
+        return end.burn().end() >= node && meetsLimits(end.actual(), end.precise());
+    }
+
+    /**
+     * From {@code there}, the intended state at the next node, to where the craft would be then
+     * after this burn; null if it has no state.
+     */
+    private Vector3 missAtNext(End end, PreciseState there) {
+        Coast coast = Coast.of(new AstroState("", end.burn().end(), end.actual()), mu);
         return coast.at(next) instanceof CoastResult.Success s
-                ? s.state().state().position().minus(point) : null;
+                ? there.positionOff(s.state().state().position()) : null;
+    }
+
+    /**
+     * How the miss at the next node responds to throttle and the two directions across, for a
+     * change of each that moves the final velocity by about 1 m/s; null if it cannot be had. The
+     * burn's end moves with them too, and over a long coast that counts.
+     */
+    private Vector3[] responseAtNext(double[] x, long duration, Vector3 miss, PreciseState there) {
+        Vector3[] response = new Vector3[3];
+        for (int j = 0; j < 3; j++) {
+            double[] moved = x.clone();
+            moved[j + 1] -= AIM_PROBE / dv; // downwards: the throttle may be at its limit
+            End end = evaluate(moved, duration, 1);
+            Vector3 other = end == null ? null : missAtNext(end, there);
+            if (other == null) {
+                return null;
+            }
+            response[j] = miss.minus(other).scale(1 / AIM_PROBE);
+        }
+        return response;
+    }
+
+    /**
+     * The change of throttle and direction, in m/s of final velocity, that takes {@code miss} away
+     * as far as a small change can: damped least squares, so that directions which move the craft
+     * at the next node by much less than {@code damping} metres for each m/s are left alone. Null
+     * if there is none.
+     */
+    private static Vector3 aim(Vector3[] response, Vector3 miss, double damping) {
+        // Too large a change comes from directions that hardly matter: damp harder.
+        for (int i = 0; i < 40; i++, damping *= 4) {
+            // Orthogonalisation of the response with the damping below it. The normal equations
+            // would lose the weak directions, which differ from the strong one a millionfold.
+            double[][] q = new double[3][6];
+            double[][] upper = new double[3][3];
+            double[] along = new double[3];
+            double[] rest = {-miss.x(), -miss.y(), -miss.z(), 0, 0, 0};
+            for (int j = 0; j < 3; j++) {
+                q[j][0] = response[j].x();
+                q[j][1] = response[j].y();
+                q[j][2] = response[j].z();
+                q[j][3 + j] = damping;
+                for (int k = 0; k < j; k++) {
+                    upper[k][j] = take(q[j], q[k]);
+                }
+                upper[j][j] = Math.sqrt(dot(q[j], q[j]));
+                if (!(upper[j][j] > 0)) {
+                    return null;
+                }
+                for (int n = 0; n < 6; n++) {
+                    q[j][n] /= upper[j][j];
+                }
+                along[j] = take(rest, q[j]);
+            }
+            double[] d = new double[3];
+            for (int j = 2; j >= 0; j--) {
+                double sum = along[j];
+                for (int k = j + 1; k < 3; k++) {
+                    sum -= upper[j][k] * d[k];
+                }
+                d[j] = sum / upper[j][j];
+            }
+            Vector3 change = new Vector3(d[0], d[1], d[2]);
+            if (change.norm() <= AIM_OFFSET) {
+                return change;
+            }
+        }
+        return null;
+    }
+
+    private static double dot(double[] a, double[] b) {
+        double sum = 0;
+        for (int i = 0; i < a.length; i++) {
+            sum += a[i] * b[i];
+        }
+        return sum;
+    }
+
+    /** Takes from {@code a} its part along the unit vector {@code along}, and returns that part. */
+    private static double take(double[] a, double[] along) {
+        double part = dot(a, along);
+        for (int i = 0; i < a.length; i++) {
+            a[i] -= part * along[i];
+        }
+        return part;
     }
 
     /** Gauss and Jordan's elimination of an augmented matrix; null if it is singular. */

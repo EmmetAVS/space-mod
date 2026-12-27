@@ -62,6 +62,40 @@ class LambertTest {
                 new double[] {60.815878, 8003.798116, 0, 60.815878, -6225.176312, 0});
     }
 
+    /**
+     * Verification report R001, F2: coasts of 50 periods just short of a whole turn, between
+     * positions about 0.5° apart, which missed by up to 1.12 times R6's limit. The differences of
+     * two nearly equal distances and directions had lost digits.
+     */
+    @Test
+    void coastsJustShortOfAWholeTurnArrive() {
+        arrives(5.979789853463628E15,
+                new Vector3(6570413.327085969, 2328387.7327949307, -4272544.1252572825),
+                new Vector3(6571047.881676195, 2328809.5891506537, -4271320.657924873),
+                94871551211L, new Vector3(-1.507083447876955E-27, 1.5094240512045736E-27,
+                        1.5259456286961695E-26));
+        arrives(4.902800118E12,
+                new Vector3(-1248471.8451072979, 1623834.0278749045, -1036817.3536978228),
+                new Vector3(-1248151.6209760476, 1624082.0744090385, -1036814.3853160426),
+                493233762880L, new Vector3(0.020312922098370212, -0.6159098392645543,
+                        0.787554731490413));
+        arrives(4.902800118E12,
+                new Vector3(-515168.1092041624, -1427930.3713207743, 1018276.96607567),
+                new Vector3(-515288.9966588378, -1428073.7126979027, 1018014.7469819384),
+                350405087465L, new Vector3(-0.07238088464207748, -0.4437900004473629,
+                        0.8932029125799802));
+    }
+
+    /** The one coast without whole turns arrives, well within R6's limit on position. */
+    private static void arrives(double mu, Vector3 from, Vector3 to, long micros,
+            Vector3 normal) {
+        Lambert.Arc arc = Lambert.solve(mu, from, to, micros, normal, 0).get(0);
+        double miss = HighPrecision.of(new StateVector(from, arc.departureVelocity()))
+                .after(mu, micros).positionOff(to).norm();
+        double limit = 0.001 + 1e-8 * Math.max(from.norm(), to.norm());
+        assertTrue(miss <= limit / 10, () -> "miss " + miss + " m, limit " + limit);
+    }
+
     /** Vallado, example 7-5, with its own μ: agrees with the printed digits. */
     @Test
     void thePublishedExample() {

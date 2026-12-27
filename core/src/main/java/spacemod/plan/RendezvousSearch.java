@@ -58,6 +58,12 @@ final class RendezvousSearch {
     private static final long MOST_SOLUTIONS_FAR = 100_000_000L;
     private static final long MOST_CELLS = 2_000_000_000L;
 
+    /**
+     * No transfer faster than this is returned, m/s. The rounding of a velocity to a double would
+     * soon alone exceed item 4's 1e-4 m/s; it is 30 times the speed of light.
+     */
+    private static final double FASTEST = 1e10;
+
     private final double mu;
     private final String body;
     private final Coast craft;
@@ -612,7 +618,9 @@ final class RendezvousSearch {
             return Optional.empty();
         }
         Lambert.Arc arc = arc(before, aim, arrival - departure, f.turns(), f.branch());
-        if (arc == null) {
+        if (arc == null || !(arc.departureVelocity().norm() <= FASTEST
+                && arc.arrivalVelocity().norm() <= FASTEST
+                && before.velocity().norm() <= FASTEST && aim.velocity().norm() <= FASTEST)) {
             return Optional.empty();
         }
         // Applied as the planner applies them.

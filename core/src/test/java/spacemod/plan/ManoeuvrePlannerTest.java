@@ -72,12 +72,14 @@ class ManoeuvrePlannerTest {
         }
         assertTrue(burns.get(0).end() <= burns.get(1).start());
         // The first intended state is on the coast after the first node, applied at once.
-        StateVector before = Fixtures.coast(BodyCatalog.EARTH, 0, LEO, first.time());
-        StateVector after = new StateVector(before.position(),
-                before.velocity().plus(first.inertial(before)));
-        assertEquals(new AstroState(BodyCatalog.EARTH, burns.get(0).end(),
-                Fixtures.coast(BodyCatalog.EARTH, first.time(), after, burns.get(0).end())),
-                plan.burns().get(0).intended());
+        HighPrecision intended = HighPrecision.of(LEO)
+                .after(Fixtures.EARTH, first.time())
+                .turned(first.deltaV())
+                .after(Fixtures.EARTH, burns.get(0).end() - first.time());
+        AstroState reported = plan.burns().get(0).intended();
+        assertEquals(BodyCatalog.EARTH, reported.body());
+        assertEquals(burns.get(0).end(), reported.t());
+        assertEquals(intended.rounded(), reported.state());
     }
 
     @Test
@@ -165,6 +167,61 @@ class ManoeuvrePlannerTest {
                 List.of(new ManoeuvreNode(Long.MAX_VALUE, new Vector3(100, 0, 0)))));
         assertDoesNotThrow(() -> PLANNER.plan(CRAFT,
                 List.of(new ManoeuvreNode(1L << 62, new Vector3(0.01, 0, 0)))));
+    }
+
+    /**
+     * Verification report R001, F3: numbers far outside R4, for which a plan was a success with a
+     * burn outside the limit on velocity. A failure is as good; a success must meet R3.
+     */
+    @Test
+    void aSuccessIsWithinTheLimitsWhateverTheNumbers() {
+        meetsTheLimits(new Craft(BodyCatalog.MOON, new Propulsion(0.4759913686633531,
+                        6.151442532138746E12, 2391762.3463564473),
+                new FlightState(37291, new StateVector(
+                        new Vector3(-1.2001839753686134E7, 3.087214174054098E7,
+                                7918586.033823013),
+                        new Vector3(-6.417295320537119E-6, -3.752170323611655E-6,
+                                7.56252185019572E-6)), 3.857424628401976E7)),
+                List.of(new ManoeuvreNode(60422261723L, new Vector3(926610.5702480129,
+                        -24667.862309197928, 2479367.790495865))));
+        meetsTheLimits(new Craft(BodyCatalog.EARTH, new Propulsion(0.02439178144418699,
+                        656368.3246295274, 129358.9115307885),
+                new FlightState(611, new StateVector(
+                        new Vector3(-43.64657561865563, 25.515371192986134,
+                                -42.28205411140422),
+                        new Vector3(-6.418697432246473E7, 2.4493199792345736E7,
+                                2510727.0363513576)), 714.4614580455818)),
+                List.of(new ManoeuvreNode(129946545L, new Vector3(-0.003864510836367727,
+                                -1.8374263210256458E-4, 0.014259997928779142)),
+                        new ManoeuvreNode(3261038643945L, new Vector3(3.1959830267437237E-4,
+                                -3.179535261243426E-4, -5.38253617750082E-4)),
+                        new ManoeuvreNode(3261038644629L, new Vector3(-26.447320331344557,
+                                54.82419995470975, 11.07308602893116))));
+    }
+
+    private static void meetsTheLimits(Craft craft, List<ManoeuvreNode> nodes) {
+        if (!(PLANNER.plan(craft, nodes) instanceof PlanResult.Success success)) {
+            return;
+        }
+        double mu = Fixtures.mu(craft.body());
+        HighPrecision path = HighPrecision.of(craft.state().state());
+        long since = craft.state().time();
+        int k = 0;
+        for (ManoeuvreNode node : nodes) {
+            if (node.deltaV().norm() < 0.001) {
+                continue;
+            }
+            path = path.after(mu, node.time() - since).turned(node.deltaV());
+            since = node.time();
+            long end = success.plan().burns().get(k++).burn().end();
+            HighPrecision intended = path.after(mu, end - since);
+            TrajectoryResult.Success flown =
+                    (TrajectoryResult.Success) success.plan().trajectory().at(end);
+            assertTrue(intended.positionOff(flown.state().state().position()).norm()
+                    <= 0.1 + 4e-12 * intended.rounded().position().norm(), "position " + k);
+            assertTrue(intended.velocityOff(flown.state().state().velocity()).norm()
+                    <= 2e-5 + 4e-12 * intended.rounded().velocity().norm(), "velocity " + k);
+        }
     }
 
     @Test

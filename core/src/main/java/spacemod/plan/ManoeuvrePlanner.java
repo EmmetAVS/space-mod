@@ -12,6 +12,7 @@ import spacemod.flight.Propulsion;
 import spacemod.frames.AstroState;
 import spacemod.motion.Coast;
 import spacemod.motion.CoastResult;
+import spacemod.orbit.PreciseState;
 import spacemod.orbit.StateVector;
 import spacemod.orbit.Vector3;
 import spacemod.trajectory.PoweredTrajectory;
@@ -59,8 +60,8 @@ public final class ManoeuvrePlanner {
         }
 
         // The arcs of the intended path: from the craft's state, and from each node.
-        List<Coast> arcs = new ArrayList<>();
-        arcs.add(Coast.of(new AstroState(body, start.time(), start.state()), mu));
+        List<Arc> arcs = new ArrayList<>();
+        arcs.add(Arc.from(body, mu, start.time(), PreciseState.of(start.state())));
         FlightState actual = start;
         List<ManoeuvreNode> planned = new ArrayList<>();
         List<Integer> indices = new ArrayList<>();
@@ -72,13 +73,16 @@ public final class ManoeuvrePlanner {
             if (size < SMALLEST_NODE) {
                 continue;
             }
-            Coast coming = arcs.get(arcs.size() - 1);
-            if (!(coming.at(node.time()) instanceof CoastResult.Success s)) {
+            Arc coming = arcs.get(arcs.size() - 1);
+            PreciseState there = coming.coast().at(node.time()) instanceof CoastResult.Success
+                    ? coming.at(mu, node.time()) : null;
+            if (there == null) {
                 return failure(body, PlanFailure.NO_STATE, i, "the intended path has no state");
             }
-            StateVector before = s.state().state();
+            StateVector before = there.rounded();
             NodeAxes axes = NodeAxes.of(before);
-            if (axes == null) {
+            PreciseState turned = axes == null ? null : there.turned(node.deltaV());
+            if (turned == null) {
                 return failure(body, PlanFailure.NO_STATE, i,
                         "no node axes: velocity or r × v is zero");
             }
@@ -93,26 +97,24 @@ public final class ManoeuvrePlanner {
                         + " s burn does not fit before the node");
             }
             Vector3 change = axes.toInertial(node.deltaV());
-            Vector3 after = before.velocity().plus(change);
-            if (!after.isFinite()) {
+            if (!turned.rounded().velocity().isFinite()) {
                 return failure(body, PlanFailure.NO_BURN_FOUND, i, "the change is not finite");
             }
-            Coast wanted = Coast.of(new AstroState(body, node.time(),
-                    new StateVector(before.position(), after)), mu);
             long next = node.time();
             for (int j = i + 1; j < all.size() && next == node.time(); j++) {
                 if (all.get(j).deltaV().norm() >= SMALLEST_NODE) {
                     next = all.get(j).time();
                 }
             }
-            Burn burn = BurnFitter.fit(mu, engine, actual, coming, wanted, change, next);
+            Burn burn = BurnFitter.fit(mu, engine, actual, coming.coast(), turned, node.time(),
+                    change, next);
             if (burn == null || !(new FlightPath(mu, engine, actual, List.of(burn))
                     .at(burn.end()) instanceof FlightResult.Success end)) {
                 return failure(body, PlanFailure.NO_BURN_FOUND, i,
                         "no burn of " + full + " s meets the accuracy limits");
             }
             actual = end.state();
-            arcs.add(wanted);
+            arcs.add(Arc.from(body, mu, node.time(), turned));
             planned.add(node);
             indices.add(i);
             burns.add(burn);
@@ -128,18 +130,36 @@ public final class ManoeuvrePlanner {
             while (arc < planned.size() && planned.get(arc).time() <= burn.end()) {
                 arc++;
             }
+            PreciseState intended = arcs.get(arc).at(mu, burn.end());
             if (!(trajectory.at(burn.start()) instanceof TrajectoryResult.Success from)
                     || !(trajectory.at(burn.end()) instanceof TrajectoryResult.Success to)
-                    || !(arcs.get(arc).at(burn.end()) instanceof CoastResult.Success intended)
-                    || !BurnFitter.meetsLimits(to.state().state(), intended.state().state())) {
+                    || intended == null
+                    || !BurnFitter.meetsLimits(to.state().state(), intended)) {
                 return failure(body, PlanFailure.NO_BURN_FOUND, indices.get(k),
                         "the burn does not end on the intended path");
             }
             double left = to.propellant().orElseThrow();
-            results.add(new PlannedBurn(planned.get(k), burn, intended.state(), to.state(),
+            results.add(new PlannedBurn(planned.get(k), burn,
+                    new AstroState(body, burn.end(), intended.rounded()), to.state(),
                     from.propellant().orElseThrow() - left, left));
         }
         return new PlanResult.Success(new ManoeuvrePlan(craft, results, trajectory));
+    }
+
+    /**
+     * One coast of the intended path: its state at {@code time}, held precisely, and a coast from
+     * that state rounded, which says where the path has states.
+     */
+    private record Arc(long time, PreciseState state, Coast coast) {
+        static Arc from(String body, double mu, long time, PreciseState state) {
+            return new Arc(time, state,
+                    Coast.of(new AstroState(body, time, state.rounded()), mu));
+        }
+
+        /** The state at {@code t}, or null. */
+        PreciseState at(double mu, long t) {
+            return state.after(mu, t - time);
+        }
     }
 
     private static PlanResult failure(String body, PlanFailure reason, int node, String message) {

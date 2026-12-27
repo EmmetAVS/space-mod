@@ -125,8 +125,15 @@ public final class Lambert {
             if (longWay) {
                 lambda = -lambda;
             }
-            double rho = Math.max(-1, Math.min(1, (a - b) / c));
-            double sigma = Math.min(1, root * difference / c);
+            // a − b as (a² − b²)/(a + b), from the difference of the positions: subtracting the
+            // rounded distances would lose most of it where the positions are close, and with it
+            // the radial velocity.
+            double rho = Math.max(-1, Math.min(1,
+                    from.minus(to).scale(1 / c).dot(from.plus(to).scale(1 / (a + b)))));
+            // σ² = 1 − ρ², and c² = (a − b)² + ab |i1 − i2|²: each form where it subtracts
+            // nothing nearly equal.
+            double sigma = Math.abs(rho) < 0.7 ? Math.sqrt((1 - rho) * (1 + rho))
+                    : Math.min(1, root * difference / c);
             return new Geometry(mu, a, b, c, s, lambda, Math.min(1, c / s), rho, sigma, i1, i2, h);
         }
 
