@@ -29,9 +29,9 @@ class CellsTest {
 
     @Test
     void anchorsAreWithinABlockOfTheCentreAtY128() {
+        assertEquals(new Vector3(-200_000, 128, 700_000), new Cell(-2, 7).centre());
         Vector3 anchor = new Cell(-2, 7).anchor();
-        assertEquals(-200_000, anchor.x(), 1);
-        assertEquals(700_000, anchor.z(), 1);
+        assertTrue(anchor.minus(new Cell(-2, 7).centre()).norm() <= 1, anchor.toString());
         assertEquals(128, anchor.y());
         assertEquals(new Cell(-2, 7), Cells.of(anchor));
     }
@@ -48,9 +48,11 @@ class CellsTest {
                     random.nextDouble() * 500 - 250, 7_500 + random.nextDouble());
             Cell into = n % 2 == 0 ? from : new Cell(-3, 2);
             Vector3 anchor = into.anchor(source, origin);
-            Vector3 beside = anchor.minus(into.anchor());
+            // R1's 1 block is a distance; half a block along each axis keeps within it (report R007, F7).
+            Vector3 beside = anchor.minus(into.centre());
             assertTrue(Math.abs(beside.x()) <= 0.5 && Math.abs(beside.y()) <= 0.5 && Math.abs(beside.z()) <= 0.5,
                     beside.toString());
+            assertTrue(beside.norm() <= 1, beside.toString());
             Vector3 place = source.anchor().plus(new Vector3(17.5, 3.03125, -40));
             Vector3 moved = new RegionFrame(anchor, origin)
                     .toNative(source.toAstro(new NativeState(place, Vector3.ZERO))).position().minus(place);

@@ -755,6 +755,12 @@ public final class RegionGameTests {
         }
     }
 
+    private static void checkAnchoredByTheCentre(Orbiters o, UUID craft) {
+        Region region = o.regions.regionOf(o.record(craft));
+        double off = region.anchor().minus(region.cell().centre()).norm();
+        check(o.helper, off <= 1, "recentred " + off + " blocks from the centre of the cell");
+    }
+
     // R4, R6 (CR-3): what Minecraft keeps on the block grid stays in its place through a recentring and a
     // split, as the move is a whole number of blocks. Into a region that is there already it may move by up
     // to a block, and so may what was left.
@@ -811,6 +817,7 @@ public final class RegionGameTests {
                 }))
                 .thenWaitUntil(o.slowlyUntil(() -> check(helper, kept[0].transfers >= 1, "not recentred yet")))
                 .thenExecute(o.step(() -> {
+                    checkAnchoredByTheCentre(o, a);
                     o.push(a, 8, 0, 0);
                     Vec3 by = o.entity(a).position();
                     for (int i = 0; i < 3; i++) {
@@ -819,6 +826,7 @@ public final class RegionGameTests {
                 }))
                 .thenWaitUntil(o.slowlyUntil(() -> check(helper, kept[0].transfers >= 2, "not recentred twice yet")))
                 .thenExecute(o.step(() -> {
+                    checkAnchoredByTheCentre(o, a);
                     // Three players stay, and the craft with its pilot, the rider and the things go.
                     Vec3 by = o.entity(a).position();
                     for (int i = 0; i < 3; i++) {
@@ -830,7 +838,7 @@ public final class RegionGameTests {
                 .thenIdle(3)
                 .thenExecute(o.step(() -> {
                     Region region = o.regions.regionOf(o.record(a));
-                    Vector3 beside = region.anchor().minus(region.cell().anchor());
+                    Vector3 beside = region.anchor().minus(region.cell().centre());
                     check(helper, Math.max(Math.abs(beside.x()), Math.max(Math.abs(beside.y()), Math.abs(beside.z())))
                             <= 0.5 + 1e-6, "a new region is anchored " + beside + " from its cell's centre");
                     for (int i = 0; i < 4; i++) {

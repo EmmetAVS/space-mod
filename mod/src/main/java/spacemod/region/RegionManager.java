@@ -773,8 +773,8 @@ public final class RegionManager {
             }
             Vector3 offset = place(frame, mean.anchor()).position().minus(region.anchor());
             // From the centre of the cell, to which the anchor returns after a structure has ended.
-            Vector3 centre = region.anchor().minus(region.cell().anchor());
-            boolean displaced = centre.norm() > 1; // Else it is only beside the centre, as R1 allows.
+            Vector3 centre = region.anchor().minus(region.cell().centre());
+            boolean displaced = centre.norm() > 1; // Else it is as near the centre as R1 asks.
             if (region.recentring().due(offset, tick - region.recentredAt())
                     || displaced && region.recentring().due(offset.plus(centre), tick - region.recentredAt())) {
                 Vector3 anchor = region.cell().anchor(frame, mean.anchor());

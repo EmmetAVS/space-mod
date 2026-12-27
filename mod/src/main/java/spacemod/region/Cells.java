@@ -20,21 +20,29 @@ public final class Cells {
     public record Cell(int i, int j) {
         public static final Cell PARKING = new Cell(0, 0);
 
-        /** The middle of the block at the cell's centre, where or beside which a region is anchored. */
+        /** The point at height {@link #HEIGHT} within 1 block of which a region is anchored (R1). */
+        public Vector3 centre() {
+            return new Vector3(i * WIDTH, HEIGHT, j * WIDTH);
+        }
+
+        /**
+         * The middle of the block beside the centre: the anchor of a region that nothing comes into,
+         * and the place by which the cell's chunk is asked for.
+         */
         public Vector3 anchor() {
-            return new Vector3(i * WIDTH + 0.5, HEIGHT, j * WIDTH + 0.5);
+            return centre().plus(new Vector3(0.5, 0, 0.5));
         }
 
         /**
          * An anchor for a region of {@code origin} in this cell with which what comes into it from
          * {@code from} moves by a whole number of blocks along each axis, so that what Minecraft holds
          * on the block grid keeps its place (REGION-04 R4). It is within half a block of
-         * {@link #anchor()} along each axis.
+         * {@link #centre()} along each axis, so less than 1 block from it.
          *
          * @param origin of the same time as {@code from}'s, about any body
          */
         public Vector3 anchor(RegionFrame from, AstroState origin) {
-            Vector3 centre = anchor();
+            Vector3 centre = centre();
             Vector3 shift = new RegionFrame(centre, origin)
                     .toNative(Member.in(origin.body(), from.origin())).position().minus(from.anchor());
             return centre.plus(new Vector3(Math.rint(shift.x()) - shift.x(), Math.rint(shift.y()) - shift.y(),

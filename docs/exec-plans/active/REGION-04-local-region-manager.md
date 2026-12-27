@@ -46,7 +46,8 @@ To see it: start a dedicated server with two clients, put two craft in the same 
 - [x] (2026-12-26) CR-3 written into the spec, with milestone 9 here.
 - [x] (2026-12-26) The requester approved the revised spec; the contract revision is `9fc8689`.
 - [x] (2026-12-26) Milestone 9 (`79153f0`): whole-block shifts at recentrings and splits, block-attached entities moved by their block on server and client, the slow-mob mixin made optional, regression tests. Then the same anchor for a transfer by command (`8d155cf`). Every check run on that; candidate C9.
-- [ ] The verifier's report on C9, and the rest of the requester's checks in the game (step 4 again, steps 9 and 10).
+- [x] (2026-12-26) Report R007 on C9: fail, F7 only, a recentred region anchored 1.48 blocks from its cell's centre (R1 allows 1). Fixed by measuring milestone 9's half block from the true centre, `Cell.centre()`, with the unit test tightened and a distance check in the block-grid game test; candidate C10.
+- [ ] The verifier's report on C10, and the rest of the requester's checks in the game (step 4 again, steps 9 and 10).
 
 
 ## Surprises & Discoveries
@@ -168,6 +169,9 @@ To see it: start a dedicated server with two clients, put two craft in the same 
 
 - Observation: an item frame that hangs on nothing is moved by a recentring (CR-3).
   Evidence: report R006, F6: 0.879 m and 0.820 m for an item frame and a glow item frame with `Fixed:1b`, 0.000 m for an armour stand beside them. `BlockAttachedEntity.setPos` keeps only the block of a place.
+
+- Observation: `Cell.anchor()` is the middle of a block, 0.71 blocks from the cell's centre, not the centre. Milestone 9 chose anchors within half a block of it along each axis, so up to 1.5 blocks from the centre.
+  Evidence: report R007, F7: 1.483 blocks after a recentring. The unit test and the game test measured from `Cell.anchor()` and along each axis, so both passed.
 
 - Observation: a whole-block shift and a plain `setPos` are not enough for a painting with an even width or height.
   Evidence: by reading Minecraft 1.21.1, not measured. `Painting.calculateBoundingBox` puts such a painting's position half a block off its block's centre along that side, so on a block boundary. `BlockAttachedEntity.setPos` takes the block that the position is in as the painting's block, which may then be the neighbour, and moves the painting by a further block each time. The client's copy does the same in `ClientShift.move`.
@@ -342,6 +346,10 @@ Proposed in report R006 and narrowed by the cause review, `docs/decisions/REGION
   Date/Author: 2026-12-26, planner.
 
 
+- Decision: the half block of the chosen anchor, and the 1 block of the displaced check, are measured from `Cell.centre()`, the point (i × 100,000, 128, j × 100,000). `Cell.anchor()` stays the anchor of a region that nothing comes into and the place by which the cell's chunk is asked for.
+  Rationale: R1's 1 block is a distance, and half a block along each axis from the centre is at most 0.87. The centre is on a chunk boundary, so a chosen anchor may lie in the chunk beside the centre's; nothing asks for or checks a chunk by a chosen anchor.
+  Date/Author: 2026-12-26, implementer.
+
 - Decision: the check that recentring is due from the cell's centre too is made only while the anchor is more than 1 block from it.
   Rationale: that check is for a region whose structure has ended, whose anchor can be anywhere in the cell. An anchor chosen beside the centre would otherwise make it recentre at up to half a block less than R3's distances from the anchor.
   Date/Author: 2026-12-26, implementer.
@@ -496,3 +504,6 @@ Revision note, 2026-12-25: CR-2 approved; milestone 8 done, with its evidence.
 Revision note, 2026-12-26: CR-3 written into the spec from the extended cause review; milestone 9 added, with the anchor choice, the handling of block-attached entities and the optional mixin.
 
 Revision note, 2026-12-26: CR-3 approved; milestone 9 done, with its evidence.
+
+
+Revision note, 2026-12-26: report R007's F7 fixed; the chosen anchor is measured from the cell's true centre.
