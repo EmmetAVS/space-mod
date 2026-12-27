@@ -74,8 +74,8 @@ class RendezvousTest {
             DepartureWindows w = Meet.PLANNER.rendezvous(asked.craft(), asked.target(), asked.q());
             slow.add((System.nanoTime() - began) / 1e9, asked::toString);
             if (bare != null) {
-                bad.require(bare.bounds.get() == 0 && bare.early.get() == 0, () -> "R8: asked the target for "
-                    + bare.bounds + " bounds, and " + bare.early + " times before its start: " + asked);
+                bad.require(bare.bounds.get() == 0, () -> "R8: asked the target for " + bare.bounds + " bounds: "
+                    + asked);
             }
             Meet.check(r, w, bad, arrival);
             Meet.cheap(r, w, Meet.reference(r, w, Meet.FINENESS), bad, excess);
@@ -102,8 +102,7 @@ class RendezvousTest {
         DepartureWindows w = Meet.PLANNER.rendezvous(CRAFT, target, q);
         Meet.check(r, w, bad, new T.Worst("arrival"));
         if (target instanceof Bare b) {
-            bad.require(b.bounds.get() == 0 && b.early.get() == 0, () -> "R8: asked for " + b.bounds + " bounds, and "
-                + b.early + " times before the start");
+            bad.require(b.bounds.get() == 0, () -> "R8: asked for " + b.bounds + " bounds");
         }
         return w;
     }

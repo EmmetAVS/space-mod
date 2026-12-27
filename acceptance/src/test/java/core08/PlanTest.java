@@ -40,6 +40,10 @@ class PlanTest {
                 Plans.integrate(c.craft(), c.nodes(), plan, bad, integrated);
             }
         });
+        // A copy of the prediction would pass R2's limits and hide the error that it is there to show. One burn may
+        // well hit the path to the last bit, above all about the Sun, where that bit is large; most cannot.
+        bad.require(body.equals(T.SUN) || 2 * margins.copied.get() <= margins.missed.get() + 10,
+            () -> "R2: intended equals predicted in " + margins.copied + " of " + margins.missed + " burns that miss");
         T.report("one-burn-" + body.substring(9) + ".txt", margins + integrated.toString());
         bad.check("one burn about " + body);
     }

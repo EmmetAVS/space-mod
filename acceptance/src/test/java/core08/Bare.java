@@ -9,7 +9,8 @@ import spacemod.trajectory.TrajectoryResult;
 
 /**
  * A target that offers only {@code segment} and {@code at}. It may start later than the trajectory behind it,
- * lose its state at some instant, or pass to another body there. It counts what else is asked of it.
+ * lose its state at some instant, or pass to another body there. It counts what else is asked of it. With these two
+ * alone, only a refused call shows that it has not started, so such calls are fine.
  */
 final class Bare implements Trajectory {
     enum End { NONE, FAILS, OTHER_BODY }
@@ -19,7 +20,6 @@ final class Bare implements Trajectory {
     private final long until;
     private final End end;
     final AtomicLong bounds = new AtomicLong();
-    final AtomicLong early = new AtomicLong();
 
     Bare(Trajectory behind) {
         this(behind, behind.start(), Long.MAX_VALUE, End.NONE);
@@ -39,7 +39,6 @@ final class Bare implements Trajectory {
 
     private void check(long t) {
         if (t < start) {
-            early.incrementAndGet();
             throw new IllegalArgumentException("t = " + t + " is before the start " + start);
         }
     }
