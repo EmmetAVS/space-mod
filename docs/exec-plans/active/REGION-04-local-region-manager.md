@@ -47,7 +47,9 @@ To see it: start a dedicated server with two clients, put two craft in the same 
 - [x] (2026-12-26) The requester approved the revised spec; the contract revision is `9fc8689`.
 - [x] (2026-12-26) Milestone 9 (`79153f0`): whole-block shifts at recentrings and splits, block-attached entities moved by their block on server and client, the slow-mob mixin made optional, regression tests. Then the same anchor for a transfer by command (`8d155cf`). Every check run on that; candidate C9.
 - [x] (2026-12-26) Report R007 on C9: fail, F7 only, a recentred region anchored 1.48 blocks from its cell's centre (R1 allows 1). Fixed by measuring milestone 9's half block from the true centre, `Cell.centre()`, with the unit test tightened and a distance check in the block-grid game test; candidate C10.
-- [ ] The verifier's report on C10, and the rest of the requester's checks in the game (step 4 again, steps 9 and 10).
+- [x] (2026-12-26) Report R008 on C10: pass, final. The requester's session on C10, all ten steps, and `main` for comparison. It showed two faults in what clients are told (the three observations below that name this session), which the requester wanted mended at their cause.
+- [x] (2026-12-26) Both mended with regression tests that fail on C10 (`9995401`); the test session builds against `main` again, ends by itself and allows for items thrown by hand (`4347c15`). For candidate C11.
+- [ ] The verifier's report on C11, and steps 1, 3 and 6 of the session again.
 
 
 ## Surprises & Discoveries
@@ -187,6 +189,15 @@ To see it: start a dedicated server with two clients, put two craft in the same 
 
 - Observation: a command that takes a player on a shulker into a new region did not keep their offset from the craft.
   Evidence: `aCommandTakesAShulkerRiderAtTheSameOffset` before its mend: 0.20 m off along y. That path has no source region, so no anchor was chosen for it; found by going through every way into a new region. The anchor is now chosen from the frame that the command takes the players in. Moving to the parking area cannot keep it, as R8 fixes the craft's height there and nothing there has a state.
+- Observation: every transfer told clients of everything that moves one tick too early (requester's session on C10, steps 3 and 6).
+  Evidence: a flying item leapt 0.3 m on at the recentring and back at Minecraft's next message, and a craft at 33 m/s about 1.3 m; both are about what they move in a tick. Minecraft's tracker looks before entities move in a tick (`ServerLevel.tick`), and a transfer runs after it (`ServerTickEvent.Post`), where `RegionChunks.show` called `sendChanges`. On C10 `clientsAreToldOfEvenMotionThroughATransfer` finds a craft at 3 m/s told 0.150 m off its course.
+
+- Observation: a rider was shown to a client before their craft (the same session, step 1; the one of 2026-12-24 has it too).
+  Evidence: PlayerB hung still for 2 s at 80 m, then slid 4 m into the seat. `ChunkMap.TrackedEntity.updatePlayer` decides for each entity by its own distance, the seat is 4 m from the craft's centre, and nothing is sent of a rider's movement. Craft that move in Minecraft came with this node, and so did the fault. `craftMeetAndPart` now finds it on C10, at 83 m.
+
+- Observation: this node costs a client about 210 MB more at render distance 32 and 50 MB at 12.
+  Evidence: the session's steps 9 and 10, both windows: 594 to 602 MB against 389 and 394, 359 to 366 against 310 and 313; a run of only these steps gave the same. It comes with the step to 32 chunks and then stays level. The cause is inferred, not measured: the dimension is 1,024 blocks tall and was 384 (R3), so a client has 270,400 render sections at 32 chunks instead of 101,400, and the difference fits 1.2 KB for each. Frame rates varied from 260 to 520 between runs of the same build, so they show no difference either way.
+
 
 ## Change requests
 
@@ -362,13 +373,20 @@ Proposed in report R006 and narrowed by the cause review, `docs/decisions/REGION
   Rationale: plain static state is simpler there, and the class explains what the warning means.
   Date/Author: 2026-12-26, implementer.
 
+- Decision: a transfer sends no news of movement. It moves the place that Minecraft's tracker last saw (`Told`, `ServerEntityMixin`), `ShiftMessage` carries that place, and the tracker goes on from it in the next tick.
+  Rationale: a transfer changes what places are measured from, and clients already move everything by the shift. Sending the place of the tick before would have mended the leap too, but left two sources for one place. Leaving the place that was last sent would have been wrong for a client that starts to see an item, which can be 20 ticks old. Clients without the mod's channel, which only tests have, get Minecraft's own packets for the same place. The message now also goes to players who see something moved without being moved themselves, as what follows would otherwise be relative to a place they do not know.
+  Date/Author: 2026-12-26, implementer.
+
+- Decision: whoever is aboard a craft is shown to a client and hidden from it with the craft, by the craft's distance (`TrackedEntityMixin`). Only for craft: other vehicles are Minecraft's, and their riders sit within a block or so.
+  Date/Author: 2026-12-26, implementer.
+
 
 ## Outcomes & Retrospective
 
 
 The purpose is met as far as can be shown without a game window. Craft that meet share a region at their true distance and speed and part again, with riders, floating players and things; blocks placed in orbit stay there; and a server killed at every kind and step of a transfer, and at other moments, came back with everything there once.
 
-How it appears on a screen was looked at in the requester's session, steps 1 to 8. It showed what no test had: a floating player slid 0.37 m at a recentring, as Minecraft refused their movement after every transfer. That is mended and tested in C6, and step 4 is to be looked at again. Frame rate and memory (steps 9 and 10) were not measured yet.
+How it appears on a screen was looked at in the requester's session, steps 1 to 8. It showed what no test had: a floating player slid 0.37 m at a recentring, as Minecraft refused their movement after every transfer. That is mended and tested in C6. The session on C10 confirmed it and showed two more, a leap of one tick at every transfer and riders without their craft, mended in C11. The second was in the recordings of the first session already, as entries that nobody followed up. Frame rate and memory were measured then as well.
 
 Lessons. Saving every loose entity in one file removed a whole class of faults that the first design had to repair one by one, and cost little. A spike with real kills before the design was worth more than any review of it. Most of the time in milestone 7 went into tests that raced each other or the chunk loader; the next node that tests movement should start from `TestClient` and `Orbiters` and give chunks real time from the beginning. A test client must go through the server's own checks of what clients send, and each part of a mend should be taken out once to see a test fail.
 
