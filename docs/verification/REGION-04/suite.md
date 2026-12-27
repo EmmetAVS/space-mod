@@ -1,11 +1,12 @@
 # REGION-04 acceptance suite — freeze record
 
-Suite revision: acceptance/REGION-04/v12
+Suite revision: acceptance/REGION-04/v13
 Contract revision: 9fc8689675ed8b4921fb44ef2168299cc4c445e5
 
 - Node: REGION-04 (local-region manager). Spec: `docs/tasks/REGION-04-local-region-manager.md`,
   with the contract documents it lists. Verification level V1.
-- Tag `acceptance/REGION-04/v12` on commit `9affca7d746c4d16d8e4c09f30f01d37609be713`.
+- Tag `acceptance/REGION-04/v13` on commit `081533c6854709ee046bca0befedbe2ecd704708`.
+  v12 is tag `acceptance/REGION-04/v12` on `9affca7d746c4d16d8e4c09f30f01d37609be713`.
   v11 is tag `acceptance/REGION-04/v11` on `0f0821c9ae3b555a8b3f0332d1beaab80a7e06b3`.
   v10 is tag `acceptance/REGION-04/v10` on `baded7451f54a4f1bc07e01fe5af5d798c5938a8`.
   v9 is tag `acceptance/REGION-04/v9` on `ea5a99b5b712fe4aef12e8a6101338b7de817aa3`.
@@ -17,16 +18,17 @@ Contract revision: 9fc8689675ed8b4921fb44ef2168299cc4c445e5
   v3 is tag `acceptance/REGION-04/v3` on `e47c8a97d14eadb0d5f95113e95bcb8005c245cc`.
   v2 is tag `acceptance/REGION-04/v2` on `470ae94b22202410b347e77cf63a3af86ea037ef`.
   v1 is tag `acceptance/REGION-04/v1` on `1db4a692fb848bf1772aaa9a6f1d1714bd5eed01`.
-- Sources: `acceptance/region04/` (30 files). The shared `acceptance/build.gradle.kts` is unchanged;
+- Sources: `acceptance/region04/` (31 files). The shared `acceptance/build.gradle.kts` is unchanged;
   the suite adds its tasks by init script.
 - Manifest: `acceptance/REGION-04.MANIFEST.sha256`, SHA-256 of the manifest file
-  `c03e0bf83908cd077c9e0ad55bac66e254f4e960b921c6c96da7e0c5499a8243`.
+  `fa242bc5d878ef475fe483d782f44d1709bb2dfe9460cf566c3a1a24458dbc07`.
 - v1 was frozen by the verification agent (session verify-REGION-04) before any candidate existed;
   v2 to v5 after earlier versions had run on candidate C1, v6 after v5 had passed C5,
   v7 after v6 had failed two cases on C7, and v8 and v9 for the contract revisions of 2026-12-25,
   each before any candidate for it existed, v10 after v9 had failed two cases on C8 (below),
-  v11 for the contract revision of 2026-12-26, before any candidate for it existed, and v12 after C9 had passed
-  v11 with a fault that v11 does not cover (below).
+  v11 for the contract revision of 2026-12-26, before any candidate for it existed, v12 after C9 had passed
+  v11 with a fault that v11 does not cover, and v13 after C10 had passed v12 and the requester's own session had
+  found two faults that v12 does not cover, before C11 existed (below).
 
 How to run it, and how it observes the mod: `acceptance/region04/README.md`.
 
@@ -258,13 +260,44 @@ changed. 1 case more, none removed.
 passes 5 of 6: the new case fails, as it should, for two of its six moves, at 1.483 blocks. The other four are
 within the limit. The other classes, whose sources are v11's, were not run again.
 
+## Changes in v13
+
+C10 (`745347d`) passed v12, 232 of 232 (R008). The requester's session on it then found two faults, which the
+messages of the node branch's commits after C10 name. v12 could not see either: it freezes the game around a
+transfer, so nothing moves while it looks, and it asks what a client is told of only at rest. `SeenTest` adds
+3 cases, in which the game runs. None is removed.
+
+| Case | Ground |
+| --- | --- |
+| `whatMovesGoesOnEvenlyThroughTransfers`: an item, minecart, boat, armour stand and a second craft move at about 2 m/s through four recentrings. The way that Minecraft's packets tell a client in the region has to be the way they went, within 1 cm. | R4: a transfer changes nothing but the place, a thing's by at most 1 cm, and "is not seen". |
+| `ridersComeIntoViewAndGoWithTheirCraft`, 2 cases: two craft in one region pass each other at 4 m/s, along x and along z, at view distance 2. No client has a craft without its riders, or a rider without their craft, for more than 2 ticks. | VEH-02 R7: "Other riders are drawn in their seats and tilted with their craft". The spec keeps what it does not change (R13). |
+
+The harness now also logs what Minecraft's packets tell a client of an entity's place. It does not read the
+mod's payloads; the README says what that leaves open. The 2 ticks are the suite's choice.
+
+**This was found on a candidate, and makes the suite stricter.** The contract has not changed.
+
+**Validation** on C10, which has both faults:
+
+- `SeenTest`: 0 of 3 pass, as it should. Every thing and the craft were told 0.088 and 0.102 m too far in the tick
+  of a transfer, which is what each moves in one tick; before the first transfer the error was at most 0.0002 m.
+  A client had one of craft and rider for 8 ticks along x and 20 along z.
+- `PreservationTest` 5 of 5 and `SelfCheckTest` 58 of 58 pass with the changed harness.
+- No build was there on which `SeenTest` should pass. That the error is 0.0002 m before a transfer, and exactly
+  one tick's way after it, is the evidence that the first case can be passed.
+- Mistakes of the new cases corrected before the freeze: the clock ran while craft were placed, a player was
+  seated from another dimension, and a transfer's shift was applied one tick late.
+
+Not covered: the same through a merge or split, and a boat or craft that a player steers.
+
 ## Coverage
 
-Numbers are the spec's acceptance criteria. 232 cases.
+Numbers are the spec's acceptance criteria. 235 cases.
 
 | Criterion | Requirements | Classes (cases) |
 | --- | --- | --- |
 | 1 preservation | R4, R5 | `PreservationTest` (5): merge and split at view distances 2, 5, 10, 32, recentring; `KindsTest` (9): kinds of things, a slow mob, a ridden shulker, hanging things, a driven boat |
+| what a client is told while things move | R4, VEH-02 R7 | `SeenTest` (3) |
 | 2 rule | R1, R2 | `RuleTest` (17) |
 | 3 kills | R6, R7, R11, R13 | `KillTest` (29): every kind and step of `haltAt`, and kills between saves |
 | 4 players | R5, R8 (`seat`) | `PlayerTest` (10) |
@@ -332,6 +365,9 @@ commit and, for the reading that R4 asks for, `Transfer.java`, `Destination.java
 
 Before v8: the present REGION-04 spec, the CORE-14 spec, `core`'s `Coast.java` and `HopCoast.java`, which files
 of C7 name `HopCoast`, and the messages of the node branch's commits `98ac4a4` and `ddd15d4`.
+
+Before v13: the messages of the node branch's commits after C10 up to `264f2bf`, and the names of the files they
+change. None of their code.
 
 Before v12: the changes of C9 to the mod's code since C8, for its report.
 
