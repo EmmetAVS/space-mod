@@ -54,10 +54,10 @@ server's game directory and console logs stay under `acceptance/build/region04/r
   `4n + 4`.
 - `KindsTest` and `ThingsTest` print lines beginning `MEASURED`: how far a transfer moved each kind of
   thing, and how far a left shulker and a left item frame were from their places.
-- `SeenTest` lets the game run and has the harness log, each tick, where an entity is and where Minecraft's
-  own packets have put it on a mock player's client. The mod's payloads are not read. A place told in full
-  after a transfer contains the transfer's shift and a step does not, and the case allows for both. An
-  implementation that told a thing's *movement* in a payload of its own would fail without a fault: read
+- `SeenTest` lets the game run and has the harness log, each tick, where an entity is and where a mock
+  player's client has been told that it is. That is Minecraft's own packets and, where the mod's
+  `ShiftMessage` has one, the place `told` from which the mod's client measures Minecraft's next step. That
+  message is not contract. An implementation that tells it in another way would fail without a fault: read
   such a failure before reporting it.
 - Everything else is observed through commands, the universe file, the chunk files (both read by
   the suite's own NBT code), the log and process exit.

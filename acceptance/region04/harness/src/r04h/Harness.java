@@ -27,6 +27,7 @@ import net.minecraft.network.chat.TextColor;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.common.ClientboundKeepAlivePacket;
 import net.minecraft.network.protocol.common.ServerboundKeepAlivePacket;
 import net.minecraft.network.protocol.game.ClientboundBundlePacket;
@@ -115,8 +116,9 @@ public final class Harness {
         int glideTicks;
         Drive drive;
         /**
-         * Where Minecraft's own packets have put each entity. The mod's payloads are not read, so after a
-         * transfer this is off by the way the transfer moved everything, the same for every entity.
+         * Where each entity is by what the client was told: by Minecraft's packets, and by the place that the
+         * mod's message of a transfer says they go on from. If it says none, this is off after a transfer by
+         * the way everything was moved, the same for every entity.
          */
         final Map<Integer, double[]> told = new HashMap<>();
         /** The entities whose place was told since the last row of the watch. */
@@ -308,6 +310,9 @@ public final class Harness {
                 bot.known.remove(entity);
                 bot.removed.add(entity);
             }
+        } else if (out instanceof ClientboundCustomPayloadPacket custom
+                && custom.payload().getClass().getSimpleName().equals("ShiftMessage")) {
+            shifted(bot, custom.payload());
         } else if (out instanceof ClientboundTeleportEntityPacket place) {
             tell(bot, place.getId(), place.getX(), place.getY(), place.getZ());
         } else if (out instanceof ClientboundMoveEntityPacket move) {
@@ -333,6 +338,26 @@ public final class Harness {
             bot.motion.add(new double[] {motion.getXa(), motion.getYa(), motion.getZa()});
         } else if (out.getClass().getSimpleName().contains("Disconnect")) {
             bot.disconnectSeen = true;
+        }
+    }
+
+    /**
+     * The mod's client measures Minecraft's next step of each entity from the place in this message. By name,
+     * as the message is no contract: a build whose message has no such place compiles and is followed too.
+     */
+    private static void shifted(Bot bot, Object message) {
+        try {
+            for (Object moved : (List<?>) message.getClass().getMethod("moved").invoke(message)) {
+                Vec3 at = (Vec3) moved.getClass().getMethod("told").invoke(moved);
+                int id = (Integer) moved.getClass().getMethod("entity").invoke(moved);
+                if (bot.told.containsKey(id)) {
+                    tell(bot, id, at.x, at.y, at.z);
+                }
+            }
+        } catch (NoSuchMethodException none) {
+            // An earlier build: Minecraft's packets say it all.
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
         }
     }
 

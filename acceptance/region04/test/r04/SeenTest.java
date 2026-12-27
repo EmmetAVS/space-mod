@@ -56,8 +56,8 @@ class SeenTest {
 
     /**
      * Each place told to the client, less the place where the entity was {@code lag} ticks before, both as
-     * if no transfer had moved anything. The client learns of a transfer by the mod's own payload, which the
-     * suite does not read; a place told in full afterwards contains the transfer, a step does not.
+     * if no transfer had moved anything. A place told in full after a transfer contains it, and so does what is
+     * measured from one; a step from an earlier place does not.
      */
     private static Map<Long, double[]> errors(List<Row> rows, Map<Long, double[]> shifts, int lag) {
         Map<Long, double[]> out = new LinkedHashMap<>();
@@ -87,7 +87,7 @@ class SeenTest {
 
     /**
      * R4, "nothing changes but the place" and "it is not seen": what moves goes on evenly for the clients
-     * that a transfer moves. All that Minecraft tells them of an entity's way has to add up to the way it
+     * that a transfer moves. All that they are told of an entity's way has to add up to the way it
      * went, also across a recentring.
      */
     @Test
