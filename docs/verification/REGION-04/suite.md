@@ -1,11 +1,12 @@
 # REGION-04 acceptance suite — freeze record
 
-Suite revision: acceptance/REGION-04/v11
+Suite revision: acceptance/REGION-04/v12
 Contract revision: 9fc8689675ed8b4921fb44ef2168299cc4c445e5
 
 - Node: REGION-04 (local-region manager). Spec: `docs/tasks/REGION-04-local-region-manager.md`,
   with the contract documents it lists. Verification level V1.
-- Tag `acceptance/REGION-04/v11` on commit `0f0821c9ae3b555a8b3f0332d1beaab80a7e06b3`.
+- Tag `acceptance/REGION-04/v12` on commit `9affca7d746c4d16d8e4c09f30f01d37609be713`.
+  v11 is tag `acceptance/REGION-04/v11` on `0f0821c9ae3b555a8b3f0332d1beaab80a7e06b3`.
   v10 is tag `acceptance/REGION-04/v10` on `baded7451f54a4f1bc07e01fe5af5d798c5938a8`.
   v9 is tag `acceptance/REGION-04/v9` on `ea5a99b5b712fe4aef12e8a6101338b7de817aa3`.
   v8 is tag `acceptance/REGION-04/v8` on `7af6caa93acf62898d59d9ba22658545ddfe8a4a`.
@@ -19,12 +20,13 @@ Contract revision: 9fc8689675ed8b4921fb44ef2168299cc4c445e5
 - Sources: `acceptance/region04/` (30 files). The shared `acceptance/build.gradle.kts` is unchanged;
   the suite adds its tasks by init script.
 - Manifest: `acceptance/REGION-04.MANIFEST.sha256`, SHA-256 of the manifest file
-  `989f724fa77e46bd974f70eb74db48f670399af51c8a3c01d9ecee3f19b6d55e`.
+  `c03e0bf83908cd077c9e0ad55bac66e254f4e960b921c6c96da7e0c5499a8243`.
 - v1 was frozen by the verification agent (session verify-REGION-04) before any candidate existed;
   v2 to v5 after earlier versions had run on candidate C1, v6 after v5 had passed C5,
   v7 after v6 had failed two cases on C7, and v8 and v9 for the contract revisions of 2026-12-25,
   each before any candidate for it existed, v10 after v9 had failed two cases on C8 (below),
-  and v11 for the contract revision of 2026-12-26, before any candidate for it existed.
+  v11 for the contract revision of 2026-12-26, before any candidate for it existed, and v12 after C9 had passed
+  v11 with a fault that v11 does not cover (below).
 
 How to run it, and how it observes the mod: `acceptance/region04/README.md`.
 
@@ -239,9 +241,26 @@ classes, whose sources are v10's, were not run again.
   blocks, C8 passes the recentring, hanging and merge and split cases, so they can be passed. With the merge's
   limits set to 2 m, C8 reaches the split and fails there, as it should: frames moved by 0.83 m.
 
+## Changes in v12
+
+C9 (`7866e8b`) passed v11, 231 of 231, but reading its change showed that a recentred region can be anchored
+1.48 blocks from the centre of its cell (F7 in report R007). v11 did not look at that:
+
+| Fault in v11 | Ground in the contract | Correction |
+| --- | --- | --- |
+| The two checks of the anchor, one there since v1, took 1 block along each axis. | R1: "anchored within 1 block of the centre of its cell at y 128". R4 and R6 say "along each axis" where they mean it. | `RuleTest` and `PreservationTest` check the distance, and so does `KindsTest` for the new region of a split. |
+| No case recentred a region by a move that gives the worst anchor. | The same. | `RecentreTest.aRecentredRegionIsAnchoredAtTheCentreOfItsCell`: six moves with different fractions of a block. |
+
+**This was found on a candidate, and makes the suite stricter.** The ground is the wording of R1, which has not
+changed. 1 case more, none removed.
+
+**Validation** on C9: `RuleTest` 17 of 17, `PreservationTest` 5 of 5 and `KindsTest` 9 of 9 pass. `RecentreTest`
+passes 5 of 6: the new case fails, as it should, for two of its six moves, at 1.483 blocks. The other four are
+within the limit. The other classes, whose sources are v11's, were not run again.
+
 ## Coverage
 
-Numbers are the spec's acceptance criteria. 231 cases.
+Numbers are the spec's acceptance criteria. 232 cases.
 
 | Criterion | Requirements | Classes (cases) |
 | --- | --- | --- |
@@ -254,6 +273,7 @@ Numbers are the spec's acceptance criteria. 231 cases.
 | long coasts | R5, R6, R7, R10, CORE-14 R4, R5, R7 | `CoastTest` (3) |
 | 7 file | R6, R10 | `FileTest` (62), `Format1Test` (2), `ThingsTest` (7), `UnloadedTest` (4) |
 | 8 no state, height | R12, R3 | `NoStateTest` (3), `RecentreTest` (1) |
+| anchor | R1 | `RecentreTest` (1), and checks in `RuleTest`, `PreservationTest` and `KindsTest` |
 | 9 interval | R3, R13 (`recentreTicks`) | `RecentreTest` (4) |
 | performance | R4 | `PerformanceTest` (1) |
 | commands | R8, R9 | `CommandTest` (6) |
@@ -312,6 +332,8 @@ commit and, for the reading that R4 asks for, `Transfer.java`, `Destination.java
 
 Before v8: the present REGION-04 spec, the CORE-14 spec, `core`'s `Coast.java` and `HopCoast.java`, which files
 of C7 name `HopCoast`, and the messages of the node branch's commits `98ac4a4` and `ddd15d4`.
+
+Before v12: the changes of C9 to the mod's code since C8, for its report.
 
 Before v11: the change of the spec and the extension of `docs/decisions/REGION-04-cause-review.md`.
 
