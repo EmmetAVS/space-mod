@@ -909,6 +909,47 @@ public final class RegionGameTests {
         return o.hang(painting);
     }
 
+    // R8, R4: who a command takes along keeps their offset from the craft, on a shulker too.
+    @GameTest(template = "empty", timeoutTicks = 8000)
+    public static void aCommandTakesAShulkerRiderAtTheSameOffset(GameTestHelper helper) {
+        Orbiters o = new Orbiters(helper, 16);
+        UUID a = o.craft(Vector3.ZERO, Vector3.ZERO);
+        ServerPlayer[] players = new ServerPlayer[2];
+        Shulker[] shulker = new Shulker[1];
+        Region[] before = new Region[1];
+        Vec3[] offset = new Vec3[1];
+        helper.startSequence()
+                .thenExecute(o.step(() -> players[0] = o.pilot(a)))
+                .thenWaitUntil(o.slowlyUntil(() -> check(helper, o.seated(players[0], a), "not seated")))
+                .thenExecute(o.step(() -> {
+                    Vec3 at = o.entity(a).position().add(16.3, -6, 0.4);
+                    players[1] = o.player();
+                    players[1].teleportTo(o.level, at.x, at.y, at.z, 0, 0);
+                    TestClient.of(players[1]).connected = true;
+                    shulker[0] = o.add(EntityType.SHULKER, at);
+                    shulker[0].setNoAi(true);
+                }))
+                .thenIdle(10)
+                .thenExecute(o.step(() -> check(helper, players[1].startRiding(shulker[0], true), "would not ride")))
+                .thenIdle(3)
+                .thenExecute(o.step(() -> {
+                    before[0] = o.regions.regionOf(o.record(a));
+                    offset[0] = shulker[0].position().subtract(o.entity(a).position());
+                    o.s.ok(o.s.operator(), "orbit " + a + " earth circular " + (LOWEST + 50 * 16 + 25));
+                }))
+                .thenWaitUntil(o.slowlyUntil(() -> check(helper, o.regions.regionOf(o.record(a)) != null
+                        && o.regions.regionOf(players[1]) == o.regions.regionOf(o.record(a))
+                        && o.regions.regionOf(o.record(a)) != before[0], "not taken along yet")))
+                .thenIdle(3)
+                .thenExecute(o.step(() -> {
+                    Vec3 off = shulker[0].position().subtract(o.entity(a).position()).subtract(offset[0]);
+                    check(helper, off.length() < 0.01, "a ridden shulker was taken along " + off + " m from its offset");
+                    check(helper, players[1].getVehicle() == shulker[0], "the rider fell off");
+                }))
+                .thenExecute(o.step(o::close))
+                .thenSucceed();
+    }
+
     // R4: Minecraft stops a mob that moves at less than 0.06 m/s along an axis. A mob at rest in a region
     // moves so slowly after a small change of the origin's velocity, and must go on doing so.
     @GameTest(template = "empty", timeoutTicks = 8000)

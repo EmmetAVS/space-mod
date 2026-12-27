@@ -45,7 +45,7 @@ To see it: start a dedicated server with two clients, put two craft in the same 
 - [x] (2026-12-26) Report R006 on C8: fail, F6, an item frame that hangs on nothing moved 0.88 m by a recentring; it proposed CR-3. The cause review was extended on `main`.
 - [x] (2026-12-26) CR-3 written into the spec, with milestone 9 here.
 - [x] (2026-12-26) The requester approved the revised spec; the contract revision is `9fc8689`.
-- [ ] Milestone 9: whole-block shifts at recentrings and splits, the slow-mob mixin made optional, regression tests; commit candidate C9.
+- [x] (2026-12-26) Milestone 9 (`79153f0`): whole-block shifts at recentrings and splits, block-attached entities moved by their block on server and client, the slow-mob mixin made optional, regression tests. Every check run on it; candidate C9.
 - [ ] The verifier's report on C9, and the rest of the requester's checks in the game (step 4 again, steps 9 and 10).
 
 
@@ -171,6 +171,18 @@ To see it: start a dedicated server with two clients, put two craft in the same 
 
 - Observation: a whole-block shift and a plain `setPos` are not enough for a painting with an even width or height.
   Evidence: by reading Minecraft 1.21.1, not measured. `Painting.calculateBoundingBox` puts such a painting's position half a block off its block's centre along that side, so on a block boundary. `BlockAttachedEntity.setPos` takes the block that the position is in as the painting's block, which may then be the neighbour, and moves the painting by a further block each time. The client's copy does the same in `ClientShift.move`.
+
+- Observation: without the chosen anchor, and without moving block-attached entities by their block, `whatTheBlockGridHoldsKeepsItsPlace` fails.
+  Evidence: each taken out once. With the anchor at the cell's centre the fixed item frame, the painting and the lone shulker moved by 0.44 m along x and 0.32 m along z at a recentring. With `setPos` given the shifted position the 2 by 2 painting, and only it, moved by 1.00 m along z.
+
+- Observation: a painting with an even side would also have drifted on the client.
+  Evidence: by reading. `Painting.lerpTo` and `moveTo` end in `setPos`, so `ClientShift`'s blend towards the shifted position would have taken the neighbouring block. The server's own packets carry the block's corner (`Painting.trackingPosition`) and are safe. Client code; no test here runs it.
+
+- Observation: without the constant it looks for, the optional mixin lets the server start and warns once.
+  Evidence: a run with the constant made 0.0031: the warning of `SlowDrift` in the log, and only `aMobKeepsASmallVelocityAfterATransfer` failed, by 0.0401 m/s.
+
+- Observation: a command that takes a player on a shulker into a new region did not keep their offset from the craft.
+  Evidence: `aCommandTakesAShulkerRiderAtTheSameOffset` before its mend: 0.20 m off along y. That path has no source region, so no anchor was chosen for it; found by going through every way into a new region. The anchor is now chosen from the frame that the command takes the players in. Moving to the parking area cannot keep it, as R8 fixes the craft's height there and nothing there has a state.
 
 ## Change requests
 
@@ -330,6 +342,19 @@ Proposed in report R006 and narrowed by the cause review, `docs/decisions/REGION
   Date/Author: 2026-12-26, planner.
 
 
+- Decision: the check that recentring is due from the cell's centre too is made only while the anchor is more than 1 block from it.
+  Rationale: that check is for a region whose structure has ended, whose anchor can be anywhere in the cell. An anchor chosen beside the centre would otherwise make it recentre at up to half a block less than R3's distances from the anchor.
+  Date/Author: 2026-12-26, implementer.
+
+- Decision: a new region's chunk is asked for and found free at the cell's centre; only then is the anchor chosen, from the source region's frame of that tick.
+  Rationale: R1 speaks of the chunk of the centre, and the anchor differs by up to half a block from one tick of waiting to the next.
+  Date/Author: 2026-12-26, implementer.
+
+- Decision: the warning of the optional mixin and its two flags are in `spacemod/space/SlowDrift.java`, not in the mixin.
+  Rationale: plain static state is simpler there, and the class explains what the warning means.
+  Date/Author: 2026-12-26, implementer.
+
+
 ## Outcomes & Retrospective
 
 
@@ -469,3 +494,5 @@ Revision note, 2026-12-25: CR-2 narrowed as the cause review recommends and exte
 Revision note, 2026-12-25: CR-2 approved; milestone 8 done, with its evidence.
 
 Revision note, 2026-12-26: CR-3 written into the spec from the extended cause review; milestone 9 added, with the anchor choice, the handling of block-attached entities and the optional mixin.
+
+Revision note, 2026-12-26: CR-3 approved; milestone 9 done, with its evidence.

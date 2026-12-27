@@ -883,7 +883,8 @@ public final class RegionManager {
             }
             Party party = new Party(List.of(craft), players);
             String key = "command:" + id;
-            boolean done = orbiting ? transfer(Kind.COMMAND, key, party, null, toJoin(member(craft), true))
+            boolean done = orbiting
+                    ? transfer(Kind.COMMAND, key, party, null, here, toJoin(member(craft), true))
                     : !unchecked.contains(id) && move(Kind.COMMAND, key, party, null, null,
                             new RegionFrame(Coordinates.vector(craft.position()), state), List.of(),
                             () -> players.forEach(walker -> floaters.remove(walker.player.getUUID())));
@@ -966,6 +967,15 @@ public final class RegionManager {
      * @return whether it is done; otherwise nothing has changed
      */
     private boolean transfer(Kind kind, String key, Party party, Region source, Region target) {
+        return transfer(kind, key, party, source, source == null ? null : source.frame(now), target);
+    }
+
+    /**
+     * @param from what the party's places stand for now, so that a new region keeps what is on the
+     *     block grid in its place; or null if nothing is to be kept
+     */
+    private boolean transfer(Kind kind, String key, Party party, Region source, RegionFrame from,
+            Region target) {
         if (target != null) {
             RegionFrame to = target.frame(now);
             return to != null && move(kind, key, party, source, target, to, List.of(), () -> open(target));
@@ -989,9 +999,8 @@ public final class RegionManager {
             draft.cell = null;
             return false;
         }
-        RegionFrame from = source == null ? null : source.frame(now);
         if (from != null) {
-            // A split: what was on the block grid stays on it.
+            // A split or a command: what was on the block grid stays on it.
             region.anchorAt(draft.cell.anchor(from, origin.anchor()));
         }
         boolean done = move(kind, key, party, source, region, region.frame(now), List.of(centre),
