@@ -12,6 +12,7 @@ import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.event.tick.LevelTickEvent;
 import spacemod.SpaceMod;
 import spacemod.space.SpaceDimension;
 
@@ -54,6 +55,13 @@ final class RegionEvents {
         if (event.getLevel() instanceof ServerLevel level && isSpace(level)
                 && event.getChunk() instanceof LevelChunk chunk && level.getServer().isSameThread()) {
             RegionManager.of(level.getServer()).structures().loaded(chunk);
+        }
+    }
+
+    @SubscribeEvent
+    static void onLevelTicked(LevelTickEvent.Post event) {
+        if (event.getLevel() instanceof ServerLevel level && isSpace(level)) {
+            RegionManager.of(level.getServer()).spaceTicked();
         }
     }
 

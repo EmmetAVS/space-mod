@@ -95,8 +95,14 @@ public final class Universe extends SavedData {
         return clock.micros();
     }
 
+    /** What the clock will show at the end of this tick, if the game runs in it. */
+    public long nextMicros() {
+        return clock.micros()
+                + Math.max(0, Math.min(UniverseClock.NORMAL_TICK_MICROS, MAX_CLOCK_MICROS - clock.micros()));
+    }
+
     public void advanceClock() {
-        long step = Math.min(UniverseClock.NORMAL_TICK_MICROS, MAX_CLOCK_MICROS - clock.micros());
+        long step = nextMicros() - clock.micros();
         if (step > 0) {
             clock.advance(step);
         }

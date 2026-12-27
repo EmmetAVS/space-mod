@@ -117,6 +117,8 @@ public final class RegionManager {
     private long made;
     private long tick;
     private long now;
+    /** Whether what moves in space has moved in this tick, and the clock not yet. */
+    private boolean moved;
 
     private RegionManager(MinecraftServer server, ServerLevel space) {
         this.server = server;
@@ -280,6 +282,7 @@ public final class RegionManager {
     /** After the clock has moved, so that positions and states are of one moment. */
     public void tick() {
         tick++;
+        moved = false;
         now = universe.micros();
         chunks.tick(server.getTickCount());
         drafts.values().removeIf(draft -> draft.asked < tick - 1);
@@ -308,6 +311,20 @@ public final class RegionManager {
         CraftPresence.tick(server, this);
         keepLoaded();
         RegionMessage.send(this, space);
+    }
+
+    /** After the space dimension has ticked. */
+    void spaceTicked() {
+        moved = true;
+    }
+
+    /**
+     * The time that places in space are of. Between two ticks, and in {@link #tick}, that is the
+     * clock's. What runs within a tick, after the space dimension's, finds them one tick further on:
+     * the clock moves only at the end.
+     */
+    private long timeOfPlaces() {
+        return moved && server.tickRateManager().runsNormally() ? universe.nextMicros() : universe.micros();
     }
 
     /** Every structure is a region or could become one. */
@@ -1057,7 +1074,7 @@ public final class RegionManager {
         }
         if (source != null) {
             movers.addAll(things.goingWith(source, party.craft.stream().map(CraftRecord::id).toList(),
-                    party.players.stream().map(walker -> walker.player).toList()));
+                    party.players.stream().map(walker -> walker.player).toList(), now));
         }
         Transfer transfer = new Transfer(new Destination(space, to), movers, kind);
         List<Vector3> arrivals = new ArrayList<>(transfer.arrivals());
@@ -1126,7 +1143,8 @@ public final class RegionManager {
      * Everything stays where it is; only what velocities are measured from changes.
      */
     void begin(Region region, StructureRecord.Box block, long chunk) {
-        now = universe.micros();
+        // A block appears at any moment, as by a command typed at the console.
+        now = timeOfPlaces();
         RegionFrame frame = region.frame(now);
         if (frame == null) {
             return;
@@ -1158,7 +1176,7 @@ public final class RegionManager {
                     root.position().subtract(walker.player.position()))), walker.velocity));
         }
         movers.addAll(things.goingWith(before, party.craft.stream().map(CraftRecord::id).toList(),
-                party.players.stream().map(walker -> walker.player).toList()));
+                party.players.stream().map(walker -> walker.player).toList(), now));
         region.begin(structure);
         RegionFrame to = new RegionFrame(anchor, state);
         new Transfer(new Destination(space, to), movers, Kind.ANCHOR).run(chunks, true, structure);

@@ -26,6 +26,7 @@ import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.server.TickTask;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -1102,6 +1103,64 @@ public final class RegionGameTests {
                 .thenSucceed();
     }
 
+    // R4 and R7: a first block that appears after the world has moved in a tick, as one typed at the
+    // console does, and as anything a test does does.
+    @GameTest(template = "empty", timeoutTicks = 8000)
+    public static void aStructureBegunWithinATickKeepsAThingsCourse(GameTestHelper helper) {
+        aStructureBeginsBesideAThing(helper, 43, false);
+    }
+
+    // The same between two ticks, as a player's block comes.
+    @GameTest(template = "empty", timeoutTicks = 8000)
+    public static void aStructureBegunBetweenTicksKeepsAThingsCourse(GameTestHelper helper) {
+        aStructureBeginsBesideAThing(helper, 44, true);
+    }
+
+    private static void aStructureBeginsBesideAThing(GameTestHelper helper, int number, boolean betweenTicks) {
+        Orbiters o = new Orbiters(helper, number);
+        UUID a = o.craft(Vector3.ZERO, Vector3.ZERO);
+        UUID c = o.craft(new Vector3(73, 0, 0), Vector3.ZERO);
+        ServerPlayer[] pilot = new ServerPlayer[1];
+        ItemEntity[] item = new ItemEntity[1];
+        BlockPos[] first = new BlockPos[1];
+        Region[] region = new Region[1];
+        helper.startSequence()
+                .thenExecute(o.step(() -> pilot[0] = o.pilot(a)))
+                .thenWaitUntil(o.slowlyUntil(() -> check(helper, o.seated(pilot[0], a)
+                        && o.regions.regionOf(o.record(c)) != null, "not all there")))
+                .thenExecute(o.step(() -> {
+                    item[0] = o.item(o.entity(a).position().add(0, 10, 0), 1);
+                    // The structure takes this craft's velocity, and the thing's is measured from it.
+                    o.push(c, 0, 0, 1.6);
+                }))
+                .thenIdle(20)
+                .thenExecute(o.step(() -> {
+                    region[0] = o.regions.regionOf(o.record(a));
+                    check(helper, region[0] == o.regions.regionOf(o.record(c)), "not one region");
+                    o.keepsItsState("the item", () -> region[0], item[0]::position, item[0]::getDeltaMovement);
+                }))
+                .thenIdle(3)
+                .thenExecute(o.step(() -> {
+                    // By the record: the craft has an entity only once its chunk has loaded.
+                    Vec at = o.regions.position(o.record(c));
+                    first[0] = BlockPos.containing(at.x(), at.y() + 15, at.z());
+                    Runnable place = () -> o.level.setBlockAndUpdate(first[0], Blocks.STONE.defaultBlockState());
+                    if (betweenTicks) {
+                        server(helper).tell(new TickTask(server(helper).getTickCount(), place));
+                    } else {
+                        place.run();
+                    }
+                }))
+                .thenIdle(5)
+                .thenExecute(o.step(() -> {
+                    check(helper, region[0].structure() != null, "no structure");
+                    o.level.setBlockAndUpdate(first[0], Blocks.AIR.defaultBlockState());
+                }))
+                .thenWaitUntil(o.until(() -> check(helper, region[0].structure() == null, "not ended")))
+                .thenExecute(o.step(o::close))
+                .thenSucceed();
+    }
+
     // R1: a region is there for connected players, and its cell is free afterwards.
     @GameTest(template = "empty", timeoutTicks = 8000)
     public static void aRegionEndsWithItsLastPlayer(GameTestHelper helper) {
@@ -1638,8 +1697,10 @@ public final class RegionGameTests {
                             first[0].getZ() + 0.5)) && region.anchor().equals(structure[0].anchor()), "wrong anchor");
                     check(helper, item.position().distanceTo(centre.add(0, 10, 0)) < 1e-3
                             && o.entity(a).position().distanceTo(centre) < 1e-3, "something moved");
-                    StateVector own = ((CoastingOrbit.At) structure[0].orbit().stateAt(o.now())).state().state();
-                    StateVector craft = ((CoastingOrbit.At) o.record(a).orbit().stateAt(o.now())).state().state();
+                    // As it was when the block appeared, which within a tick is ahead of the clock.
+                    long then = structure[0].orbit().anchor().t();
+                    StateVector own = ((CoastingOrbit.At) structure[0].orbit().stateAt(then)).state().state();
+                    StateVector craft = ((CoastingOrbit.At) o.record(a).orbit().stateAt(then)).state().state();
                     check(helper, own.velocity().minus(craft.velocity()).norm() < 1e-6, "not the craft's velocity");
                     o.level.setBlockAndUpdate(first[0].offset(17, 0, 3), Blocks.STONE.defaultBlockState());
                 }))

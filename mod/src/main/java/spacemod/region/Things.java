@@ -266,8 +266,9 @@ public final class Things {
     }
 
     /** What moves with these members when they leave their place in the region. */
-    List<Mover> goingWith(Region region, Collection<UUID> craft, Collection<ServerPlayer> players) {
-        RegionFrame known = region.frame(universe.micros());
+    List<Mover> goingWith(Region region, Collection<UUID> craft, Collection<ServerPlayer> players,
+            long now) {
+        RegionFrame known = region.frame(now);
         RegionFrame frame = known == null ? region.lastFrame() : known;
         if (frame == null) {
             return List.of();
@@ -276,7 +277,7 @@ public final class Things {
             Vector3 velocity = Coordinates.vector(entity.getDeltaMovement()).scale(20);
             AstroState state = frame.toAstro(new NativeState(Coordinates.vector(entity.position()), velocity));
             if (known == null) {
-                state = RegionManager.state(new CoastingOrbit(state, Bodies.CATALOG), universe.micros());
+                state = RegionManager.state(new CoastingOrbit(state, Bodies.CATALOG), now);
             }
             return state == null ? null : new Mover(entity, state, velocity);
         }).filter(mover -> mover != null).toList();
