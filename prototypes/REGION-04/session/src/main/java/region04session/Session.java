@@ -31,7 +31,6 @@ import net.neoforged.neoforge.event.ServerChatEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import org.slf4j.Logger;
 import spacemod.craft.CraftEntity;
-import spacemod.region.RegionManager;
 import spacemod.space.SpaceDimension;
 
 /**
@@ -264,6 +263,10 @@ final class Session {
             kill();
             return;
         }
+        if (phase == Phase.DONE) {
+            done(ticks++);
+            return;
+        }
         if (playerA() == null || playerB() == null || paused) {
             if (server.getTickCount() % 10 == 0) {
                 show();
@@ -282,12 +285,6 @@ final class Session {
                         finish("done", index + 1);
                     }
                 }
-                case DONE -> {
-                    // The clients close themselves ten seconds after they are told.
-                    if (t >= (FAKE ? 1 : 300)) {
-                        server.halt(false);
-                    }
-                }
                 default -> { }
             }
         } catch (RuntimeException e) {
@@ -295,7 +292,7 @@ final class Session {
             check("the step ran", false, String.valueOf(e.getMessage()));
             finish("error", index + 1);
         }
-        if (server.getTickCount() % 10 == 0 || phase == Phase.DONE) {
+        if (server.getTickCount() % 10 == 0) {
             show();
         }
     }
@@ -352,14 +349,9 @@ final class Session {
         }
     }
 
-    /** Once its chunks are loaded. */
-    private boolean isInRegion(ServerPlayer player) {
-        return RegionManager.of(server).regionOf(player) != null;
-    }
-
     private void settle(int t) {
         boolean ready = step().continues ? playerA() != null
-                : isIn(playerA(), a) && isIn(playerB(), b) && isInRegion(playerA()) && isInRegion(playerB());
+                : isIn(playerA(), a) && isIn(playerB(), b) && Regions.has(playerA()) && Regions.has(playerB());
         if (!ready && t < SETTLE_LIMIT || t < SETTLE_TICKS) {
             return;
         }
@@ -384,6 +376,17 @@ final class Session {
         if (phase == Phase.RUN && step().left(t) <= 0) {
             step().end(this);
             enter(Phase.RATE);
+        }
+    }
+
+    /** The clients close themselves ten seconds after they are told. The server stops once they have left. */
+    private void done(int t) {
+        show();
+        if (FAKE && t == 1) {
+            NAMES.forEach(name -> command("kick " + name));
+        }
+        if (playerA() == null && playerB() == null || t >= 300) {
+            server.halt(false);
         }
     }
 

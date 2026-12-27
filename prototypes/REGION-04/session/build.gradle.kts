@@ -20,6 +20,9 @@ val productSet = sourceSets.create("product") {
     resources.srcDir(product.dir("mod/src/main/resources"))
 }
 
+// main from before REGION-04 has no regions.
+sourceSets.main { java.srcDir(if (productDir == null) "src/regions/java" else "src/noregions/java") }
+
 dependencies { implementation(productSet.output) }
 
 val autoJoin = providers.gradleProperty("autoJoin").orNull

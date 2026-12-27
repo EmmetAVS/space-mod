@@ -11,8 +11,6 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import spacemod.craft.CraftEntity;
 import spacemod.craft.PilotInput;
-import spacemod.orbit.Vector3;
-import spacemod.region.RegionManager;
 
 /**
  * The spec's six requester checks as steps. Before a step begins, both players sit in the pilot seats of
@@ -262,9 +260,9 @@ final class Steps {
     private static void checkCaught(Session s, int count, int thrownByA, int thrownByB) {
         int a = s.playerA().getInventory().countItem(Items.DIAMOND);
         int b = s.playerB().getInventory().countItem(Items.DIAMOND);
-        s.check("every item reached the other player", a == count - thrownByA + thrownByB
-                && b == count - thrownByB + thrownByA, "A threw " + thrownByA + " and has " + a + ", B threw "
-                + thrownByB + " and has " + b + ", of " + count + " each");
+        // Not how many each has: players may throw some too, and two that meet become one stack.
+        s.check("every item was caught", a + b == 2 * count, "A threw " + thrownByA + " and has " + a + ", B threw "
+                + thrownByB + " and has " + b + ", of " + count + " each, besides any thrown by hand");
     }
 
     /** Check 4: throwing an item while floating. */
@@ -351,8 +349,7 @@ final class Steps {
                 s.command("spacemod craft unseat PlayerA");
                 s.command("spacemod craft unseat PlayerB");
             } else if (t == 10) {
-                Vector3 anchor = RegionManager.of(s.space().getServer()).regionOf(s.playerA()).anchor();
-                Vec3 middle = new Vec3(anchor.x(), anchor.y(), anchor.z());
+                Vec3 middle = Regions.anchor(s.playerA());
                 boolean onA = s.craft(s.a).position().distanceTo(middle) < s.craft(s.b).position().distanceTo(middle);
                 centre = onA ? s.a : s.b;
                 other = onA ? s.b : s.a;
