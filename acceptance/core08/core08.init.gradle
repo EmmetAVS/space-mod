@@ -1,0 +1,57 @@
+// The parts of CORE-08's acceptance suite that ./gradlew build does not run, and its validation.
+// An init script, so that no shared build file changes. See README.md.
+//
+//   ./gradlew -I acceptance/core08/core08.init.gradle :acceptance:core08Test
+//   ./gradlew -I acceptance/core08/core08.init.gradle :acceptance:core08Performance
+//
+// -Pcore08.seed=<n> changes the seed (default 8), -Pcore08.effort=<x> sets the amount of sampling.
+// -Pcore08.standin=right|<wrong mode> compiles the verifier's own spacemod.plan into the suite, to
+// validate the suite on a tree that has none. It is refused where core has that package.
+
+gradle.projectsEvaluated {
+    def p = gradle.rootProject.findProject(':acceptance')
+    if (p == null) return
+    def root = gradle.rootProject.projectDir
+    def build = p.layout.buildDirectory.get().asFile
+    def standin = p.findProperty('core08.standin')
+
+    if (standin != null) {
+        if (new File(root, 'core/src/main/java/spacemod/plan').exists()) {
+            throw new GradleException('core08.standin: this tree has its own spacemod.plan; the stand-in only validates the suite')
+        }
+        p.sourceSets.test.java.srcDir(new File(root, 'acceptance/core08/standin'))
+    }
+
+    def common = { t ->
+        t.testClassesDirs = p.sourceSets.test.output.classesDirs
+        t.classpath = p.sourceSets.test.runtimeClasspath
+        t.filter { includeTestsMatching('core08.*') }
+        t.outputs.upToDateWhen { false }
+        t.systemProperty('core08.reportDir', new File(build, 'reports/core08').absolutePath)
+        ['seed', 'effort', 'standin'].each { name ->
+            def value = p.findProperty('core08.' + name)
+            if (value != null) t.systemProperty('core08.' + name, value)
+        }
+        if (p.findProperty('core08.effort') == null) t.systemProperty('core08.effort', '1')
+        t.testLogging {
+            events('passed', 'failed', 'skipped')
+            exceptionFormat = 'full'
+        }
+    }
+
+    // The tests of the build with every case the spec asks for.
+    p.tasks.register('core08Test', org.gradle.api.tasks.testing.Test) {
+        useJUnitPlatform { excludeTags('performance') }
+        common(it)
+        maxHeapSize = '4g'
+    }
+
+    // R10. One process, nothing beside it.
+    p.tasks.register('core08Performance', org.gradle.api.tasks.testing.Test) {
+        useJUnitPlatform { includeTags('performance') }
+        common(it)
+        maxHeapSize = '4g'
+        maxParallelForks = 1
+        mustRunAfter('core08Test')
+    }
+}
