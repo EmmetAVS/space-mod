@@ -39,4 +39,4 @@ About 50 path evaluations and 2 to 5 ms each. The burn always contained the node
 
 **Search.** 1,000 random requests, 5,000 parts: at worst 0.32 % dearer than the finer grid, and the best of a request never measurably dearer. With 40 starting points for each part instead of 120, 3 of 750 parts were 0.1 % to 12 % dearer. Typical searches take 0.05 to 0.5 s; one at the limit of the range 6.5 s.
 
-**Flown.** Six of seven Earth and Moon rendezvous, and a Mars-like one about the Sun, end within 1 mm of the target. The seventh has an engine far too weak (a burn of over an hour) and is refused.
+**Flown.** Seven of eight Earth and Moon rendezvous, and a Mars-like one about the Sun, end within 1 mm of the target. The eighth has an engine far too weak (a first burn of about two hours) and is refused.
