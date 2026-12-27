@@ -1,11 +1,12 @@
 # REGION-04 acceptance suite — freeze record
 
-Suite revision: acceptance/REGION-04/v13
+Suite revision: acceptance/REGION-04/v14
 Contract revision: 9fc8689675ed8b4921fb44ef2168299cc4c445e5
 
 - Node: REGION-04 (local-region manager). Spec: `docs/tasks/REGION-04-local-region-manager.md`,
   with the contract documents it lists. Verification level V1.
-- Tag `acceptance/REGION-04/v13` on commit `081533c6854709ee046bca0befedbe2ecd704708`.
+- Tag `acceptance/REGION-04/v14` on commit `aa5bec327a91a0560b399320258852f2e2c74c4d`.
+  v13 is tag `acceptance/REGION-04/v13` on `081533c6854709ee046bca0befedbe2ecd704708`.
   v12 is tag `acceptance/REGION-04/v12` on `9affca7d746c4d16d8e4c09f30f01d37609be713`.
   v11 is tag `acceptance/REGION-04/v11` on `0f0821c9ae3b555a8b3f0332d1beaab80a7e06b3`.
   v10 is tag `acceptance/REGION-04/v10` on `baded7451f54a4f1bc07e01fe5af5d798c5938a8`.
@@ -21,14 +22,15 @@ Contract revision: 9fc8689675ed8b4921fb44ef2168299cc4c445e5
 - Sources: `acceptance/region04/` (31 files). The shared `acceptance/build.gradle.kts` is unchanged;
   the suite adds its tasks by init script.
 - Manifest: `acceptance/REGION-04.MANIFEST.sha256`, SHA-256 of the manifest file
-  `fa242bc5d878ef475fe483d782f44d1709bb2dfe9460cf566c3a1a24458dbc07`.
+  `6660d866878a4c38749aa15c2749a3f3346985125349f23b7d6758d7e82decf4`.
 - v1 was frozen by the verification agent (session verify-REGION-04) before any candidate existed;
   v2 to v5 after earlier versions had run on candidate C1, v6 after v5 had passed C5,
   v7 after v6 had failed two cases on C7, and v8 and v9 for the contract revisions of 2026-12-25,
   each before any candidate for it existed, v10 after v9 had failed two cases on C8 (below),
   v11 for the contract revision of 2026-12-26, before any candidate for it existed, v12 after C9 had passed
-  v11 with a fault that v11 does not cover, and v13 after C10 had passed v12 and the requester's own session had
-  found two faults that v12 does not cover, before C11 existed (below).
+  v11 with a fault that v11 does not cover, v13 after C10 had passed v12 and the requester's own session had
+  found two faults that v12 does not cover, before C11 existed, and v14 after
+  v13 had failed one case on C11 (below).
 
 How to run it, and how it observes the mod: `acceptance/region04/README.md`.
 
@@ -290,6 +292,19 @@ mod's payloads; the README says what that leaves open. The 2 ticks are the suite
 
 Not covered: the same through a merge or split, and a boat or craft that a player steers.
 
+## Changes in v14
+
+v13 failed 1 of its 3 new cases on C11 (`789d136`); its other cases were not run there. It was a fault of the suite:
+
+| Fault in v13 | Evidence | Correction |
+| --- | --- | --- |
+| The mock client of `whatMovesGoesOnEvenlyThroughTransfers` ignored the mod's own message of a transfer. C11 says in it from which place Minecraft's next step of each entity counts, and v13 counted from another. Things that Minecraft reports only every few ticks were then off by up to 3.7 m, and the craft, which it reports each tick, by 0.0002 m. | The contract does not say which packet tells a client where a thing is, and v13's README named this as a way to fail without a fault. The mod's client sets Minecraft's decoder to that place (`ClientShift`), so a real one adds up the right way. | The mock client does the same. The place in the message is itself checked, to the same 1 cm. |
+
+**The correction was made after seeing the candidate fail**, and by reading its code, as the message is not
+contract. That it does not hide the fault that the case is for was checked on C10, whose message has no such
+place: `SeenTest` still fails 3 of 3 there, by the same 0.088 and 0.102 m, and 8 and 20 ticks. On C11 it passes 3
+of 3, and every thing is told within 0.0003 m. No case was added or removed.
+
 ## Coverage
 
 Numbers are the spec's acceptance criteria. 235 cases.
@@ -365,6 +380,8 @@ commit and, for the reading that R4 asks for, `Transfer.java`, `Destination.java
 
 Before v8: the present REGION-04 spec, the CORE-14 spec, `core`'s `Coast.java` and `HopCoast.java`, which files
 of C7 name `HopCoast`, and the messages of the node branch's commits `98ac4a4` and `ddd15d4`.
+
+Before v14: the changes of C11 to the mod's code since C10, and `ClientShift.java`.
 
 Before v13: the messages of the node branch's commits after C10 up to `264f2bf`, and the names of the files they
 change. None of their code.
