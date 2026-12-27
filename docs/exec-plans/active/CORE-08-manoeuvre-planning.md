@@ -20,7 +20,7 @@ The result can be seen in tests. A craft in a 400 km orbit asks for a rendezvous
 - [x] (2026-12-26) Milestone 1: nodes, burns and plans.
 - [x] (2026-12-26) Milestone 2: Lambert's problem and the Hohmann transfer.
 - [x] (2026-12-26) Milestone 3: rendezvous and departure windows.
-- [ ] Milestone 4: search to arrival, cost, documentation, full build, candidate C1.
+- [x] (2026-12-26) Milestone 4: search to arrival, cost, documentation, full build, candidate C1.
 - [ ] Independent verification.
 
 ## Surprises & Discoveries
@@ -44,7 +44,7 @@ The result can be seen in tests. A craft in a 400 km orbit asks for a rendezvous
 - Observation (implementation): the craft's grid steps can be long beside the time in which a low target passes, and a piece of one craft orbit then has too few departures.
   Evidence: 1 of 600 random requests (craft period 20 times the target's) had a part 5.44 % dearer than the grid. With pieces of one orbit of the shorter period and at least 8 departures in each, the excess over the grid is 0.00 % in all 600.
 - Observation (implementation): a limit on the number of transfers evaluated does not bound a call far outside the range, because a whole grid is solved before the limit is looked at.
-  Evidence: requests of 1,000 hours and of 2⁶² µs ran for more than 500 s. With the grids coarsened to a share of the budget they end in 158 s at most on a loaded machine.
+  Evidence: requests of 1,000 hours and of 2⁶² µs ran for more than 500 s. With the grids coarsened to a share of the budget, and fewer solutions tried for flights over 40 periods, they end in 91 s at most (Apple M5 Pro, load about 24).
 
 ## Decision Log
 
@@ -87,13 +87,15 @@ The result can be seen in tests. A craft in a 400 km orbit asks for a rendezvous
 - Decision: where a node of a rendezvous would be under 0.001 m/s, the search moves the arrival by microseconds until both nodes get burns.
   Rationale: R2 gives such a node no burn, and R9 would fail (CR-3).
   Date/Author: 2026-12-26, implementer.
-- Decision: rendezvous searches a part in pieces of about one orbit of the shorter period, and coarsens grids far outside the search range.
+- Decision: rendezvous searches a part in pieces of about one orbit of the shorter period. Far outside the search range it coarsens its grids, and beyond 40 periods of flight or departures tries 100 million transfers instead of 250 million.
   Rationale: see Surprises.
   Date/Author: 2026-12-26, implementer.
 
 ## Outcomes & Retrospective
 
-To be written at completion. Record the tiers used, the number of candidates and the requester's interventions.
+Candidate C1 (2026-12-26): every requirement is implemented and the development tests pass, except where CR-1 to CR-3 say a requirement cannot be met. Tier: advanced. Requester's interventions so far: none. To be completed after verification.
+
+A limitation beyond the spec's: a search is as slow as the target's `at`. A target in a burn of 100 hours, far beyond CORE-06 R7's 6 h, took 99 s; one many times longer could pass R10's 240 s.
 
 ## Context and Orientation
 
