@@ -45,7 +45,7 @@ The result can be seen in tests. A craft in a 400 km orbit asks for a rendezvous
   Rationale: the plan is found with the function that flies it, so prediction and flight cannot differ. It costs about 50 path evaluations, 2 to 5 ms. Closed-form guidance formulas would be faster and less accurate.
   Date/Author: 2026-12-26, planner.
 - Decision: rendezvous allows several whole turns.
-  Rationale: two players in the same orbit at different places is the commonest case in the game. Without extra turns it costs hundreds of metres per second; with seven turns, 5° costs 10 m/s. The placeholder craft has about 550.
+  Rationale: two players in the same orbit at different places is the commonest case in the game. At 400 km, catching up in one lap costs 72 m/s from 5° behind the target and 1,026 m/s from 90° ahead of it; over 7 and 11 laps it costs 10 and 114 m/s. The placeholder craft has about 550.
   Date/Author: 2026-12-26, planner.
 - Decision: departure windows are the cheapest transfer in each equal part of a time range.
   Rationale: it is what a map view draws, it works for any pair of orbits, and it can be tested against a grid. A list of local minima was considered and rejected: when several departures cost the same, rounding would decide the list.
