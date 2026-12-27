@@ -196,17 +196,6 @@ public final class RegionChunks {
                 EventHooks.fireChunkSent(player, full, level);
             }
         }
-        // Those who saw an entity hear where it is now. One who starts to see it would otherwise be
-        // told that it is where the others last heard of it.
-        for (Entity root : moved) {
-            root.getSelfAndPassengers().forEach(entity -> {
-                ChunkMap.TrackedEntity tracked = map.entityMap.get(entity.getId());
-                if (tracked != null) {
-                    entity.hasImpulse = true;
-                    tracked.serverEntity.sendChanges();
-                }
-            });
-        }
         // Every view before any tracker: moving one player asks all the others whether they still see them.
         for (ServerPlayer player : players) {
             level.getChunkSource().move(player);

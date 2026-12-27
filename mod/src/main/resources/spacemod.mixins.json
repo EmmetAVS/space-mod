@@ -29,8 +29,10 @@
     "PlayerMixin",
     "PrimedTntMixin",
     "ScaffoldingBlockMixin",
+    "ServerEntityMixin",
     "SquidMixin",
-    "ThrowableProjectileMixin"
+    "ThrowableProjectileMixin",
+    "TrackedEntityMixin"
   ],
   "client": [
     "LocalPlayerMixin"

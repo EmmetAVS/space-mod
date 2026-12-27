@@ -16,13 +16,16 @@ import net.minecraft.network.protocol.common.ServerboundKeepAlivePacket;
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundBundlePacket;
 import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
+import net.minecraft.network.protocol.game.ClientboundMoveEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundMoveVehiclePacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
+import net.minecraft.network.protocol.game.ClientboundTeleportEntityPacket;
 import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundMoveVehiclePacket;
+import net.minecraft.network.protocol.game.VecDeltaCodec;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -53,6 +56,8 @@ final class TestClient {
     private final EmbeddedChannel channel;
     final Set<Integer> visible = new HashSet<>();
     final List<Integer> removed = new ArrayList<>();
+    private final Map<Integer, VecDeltaCodec> told = new HashMap<>();
+    private final Map<Integer, Integer> toldIn = new HashMap<>();
     /** The circumstances of each, as found when the message was read. */
     final List<String> how = new ArrayList<>();
     /** Blocks per tick. */
@@ -184,7 +189,15 @@ final class TestClient {
     private void read(Object message) {
         switch (message) {
             case ClientboundBundlePacket bundle -> bundle.subPackets().forEach(this::read);
-            case ClientboundAddEntityPacket add -> visible.add(add.getId());
+            case ClientboundAddEntityPacket add -> {
+                visible.add(add.getId());
+                told(add.getId(), new Vec3(add.getX(), add.getY(), add.getZ()));
+            }
+            case ClientboundTeleportEntityPacket to -> told(to.getId(), new Vec3(to.getX(), to.getY(), to.getZ()));
+            case ClientboundMoveEntityPacket by when by.hasPosition() && by.getEntity(player.level()) != null -> {
+                int id = by.getEntity(player.level()).getId();
+                told(id, told.get(id).decode(by.getXa(), by.getYa(), by.getZa()));
+            }
             case ClientboundRemoveEntitiesPacket remove -> remove.getEntityIds().forEach(id -> {
                 visible.remove((int) id);
                 removed.add(id);
@@ -222,6 +235,20 @@ final class TestClient {
             }
             default -> { }
         }
+    }
+
+    private void told(int entity, Vec3 at) {
+        told.computeIfAbsent(entity, id -> new VecDeltaCodec()).setBase(at);
+        toldIn.put(entity, player.server.getTickCount());
+    }
+
+    /** Where the server last said that something is. */
+    Vec3 told(Entity entity) {
+        return told.get(entity.getId()).getBase();
+    }
+
+    boolean toldThisTick(Entity entity) {
+        return toldIn.getOrDefault(entity.getId(), -1) == player.server.getTickCount();
     }
 
     /** What this client moves instead of its player, or null. */

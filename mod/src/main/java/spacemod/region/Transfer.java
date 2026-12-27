@@ -1,14 +1,20 @@
 package spacemod.region;
 
+import io.netty.buffer.Unpooled;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
+import net.minecraft.network.protocol.game.ClientboundTeleportEntityPacket;
+import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.server.network.ServerPlayerConnection;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.RelativeMovement;
 import net.minecraft.world.entity.decoration.BlockAttachedEntity;
@@ -92,9 +98,9 @@ public final class Transfer {
         List<ShiftMessage.Moved> moved = new ArrayList<>();
         for (Move move : moves) {
             Entity entity = move.mover.entity;
-            moved.add(new ShiftMessage.Moved(entity.getId(),
-                    Coordinates.vec3(move.to.position()).subtract(entity.position()),
-                    perTick(move.to.velocity().minus(move.mover.velocity))));
+            Vec3 shift = Coordinates.vec3(move.to.position()).subtract(entity.position());
+            moved.add(new ShiftMessage.Moved(entity.getId(), shift,
+                    perTick(move.to.velocity().minus(move.mover.velocity)), Told.looked(entity).add(shift)));
         }
         RegionFrame to = destination.frame();
         return new ShiftMessage(moved, into ? Optional.of(RegionMessage.content(
@@ -103,6 +109,8 @@ public final class Transfer {
 
     void run(RegionChunks chunks, boolean into, StructureRecord structure) {
         List<ServerPlayer> players = new ArrayList<>();
+        // Also whoever sees something that is moved without being moved.
+        Set<ServerPlayer> watching = new LinkedHashSet<>();
         for (Move move : moves) {
             Entity entity = move.mover.entity;
             entity.getSelfAndPassengers().forEach(e -> {
@@ -110,9 +118,14 @@ public final class Transfer {
                     players.add(player);
                 }
             });
+            ChunkMap.TrackedEntity tracked = Told.tracked(entity);
+            if (tracked != null) {
+                tracked.seenBy.forEach(connection -> watching.add(connection.getPlayer()));
+            }
         }
+        watching.addAll(players);
         ShiftMessage message = message(into, structure);
-        for (ServerPlayer player : players) {
+        for (ServerPlayer player : watching) {
             // Not every connection has the channel; game tests log players in without one.
             if (player.connection.hasChannel(ShiftMessage.TYPE)) {
                 PacketDistributor.sendToPlayer(player, message);
@@ -124,7 +137,41 @@ public final class Transfer {
                 Halt.at(kind, Step.MOVING);
             }
         }
+        for (int i = 0; i < moves.size(); i++) {
+            tell(moves.get(i).mover.entity, message.moved().get(i).told());
+        }
         chunks.show(destination.level(), players, moves.stream().map(move -> move.mover.entity).toList());
+    }
+
+    /**
+     * Whatever the tracker sends from now on is relative to what the message has told, and so is what a
+     * client that starts to see the entity is told. The tracker looks again in the next tick.
+     */
+    private static void tell(Entity entity, Vec3 told) {
+        Told.tell(entity, told);
+        entity.getIndirectPassengers().forEach(rider -> Told.tell(rider, rider.trackingPosition()));
+        entity.getSelfAndPassengers().forEach(e -> e.hasImpulse = true);
+        ChunkMap.TrackedEntity tracked = Told.tracked(entity);
+        if (tracked == null) {
+            return;
+        }
+        for (ServerPlayerConnection connection : tracked.seenBy) {
+            if (!connection.getPlayer().connection.hasChannel(ShiftMessage.TYPE)) {
+                connection.send(teleport(entity, told));
+                connection.send(new ClientboundSetEntityMotionPacket(entity));
+            }
+        }
+    }
+
+    /** Minecraft makes this packet only for where the entity is. */
+    private static ClientboundTeleportEntityPacket teleport(Entity entity, Vec3 to) {
+        FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
+        buffer.writeVarInt(entity.getId());
+        buffer.writeVec3(to);
+        buffer.writeByte((byte) (entity.getYRot() * 256 / 360));
+        buffer.writeByte((byte) (entity.getXRot() * 256 / 360));
+        buffer.writeBoolean(entity.onGround());
+        return ClientboundTeleportEntityPacket.STREAM_CODEC.decode(buffer);
     }
 
     private static void move(Move move) {

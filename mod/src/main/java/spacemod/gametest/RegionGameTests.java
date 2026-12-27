@@ -440,6 +440,18 @@ public final class RegionGameTests {
                     }
                     o.keepsItsState("the floating player", () -> o.regions.regionOf(pilots[2]),
                             pilots[2]::position, () -> o.clientVelocity(pilots[2]));
+                    // A client that has a rider and not the craft hears of no movement: the rider hangs still.
+                    int[] seen = {pilots[1].getId(), pilots[0].getId()};
+                    o.watch(() -> {
+                        for (int i = 0; i < 2; i++) {
+                            TestClient client = TestClient.of(pilots[i]);
+                            client.read();
+                            check(helper, client.visible.contains(seen[i])
+                                    == client.visible.contains(o.entity(i == 0 ? b : a).getId()),
+                                    "a client sees one of a craft and its rider, "
+                                    + o.entity(a).distanceTo(o.entity(b)) + " m away");
+                        }
+                    });
                 }))
                 .thenWaitUntil(o.slowlyUntil(() -> check(helper, o.regions.regionOf(o.record(a)) == o.regions.regionOf(o.record(b)),
                         "not one region yet")))
@@ -1021,6 +1033,75 @@ public final class RegionGameTests {
         return sequence;
     }
 
+    // R4: a transfer changes what places are measured from. It is no news of how anything moves, so in
+    // what a client is told, everything goes on as evenly as in any other tick.
+    @GameTest(template = "empty", timeoutTicks = 8000)
+    public static void clientsAreToldOfEvenMotionThroughATransfer(GameTestHelper helper) {
+        Orbiters o = new Orbiters(helper, 42);
+        UUID a = o.craft(Vector3.ZERO, Vector3.ZERO);
+        UUID b = o.craft(new Vector3(25, 0, 0), Vector3.ZERO);
+        ServerPlayer[] players = new ServerPlayer[2];
+        ItemEntity[] item = new ItemEntity[1];
+        CoastingOrbit[] origin = new CoastingOrbit[1];
+        int[] transfers = new int[1];
+        Vec3 craftStep = new Vec3(0, 0, 0.15);
+        Vec3 itemStep = new Vec3(0, 0.1, 0.2);
+        GameTestSequence sequence = helper.startSequence()
+                .thenExecute(o.step(() -> players[0] = o.pilot(a)))
+                .thenWaitUntil(o.slowlyUntil(() -> check(helper, o.seated(players[0], a)
+                        && o.regions.regionOf(o.record(b)) != null, "not all there")))
+                .thenExecute(o.step(() -> {
+                    Vec3 near = o.entity(a).position();
+                    players[1] = o.player();
+                    players[1].teleportTo(o.level, near.x + 12, near.y, near.z, 0, 0);
+                    item[0] = o.item(near.add(8, 0, 0), 3);
+                    item[0].setDeltaMovement(itemStep);
+                    o.push(b, 0, 0, 3);
+                }))
+                .thenIdle(25)
+                .thenExecute(o.step(() -> {
+                    TestClient client = TestClient.of(players[0]);
+                    client.read();
+                    Vec3[] was = {client.told(o.entity(b)).subtract(client.told(o.entity(a))), null};
+                    int[] when = new int[1];
+                    origin[0] = o.regions.regionOf(o.record(a)).origin();
+                    o.watch(() -> {
+                        client.read();
+                        CoastingOrbit now = o.regions.regionOf(o.record(a)).origin();
+                        transfers[0] += now == origin[0] ? 0 : 1;
+                        origin[0] = now;
+                        Vec3 from = client.told(o.entity(a));
+                        Vec3 craft = client.told(o.entity(b)).subtract(from);
+                        double off = craft.subtract(was[0]).distanceTo(craftStep);
+                        was[0] = craft;
+                        check(helper, off < 0.002, "a craft was told " + off + " m off its course");
+                        if (client.toldThisTick(item[0])) {
+                            int tick = server(helper).getTickCount();
+                            Vec3 at = client.told(item[0]).subtract(from);
+                            if (was[1] != null) {
+                                double away = at.subtract(was[1]).distanceTo(itemStep.scale(tick - when[0]));
+                                check(helper, away < 0.01, "an item was told " + away + " m off its course");
+                            }
+                            was[1] = at;
+                            when[0] = tick;
+                        }
+                    });
+                }));
+        for (int i = 1; i <= 2; i++) {
+            int wanted = i;
+            // Far enough that the mean of the three is over 64 m from the anchor, and back.
+            double by = i == 1 ? 230 : -230;
+            sequence = sequence.thenExecute(o.step(() -> {
+                Vec3 at = players[1].position();
+                players[1].teleportTo(o.level, at.x + by, at.y, at.z, 0, 0);
+            })).thenWaitUntil(o.slowlyUntil(() -> check(helper, transfers[0] >= wanted, "not recentred yet")))
+                    .thenIdle(30);
+        }
+        sequence.thenExecute(o.step(() -> check(helper, item[0].isAlive(), "the item is gone")))
+                .thenExecute(o.step(o::close))
+                .thenSucceed();
+    }
+
     // R1: a region is there for connected players, and its cell is free afterwards.
     @GameTest(template = "empty", timeoutTicks = 8000)
     public static void aRegionEndsWithItsLastPlayer(GameTestHelper helper) {
@@ -1107,6 +1188,8 @@ public final class RegionGameTests {
         check(helper, told.moved().size() == 1, "told to move it " + told.moved().size() + " times");
         Vec3 faster = told.moved().get(0).faster();
         check(helper, Math.abs(faster.length() - 4 * 0.05) < 1e-9, "faster by " + faster);
+        check(helper, told.moved().get(0).told().equals(cow.position().add(told.moved().get(0).shift())),
+                "what follows is relative to " + told.moved().get(0).told());
         check(helper, transfer.message(false, null).region().isEmpty(), "a frame where there is no region");
         o.close();
         helper.succeed();

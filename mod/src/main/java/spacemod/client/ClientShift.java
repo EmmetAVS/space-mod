@@ -37,6 +37,7 @@ final class ClientShift {
             if (entity == null) {
                 continue;
             }
+            entity.getPositionCodec().setBase(moved.told());
             entity.setDeltaMovement(entity.getDeltaMovement().add(
                     entity == player ? ClientRegion.change(moved.faster()) : moved.faster()));
             if (entity == player.getRootVehicle() && !(entity instanceof CraftEntity)) {

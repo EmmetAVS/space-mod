@@ -27,8 +27,9 @@ public record ShiftMessage(List<Moved> moved, Optional<RegionMessage.Content> re
     /**
      * @param shift how far it has moved, in blocks
      * @param faster how its velocity has changed, in blocks a tick
+     * @param told what Minecraft's next message of its movement is relative to
      */
-    public record Moved(int entity, Vec3 shift, Vec3 faster) {}
+    public record Moved(int entity, Vec3 shift, Vec3 faster, Vec3 told) {}
 
     public static final Type<ShiftMessage> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath(SpaceMod.MOD_ID, "shift"));
@@ -38,11 +39,12 @@ public record ShiftMessage(List<Moved> moved, Optional<RegionMessage.Content> re
                     b.writeVarInt(moved.entity);
                     b.writeVec3(moved.shift);
                     b.writeVec3(moved.faster);
+                    b.writeVec3(moved.told);
                 });
                 ByteBufCodecs.optional(RegionMessage.CONTENT).encode(buffer, message.region);
             },
             buffer -> new ShiftMessage(buffer.readCollection(ArrayList::new,
-                    b -> new Moved(b.readVarInt(), b.readVec3(), b.readVec3())),
+                    b -> new Moved(b.readVarInt(), b.readVec3(), b.readVec3(), b.readVec3())),
                     ByteBufCodecs.optional(RegionMessage.CONTENT).decode(buffer)));
 
     /** Set by the client's own classes, so that registering here loads none of them on a server. */
