@@ -62,6 +62,38 @@ class RecentreTest {
         }
     }
 
+    /** R1, whatever fraction of a block the mean of craft and player has moved by along each axis. */
+    @Test
+    void aRecentredRegionIsAnchoredAtTheCentreOfItsCell() {
+        double[][] moves = {{181.98, 0.98, 1.98}, {180.5, -1.5, 0.5}, {-181.02, 1.02, -1.02}, {0.6, 111.4, 181.2},
+                {-0.02, -111.02, -0.02}, {180, 0, 0}};
+        try (Server s = Server.start(Env.freshDir("recentre-anchor"), Server.options().view(10))) {
+            Game g = new Game(s);
+            g.freeze();
+            String a = g.launch("A", Space.base());
+            double[] at = g.entity(a).pos();
+            g.arrive("F", at[0] + 8, at[1], at[2]);
+            String region = g.regionOf(a);
+            List<String> wrong = new ArrayList<>();
+            for (double[] move : moves) {
+                g.advance(60);
+                s.ticks(20);
+                double[] craft = g.entity(a).pos();
+                g.tp("F", Space.add(craft, move));
+                g.await("recentred", 150, () -> Space.distance(g.entity(a).pos(), craft) > 1);
+                s.ticks(20);
+                assertEquals(region, g.regionOf(a));
+                try {
+                    Game.assertAnchoredAtTheCentre(g.region(region));
+                } catch (AssertionError e) {
+                    wrong.add(java.util.Arrays.toString(move) + ": " + e.getMessage());
+                }
+                g.tp("F", Space.add(g.entity(a).pos(), new double[] {8, 0, 0}));
+            }
+            assertEquals(List.of(), wrong);
+        }
+    }
+
     @Test
     void underSteadyThrustTheIntervalHolds() {
         try (Server s = Server.start(Env.freshDir("interval-thrust"),

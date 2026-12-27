@@ -50,6 +50,16 @@ public final class Game {
         return (int) Math.floor((coordinate + 50_000) / 100_000);
     }
 
+    /** R1: a region without a structure is anchored within 1 block of the centre of its cell at y 128. */
+    static void assertAnchoredAtTheCentre(Out region) {
+        double[] anchor = region.numbers("anchor", 3);
+        double[] centre = {100_000.0 * cell(anchor[0]), 128, 100_000.0 * cell(anchor[2])};
+        double distance = Space.distance(centre, anchor);
+        System.out.printf("MEASURED anchor %.4f blocks from the centre%n", distance);
+        assertTrue(distance <= 1 + 1e-6, "anchored " + distance + " blocks from the centre of its cell: "
+                + java.util.Arrays.toString(anchor));
+    }
+
     // ---- entities ----
 
     public record Craft(String craft, int entityId, double[] pos, double[] rotation, List<String> riders,

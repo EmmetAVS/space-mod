@@ -216,6 +216,7 @@ class KindsTest {
             assertEquals(home, g.regionOf(a), "the side with more players stays");
             assertNotEquals("none", g.regionOf(b));
             assertKept(g, before, g.regionOf(b));
+            Game.assertAnchoredAtTheCentre(g.region(g.regionOf(b)));
             assertRidden(g);
             PreservationTest.assertNothingRemoved(g, had);
         }

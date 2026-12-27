@@ -290,8 +290,7 @@ class RuleTest {
         int i = Game.cell(anchor[0]);
         int k = Game.cell(anchor[2]);
         assertEquals(ring, Math.max(Math.abs(i), Math.abs(k)), "ring of the cell of " + anchor[0] + " " + anchor[2]);
-        assertArrayEquals(new double[] {100_000.0 * i, 128, 100_000.0 * k}, anchor, 1.0,
-                "anchored within 1 block of the centre of its cell at y 128");
+        Game.assertAnchoredAtTheCentre(region);
     }
 
     @Test
