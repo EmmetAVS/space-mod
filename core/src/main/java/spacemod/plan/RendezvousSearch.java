@@ -19,8 +19,9 @@ import spacemod.trajectory.TrajectoryResult;
  * arrival instants for every number of whole turns, then a descent from the best grid points. The
  * manoeuvres are instantaneous; burns are fitted only when the caller plans a transfer.
  *
- * <p>A part longer than the craft's orbit is searched in pieces of about one orbit, each a search of
- * its own, so that every piece gets its own starting points and the grids stay small.
+ * <p>A part longer than the shorter of the two orbits is searched in pieces of about one such
+ * orbit, each a search of its own, so that every piece gets its own starting points and the grids
+ * stay small.
  *
  * <p>One use per request; not thread-safe.
  */
@@ -30,6 +31,11 @@ final class RendezvousSearch {
     /** Grid points from which each piece descends, and how far apart in grid steps. */
     private static final int STARTS = 40;
     private static final int APART = 2;
+    /**
+     * The fewest departures in a piece. The craft's own steps can be long beside the time in which
+     * a low target passes, and when to leave depends on where the target will be.
+     */
+    private static final int LEAST_DEPARTURES = 8;
 
     // The descent: rounds of Nelder and Mead's method with steps shrinking between them.
     private static final int ROUNDS = 3;
@@ -44,7 +50,13 @@ final class RendezvousSearch {
     private static final int MOST_ARRIVALS = 8_192;
     private static final int MOST_TURNS = 10_000;
     private static final long MOST_SOLUTIONS = 250_000_000L;
-    private static final long MOST_CELLS = 20_000_000_000L;
+    /**
+     * Flights or departures of more than this many periods are far outside the search range. Each
+     * solution is dear there, and nothing is promised about cost, so fewer are tried.
+     */
+    private static final double FAR_PERIODS = 40;
+    private static final long MOST_SOLUTIONS_FAR = 100_000_000L;
+    private static final long MOST_CELLS = 2_000_000_000L;
 
     private final double mu;
     private final String body;
@@ -77,12 +89,14 @@ final class RendezvousSearch {
         for (int i = 0; i <= count; i++) {
             bounds[i] = request.earliest() + quotient * i + remainder * i / count;
         }
+        double far = FAR_PERIODS * shorterPeriod(request.earliest()) * 1e6;
+        if (maxFlight > far || (double) request.latest() - request.earliest() > far) {
+            solutionsLeft = MOST_SOLUTIONS_FAR;
+        }
         int[] pieces = new int[count];
         int total = 0;
         for (int i = 0; i < count; i++) {
-            StateVector c = craftAt(bounds[i]);
-            double orbits = c == null ? 1
-                    : (bounds[i + 1] - bounds[i]) / (period(c.position().norm()) * 1e6);
+            double orbits = (bounds[i + 1] - bounds[i]) / (shorterPeriod(bounds[i]) * 1e6);
             int most = Math.max(1, Math.min(MOST_PIECES_PER_PART, MOST_PIECES / count));
             pieces[i] = (int) Math.max(1, Math.min(most, Math.ceil(orbits)));
             total += pieces[i];
@@ -134,6 +148,14 @@ final class RendezvousSearch {
         return point == null || !point.isFinite() ? null : new StateVector(point, state.velocity());
     }
 
+    /** The shorter of the two periods of circular orbits at the distances at {@code t}, s. */
+    private double shorterPeriod(long t) {
+        StateVector c = craftAt(t);
+        StateVector g = aimAt(t);
+        return Math.min(c == null ? Double.POSITIVE_INFINITY : period(c.position().norm()),
+                g == null ? Double.POSITIVE_INFINITY : period(g.position().norm()));
+    }
+
     private double period(double distance) {
         return 2 * Math.PI * Math.sqrt(distance / mu) * distance;
     }
@@ -147,8 +169,9 @@ final class RendezvousSearch {
     private record Grid(long[] times, StateVector[] states) {}
 
     private static Grid grid(LongFunction<StateVector> path, LongFunction<StateVector> otherwise,
-            ToStep step, long a, long b, int most) {
+            ToStep step, long a, long b, int fewest, int most) {
         double least = Math.max(1, (double) (b - a) / most);
+        double longest = (double) (b - a) / fewest;
         List<Long> times = new ArrayList<>();
         List<StateVector> states = new ArrayList<>();
         for (long t = a;;) {
@@ -159,7 +182,7 @@ final class RendezvousSearch {
                 break;
             }
             StateVector pace = s != null ? s : otherwise.apply(t);
-            double next = pace == null ? (double) (b - a) / 64 : step.of(pace);
+            double next = pace == null ? (double) (b - a) / 64 : Math.min(longest, step.of(pace));
             long advance = (long) Math.max(least, next);
             t = b - t <= advance ? b : t + advance;
         }
@@ -185,10 +208,18 @@ final class RendezvousSearch {
      */
     private void search(long low, long high, long from, long to, int pieces, List<Found> found) {
         long latest = high + maxFlight;
-        Grid dep = grid(this::craftAt, this::craftAt, this::step, low, high, MOST_DEPARTURES);
-        Grid arr = grid(this::aimAt, this::craftAt, this::step, low, latest, MOST_ARRIVALS);
+        // A branch of turns is solved as a whole, so the grids are coarsened where one would
+        // overrun this piece's share of the work: only far outside the search range.
+        long share = Math.min(cellsLeft, solutionsLeft) / pieces / 4;
+        int mostDepartures = (int) Math.max(LEAST_DEPARTURES,
+                Math.min(MOST_DEPARTURES, Math.sqrt(share) / 2));
+        Grid dep = grid(this::craftAt, this::craftAt, this::step, low, high, LEAST_DEPARTURES,
+                mostDepartures);
+        int mostArrivals =
+                (int) Math.max(64, Math.min(MOST_ARRIVALS, share / dep.times().length));
+        Grid arr = grid(this::aimAt, this::craftAt, this::step, low, latest, 1, mostArrivals);
         // Arrivals must also resolve the transfer, which is about as fast as the craft.
-        Grid finer = grid(this::craftAt, this::craftAt, this::step, low, latest, MOST_ARRIVALS);
+        Grid finer = grid(this::craftAt, this::craftAt, this::step, low, latest, 1, mostArrivals);
         if (finer.times().length > arr.times().length) {
             StateVector[] aims = new StateVector[finer.times().length];
             for (int j = 0; j < aims.length; j++) {

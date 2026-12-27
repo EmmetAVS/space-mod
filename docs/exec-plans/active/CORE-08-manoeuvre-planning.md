@@ -4,6 +4,10 @@ Roadmap node: CORE-08 (status in `docs/roadmap.md`). Task spec: `docs/tasks/CORE
 
 Contract revision: set by the requester's approval. Before each candidate, read it with `git log -1 --format=%H main -- <the spec and the contract documents it lists>` and record it here and in the candidate's message.
 
+Contract revision for candidate C1: `53acc16a3e88622236fa33da3efa37d7872a82f3`.
+
+**Open requirement changes: CR-1, CR-2 and CR-3 (proposed), at the end of this file.**
+
 ## Purpose / Big Picture
 
 Today `core` can say where a craft will be if it fires its engine in a given way. Nothing can say how to fire it to get somewhere. After this change, code can ask: "at this instant I want to go 50 m/s faster: when do I start the engine, which way do I point it, and where will I be?", "how do I raise my orbit to 420 km?", and "when is it cheap to leave for that other craft, and which two burns take me there?". The map view (UI-03), planned burns under time warp (TIME-04) and lunar transfers (CORE-15) build on it.
@@ -13,9 +17,9 @@ The result can be seen in tests. A craft in a 400 km orbit asks for a rendezvous
 ## Progress
 
 - [x] (2026-12-26) Planning: method prototyped and measured (`prototypes/CORE-08/`), task spec and this plan drafted.
-- [ ] Milestone 1: nodes, burns and plans.
-- [ ] Milestone 2: Lambert's problem and the Hohmann transfer.
-- [ ] Milestone 3: rendezvous and departure windows.
+- [x] (2026-12-26) Milestone 1: nodes, burns and plans.
+- [x] (2026-12-26) Milestone 2: Lambert's problem and the Hohmann transfer.
+- [x] (2026-12-26) Milestone 3: rendezvous and departure windows.
 - [ ] Milestone 4: search to arrival, cost, documentation, full build, candidate C1.
 - [ ] Independent verification.
 
@@ -33,6 +37,14 @@ The result can be seen in tests. A craft in a 400 km orbit asks for a rendezvous
   Evidence: 7.3 s with and without it for the same request.
 - Observation (planning): Izzo's iteration misses the root for zero turns when the two directions almost coincide (`1 − λ` below about `1e-5`), although there always is one.
   Evidence: `prototypes/CORE-08/run.sh Reference`; 4 of 100,000 transfers with angles of 0.01° to 5°.
+- Observation (implementation): correcting the energy (step 5) is not enough over very long coasts. The rounding of the velocity and of the start leaves an along-track error that grows with time.
+  Evidence: chains with up to 40 periods between nodes. A final correction of the velocity against the miss at the next node, and then trials of its last bits, brought 20,000 chains within 0.26 of a limit, apart from the cases of CR-2.
+- Observation (implementation): a tiny burn needs the period correction too, and a throttle of exactly 1 leaves the correction no room.
+  Evidence: failures of the untried second attempt, and of settles stuck at full throttle, in the first sweeps.
+- Observation (implementation): the craft's grid steps can be long beside the time in which a low target passes, and a piece of one craft orbit then has too few departures.
+  Evidence: 1 of 600 random requests (craft period 20 times the target's) had a part 5.44 % dearer than the grid. With pieces of one orbit of the shorter period and at least 8 departures in each, the excess over the grid is 0.00 % in all 600.
+- Observation (implementation): a limit on the number of transfers evaluated does not bound a call far outside the range, because a whole grid is solved before the limit is looked at.
+  Evidence: requests of 1,000 hours and of 2⁶² µs ran for more than 500 s. With the grids coarsened to a share of the budget they end in 158 s at most on a loaded machine.
 
 ## Decision Log
 
@@ -63,6 +75,21 @@ The result can be seen in tests. A craft in a 400 km orbit asks for a rendezvous
 - Decision: the search uses instantaneous manoeuvres; burns are fitted only when the caller plans one of its transfers.
   Rationale: fitting every candidate would cost thousands of times more. Within the promised range, burns use at most about 1.5 % more than the search says.
   Date/Author: 2026-12-26, planner.
+- Decision: a burn also looks at the time of the next node, and corrects its final velocity so that the craft is on time there.
+  Rationale: see Surprises. A burn therefore depends very slightly on the node after it; R2 and R3 do not forbid it, and it changes the end velocity by at most 1e-5 m/s.
+  Date/Author: 2026-12-26, implementer.
+- Decision: the throttle aimed at is 0.998 to 0.99995, not up to 1.
+  Rationale: the corrections after rounding need room above.
+  Date/Author: 2026-12-26, implementer.
+- Decision: a craft at the centre of its body with no node to plan throws `IllegalArgumentException`.
+  Rationale: `PoweredTrajectory`, which the plan must hold, requires it (CORE-06 R1); with a node the result is `NO_STATE`.
+  Date/Author: 2026-12-26, implementer.
+- Decision: where a node of a rendezvous would be under 0.001 m/s, the search moves the arrival by microseconds until both nodes get burns.
+  Rationale: R2 gives such a node no burn, and R9 would fail (CR-3).
+  Date/Author: 2026-12-26, implementer.
+- Decision: rendezvous searches a part in pieces of about one orbit of the shorter period, and coarsens grids far outside the search range.
+  Rationale: see Surprises.
+  Date/Author: 2026-12-26, implementer.
 
 ## Outcomes & Retrospective
 
@@ -194,4 +221,40 @@ No new library. The public types and signatures in `spacemod.plan` are those of 
 
 2026-12-26: first version, written at planning.
 
+2026-12-26: implementation. Progress, surprises, decisions and CR-1 to CR-3 added.
+
 2026-12-26: revised after the requester asked for the basis of the limits on turns. The limits are gone or derived, and the review found and removed two structural faults of the search, a diverging correction in the burn fit, a tuned threshold, and ranges that did not fit together. The spec now states where each number comes from.
+
+## Requirement changes proposed
+
+### CR-1 (proposed): `accuracyGuaranteed` near the Sun (R4)
+
+Affected: R4, "`accuracyGuaranteed` of `trajectory` is true at the end of the burn."
+
+Problem: CORE-06 R7, a contract document, gives the guarantee only up to 100 km/s and 1e12 m. R4's ranges include states beyond both: every circular orbit within 1.3e10 m of the Sun is faster than 100 km/s. `PoweredTrajectory` then reports false whatever the planner does.
+
+Evidence: CORE-06 R7; circular speed at 1e10 m from the Sun is √(1.327e20 / 1e10) = 115 km/s. Position and velocity (R3) are met there.
+
+Proposed wording: "`accuracyGuaranteed` of `trajectory` is true at the end of the burn if the path up to there stays within CORE-06 R7's range."
+
+### CR-2 (proposed): coasts of centuries (R3, R4)
+
+Affected: R4, the row "Coast since the previous node".
+
+Problem: 40 periods of an elongated orbit can be thousands of years. The rounding of the velocity to a `double` then moves the craft by more than R3 allows, so no `Burn` can be found. The planner returns `NO_BURN_FOUND`, never a `Success` outside R3.
+
+Evidence: in one failing chain about the Sun (a coast of 1,681 years between the first node and the second), one unit in the last place of the `x` velocity after the first burn, 3.6e-12 m/s, moves the craft 7.45 m at the second node; R3 allows 1.67 m there. 4 to 5 of 20,000 random chains with coasts up to 40 periods failed this way, after 158 to 5,980 years, and 3,000 trials of the last bits found nothing closer. With coasts capped at 10 years, all eccentricities, 60,000 chains had no failure (worst 0.56 of a limit); at 100 years, 1 of 20,000 failed.
+
+Proposed wording: "at most 40 of its own periods if it is an ellipse, otherwise at most the period scale at the previous node; and at most 10 years."
+
+`BurnChainTest` tests this proposed range.
+
+### CR-3 (proposed): Hohmann transfers with a node under 0.001 m/s (R9)
+
+Affected: R9, for transfers of R7.
+
+Problem: R2 gives a node under 0.001 m/s no burn. R7 fixes both nodes of a Hohmann transfer, so one of them can be that small while the other is not, and leaving it out misses by more than R9 allows.
+
+Evidence: from an ellipse with periapsis 7,000 km and apoapsis 8,000 km, leaving at periapsis for a radius of 8,000,003 m, the first node is 0.00068 m/s: the planned craft ends 7.3 m and 6.6e-3 m/s away (limits 0.38 m and 2e-4 m/s). Leaving at periapsis for a radius equal to the periapsis distance, within a metre, the second node is 0.00027 m/s: 2.5 m and 2.7e-3 m/s away.
+
+Proposed wording, after R9's first sentence: "For a Hohmann transfer this holds when both nodes are at least 0.001 m/s, or the craft's own coast already meets the circle within these limits."

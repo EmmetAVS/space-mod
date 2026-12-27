@@ -20,6 +20,9 @@ import spacemod.trajectory.TrajectoryResult;
 class BurnChainTest {
     private static final ManoeuvrePlanner PLANNER = new ManoeuvrePlanner(Fixtures.CATALOG);
 
+    /** Ten years of 365.25 days, µs. */
+    private static final double TEN_YEARS = 3.15576e14;
+
     /**
      * Nodes on the intended path of a craft, each at most 40 periods after the one before, the
      * first large and the rest of any size.
@@ -49,17 +52,16 @@ class BurnChainTest {
         for (int i = 0; i < count; i++) {
             double r = from.position().norm();
             double energy = from.velocity().dot(from.velocity()) / 2 - mu / r;
-            // At most 40 periods of an ellipse, otherwise one period scale (R4). Ellipses of an
-            // eccentricity above 0.75 are treated as the others: CR-2 in the ExecPlan.
-            double h = from.position().cross(from.velocity()).norm();
-            boolean round = energy < 0 && 1 - h * h / mu / (-mu / (2 * energy)) <= 0.75 * 0.75;
-            double axis = round ? -mu / (2 * energy) : r;
+            // At most 40 periods of an ellipse, otherwise one period scale (R4), and no longer
+            // than 10 years: beyond that a double cannot hold the velocity finely enough (CR-2 in
+            // the ExecPlan).
+            boolean ellipse = energy < 0;
+            double axis = ellipse ? -mu / (2 * energy) : r;
             double period = 2 * Math.PI * Math.sqrt(axis / mu) * axis;
-            double periods = i == 0 ? 0.3 : (round ? 40 : 1) * random.nextDouble();
-            long time = since + (long) (period * 1e6 * periods)
+            double periods = i == 0 ? 0.3 : (ellipse ? 40 : 1) * random.nextDouble();
+            long time = since + (long) Math.min(period * 1e6 * periods, TEN_YEARS)
                     + 100_000_000_000L / (sun ? 1 : 1000);
-            // Nearly parabolic ellipses have periods beyond the clock limit of CORE-14.
-            if (i > 0 && !round && time - since > period * 1e6 || time < since || time > 1L << 61) {
+            if (i > 0 && !ellipse && time - since > period * 1e6 || time < since) {
                 break;
             }
             StateVector at = Fixtures.coast(body, since, from, time);
