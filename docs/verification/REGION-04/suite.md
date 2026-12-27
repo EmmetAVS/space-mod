@@ -1,11 +1,14 @@
 # REGION-04 acceptance suite — freeze record
 
-Suite revision: acceptance/REGION-04/v14
+Suite revision: acceptance/REGION-04/v16
 Contract revision: 9fc8689675ed8b4921fb44ef2168299cc4c445e5
 
 - Node: REGION-04 (local-region manager). Spec: `docs/tasks/REGION-04-local-region-manager.md`,
   with the contract documents it lists. Verification level V1.
-- Tag `acceptance/REGION-04/v14` on commit `aa5bec327a91a0560b399320258852f2e2c74c4d`.
+- Tag `acceptance/REGION-04/v16` on commit `a697247b50aa359cfa28eacbd01e2f01547b243d`.
+  v15 is tag `acceptance/REGION-04/v15` on `c43e3ee28a53dff11d2c2e8a38758947b18bd154`. **It is void**: it was
+  frozen with v14's manifest by mistake. v16 is the same with the manifest put right. Nothing was evaluated with v15.
+  v14 is tag `acceptance/REGION-04/v14` on `aa5bec327a91a0560b399320258852f2e2c74c4d`.
   v13 is tag `acceptance/REGION-04/v13` on `081533c6854709ee046bca0befedbe2ecd704708`.
   v12 is tag `acceptance/REGION-04/v12` on `9affca7d746c4d16d8e4c09f30f01d37609be713`.
   v11 is tag `acceptance/REGION-04/v11` on `0f0821c9ae3b555a8b3f0332d1beaab80a7e06b3`.
@@ -22,15 +25,15 @@ Contract revision: 9fc8689675ed8b4921fb44ef2168299cc4c445e5
 - Sources: `acceptance/region04/` (31 files). The shared `acceptance/build.gradle.kts` is unchanged;
   the suite adds its tasks by init script.
 - Manifest: `acceptance/REGION-04.MANIFEST.sha256`, SHA-256 of the manifest file
-  `6660d866878a4c38749aa15c2749a3f3346985125349f23b7d6758d7e82decf4`.
+  `9f1344cf2850205fb78b54bdce4cf14cf386de6a2b97bba6100ccf3482343d2c`.
 - v1 was frozen by the verification agent (session verify-REGION-04) before any candidate existed;
   v2 to v5 after earlier versions had run on candidate C1, v6 after v5 had passed C5,
   v7 after v6 had failed two cases on C7, and v8 and v9 for the contract revisions of 2026-12-25,
   each before any candidate for it existed, v10 after v9 had failed two cases on C8 (below),
   v11 for the contract revision of 2026-12-26, before any candidate for it existed, v12 after C9 had passed
   v11 with a fault that v11 does not cover, v13 after C10 had passed v12 and the requester's own session had
-  found two faults that v12 does not cover, before C11 existed, and v14 after
-  v13 had failed one case on C11 (below).
+  found two faults that v12 does not cover, before C11 existed, v14 after
+  v13 had failed one case on C11, and v16 after C11 had passed v14 (below).
 
 How to run it, and how it observes the mod: `acceptance/region04/README.md`.
 
@@ -305,9 +308,30 @@ contract. That it does not hide the fault that the case is for was checked on C1
 place: `SeenTest` still fails 3 of 3 there, by the same 0.088 and 0.102 m, and 8 and 20 ticks. On C11 it passes 3
 of 3, and every thing is told within 0.0003 m. No case was added or removed.
 
+## Changes in v16
+
+C11 (`789d136`) passed v14, 235 of 235. Its message names a limitation that the contract does not grant: "A
+structure begun by a console command, after a tick's movement, offsets things by one tick of the change of
+velocity". C8, C9 and C10 name it too; R008 passed C10 and only listed such limitations as not measured. The
+suite could not see it: every case that places a first block has the game frozen, and the harness runs its
+commands between two ticks.
+
+| Case | Ground |
+| --- | --- |
+| `StructureTest.aThingKeepsItsStateWhenAStructureBegins`, 3 cases: the first block is placed beside a craft moving at 1.6 m/s, with the game frozen, by the harness between two ticks, and by a line typed at the server's console. | R4: at a transfer a thing's state changes by at most 1 cm and 1 cm/s. "Transfer" is any change of the anchor or origin (Terms), and the first block changes both, "by whatever means" it appears (R7). |
+
+**This was found on a candidate, and makes the suite stricter.** The contract has not changed. No other case and
+nothing in the harness was changed.
+
+**Validation** on C10, whose code for this is the same as C11's: the frozen and the between-ticks case pass, with the
+item 0.0000 m off, and the console case fails with 0.0800 m, which is 1.6 m/s for one tick. A first form of the
+case had only the first two and so passed; the harness hid the fault from it.
+
+Not covered: a first block that something places while entities move, such as a falling block that lands.
+
 ## Coverage
 
-Numbers are the spec's acceptance criteria. 235 cases.
+Numbers are the spec's acceptance criteria. 238 cases.
 
 | Criterion | Requirements | Classes (cases) |
 | --- | --- | --- |
@@ -316,7 +340,7 @@ Numbers are the spec's acceptance criteria. 235 cases.
 | 2 rule | R1, R2 | `RuleTest` (17) |
 | 3 kills | R6, R7, R11, R13 | `KillTest` (29): every kind and step of `haltAt`, and kills between saves |
 | 4 players | R5, R8 (`seat`) | `PlayerTest` (10) |
-| 5 structures | R7 | `StructureTest` (6) |
+| 5 structures | R7, R4 | `StructureTest` (9) |
 | 6 waiting | R4, R13 (`holdChunks`) | `WaitingTest` (4) |
 | long coasts | R5, R6, R7, R10, CORE-14 R4, R5, R7 | `CoastTest` (3) |
 | 7 file | R6, R10 | `FileTest` (62), `Format1Test` (2), `ThingsTest` (7), `UnloadedTest` (4) |
@@ -380,6 +404,9 @@ commit and, for the reading that R4 asks for, `Transfer.java`, `Destination.java
 
 Before v8: the present REGION-04 spec, the CORE-14 spec, `core`'s `Coast.java` and `HopCoast.java`, which files
 of C7 name `HopCoast`, and the messages of the node branch's commits `98ac4a4` and `ddd15d4`.
+
+Before v16: `begin` and `tick` of C11's `RegionManager.java`, `Structures.java`, `ClockTicks.java`, and `goingWith` of
+`Things.java`.
 
 Before v14: the changes of C11 to the mod's code since C10, and `ClientShift.java`.
 
