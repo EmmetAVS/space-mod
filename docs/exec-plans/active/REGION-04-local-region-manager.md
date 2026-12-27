@@ -50,7 +50,9 @@ To see it: start a dedicated server with two clients, put two craft in the same 
 - [x] (2026-12-26) Report R008 on C10: pass, final. The requester's session on C10, all ten steps, and `main` for comparison. It showed two faults in what clients are told (the three observations below that name this session), which the requester wanted mended at their cause.
 - [x] (2026-12-26) Both mended with regression tests that fail on C10 (`9995401`); the test session builds against `main` again, ends by itself and allows for items thrown by hand (`4347c15`). For candidate C11.
 - [x] (2026-12-27) Every check run on that code, all passing; candidate C11.
-- [ ] The verifier's report on C11, and steps 1, 3 and 6 of the session again.
+- [x] (2026-12-27) Report R009 on C11 (suite v16): fail. Both faults of C10 mended; F8, a structure begun from the console moves things by one tick, which C8 to C11 listed as a limitation. Mended with two game tests, of which the one within a tick fails on C11's code by 0.0800 m.
+- [x] (2026-12-27) Every check run on that code, all passing; candidate C12.
+- [ ] The verifier's report on C12, and steps 1, 3 and 6 of the session.
 
 
 ## Surprises & Discoveries
@@ -333,7 +335,7 @@ Proposed in report R006 and narrowed by the cause review, `docs/decisions/REGION
   Date/Author: 2026-12-25, implementer.
 
 - Decision: what becomes of awkward company in a transfer was gone through on the requester's request, and is tested together in `awkwardCompanyKeepsItsStateThroughEveryTransfer`: a merge, recentrings, the beginning of a structure and a split, with a boat with two players, a boat with one, a mob on a lead held by a floating player, a flying item, an ender pearl with its owner, a craft with nobody and a player on the death screen.
-  Known and left: a shulker that hangs on nothing is put on the block grid by Minecraft wherever it is moved. What Minecraft notes as a fixed place inside an entity (a bee's hive, the target of an eye of ender) is not moved with it. A structure begun after the movement of a tick, as by a console command, offsets things by one tick of the change of the frame's velocity; a player's block comes between ticks. A spectator looking through another entity was only gone through by reading.
+  Known and left: a shulker that hangs on nothing is put on the block grid by Minecraft wherever it is moved. What Minecraft notes as a fixed place inside an entity (a bee's hive, the target of an eye of ender) is not moved with it. (A structure begun after the movement of a tick also offset things, until report R009; see the decision of 2026-12-27.) A spectator looking through another entity was only gone through by reading.
   Date/Author: 2026-12-24, implementer.
 
 - Decision: CORE-14 is taken over by leaving out every move of an anchor (`Universe.advanceAnchors`, `ClientRegion.advanceTo`, the region origins in `RegionManager.tick`). Nothing replaces them.
@@ -381,6 +383,12 @@ Proposed in report R006 and narrowed by the cause review, `docs/decisions/REGION
 - Decision: whoever is aboard a craft is shown to a client and hidden from it with the craft, by the craft's distance (`TrackedEntityMixin`). Only for craft: other vehicles are Minecraft's, and their riders sit within a block or so.
   Date/Author: 2026-12-26, implementer.
 
+
+- Decision: a structure begins at the time that places in space are of, which after the space dimension has ticked is one tick ahead of the clock (`RegionManager.timeOfPlaces`, set by `LevelTickEvent.Post`). Everything else that changes a frame runs in `RegionManager.tick`, after the clock has moved.
+  Rationale: a block can appear at any moment (console, commands from other dimensions, another mod), and with the clock's time everything near moved by one tick of the change of velocity (R009, F8). Putting the start off to the end of the tick would also serve, but the structure must be there in the same tick (R7), and an autosave within that tick could write the block with no record of the structure. The orbit this stores is up to one tick ahead of the clock, which the file already allows. Left: a first block placed by an entity while the entities of space are being ticked would leave those ticked before it one tick off; in vanilla nothing can, as a region without a structure has no block to place against.
+  Date/Author: 2026-12-27, implementer.
+
+- Observation on process: a fault against a requirement was listed as a limitation from C8 on. A candidate's limitations have no force against the contract (R009): what misses a requirement is mended or becomes a change request.
 
 ## Outcomes & Retrospective
 
