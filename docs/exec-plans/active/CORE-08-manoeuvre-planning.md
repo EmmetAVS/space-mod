@@ -247,6 +247,30 @@ No new library. The public types and signatures in `spacemod.plan` are those of 
 
 ## Requirement changes proposed
 
+2026-12-27: the requester agreed to both open changes as recommended (CR-1: narrow CORE-08 R4 now and widen CORE-06 before the solar-system phase; CR-3: a threshold of 1e-9 m/s). Neither is in force until a planning session writes it into the spec and the requester runs `approve`. Text for that session:
+
+- R4, under "Then also": "`accuracyGuaranteed` of `trajectory` is true at the end of the burn, unless the intended path up to there goes faster than 99 km/s or farther than 9.9e11 m from the body (CORE-06 R7's limits, with 1 % margin)." This excuses speed and distance only; `BurnAccuracyTest.guaranteeable` already tests no more than this.
+- R2 and the first sentence of R4: "`0.001 m/s`" becomes "`1e-9 m/s`". Without the change in R4, a node between the two figures would be neither covered by R4's conditions nor absent.
+- One "Change history" row for each, and these records under `## Change requests`:
+
+      ### CR-1: powered flight claims accuracy only within CORE-06's range
+
+      - Requirement: R4
+      - Cause: CORE-06 R7 requires `accuracyGuaranteed` to be false faster than 100 km/s or beyond 1e12 m, and R4's ranges include both.
+      - Where the cause is: CORE-06 R7 (node `done`), computed by `FlightPath`.
+      - Fix at the source: widen CORE-06 R7 to 1.2e6 m/s and 1.5e13 m, with its own measurements and verification. Deferred, not rejected: to be done before the solar-system phase. The first release (Earth and Moon) stays inside CORE-06's range.
+      - Inherited by: any node that plans or shows paths faster than 100 km/s or beyond 1e12 m, from the solar-system phase on.
+
+      ### CR-3: the smallest node that gets a burn
+
+      - Requirement: R2, R4
+      - Cause: R7 fixes both nodes of a Hohmann transfer, so one can be under 0.001 m/s; leaving it out misses by 7.3 m, against R9's 0.38 m.
+      - Where the cause is: the cut-off chosen in CORE-08's own spec.
+      - Fix at the source: this is the fix at the source: one constant.
+      - Inherited by: none.
+
+A roadmap session is needed to add the CORE-06 widening to `docs/roadmap.md`, so that it is not lost.
+
 ### CR-1 (proposed): the range in which powered flight claims accuracy (CORE-06 R7, and CORE-08 R4)
 
 Affected: CORE-08 R4, "`accuracyGuaranteed` of `trajectory` is true at the end of the burn", and CORE-06 R7, which this node's contract includes.
