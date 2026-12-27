@@ -1,20 +1,36 @@
 # CORE-08 acceptance suite — freeze record
 
-Suite revision: acceptance/CORE-08/v1
+Suite revision: acceptance/CORE-08/v2
 Contract revision: 53acc16a3e88622236fa33da3efa37d7872a82f3
 
 - Node: CORE-08 (manoeuvre planning). Spec: `docs/tasks/CORE-08-manoeuvre-planning.md`, with the contract documents it
   lists. Verification level V1.
-- Tag `acceptance/CORE-08/v1` on commit `147c53dfddce77aa34affbb8e6b5d96b228b5d0a`.
+- Tag `acceptance/CORE-08/v2` on commit `c9dfc8e28bd893e6d7d0677de1c03d1d1525109c`. v1 was frozen before the first
+  evaluation, on commit `147c53dfddce77aa34affbb8e6b5d96b228b5d0a`; see "Versions".
 - Sources: `acceptance/src/test/java/core08/` and `acceptance/core08/`. No existing file is changed; the tasks beyond
   the build are wired by an init script.
 - Manifest: `acceptance/CORE-08.MANIFEST.sha256`, SHA-256 of the manifest file
-  `41f40ba02dd2cee14d49029bdff59f6b0b3e0d5e69f7d22b576b92a339efee1d`.
-- Frozen 2026-12-26 by the verification agent (session verify-CORE-08), before any evaluation. Candidate C1 (`8aca365`)
+  `8a2bf6437bfb3a3177d30b84c1fb6d00d110466f86b33bba8762e438e235ab9a`.
+- v1 frozen 2026-12-26 by the verification agent (session verify-CORE-08), before any evaluation. Candidate C1 (`8aca365`)
   had been committed shortly before the tag. It had not been built or run, and neither its diff nor its message
   had been read; its subject line was seen while looking for candidates.
 
 How to run it: `acceptance/core08/README.md`. Restore all of `acceptance/` from the tag.
+
+## Versions
+
+**v2 (2026-12-26)** corrects v1 after the first run of C1. The author had by then read C1's message, and no source,
+test or other document of the candidate. No tolerance, range or sampled case changes; two checks do, each from the contract:
+
+- `RendezvousTest` failed a planner that asks a target for a state before its start. R8 lets a planner read a target only
+  through `segment` and `at`, so a refused call is the only way to learn that it has not started. The check is gone.
+- `Plans.check` failed any burn whose `intended` equals `predicted` bit for bit while both miss the exact path. The
+  contract gives `intended` no accuracy, and a planner that works in `double` can hit its own path to the last bit: on
+  C1 the differences spread evenly from 0 over 1 to 4 to 100 units in the last place. Now a planner is rejected only if
+  most of its single burns about the Earth or the Moon that miss do this.
+
+On v2 the right planner passes `PlanTest`, `FailureTest` and the two changed rendezvous cases with every sample, and
+`intended-is-predicted` fails 2 of them (all 1,356 and 1,040 burns that miss). The rest of "Validation" is of v1.
 
 ## Coverage
 
@@ -76,8 +92,8 @@ How to run it: `acceptance/core08/README.md`. Restore all of `acceptance/` from 
   `|Δv| T / 8`; R4's 630 s are 100.27 s.
 - **A burn that ends up to 1 ms before its node** (allowed by R4) ends where the intended path has not changed yet. The coast
   after the node, followed backward, is accepted there as well.
-- **`intended`** has no stated accuracy. It must be within R3's limits of the exact path, and must not be a copy of
-  `predicted` where the two differ by more than a thousandth of a limit.
+- **`intended`** has no stated accuracy. It must be within R3's limits of the exact path, and must not be a mere
+  copy of `predicted` (see "Versions").
 - **`NO_STATE`** is also accepted where position and velocity are within 1e-14 rad of parallel: in `double` they are parallel.
 - **Lambert planes** of positions 1.1e-9 to 1e-7 rad from opposite are held to 1e-2 rad only, and cases 0.9 to 1.1e-9 rad
   from opposite are left out, because the rounding of the positions decides them.
@@ -98,7 +114,7 @@ No candidate was used. The suite was tried on `main` at `0e4869d` with a planner
   `predicted-is-intended` 16, `failure-index` 6, `no-turning` 12, `start-at-node` 16, `impulsive` 14, `loose` at least 2 (stopped after
   400 s, because it integrates burns that are far too long), `hohmann-floor` 3, `lambert-short` 8, `lambert-order` 7,
   `lambert-one` 7, `lambert-loose` 9, `no-offset` 6, `through-the-body` 4, `coarse` 3, `no-turns` 5. The eighteenth,
-  `intended-is-predicted`, passed at first; the check against copies was added for it and now fails 10 of 18 cases. The other
+  `intended-is-predicted`, passed at first; the check against copies was added for it. The other
   17 were not run again after that.
 - **Without a planner** the suite does not compile, so a tree without this node cannot pass.
 
@@ -126,5 +142,5 @@ candidate.
   roadmap row of CORE-08.
 - The suites of CORE-06 and CORE-14, their build files and freeze record, from which `Big`, `Orbit` and `Hp` are adapted.
 - Existing sources of `core` on `main`, among them `PoweredTrajectory`, `Burn`, `Trajectory` and `BodyCatalog`.
-- The subject line of C1.
-- Not read: `prototypes/CORE-08/`, any ExecPlan or development test, the node's worktree, C1's diff or message.
+- For v1, the subject line of C1. For v2, also its message.
+- Not read: `prototypes/CORE-08/`, any ExecPlan or development test, the node's worktree, C1's sources.
