@@ -415,6 +415,7 @@ flowchart TD
     VEH_01 --> ASSY_01
     ASSY_01 --> ASSY_02
     VEH_02 --> ASSY_02
+    REGION_04 --> ASSY_02
     ASSY_02 --> CRAFT_02
     ASSY_02 --> CRAFT_03
     CORE_06 --> CRAFT_03
@@ -630,7 +631,7 @@ flowchart TD
     class ORB_01,ORB_03,ORB_04,SAT_01,SYS_01,SYS_02,SYS_03,SYS_04,CRAFT_07,IND_01,IND_02,IND_03,IND_04,PLAT_04,INT_01,INT_02,INT_03,INT_04,INT_05,INT_06,API_01,PLAT_05,DATA_01,SOL_01,SOL_02,SOL_03,SOL_04,SOL_05,SOL_06,STAR_01,STAR_02,STAR_03 coarse
     class CORE_01,PLAT_01,PLAT_02,CORE_02,SPACE_01,SPACE_02,VEH_01,VEH_02,REND_04,DEMO_1,PLAT_03,CORE_03,BODY_01,BODY_02,CORE_06,FLY_01,CTRL_01,CTRL_02,UI_02,REND_07,REND_10,REND_12,DEMO_2,REGION_01,VEH_03,VEH_04,REGION_02,REND_05,REGION_03,PERSIST_01,CORE_04,CORE_11,CORE_12,CORE_13,CORE_07,PLAT_06,ASSY_01,CORE_14,RMAP_5 done
     class REGION_04 inprogress
-    class REND_06 blocked
+    class REND_06,ASSY_02 blocked
     class ASSY_02 planning
 ```
 
@@ -709,7 +710,7 @@ Columns: **Type** and **Coarse** as above; **Depends on** lists every direct dep
 | ID | Node | Type | Coarse | Depends on | Status | Level | Tiers (plan / exec / verify) | Done when | Artifacts |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | ASSY-01 | Prototype: assemble a player-built block structure into the flight representation and back, preserving block states, block-entity data and inventories, with machinery suspended while assembled | research | no | VEH-01 | done | review | advanced / advanced / — | Report: no duplication, loss or overwriting of existing blocks across assembly, disassembly, unload and restart, for vanilla blocks and one standard-interface machine. | [task](tasks/ASSY-01-custom-assembly-prototype.md), [ExecPlan](exec-plans/completed/ASSY-01-custom-assembly-prototype.md) |
-| ASSY-02 | Block assembly and disassembly: player-built craft with seats and passengers; inventories and state preserved; collision bounds from the geometry | impl | no | ASSY-01, VEH-02 | planning | V1 | advanced / advanced / advanced | Assembly and disassembly are lossless and refuse to overwrite blocks; interrupted operations recover; passengers stay seated. A craft's blocks are available for terrain collision (CRAFT-05), and its contents can be divided between two craft (CRAFT-08). |  |
+| ASSY-02 | Block assembly and disassembly: player-built craft with seats and passengers; inventories and state preserved; collision bounds from the geometry | impl | no | ASSY-01, VEH-02, REGION-04 | blocked: waiting for REGION-04; resumes at planning | V1 | advanced / advanced / advanced | Assembly and disassembly are lossless and refuse to overwrite blocks; interrupted operations recover; passengers stay seated. A craft's blocks are available for terrain collision (CRAFT-05), and its contents can be divided between two craft (CRAFT-08). |  |
 | CRAFT-02 | Physical properties from construction: mass and centre of mass from blocks, with data-driven material defaults and fallbacks for unknown blocks | impl | no | ASSY-02 | not-started | V0 | standard / standard / — | A built craft reports mass and centre of mass derived from its blocks; unknown blocks get diagnosed defaults. It also reports a drag area derived from its hull (CORE-09). |  |
 | CRAFT-03 | Engines, tanks and propellant: engine and tank blocks set thrust, specific impulse and propellant; propellant moves through standard fluid interfaces | impl | no | ASSY-02, CORE-06 | not-started | V0 | standard / standard / — | A custom craft's burns use its engines, tanks and mass; insufficient fuel or thrust leads to failed missions. Engine and tank figures are realistic: chemical exhaust velocities up to about 4,400 m/s, with staging (CRAFT-08) making the lunar mission possible ([RMAP-5 record](decisions/RMAP-5-planetary-missions.md) §6). |  |
 | CRAFT-04 | Control blocks: pilot seat and controls for player-built craft | impl | no | ASSY-02, CTRL-01 | not-started | V0 | small / standard / — | A player-built craft is flown with CTRL-01's controls from its own seat. |  |
@@ -853,10 +854,10 @@ Generated from the tables by the launcher; `check-invariants roadmap` (R8) check
 
 <!-- ready:start -->
 - Ready to plan: SPACE-04, REND-11, REND-14, CORE-08, BODY-03, WORLD-01, WORLD-02.
-- Planning: ASSY-02.
+- Planning: none.
 - Planned (approved, awaiting execution): none.
 - In progress: REGION-04.
-- Blocked: REND-06.
+- Blocked: REND-06, ASSY-02.
 - Gates ready to check: none.
 <!-- ready:end -->
 
@@ -905,3 +906,4 @@ Generated from the tables by the launcher; `check-invariants roadmap` (R8) check
 - 2026-12-23: RMAP-5 done, approved by the requester: phase 6 is detailed from the [RMAP-5 record](decisions/RMAP-5-planetary-missions.md). Detailed: WORLD-01 (now a prototype), WORLD-02, WORLD-04, WORLD-05, CRAFT-05 (no longer needs ASSY-02; uses the placeholder), CORE-05, CORE-09, REND-09. New: BODY-03 (DR-003 finding 7), FLY-02 (finding 8), CORE-15, UI-04, CRAFT-08 (stage separation, which no node owned although the superseded table said so). CORE-08 is limited to one central body and stays ready. DEMO-6 keeps DEMO-4 and DEMO-5 as dependencies on the requester's decision, although it does not need every node behind them. Launches run at normal speed; `/tick` speeds up testing. REGION-04, IMPACT-01, ASSY-02, CRAFT-02, CRAFT-03, CORE-14, CORE-08 and UI-03 gained criteria. No level or tier of a detailed node changed.
 - 2026-12-24: New: SPACE-06 (source velocity, phase 1, V0, after SPACE-02 and REGION-04) on the requester's report; SPACE-05 now depends on it, so that a body drifts by the same definition. REGION-04 makes craft move within their region, so SPACE-02's speeds (R6: the player's movement is not added; R7: at most 0.02) are now relative to the region, and what a moving craft's occupants throw or release is left behind. Minecraft adds a shooter's known movement to some shots only (not crossbows, fishing rods, fireworks or mobs' shots), drops its vertical part for a shooter counted as on the ground, gets nothing from a craft, and does not convert it at a transfer. Rejected: leaving it (a craft moving faster than 6 m/s in its region outruns its own thrown item); a patch per item type in SPACE-02 (misses other mods, and the node is done); guessing a source when an entity enters the world (block drops have none, and shots and reloaded things would be counted twice); adding it to REGION-04, whose acceptance must not wait and whose R4 already keeps the state of what is in flight through a transfer. One definition of source velocity, exposed where possible through Minecraft's own known movement, is the intended shape; the planner decides the hooks. V0 rather than V1: REGION-04 verifies transfers, and a wrong starting velocity is seen at once and loses no saved state. REGION-04 and the demonstrations do not wait for it.
 - 2026-12-25: REND-06 now depends on REGION-04, on the requester's request after its planning session found that the work needs it: drawing a craft outside the viewer's region, and handing over to its entity, only exists once regions do. REND-06 is `blocked` until REGION-04 is done and resumes at `planning`. No level or tier changed.
+- 2026-12-26: ASSY-02 now depends on REGION-04, on the requester's request after its planning session found that its draft is written against REGION-04's contract (universe file `Format` 2, regions, things saved in the universe file) and rewrites craft code that REGION-04 changes. ASSY-02 is `blocked` until REGION-04 is done and resumes at `planning`. No level or tier changed.
