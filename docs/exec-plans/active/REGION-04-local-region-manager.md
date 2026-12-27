@@ -49,6 +49,7 @@ To see it: start a dedicated server with two clients, put two craft in the same 
 - [x] (2026-12-26) Report R007 on C9: fail, F7 only, a recentred region anchored 1.48 blocks from its cell's centre (R1 allows 1). Fixed by measuring milestone 9's half block from the true centre, `Cell.centre()`, with the unit test tightened and a distance check in the block-grid game test; candidate C10.
 - [x] (2026-12-26) Report R008 on C10: pass, final. The requester's session on C10, all ten steps, and `main` for comparison. It showed two faults in what clients are told (the three observations below that name this session), which the requester wanted mended at their cause.
 - [x] (2026-12-26) Both mended with regression tests that fail on C10 (`9995401`); the test session builds against `main` again, ends by itself and allows for items thrown by hand (`4347c15`). For candidate C11.
+- [x] (2026-12-27) Every check run on that code, all passing; candidate C11.
 - [ ] The verifier's report on C11, and steps 1, 3 and 6 of the session again.
 
 
