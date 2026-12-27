@@ -11,8 +11,9 @@ import org.junit.jupiter.api.TestFactory;
 import spacemod.flight.FlightPath;
 import spacemod.flight.FlightResult;
 import spacemod.flight.FlightState;
-import spacemod.motion.ExactPropagation;
-import spacemod.orbit.PropagationResult;
+import spacemod.frames.AstroState;
+import spacemod.motion.Coast;
+import spacemod.motion.CoastResult;
 
 /**
  * R4 and R6 interval by interval on paths with several burns, coasts and an exhaustion: each
@@ -50,10 +51,11 @@ class MultiIntervalTest {
         }
         assertTrue(C.bits(from.propellant()) == C.bits(got.state().propellant()), "R3: propellant changed in a coast");
         if (s.mu() > 0) {
-            PropagationResult kepler = ExactPropagation.propagate(from.state(), s.mu(), t - b);
-            PropagationResult.Success k = (PropagationResult.Success) kepler;
-            C.assertSameVector(k.state().position(), got.state().state().position(), "R4 position at " + t);
-            C.assertSameVector(k.state().velocity(), got.state().state().velocity(), "R4 velocity at " + t);
+            // CORE-14 R5: core's Coast with the state at the boundary as its anchor.
+            CoastResult.Success k = (CoastResult.Success) Coast.of(new AstroState("spacemod:any", b, from.state()),
+                s.mu()).at(t);
+            C.assertSameVector(k.state().state().position(), got.state().state().position(), "R4 position at " + t);
+            C.assertSameVector(k.state().state().velocity(), got.state().state().velocity(), "R4 velocity at " + t);
         } else {
             assertLinear(from, got.state());
         }

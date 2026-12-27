@@ -18,10 +18,9 @@ import spacemod.flight.FlightResult;
 import spacemod.flight.FlightState;
 import spacemod.flight.Propulsion;
 import spacemod.frames.AstroState;
+import spacemod.motion.Coast;
 import spacemod.motion.CoastResult;
-import spacemod.motion.ExactPropagation;
-import spacemod.motion.HopCoast;
-import spacemod.orbit.PropagationResult;
+import spacemod.orbit.PreparedCoast;
 import spacemod.orbit.StateVector;
 import spacemod.orbit.Vector3;
 
@@ -31,7 +30,8 @@ class ProvidersTest {
     private static final double MU = CATALOG.body(BodyCatalog.EARTH).mu();
     private static final double R_EARTH = CATALOG.body(BodyCatalog.EARTH).radius();
     private static final long S = 1_000_000L;
-    private static final long HOP = KeplerCoast.HOP_MICROS;
+    private static final long MONTH = 30L * 86_400_000_000L;
+    private static final long YEAR = 31_557_600_000_000L;
 
     private static StateVector leo() {
         double r = R_EARTH + 400e3;
@@ -54,20 +54,6 @@ class ProvidersTest {
         return assertInstanceOf(TrajectoryResult.Success.class, r).state().state();
     }
 
-    /** R3.1 written again from CORE-11 R5.1: whole hops, then one propagation. */
-    private static StateVector independent(AstroState anchor, long t) {
-        long at = anchor.t();
-        StateVector s = anchor.state();
-        while (t - at > HOP) {
-            s = ((PropagationResult.Success) ExactPropagation.propagate(s, MU, HOP)).state();
-            at += HOP;
-        }
-        if (t != at) {
-            s = ((PropagationResult.Success) ExactPropagation.propagate(s, MU, t - at)).state();
-        }
-        return s;
-    }
-
     private static void assertSameBits(StateVector expected, StateVector actual, String what) {
         for (int i = 0; i < 3; i++) {
             assertEquals(Double.doubleToRawLongBits(component(expected.position(), i)),
@@ -84,73 +70,126 @@ class ProvidersTest {
     // ---- KeplerCoast ----
 
     @Test
-    void keplerCoastStatesAreTheHopRuleBitForBit() {
+    void keplerCoastStatesAreThoseOfCoastBitForBit() {
         long anchorTime = 123_456_789L;
         KeplerCoast coast = coast(elliptic(), anchorTime, false);
-        AstroState anchor = coast.anchor();
-        long[] offsets = {0, 1, S, HOP - 1, HOP, HOP + 1, 2 * HOP, 2 * HOP + 1, 5 * HOP + 777,
-                90 * 86_400L * S, 400 * 86_400L * S};
+        Coast one = Coast.of(coast.anchor(), MU);
+        long[] offsets = {0, 1, S, MONTH - 1, MONTH, MONTH + 1, 2 * MONTH + 1, 5 * MONTH + 777, 1000 * YEAR,
+            (1L << 62) - anchorTime, Long.MAX_VALUE - anchorTime};
         for (long offset : offsets) {
             long t = anchorTime + offset;
-            assertSameBits(independent(anchor, t), position(coast.at(t)), "offset " + offset);
-            CoastResult hop = HopCoast.stateAt(anchor, MU, t);
-            assertSameBits(assertInstanceOf(CoastResult.Success.class, hop).state().state(),
-                    position(coast.at(t)), "HopCoast, offset " + offset);
+            assertSameBits(assertInstanceOf(CoastResult.Success.class, one.at(t)).state().state(),
+                    position(coast.at(t)), "offset " + offset);
         }
     }
 
     @Test
-    void keplerCoastSegmentsAreTheHops() {
+    void aKeplerCoastIsOneSegmentWithoutEnd() {
         KeplerCoast coast = coast(leo(), 1000, false);
-        Segment first = coast.segment(1000);
-        assertEquals(1000, first.start());
-        assertEquals(1000 + HOP, first.end());
-        assertEquals(Segment.Cause.ANCHOR, first.cause());
-        assertEquals(KeplerCoast.MODEL, first.model());
-        assertEquals(BodyCatalog.EARTH, first.body());
-        assertEquals(MU, first.mu());
-        assertTrue(first.warpEligible());
-        assertEquals(first, coast.segment(1000 + HOP - 1));
-        Segment second = coast.segment(1000 + HOP);
-        assertEquals(1000 + HOP, second.start());
-        assertEquals(Segment.Cause.REANCHOR, second.cause());
-        Segment far = coast.segment(1000 + 40 * HOP + 5);
-        assertEquals(1000 + 40 * HOP, far.start());
-        assertEquals(Segment.Cause.REANCHOR, far.cause());
+        Segment only = coast.segment(1000);
+        assertEquals(new Segment(1000, Long.MAX_VALUE, BodyCatalog.EARTH, MU, KeplerCoast.MODEL, true,
+                Segment.Cause.ANCHOR), only);
+        for (long t : new long[] {1001, 1000 + MONTH - 1, 1000 + MONTH, 1L << 62, Long.MAX_VALUE}) {
+            assertEquals(only, coast.segment(t));
+        }
         assertThrows(IllegalArgumentException.class, () -> coast.segment(999));
         assertThrows(IllegalArgumentException.class, () -> coast.at(999));
+        assertThrows(IllegalArgumentException.class, () -> coast.bound(999, 2000));
+        assertThrows(IllegalArgumentException.class, () -> coast.bound(2001, 2000));
     }
 
     @Test
-    void keplerCoastIsPureAndReAnchoringAtAHopGivesTheSameStates() {
+    void keplerCoastIsPure() {
         KeplerCoast coast = coast(elliptic(), 0, false);
         KeplerCoast again = coast(elliptic(), 0, false);
-        long t = 3 * HOP + 987_654;
+        long t = 3 * MONTH + 987_654;
         assertSameBits(position(coast.at(t)), position(again.at(t)), "two instances");
         assertSameBits(position(coast.at(t)), position(coast.at(t)), "repeated");
         // Asking later first does not change an earlier answer (P1).
         KeplerCoast late = coast(elliptic(), 0, false);
-        late.at(10 * HOP);
-        assertSameBits(position(coast.at(HOP + 5)), position(late.at(HOP + 5)), "history");
-        // P3: anchor at the start of the third hop with the state the first had there.
-        AstroState atHop = ((TrajectoryResult.Success) coast.at(2 * HOP)).state();
-        KeplerCoast re = new KeplerCoast(CATALOG, atHop, false);
-        for (long offset : new long[] {0, 1, 12_345, HOP - 1, HOP, HOP + 3}) {
-            assertSameBits(position(coast.at(2 * HOP + offset)),
-                    position(re.at(2 * HOP + offset)), "re-anchored, offset " + offset);
+        late.at(1000 * YEAR);
+        assertSameBits(position(coast.at(MONTH + 5)), position(late.at(MONTH + 5)), "history");
+    }
+
+    /** CORE-14 R6: B1, B2 and the tightness of both ends, for intervals of any length anywhere. */
+    @Test
+    void boundsHoldOverIntervalsOfAnyLength() {
+        Random random = new Random(14);
+        for (int n = 0; n < 1500; n++) {
+            double e = switch (n % 5) {
+                case 0 -> 1e-12 * random.nextDouble();
+                case 1 -> 0.7 * random.nextDouble();
+                case 2 -> 0.7 + 0.299 * random.nextDouble();
+                case 3 -> 1 - Math.pow(10, -3 - 9 * random.nextDouble());
+                default -> 1 + 9 * random.nextDouble();
+            };
+            double rp = R_EARTH * (0.6 + 5 * random.nextDouble());
+            double nu = (e < 1 ? 3.1 : 0.9 * Math.acos(-1 / e)) * (2 * random.nextDouble() - 1);
+            double p = rp * (1 + e);
+            double w = Math.sqrt(MU / p);
+            double d = p / (1 + e * Math.cos(nu));
+            StateVector start = new StateVector(new Vector3(d * Math.cos(nu), d * Math.sin(nu), 0),
+                    new Vector3(-w * Math.sin(nu), w * (e + Math.cos(nu)), 0));
+            KeplerCoast coast = coast(start, 77, false);
+            long from = 77 + (n % 3 == 0 ? 0 : (long) Math.pow(10, 18.6 * random.nextDouble()));
+            long to = from + (long) Math.pow(10, 18.5 * random.nextDouble());
+            Bound b = coast.bound(from, to).orElseThrow();
+            PreparedCoast conic = new PreparedCoast(start, MU);
+            List<Long> times = new java.util.ArrayList<>(List.of(from, to));
+            for (int i = 0; i < 12; i++) {
+                times.add(from + (long) (random.nextDouble() * (to - from)));
+            }
+            // The passages in the interval, where the least distance is.
+            long index = conic.elliptic() ? conic.apsisBefore(77, from) : 0;
+            for (int i = 0; i < (conic.elliptic() ? 6 : 1); i++) {
+                long at = conic.apsis(77, index + i);
+                if (at >= from && at <= to) {
+                    times.add(at);
+                }
+            }
+            double least = Double.POSITIVE_INFINITY;
+            double accel = MU / (b.minDistance() * b.minDistance());
+            for (long t : times) {
+                StateVector q = position(coast.at(t));
+                double r = q.position().norm();
+                least = Math.min(least, r);
+                assertTrue(r >= b.minDistance() && r <= b.maxDistance(), "B1 at " + t + " " + b + " r=" + r);
+                for (long s : times) {
+                    StateVector o = position(coast.at(s));
+                    double h = (t - s) / 1e6;
+                    assertTrue(q.position().minus(o.position()).minus(o.velocity().scale(h)).norm()
+                            <= accel * h * h / 2 + b.error(), "B2 between " + s + " and " + t + " e=" + e);
+                }
+            }
+            assertTrue(b.minDistance() >= (1 - 1e-8) * least, "loose: " + b + " least " + least + " e=" + e);
+            double far = conic.elliptic() ? rp * (1 + e) / (1 - e)
+                    : Math.max(position(coast.at(from)).position().norm(), position(coast.at(to)).position().norm());
+            // rp and e are not quite the state's: 1 - e moves by a few roundings over itself.
+            assertTrue(b.maxDistance() <= (1 + 1e-8 + 1e-14 / Math.abs(1 - e)) * far, "loose: " + b + " far " + far);
         }
+    }
+
+    @Test
+    void thereIsNoBoundWithoutAState() {
+        // Falls past the centre at far less than 10⁻⁶ of its distance after about 9 minutes.
+        KeplerCoast fall = coast(new StateVector(new Vector3(7e6, 0, 0), new Vector3(0, 1e-3, 0)), 0, false);
+        assertTrue(fall.bound(0, 100 * S).isPresent());
+        assertEquals(Optional.empty(), fall.bound(0, YEAR));
+        assertEquals(Optional.empty(), fall.bound(YEAR, 2 * YEAR));
+        assertInstanceOf(TrajectoryResult.Failure.class, fall.at(YEAR));
+        assertTrue(((TrajectoryResult.Failure) fall.at(YEAR)).reason().contains("UNSUPPORTED_MIN_DISTANCE"));
     }
 
     @Test
     void accuracyLostOrFailureNeverComesBack() {
         KeplerCoast lost = coast(leo(), 0, true);
-        for (long t : new long[] {0, 1, HOP, 4 * HOP}) {
+        for (long t : new long[] {0, 1, MONTH, 4 * MONTH}) {
             TrajectoryResult.Success s = assertInstanceOf(TrajectoryResult.Success.class, lost.at(t));
             assertFalse(s.accuracyGuaranteed(), "at " + t);
         }
         KeplerCoast good = coast(leo(), 0, false);
         assertTrue(((TrajectoryResult.Success) good.at(0)).accuracyGuaranteed());
-        assertTrue(((TrajectoryResult.Success) good.at(5 * HOP)).accuracyGuaranteed());
+        assertTrue(((TrajectoryResult.Success) good.at(5 * MONTH)).accuracyGuaranteed());
     }
 
     @Test
@@ -159,7 +198,7 @@ class ProvidersTest {
         KeplerCoast broken = coast(new StateVector(new Vector3(1e-9, 0, 0), new Vector3(1e9, 0, 0)),
                 0, false);
         long firstFailure = -1;
-        for (long t = 0; t < 10 * HOP; t += HOP / 7) {
+        for (long t = 0; t < 10 * MONTH; t += MONTH / 7) {
             TrajectoryResult r = broken.at(t);
             if (r instanceof TrajectoryResult.Failure f) {
                 assertFalse(f.reason().isEmpty());
@@ -370,7 +409,7 @@ class ProvidersTest {
             KeplerCoast coast = new KeplerCoast(CATALOG, new AstroState(body, 0, new StateVector(
                     x.scale(r * Math.cos(nu)).plus(y.scale(r * Math.sin(nu))),
                     x.scale(-k * Math.sin(nu)).plus(y.scale(k * (e + Math.cos(nu)))))), false);
-            long from = 1 + (long) (random.nextDouble() * (HOP - 3_600 * S));
+            long from = 1 + (long) (random.nextDouble() * (MONTH - 3_600 * S));
             long to = from + (long) Math.pow(10, 2 + 7 * random.nextDouble());
             Optional<Bound> bound = coast.bound(from, to);
             // R3.4 promises the floor only for an interval in the smooth range.

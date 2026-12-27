@@ -4,8 +4,10 @@
 #   tools/persist/restart-check.sh restart    restart, kill and damaged-file checks (new world)
 #   tools/persist/restart-check.sh old-make   make a world (run this with an earlier build checked out)
 #   tools/persist/restart-check.sh old-open   open that world with the current build
-# It uses the worlds persist-check and persist-old under mod/run/ and deletes only those.
-# The server's port must be free. Needs JAVA_HOME; extra Gradle arguments go in GRADLE_ARGS.
+#   tools/persist/restart-check.sh far        CORE-14: 100 craft with the clock moved to its limit
+# It uses the worlds persist-check, persist-old and persist-far under mod/run/ and deletes only those.
+# The server's port must be free. Needs JAVA_HOME; extra Gradle arguments go in GRADLE_ARGS, and
+# GRADLE names another Gradle than the wrapper. `far` needs python3.
 set -u
 cd "${ROOT:-$(dirname "$0")/../..}" || exit 1
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/persist.XXXXXX") || exit 1
@@ -27,10 +29,10 @@ world() {
 # The server's own Java command, so that $! is the server and can be killed outright.
 prepare() {
     world persist-smoke
-    ./gradlew ${GRADLE_ARGS:-} --info :mod:runServer -PsmokeStop > "$WORK/info.log" 2>&1 || return 1
+    ${GRADLE:-./gradlew} ${GRADLE_ARGS:-} --info :mod:runServer -PsmokeStop > "$WORK/info.log" 2>&1 || return 1
     SERVER=$(grep -m1 'Command: .*net\.neoforged\.devlaunch\.Main' "$WORK/info.log" | sed 's/.*Command: //')
     # Writes the run's arguments again, without the smoke run's stop.
-    ./gradlew ${GRADLE_ARGS:-} :mod:prepareServerRun > /dev/null 2>&1 && [ -n "$SERVER" ]
+    ${GRADLE:-./gradlew} ${GRADLE_ARGS:-} :mod:prepareServerRun > /dev/null 2>&1 && [ -n "$SERVER" ]
 }
 
 # Starts the server; returns 1 if it exits without becoming ready.
@@ -197,8 +199,63 @@ old_open() {
     stop
 }
 
+# Sets every value of the long named $2 in the compressed NBT file $1.
+set_long() {
+    python3 - "$1" "$2" "$3" <<'PY'
+import gzip, re, struct, sys
+path, name, value = sys.argv[1], sys.argv[2].encode(), int(sys.argv[3])
+head = b"\x04" + struct.pack(">H", len(name)) + name
+data, count = re.subn(re.escape(head) + b".{8}", lambda m: head + struct.pack(">q", value),
+                      gzip.open(path).read(), flags=re.S)
+gzip.open(path, "wb").write(data)
+print(f"set {count} x {name.decode()} to {value}")
+PY
+}
+
+far_check() {
+    rm -rf mod/run/persist-far
+    world persist-far
+    local file=mod/run/persist-far/data/spacemod_universe.dat limit=4611686018427387904 x z id
+    start || { fail "no start"; return; }
+    send "execute in spacemod:space run forceload add 0 0 127 127" 3
+    for x in 0 1 2 3 4 5 6 7 8 9; do
+        for z in 0 1 2 3 4 5 6 7 8 9; do
+            send "execute in spacemod:space run spacemod craft spawn $((4 + 12 * x)) 100 $((4 + 12 * z))" 0.05
+        done
+    done
+    sleep 2
+    CRAFT=$(grep -o 'Spawned craft [0-9a-f]*' "$LOG" | awk '{print $3}')
+    [ "$(echo "$CRAFT" | wc -l | tr -d ' ')" = 100 ] || fail "not 100 craft"
+    for id in $CRAFT; do send "spacemod craft orbit $id earth circular 400" 0.05; done
+    sleep 1
+    A=$(echo "$CRAFT" | head -1)
+    record "$A" > "$WORK/placed"
+    stop
+
+    # 30 s before the limit, so that the clock reaches it while the server runs.
+    set_long "$file" Clock $((limit - 30000000))
+    set_long "$file" Time 0
+    for run in first second; do
+        say "$run start near the clock limit"
+        start || { fail "no start near the clock limit"; return; }
+        grep -o 'Done ([^)]*)' "$LOG"
+        record "$A" > "$WORK/far"
+        grep -E '^(time|anchor_time|anchor_state|state|state_guaranteed|accuracy_lost)=' "$WORK/far"
+        same "$WORK/placed" "$WORK/far" "$run start" id trajectory body anchor_state accuracy_lost
+        [ "$(value "$WORK/far" anchor_time) $(value "$WORK/far" state_guaranteed)" = "0 true" ] \
+            || fail "$run start: anchor moved or accuracy not guaranteed"
+        [ $run = first ] && sleep 32
+        send "tick query" 1
+        grep -A3 'Target tick rate' "$LOG" | tail -4
+        send "spacemod clock"
+        grep -o 'Universe time: .*' "$LOG" | tail -1
+        grep -q "Universe time: $limit" "$LOG" || fail "the clock did not stop at its limit"
+        stop
+    done
+}
+
 case "${1:-}" in
-    restart | old-make | old-open)
+    restart | old-make | old-open | far)
         mkdir -p mod/run
         # Put the developer's server settings back afterwards.
         if [ -f mod/run/server.properties ]; then
@@ -213,7 +270,8 @@ case "${1:-}" in
     restart) restart_check ;;
     old-make) old_make ;;
     old-open) old_open ;;
-    *) sed -n 2,9p "$0"; exit 2 ;;
+    far) far_check ;;
+    *) sed -n 2,11p "$0"; exit 2 ;;
 esac
 [ $FAILED = 0 ] && say "passed" || say "FAILED (server log: $LOG)"
 exit $FAILED

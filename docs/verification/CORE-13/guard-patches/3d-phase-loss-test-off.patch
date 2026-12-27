@@ -1,0 +1,11 @@
+--- a/core/src/main/java/spacemod/orbit/KeplerPropagator.java
++++ b/core/src/main/java/spacemod/orbit/KeplerPropagator.java
+@@ -229,7 +229,7 @@
+         double dt = duration;
+         double[] preciseDt = {duration, 0.0};
+         boolean precise = guaranteed && alpha > 0.0
+-                && DT_MAX / period * (1.0 + 2.0 / (alpha * r0)) > PHASE_LOSS;
++                && false;
+         long revolutions = 0L;
+         if (alpha > 0.0 && Math.abs(dt) > 0.5 * period) {
+             double k = Math.rint(dt / period);

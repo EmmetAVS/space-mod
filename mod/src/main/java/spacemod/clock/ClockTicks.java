@@ -19,9 +19,6 @@ public final class ClockTicks {
     static void afterTick(ServerTickEvent.Post event) {
         MinecraftServer server = event.getServer();
         Universe universe = Universe.of(server);
-        // Before advancing: an anchor must stay at or before the start of the next tick's burn,
-        // which is the value the entities have just seen.
-        universe.advanceAnchors();
         if (server.tickRateManager().runsNormally()) {
             universe.advanceClock();
         }

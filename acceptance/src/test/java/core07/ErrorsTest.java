@@ -95,7 +95,6 @@ final class ErrorsTest {
             out.add(iae(n + " bound before start", () -> t.bound(start - 1, start + 5)));
             out.add(iae(n + " bound reversed", () -> t.bound(start + 6, start + 5)));
         }
-        out.add(iae("coast bound past its segment", () -> COAST.bound(T0, T0 + K.HOP + 1)));
         PoweredTrajectory burning = new PoweredTrajectory(K.CATALOG, K.EARTH, ENGINE, FLIGHT,
             List.of(new Burn(5000, 9000, 1, K.v(1, 0, 0), K.v(0, 0, 0))), false);
         out.add(iae("powered bound past its segment", () -> burning.bound(T0, 5001)));

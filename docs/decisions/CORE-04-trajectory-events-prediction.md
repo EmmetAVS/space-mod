@@ -1,5 +1,7 @@
 # CORE-04: Trajectory prediction and event architecture
 
+> **Superseded in part by [CORE-14](../tasks/CORE-14-long-duration-coasting.md), in force once that node is `done`:** §3 P3, "the Kepler coast names its 30-day hops"; §4, "Kepler coast (CORE-01)".
+
 Roadmap node CORE-04; [the roadmap](../roadmap.md) holds its status. Requirements: [task spec](../tasks/CORE-04-trajectory-events-prediction.md). Evidence: [prototype](../../prototypes/CORE-04/README.md), cited below by case number (S1 to S12).
 
 ## 1. Context

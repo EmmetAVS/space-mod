@@ -29,8 +29,8 @@ import spacemod.frames.AstroState;
 import spacemod.frames.NativeState;
 import spacemod.frames.RegionFrame;
 import spacemod.gametest.CraftGameTests.Scene;
-import spacemod.motion.ExactPropagation;
-import spacemod.orbit.PropagationResult;
+import spacemod.motion.Coast;
+import spacemod.motion.CoastResult;
 import spacemod.orbit.StateVector;
 import spacemod.orbit.Vector3;
 import spacemod.sky.CraftSky;
@@ -107,10 +107,10 @@ public final class OrbitGameTests {
                 .thenExecute(s.step(() -> {
                     CraftEntity craft = s.craftAt(0);
                     long t1 = now(helper);
-                    PropagationResult core = ExactPropagation.propagate(placed,
-                            Bodies.CATALOG.body(BodyCatalog.MOON).mu(), t1 - t0[0]);
-                    check(helper, craft.astroState(t1).orElseThrow().state()
-                            .equals(((PropagationResult.Success) core).state()), "not core's propagation of the placed state");
+                    CoastResult core = Coast.of(new AstroState(BodyCatalog.MOON, t0[0], placed),
+                            Bodies.CATALOG.body(BodyCatalog.MOON).mu()).at(t1);
+                    check(helper, craft.astroState(t1).orElseThrow()
+                            .equals(((CoastResult.Success) core).state()), "not core's coast from the placed state");
                     s.ok(s.operator(), "orbit " + id[0] + " sun state 150000000000 0 0 0 29780 0");
                     check(helper, craft.orbit().orElseThrow().anchor().body().equals(BodyCatalog.SUN), "not replaced");
                     check(helper, craft.craftId().equals(id[0]), "replacing changed the craft ID");
@@ -203,6 +203,7 @@ public final class OrbitGameTests {
 
     // Its own batch: an orbit time this far back is before the test world's clock began, so the
     // universe file is invalid while the craft exists, and other tests read that file.
+    // CORE-14 R4: the saved state stays as it was placed, however long ago that was.
     @GameTest(template = "empty", batch = "orbitFromThePast", timeoutTicks = 20000)
     public static void savingAndReloadingAnOrbit(GameTestHelper helper) {
         Scene s = new Scene(helper, 105);
@@ -211,7 +212,6 @@ public final class OrbitGameTests {
                 .thenExecute(s.step(() -> s.ok(s.operator(), "spawn " + s.coords(0, 0, 0) + " 33")))
                 .thenIdle(2)
                 .thenExecute(s.step(() -> {
-                    // Placed 65 days ago, so that the craft's own ticks have two hops to make.
                     AstroState placed = new AstroState(BodyCatalog.EARTH, now(helper) - 65 * DAY,
                             new StateVector(new Vector3(R, 0, 0), new Vector3(0, 6000, 4800)));
                     original[0] = new CoastingOrbit(placed, Bodies.CATALOG);
@@ -220,10 +220,10 @@ public final class OrbitGameTests {
                 .thenIdle(5)
                 .thenExecute(s.step(() -> {
                     CraftEntity craft = s.craftAt(0);
-                    long anchor = craft.orbit().orElseThrow().anchor().t();
-                    check(helper, anchor == original[0].anchor().t() + 2 * CoastingOrbit.HOP_MICROS,
-                            "the anchor is not two hops on");
-                    check(helper, OrbitTag.decode(craft.orbitTag()).anchor().t() == anchor, "a hop was not published");
+                    AstroState anchor = original[0].anchor();
+                    check(helper, craft.orbit().orElseThrow().anchor().equals(anchor), "ticking moved the anchor");
+                    check(helper, OrbitTag.decode(craft.orbitTag()).anchor().equals(anchor),
+                            "clients have another anchor");
 
                     check(helper, !craft.save(new CompoundTag()), "a craft with a record was written to its chunk");
                     CompoundTag tag = TestSupport.entityData(craft);
@@ -232,12 +232,12 @@ public final class OrbitGameTests {
                     check(helper, again.position().equals(craft.position()), "the position changed");
                     check(helper, again.pose().rotation().apply(new Vec(0, 0, 1))
                             .sub(craft.pose().rotation().apply(new Vec(0, 0, 1))).length() < 1e-12, "the rotation changed");
-                    for (long later : new long[] {now(helper), now(helper) + 1, now(helper) + 50 * DAY}) {
+                    for (long later : new long[] {now(helper), now(helper) + 1, now(helper) + 50 * DAY, 1L << 62}) {
                         CoastingOrbit.At expected = (CoastingOrbit.At) original[0].stateAt(later);
                         check(helper, again.astroState(later).orElseThrow().equals(expected.state()),
                                 "the reloaded state differs at " + later);
                         check(helper, craft.astroState(later).orElseThrow().equals(expected.state()),
-                                "the hopped state differs at " + later);
+                                "the state differs at " + later);
                     }
 
                     tag.getCompound("CraftOrbit").putString("Body", "spacemod:nowhere");

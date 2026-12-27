@@ -97,11 +97,6 @@ public final class SkyState {
         ClockSync received = ClockSync.received();
         if (received != null) {
             CLOCK.tick(received.micros());
-            if (craft != null) {
-                // Keeps frames from repeating whole hops of an old anchor. Display copy only.
-                long t = CLOCK.at(0);
-                craft.orbit().ifPresent(orbit -> orbit.advanceTo(t));
-            }
             // Sample the same display clock after ticking it, regardless of the sky's craft association.
             NavigationHud.update(player.getVehicle(), CLOCK.at(1.0f));
         }

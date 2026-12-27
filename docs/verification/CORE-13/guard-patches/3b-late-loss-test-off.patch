@@ -1,0 +1,11 @@
+--- a/core/src/main/java/spacemod/orbit/KeplerPropagator.java
++++ b/core/src/main/java/spacemod/orbit/KeplerPropagator.java
+@@ -416,7 +416,7 @@
+         double loss = LEG_LOSS * U * cancellation;
+         double positionTarget = POSITION_TARGET + RELATIVE_TARGET * Math.max(r0, rf);
+         return loss * rf > positionTarget
+-                || LATE_LOSS * Math.abs(leg.keplerResidual) * vf > positionTarget
++                || false
+                 || loss * vf > VELOCITY_TARGET + RELATIVE_TARGET * Math.max(v0, vf);
+     }
+ 

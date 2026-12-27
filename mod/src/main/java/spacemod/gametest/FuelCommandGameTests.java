@@ -314,12 +314,17 @@ public final class FuelCommandGameTests {
                     set(s, craft, flag);
                     long now = WorldClock.of(TestSupport.server(s.helper)).micros();
                     start[0] = ((CoastingOrbit.At) craft.orbit().orElseThrow().stateAt(now)).state();
-                    input(s, craft, 0, 1, true);
-                    for (int press = 0; press < 3; press++) {
-                        input(s, craft, 0, 1, false);
-                    }
+                    light(s, craft);
                     checkFlight(s.helper, craft, 1, true, false);
                 }));
+    }
+
+    /** The pilot lights the engine at full throttle. */
+    static void light(Scene s, CraftEntity craft) {
+        input(s, craft, 0, 1, true);
+        for (int press = 0; press < 3; press++) {
+            input(s, craft, 0, 1, false);
+        }
     }
 
     private static String set(Scene s, CraftEntity craft, String setting) {

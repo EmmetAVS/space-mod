@@ -73,7 +73,7 @@ The number that decided when to stop refining that hyperbolic form (2 ulp on `ma
 
 `docs/orbit-engine.md` lists each of these thresholds with its name in the source, its value, what the value rests on (a derivation, or the range tested) and the change that its guard cases detect.
 
-No field of the propagator's classes can be reassigned: `restartCancellation`, or whatever replaces it, is `final`.
+No static field of the propagator's classes, and no field of `KeplerPropagator` itself, can be reassigned: `restartCancellation`, or whatever replaces it, is `final`. Nothing that outlives a call can be changed in a way that changes a propagation result. Objects that live only within one call may have fields that change.
 
 ### R5. Cost
 
@@ -182,6 +182,15 @@ It now reads: the state a hop coast computes at a whole hop is bit-identical to 
 - Inherited by: CORE-14. If it removes whole periods more precisely, it changes bits that R3 still fixes, and its spec has to replace that bullet.
 - Cause review: docs/decisions/CORE-13-cause-review.md
 
+### CR-3: R4 protects results from state that outlives a call, not one call's working state
+
+- Requirement: R4, last paragraph.
+- Cause: the sentence said that no field of the propagator's classes can be reassigned. Read literally, that also forbids the fields of the solver's working objects, which live only within one call and cannot be observed. It generalised finding 5 too broadly: that finding is about `restartCancellation`, a writable static in a class documented as immutable. Candidate C3 has 43 such instance fields ([verification report R002](../verification/CORE-13/R002.md), which proposed this request). Narrowing it to static fields and `KeplerPropagator`'s fields alone would be too weak: `final` stops a field being reassigned, not its contents changing, so a tuning value in a `static final` array would pass and still be writable. The paragraph therefore also states the property it protects.
+- Where the cause is: R4 of this spec (CORE-13). No code is at fault.
+- Fix at the source: proposed, and it is this change to the sentence. Making the 43 fields `final` instead would restructure the solver for no observable gain.
+- Inherited by: none.
+- Cause review: docs/decisions/CORE-13-cause-review.md
+
 ## Out of scope
 
 - New accuracy targets, a wider supported range, and any change to CORE-01's public API.
@@ -196,3 +205,4 @@ It now reads: the state a hop coast computes at a whole hop is bit-identical to 
 | --- | --- | --- |
 | 2026-12-23 | First version, with CR-1 against CORE-11 R4 and R5.5. | Planning. The prototype showed that finding 4 can be fixed in precision, that it reaches further than the audit found, and that the audit's cure for finding 2 is not enough. |
 | 2026-12-23 | CR-2. R3 and the replacement for CORE-11 R5.5 keep earlier bits for eccentricities up to 0.59 and for the catalog's Earth and Moon, not for every ellipse. Acceptance criterion 3 follows. | Implementation found that the earlier propagator, whose bits R3 fixed, breaks CORE-11 R3 on some ellipses. |
+| 2026-12-24 | CR-3. R4's last paragraph covers static fields and the fields of `KeplerPropagator`, and nothing that outlives a call may be changeable in a way that changes a result; objects that live within one call may change. | Read literally, it forbade the solver's per-call working objects (report R002). Reassignment alone does not protect the contents of a `final` field. |

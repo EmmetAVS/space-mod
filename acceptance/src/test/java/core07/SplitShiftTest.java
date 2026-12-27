@@ -173,6 +173,7 @@ final class SplitShiftTest {
     }
 
     @Test
+    @SuppressWarnings("deprecation")     // REANCHOR, which no core trajectory reports any more
     void eventsExactlyOnSegmentBoundariesOfASuiteTrajectory() {
         Trajectory line = Paths.linear(0, -5000, 0, 0, 1000, 0, 0);
         Subject b = K.centre(K.EARTH);

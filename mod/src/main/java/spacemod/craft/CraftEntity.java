@@ -158,8 +158,8 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
     }
 
     /**
-     * Keeps a time that the universe file would refuse, and that could stall the server, out of the
-     * record (PERSIST-01 R10): earlier builds and /summon can give any {@code long}.
+     * Keeps a time that the universe file would refuse out of the record (PERSIST-01 R10): earlier
+     * builds and /summon can give any {@code long}.
      */
     private void boundOrbitTime(long now) {
         CoastingOrbit orbit = record.orbit();
@@ -350,8 +350,7 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
         throttle = 0;
     }
 
-    /** @return whether propulsion attempted this interval, even if the core refused it */
-    private boolean tickFlight(long now) {
+    private void tickFlight(long now) {
         long start = lastFlightTick;
         lastFlightTick = now;
         thrusting = false;
@@ -361,13 +360,12 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
             resetControls();
         }
         if (!continuous) {
-            return false;
+            return;
         }
         expireInput(now);
         appliedSteering = steering;
         boolean turning = !steering.equals(Vec.ZERO);
-        boolean powered = engineEnabled && throttle > 0;
-        if (powered) {
+        if (engineEnabled && throttle > 0) {
             burn(start, now, turning ? steering : motion.localAngularVelocity());
         }
         if (turning) {
@@ -375,7 +373,6 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
             Quat turn = Quat.about(steering.scale(1 / rate), rate * TICK_SECONDS);
             setMotion(CraftMotion.still(new CraftPose(pose().position(), rotation.mul(turn).normalized())));
         }
-        return powered;
     }
 
     private void burn(long start, long end, Vec angularVelocity) {
@@ -476,8 +473,8 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
             if (flightCraft && (!serverLevel.getServer().tickRateManager().runsNormally() || now == lastFlightTick)) {
                 return;
             }
-            if (!flightCraft || !tickFlight(now)) {
-                record.orbit().advanceTo(now);
+            if (flightCraft) {
+                tickFlight(now);
             }
             checkOrbit(now);
             publishOrbit();

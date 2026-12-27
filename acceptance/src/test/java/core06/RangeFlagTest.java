@@ -144,18 +144,16 @@ class RangeFlagTest {
 
     @TestFactory
     Stream<DynamicTest> coastsFollowCore01() {
-        record Case(String id, double[] v, long t) {}
+        record Case(String id, double[] v, long t, boolean guaranteed) {}
         List<Case> cases = List.of(
-            new Case("circular, 1 h", a(0, 7546, 0), 3600 * S),
-            new Case("circular, 40 d", a(0, 7546, 0), 40 * DAY),
-            new Case("e above 10, 1 h", a(0, 30_000, 0), 3600 * S),
-            new Case("e = 1.5, 1 h", a(0, 11_931, 0), 3600 * S));
+            new Case("circular, 1 h", a(0, 7546, 0), 3600 * S, true),
+            new Case("circular, 40 d", a(0, 7546, 0), 40 * DAY, true),
+            new Case("e above 10, 1 h", a(0, 30_000, 0), 3600 * S, false),
+            new Case("e = 1.5, 1 h", a(0, 11_931, 0), 3600 * S, true));
         return cases.stream().map(c -> DynamicTest.dynamicTest("coast flag: " + c.id, () -> {
             C.Spec s = spec(EARTH, 1000, 100, 3000, 0, a(7e6, 0, 0), c.v, 100);
-            PropagationResult.Success k = (PropagationResult.Success) new KeplerPropagator()
-                .propagate(s.anchor().state(), EARTH, c.t / 1e6);
-            assertEquals(k.diagnostics().accuracyGuaranteed(), C.ok(s.path(), c.t).accuracyGuaranteed(),
-                "R7: a coast with mu > 0 is inside the range exactly when CORE-01 says so");
+            // CORE-14 R3: inside the range exactly when the state at its start is, however long it lasts.
+            assertEquals(c.guaranteed, C.ok(s.path(), c.t).accuracyGuaranteed(), "R7 as replaced by CORE-14 R3");
         }));
     }
 
