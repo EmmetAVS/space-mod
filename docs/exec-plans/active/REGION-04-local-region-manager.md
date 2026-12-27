@@ -45,7 +45,7 @@ To see it: start a dedicated server with two clients, put two craft in the same 
 - [x] (2026-12-26) Report R006 on C8: fail, F6, an item frame that hangs on nothing moved 0.88 m by a recentring; it proposed CR-3. The cause review was extended on `main`.
 - [x] (2026-12-26) CR-3 written into the spec, with milestone 9 here.
 - [x] (2026-12-26) The requester approved the revised spec; the contract revision is `9fc8689`.
-- [x] (2026-12-26) Milestone 9 (`79153f0`): whole-block shifts at recentrings and splits, block-attached entities moved by their block on server and client, the slow-mob mixin made optional, regression tests. Every check run on it; candidate C9.
+- [x] (2026-12-26) Milestone 9 (`79153f0`): whole-block shifts at recentrings and splits, block-attached entities moved by their block on server and client, the slow-mob mixin made optional, regression tests. Then the same anchor for a transfer by command (`8d155cf`). Every check run on that; candidate C9.
 - [ ] The verifier's report on C9, and the rest of the requester's checks in the game (step 4 again, steps 9 and 10).
 
 
