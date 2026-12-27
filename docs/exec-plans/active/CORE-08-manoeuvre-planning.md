@@ -22,11 +22,15 @@ The result can be seen in tests. A craft in a 400 km orbit asks for a rendezvous
 ## Surprises & Discoveries
 
 - Observation (planning): one burn can put the craft on exactly the path of an instantaneous manoeuvre. Position and velocity at the end are six conditions, and a `Burn` has six useful unknowns: start, throttle, two for direction, two for turn rate.
-  Evidence: all of about 25,000 random burns covering up to 0.5 rad were found, ending within 7 mm and 6e-6 m/s of the path.
+  Evidence: all of 15,226 random burns covering up to 0.5 rad were found, ending within 6 mm and 7e-6 m/s of the path.
 - Observation (planning): a burn starts on a whole microsecond, so it leaves up to `|Δv| × 0.5 µs` in position. That changes the period slightly and grows with every orbit.
-  Evidence: 27 cm within 20 orbits. 135 of 1,500 tiny second burns could then not be found. With the final velocity chosen for the right period the worst was 4 mm, and none in range failed.
-- Observation (planning): the cost of a rendezvous has many narrow local minima, and the lowest often lies against the lowest permitted distance, where neighbouring grid points are forbidden.
-  Evidence: with 14 starting points for each part, 10 of 2,000 parts were over 1 % dearer than a finer grid; with 40 spread out, 3 of 750 were 0.1 % to 12 % dearer; with 120, 1 of 5,000 was over 0.1 % (0.32 %).
+  Evidence: 27 cm within 20 orbits. 135 of 1,500 tiny second burns could then not be found. With the final velocity chosen for the right period the worst within 40 orbits was 3 mm, and none in range failed.
+- Observation (planning): that last correction must use the true response of the velocity. A first version took it as proportional to Δv. The craft gets lighter as it burns, so the response is larger, by `(exp(Δv/v_e) − 1)/(Δv/v_e)`, and above `Δv = 1.26 v_e` the correction diverged.
+  Evidence: 579 km after 32 orbits about the Sun; 0.7 m with the measured response. Only a test with long coasts showed it.
+- Observation (planning): misses of the search came from its structure, not from too few starting points. One grid ran over the whole request, so a part had no grid point at its edges, and with a slow, distant craft only a few inside. And one step size, the craft's, was used for both instants, so a descent jumped over the passes of a low, fast target.
+  Evidence: parts 2 % to 12 % dearer than a finer grid, unchanged by 1,000 starting points, more descent rounds or a penalty for forbidden distances. With one grid for each part and one step size for each path, every known miss disappears at any setting tried, and 5,300 new parts are at most 1.6 % dearer with 40 starting points.
+- Observation (planning): a limit on the number of turns is unnecessary. It hid the cheapest rendezvous (16 turns within one day in a low orbit, against a first limit of 10) and saved no time.
+  Evidence: 7.3 s with and without it for the same request.
 - Observation (planning): Izzo's iteration misses the root for zero turns when the two directions almost coincide (`1 − λ` below about `1e-5`), although there always is one.
   Evidence: `prototypes/CORE-08/run.sh Reference`; 4 of 100,000 transfers with angles of 0.01° to 5°.
 
@@ -44,8 +48,11 @@ The result can be seen in tests. A craft in a 400 km orbit asks for a rendezvous
 - Decision: Newton's method on `FlightPath`, with derivatives by finite differences.
   Rationale: the plan is found with the function that flies it, so prediction and flight cannot differ. It costs about 50 path evaluations, 2 to 5 ms. Closed-form guidance formulas would be faster and less accurate.
   Date/Author: 2026-12-26, planner.
-- Decision: rendezvous allows several whole turns.
+- Decision: rendezvous considers every number of whole turns that fits in the flight; there is no limit of its own.
   Rationale: two players in the same orbit at different places is the commonest case in the game. At 400 km, catching up in one lap costs 72 m/s from 5° behind the target and 1,026 m/s from 90° ahead of it; over 7 and 11 laps it costs 10 and 114 m/s. The placeholder craft has about 550.
+  Date/Author: 2026-12-26, planner.
+- Decision: the search is promised for flights and departures of up to 34 periods.
+  Rationale: the standard two-day Soyuz flight to the ISS took 34 orbits; later ones take 4 or 2. In a low orbit 34 leaves the dearest phase at 74 m/s, and each further orbit saves little. The first draft had 10 turns and 12 periods with no basis; the requester asked for one.
   Date/Author: 2026-12-26, planner.
 - Decision: departure windows are the cheapest transfer in each equal part of a time range.
   Rationale: it is what a map view draws, it works for any pair of orbits, and it can be tested against a grid. A list of local minima was considered and rejected: when several departures cost the same, rounding would decide the list.
@@ -94,12 +101,12 @@ At the end of this milestone a list of nodes becomes a list of burns and a predi
 2. First guess. The full-throttle time is `T = (m₀ − m₁)/ṁ`, with `m₁ = m₀ exp(−Δv/v_e)`. From rest in empty space the burn would cover `D = v_e (T − (m₁/ṁ) ln(m₀/m₁))`. Start `T − D/Δv` before the node, so that the craft ends where an instantaneous change would have put it. The duration is `T × 1.0002` rounded up, plus 1 µs.
 3. Newton's method. The six residuals are position and velocity at the end of the burn less those of the intended arc at that instant. Divide the position residuals by the duration, so that all have the same size, and scale the unknowns likewise. Take derivatives by finite differences: `duration/1000` (at least 1 µs) for the start, `1e-4` for the others in scaled units. Limit each step to 0.5 in scaled units (0.3 for the start). Stop when a step no longer halves the residual, and keep the best point.
 4. The throttle may pass 1 while solving. `Burn` refuses that, so solve with an engine of 1.5 times the thrust and divide the throttle by 1.5. If the result is above 1 or below 0.998, change the duration in proportion and solve again, at most 8 times.
-5. Round the start to a whole microsecond and settle: leave the position error `δr` that this causes, and correct throttle and direction so that the velocity differs from the intended one by `−(μ/r³)(r·δr)/v² · v`. The craft then has the intended orbital energy, and so the intended period, and the error does not grow. Six rounds of direct correction suffice.
-6. For burns shorter than 0.1 s, use a fixed duration without turning, and correct only throttle and direction for the velocity. Such burns are too short to move the craft.
+5. Round the start to a whole microsecond and settle with the start and turn rate fixed: leave the position error `δr` that this causes, and correct throttle and direction so that the velocity differs from the intended one by `−(μ/r³)(r·δr)/v² · v`. The craft then has the intended orbital energy, and so the intended period, and the error does not grow. Measure the response of the velocity to throttle and direction by finite differences, and repeat until rounding stops the improvement (at most 10 times). Do not assume the response; see Surprises.
+6. If the result misses R3, or nothing was found, try once more without turning, correcting only throttle and direction for the velocity. That is right for burns too short to move the craft. Do not choose between the two by a duration: a threshold of 0.01 s instead of 0.1 s made 46 of 700 tiny burns fail.
 
 Give up, with a failure, when an evaluation has no state, the matrix is singular or the rounds run out. Every loop has a fixed bound, which keeps R10's 30 s.
 
-Tests: `ManoeuvreNodeTest` (axes on a circular orbit, round trip, no axes); `ManoeuvrePlannerTest` (R2's structure, bit-identity of `predicted`, skipped nodes, each failure reason, argument errors); `BurnAccuracyTest` (a fixed-seed sweep over R4's range on three bodies, at least 2,000 burns, every one a success within R3 and within the propellant and timing rules); `BurnChainTest` (tiny burns up to 20 orbits after large ones, and five-node plans).
+Tests: `ManoeuvreNodeTest` (axes on a circular orbit, round trip, no axes); `ManoeuvrePlannerTest` (R2's structure, bit-identity of `predicted`, skipped nodes, each failure reason, argument errors); `BurnAccuracyTest` (a fixed-seed sweep over R4's range on three bodies, at least 2,000 burns, every one a success within R3 and within the propellant and timing rules); `BurnChainTest` (tiny burns up to 40 orbits after large ones about the Earth and the Sun, with Δv up to `1.6 v_e`, and five-node plans).
 
 Acceptance: `./gradlew :core:test --tests 'spacemod.plan.*'` passes, and `BurnChainTest` fails if step 5 is removed.
 
@@ -111,23 +118,23 @@ Two things to add. For zero turns the time falls steadily as `x` grows from −1
 
 `TransferPlanner.hohmann` is R7's formulas. Compute the second node from the propagated state at arrival, not from the ideal one, so that rounding of the arrival instant does not matter.
 
-Tests: `LambertTest` with the spec's cases L1 to L6 and fixed-seed sweeps over R6's range, flying each solution with `Coast`; angles down to 0.01°, 20 turns and near-parabolic transfers; the count of solutions either side of the shortest time. `HohmannTest` with H1 and H2, inward, outward, equal radius, and from an ellipse.
+Tests: `LambertTest` with the spec's cases L1 to L6 and fixed-seed sweeps over R6's range, flying each solution with `Coast`; angles down to 0.01°, up to 49 turns and near-parabolic transfers; the count of solutions either side of the shortest time. `HohmannTest` with H1 and H2, inward, outward, equal radius, and from an ellipse.
 
 Acceptance: the new tests pass. L1 agrees with the published example to its printed digits when that example's `μ` is used.
 
 ### Milestone 3: rendezvous and departure windows
 
-`TransferPlanner.rendezvous` searches departure and arrival instants. The prototype's `Search.java` shows it. For each number of turns, and each of the two solutions with one turn or more:
+`TransferPlanner.rendezvous` searches departure and arrival instants. The prototype's `Search.java` shows it. Search each part on its own. For each number of turns, and each of the two solutions with one turn or more:
 
-1. Make a grid of departures over the request, and one of arrivals up to `latest + longestFlight`. Steps are 1/36 of the period scale `2π√(r³/μ)` at the current distance, so that they are finer where motion is faster. For arrivals use the finer of the craft's grid and the target's. Compute the states once for each instant. The point aimed at is the target's state plus the offset. Mark an arrival impossible where the target has no state or names another body.
-2. For each pair in range, the cost is the sum of both changes of velocity, or infinite without a solution or below the lowest distance. The lowest distance of the arc is its periapsis if it passes it, else the nearer end. The arc passes periapsis if it includes a whole turn, or starts inward and ends outward, or starts and ends both inward or both outward with more than half a turn.
-3. For each part, order the grid points by cost, counting local minima of the grid at half their cost so that they come first. Take the best 120 as starting points, skipping any within two steps of one already taken for the same number of turns and solution.
-4. Improve each with the Nelder–Mead simplex method in departure and arrival, three rounds with steps shrinking by 8, departures held inside the part. Keep the cheapest for the part.
+1. Make a grid of departures over the part, with points on both its edges, and one of arrivals up to its end plus `longestFlight`. Steps are 1/36 of the period scale `2π√(r³/μ)` at the current distance, so that they are finer where motion is faster. For arrivals use the finer of the craft's grid and the target's. Compute the states once for each instant. The point aimed at is the target's state plus the offset. Mark an arrival impossible where the target has no state or names another body.
+2. The most turns that fit are the flight time divided by the period of the smallest possible ellipse, from the lowest permitted distance to the farther of the two ends. Skip a number of turns `n` where it cannot pay: the period lies between `flight/(n + 1)` and `flight/n`, which limits the speeds at both ends by the energy equation, and so the cost from below. For each remaining pair in range, the cost is the sum of both changes of velocity, or infinite without a solution or below the lowest distance. The lowest distance of the arc is its periapsis if it passes it, else the nearer end. The arc passes periapsis if it includes a whole turn, or starts inward and ends outward, or starts and ends both inward or both outward with more than half a turn.
+3. Order the grid points by cost, counting local minima of the grid at half their cost so that they come first. Take the best 40 as starting points, skipping any within two steps of one already taken for the same number of turns and solution.
+4. Improve each with the Nelder–Mead simplex method in departure and arrival, three rounds with steps shrinking by 8. Each instant has a step on the scale of its own path: a low, fast target passes while a distant craft hardly moves. Departures are held inside the part and flights at `longestFlight`, since the best often lies on an edge. Keep the cheapest.
 5. Build the transfer at whole microseconds. Take the second node from the propagated state at arrival, and check R8's items 1 to 5 before returning it.
 
-Do not keep costs for all numbers of turns at once, as the prototype does: at the limit of the range that is about 1 GB. Work through one number of turns at a time and keep only the best few hundred points for each part. Outside the search range, enlarge the grid steps so that at most about 50 million pairs are evaluated; that keeps the 60 s limit.
+Work through one number of turns at a time, so that only one grid of costs is in memory. Outside the search range, enlarge the grid steps so that at most about 200 million transfers are evaluated; that keeps the 240 s limit.
 
-Tests: `RendezvousTest` with W1 to W3; items 1 to 5 on every transfer of a fixed-seed set; cheapness against a grid three times as fine, on about 30 random requests in the ordinary tests and several hundred in a test tagged `slow`; targets that burn, fail, start late or name another body; an offset; a target written in the test that offers no `bound`.
+Tests: `RendezvousTest` with W1 to W3; items 1 to 5 on every transfer of a fixed-seed set; cheapness against a grid three times as fine, on about 30 random requests, half of them elongated, in the ordinary tests and several hundred in a test tagged `slow`; targets that burn, fail, start late or name another body; an offset; a target written in the test that offers no `bound`.
 
 Acceptance: the new tests pass and W1 finds a transfer of about 11.31 m/s.
 
@@ -171,13 +178,13 @@ All changes are new files, apart from one link in `docs/architecture.md`, so eve
 
 Margins measured by the prototype, for comparison with the product:
 
-    burns up to 0.5 rad   7 mm, 6e-6 m/s        limit 0.1 m, 2e-5 m/s
-    extra propellant      1.5 % of delta-v      limit 3 %
+    burns up to 0.5 rad   6 mm, 7e-6 m/s        limit 0.1 m, 2e-5 m/s
+    extra propellant      1.4 % of delta-v      limit 3 %
     Lambert miss          2.3e-9 of distance    limit 1e-8
-    part of a search      0.32 % dearer         limit 5 % + 1 m/s
-    search at the limit   6.5 s                 limit 30 s
+    part of a search      1.6 % dearer          limit 5 % + 1 m/s
+    search at the limit   39 s                  limit 120 s
 
-The velocity limit has the least room (3.5 times). The worst cases are slow points of elongated orbits, where step 5 deliberately leaves a few 1e-6 m/s.
+The velocity limit and the search time have the least room (3 times). The worst cases are slow points of elongated orbits, where step 5 deliberately leaves a few 1e-6 m/s.
 
 ## Interfaces and Dependencies
 
@@ -186,3 +193,5 @@ No new library. The public types and signatures in `spacemod.plan` are those of 
 ---
 
 2026-12-26: first version, written at planning.
+
+2026-12-26: revised after the requester asked for the basis of the limits on turns. The limits are gone or derived, and the review found and removed two structural faults of the search, a diverging correction in the burn fit, a tuned threshold, and ranges that did not fit together. The spec now states where each number comes from.

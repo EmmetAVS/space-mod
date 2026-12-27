@@ -39,7 +39,7 @@ final class LambertCheck {
                 if (kd == 3) rb = ra;
                 Vector3 r1 = a.scale(ra), r2 = a.scale(rb * Math.cos(th)).plus(h.cross(a).scale(rb * Math.sin(th)));
                 double p = 2 * Math.PI * Math.sqrt(Math.pow((ra + rb) / 2, 3) / mu);
-                int rev = kd == 4 ? 1 + q.nextInt(10) : kd == 7 ? 1 + q.nextInt(20) : 0;
+                int rev = kd == 4 ? 1 + q.nextInt(10) : kd == 7 ? 1 + q.nextInt(49) : 0;
                 double t = p * (kd == 6 ? 0.02 * Math.pow(2500, q.nextDouble()) : kd == 4 || kd == 7 ? rev + 0.3 + 1.5 * q.nextDouble() : 0.05 * Math.pow(60, q.nextDouble()));
                 long us = Math.round(t * 1e6);
                 Lambert.Leg leg = Lambert.solve(mu, r1, r2, us / 1e6, h, rev, q.nextBoolean());

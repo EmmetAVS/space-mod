@@ -21,8 +21,9 @@ final class BurnFit {
     final long node;
     final Vector3 u, e1, e2;
     final double dv;
+    /** Change of the final speed for a relative change of the throttle: the last of the burn moves the least mass. */
+    final double gain;
     int evaluations;
-    static final double BRIEF = 0.1;    // s
 
     BurnFit(double mu, Propulsion engine, FlightState before, AstroState after, Vector3 deltaV) {
         this.mu = mu;
@@ -31,6 +32,7 @@ final class BurnFit {
         this.wanted = Coast.of(after, mu);
         this.node = after.t();
         this.dv = deltaV.norm();
+        this.gain = engine.exhaustVelocity() * Math.expm1(dv / engine.exhaustVelocity());
         this.u = deltaV.scale(1 / dv);
         Vector3 k = Math.abs(u.x()) < 0.6 ? new Vector3(1, 0, 0) : new Vector3(0, 1, 0);
         Vector3 a = u.cross(k);
@@ -67,7 +69,21 @@ final class BurnFit {
 
     double left;
 
+    /** The full fit, or if that finds nothing good enough, one that corrects only the velocity. */
     Fit fit() {
+        Fit full = turning();
+        return good(full) ? full : failsOver(full, brief());
+    }
+
+    Fit failsOver(Fit full, Fit brief) {
+        return good(brief) || full.failure() != null && brief.failure() == null ? brief : full;
+    }
+
+    boolean good(Fit f) {
+        return f.failure() == null && f.position() <= 0.1 && f.velocity() <= 2e-5;
+    }
+
+    Fit turning() {
         double m0 = engine.dryMass() + before.propellant();
         double ve = engine.exhaustVelocity();
         double k = engine.maxThrust() / ve;
@@ -76,7 +92,6 @@ final class BurnFit {
         double full = (m0 - m1) / k;
         double moved = ve * (full - m1 / k * Math.log(m0 / m1));
         double[] x = {node - (full - moved / dv) * 1e6, 1, 0, 0, 0, 0};
-        if (full < BRIEF) return brief(full, x);
         // Slightly longer than needed, so that the throttle has room to correct for whole microseconds.
         long duration = (long) Math.ceil(full * 1e6 * 1.0002) + 1;
         x[1] = full * 1e6 / duration;
@@ -103,21 +118,52 @@ final class BurnFit {
      * it, and choose the velocity that gives the orbit the wanted period, so that it does not grow.
      */
     void settle(double[] x, long duration) {
-        for (int i = 0; i < 6; i++) {
-            double[] f = residual(x, duration, 1);
-            if (f == null) return;
-            StateVector w = ((CoastResult.Success) wanted.at(Math.round(x[0]) + duration)).state().state();
-            double r = w.position().norm(), v2 = w.velocity().dot(w.velocity());
-            double along = -mu / (r * r * r) * w.position().dot(new Vector3(f[0], f[1], f[2])) / v2;
-            Vector3 off = new Vector3(f[3], f[4], f[5]).minus(w.velocity().scale(along));
-            x[1] = Math.min(1, x[1] - off.dot(u) / dv * x[1]);
-            x[2] -= off.dot(e1) / dv;
-            x[3] -= off.dot(e2) / dv;
+        double[] f = offPeriod(x, duration);
+        if (f == null) return;
+        double[][] slope = new double[3][3];
+        for (int j = 0; j < 3; j++) {
+            double[] y = x.clone();
+            y[j + 1] -= 1e-4;       // downwards: the throttle may be at its limit
+            double[] g = offPeriod(y, duration);
+            if (g == null) return;
+            for (int q = 0; q < 3; q++) slope[q][j] = (f[q] - g[q]) / 1e-4;
+        }
+        for (int i = 0; i < 10; i++) {
+            double[][] a = new double[3][4];
+            for (int q = 0; q < 3; q++) {
+                System.arraycopy(slope[q], 0, a[q], 0, 3);
+                a[q][3] = -f[q];
+            }
+            double[] d = solve(a);
+            if (d == null) return;
+            double[] y = x.clone();
+            for (int j = 0; j < 3; j++) y[j + 1] += d[j];
+            y[1] = Math.min(1, y[1]);
+            double[] g = offPeriod(y, duration);
+            // Until rounding stops it.
+            if (g == null || norm(g, 0) >= norm(f, 0)) return;
+            System.arraycopy(y, 0, x, 0, 6);
+            f = g;
         }
     }
 
-    /** Too short to turn or to move the craft: throttle and direction only, for the velocity. */
-    Fit brief(double full, double[] x) {
+    /** Velocity at the end less the one that gives the wanted period from the position reached. */
+    double[] offPeriod(double[] x, long duration) {
+        double[] f = residual(x, duration, 1);
+        if (f == null) return null;
+        StateVector w = ((CoastResult.Success) wanted.at(Math.round(x[0]) + duration)).state().state();
+        double r = w.position().norm(), v2 = w.velocity().dot(w.velocity());
+        double along = -mu / (r * r * r) * w.position().dot(new Vector3(f[0], f[1], f[2])) / v2;
+        Vector3 off = new Vector3(f[3], f[4], f[5]).minus(w.velocity().scale(along));
+        return new double[] {off.x(), off.y(), off.z()};
+    }
+
+    /** Without turning: throttle and direction only, for the velocity. Right for burns too short to move the craft. */
+    Fit brief() {
+        double m0 = engine.dryMass() + before.propellant(), ve = engine.exhaustVelocity();
+        double k = engine.maxThrust() / ve, m1 = m0 * Math.exp(-dv / ve), full = (m0 - m1) / k;
+        if (m1 <= engine.dryMass()) return failed("propellant");
+        double[] x = {node - (full - ve * (full - m1 / k * Math.log(m0 / m1)) / dv) * 1e6, 1, 0, 0, 0, 0};
         long duration = (long) Math.ceil(full * 1e6 * 1.0002) + 1;
         x[1] = full * 1e6 / duration;
         x[0] = Math.round(x[0]);
@@ -125,7 +171,7 @@ final class BurnFit {
             double[] f = residual(x, duration, ROOM);
             if (f == null) return failed("brief");
             Vector3 off = new Vector3(f[3], f[4], f[5]);
-            x[1] -= off.dot(u) / dv * x[1];
+            x[1] -= off.dot(u) / gain * x[1];
             x[2] -= off.dot(e1) / dv;
             x[3] -= off.dot(e2) / dv;
         }

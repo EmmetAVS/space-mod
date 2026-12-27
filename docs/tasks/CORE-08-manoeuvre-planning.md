@@ -82,7 +82,7 @@ public final class TransferPlanner {
 }
 
 public record RendezvousRequest(long earliest, long latest, int parts, long longestFlight,
-                                int maxRevolutions, double lowestDistance, Vector3 offset)
+                                double lowestDistance, Vector3 offset)
 
 public record DepartureWindows(String body, List<Part> parts) {
     public record Part(long from, long to, Optional<Transfer> cheapest) {}
@@ -115,8 +115,8 @@ In every `Success`, at the end of every burn, `trajectory` is within these limit
 
 | Quantity | Limit |
 | --- | --- |
-| Position | `0.1 m + 1e-12 · \|r\|` |
-| Velocity | `2e-5 m/s + 1e-12 · \|v\|` |
+| Position | `0.1 m + 4e-12 · \|r\|` |
+| Velocity | `2e-5 m/s + 4e-12 · \|v\|` |
 
 The limits are the same for every burn of a plan: errors do not add up from burn to burn, because each burn aims at the intended path and not at a change from the craft's actual one. If the planner cannot meet them it returns `NO_BURN_FOUND`, never a `Success` outside them.
 
@@ -137,7 +137,7 @@ The exact motion of the burns is given by CORE-06. An independent integration of
 | Engine, masses | inside CORE-06 R7's range, with 1 % margin |
 | Propellant before the burn | at least 1.1 times what `Δv` needs by the rocket equation |
 | Time | the node is at least `T + 1 s` after the craft's state, and at least the sum of both full-throttle times plus 1 s after the previous node |
-| Time since the previous node | at most 30 days, and at most 20 period scales |
+| Coast since the previous node | at most 40 of its own periods if it is an ellipse, otherwise at most the period scale at the previous node |
 
 Then also:
 
@@ -165,7 +165,7 @@ If several of the first three apply to a node, the one listed first is returned.
 - With `revolutions = 0` there is exactly one. With `revolutions ≥ 1` there are two, or none if the time is too short. They are in increasing order of departure speed. Within a relative `1e-6` of the shortest possible time there may be none, one or two.
 - **Plane.** It contains both positions. If they are within `1e-9` rad of opposite directions, it is the plane through `from` nearest to perpendicular to `normal`.
 - **Accuracy.** The exact coast from `from` with `departureVelocity` is, after `micros`, within `0.001 m + 1e-8 · max(|from|, |to|)` of `to`, and its velocity within `1e-8` of `arrivalVelocity`, relative to the larger of the two speeds.
-- **Range.** The first and third items hold when: `μ` is in CORE-01's range; the distances differ by a factor of at most 100; the directions are at least 0.01° apart; the plane's normal is at least 1° from perpendicular to `normal`; `micros` is 0.02 to 50 periods of a circular orbit of radius `(|from| + |to|)/2`; `revolutions ≤ 20`; and the resulting coast is supported (CORE-14 R3). Outside it, `solve` returns a list of finite velocities, possibly empty.
+- **Range.** The first and third items hold when: `μ` is in CORE-01's range; the distances differ by a factor of at most 100; the directions are at least 0.01° apart; the plane's normal is at least 1° from perpendicular to `normal`; `micros` is 0.02 to 50 periods of a circular orbit of radius `(|from| + |to|)/2`; and the resulting coast is supported (CORE-14 R3). The number of turns has no limit of its own: the time decides how many are possible. Outside the range, `solve` returns a list of finite velocities, possibly empty.
 
 ### R7. Hohmann transfer
 
@@ -191,17 +191,19 @@ The transfer is not checked against the body's surface or atmosphere. From an el
 **Every transfer returned:**
 
 1. departs in its part, and arrives after departure by at most `longestFlight`;
-2. has exactly `revolutions ≤ maxRevolutions` whole turns, in the craft's direction of motion (turning anticlockwise about its `r × v`);
+2. makes exactly `revolutions` whole turns, in the craft's direction of motion (turning anticlockwise about its `r × v`);
 3. stays at least `lowestDistance` from the body's centre between departure and arrival, to a relative `1e-9`;
 4. has two nodes, at `departure` and `arrival`, and applying them at once to the craft's coast brings it at `arrival` to within `0.1 m + 1e-8 · |r|` and `1e-4 m/s` of the point;
 5. has `totalDeltaV` equal to the sum of the magnitudes of its nodes.
+
+**Turns.** Every number of whole turns that fits in the flight is considered. The caller limits turns by `longestFlight`: going round more often is cheaper and slower.
 
 **Cheapness.** Compare with any transfer that meets items 1 to 4 and whose directions at departure and arrival are not within 2° of the same or opposite directions. (There the plane of flight turns on small details, and isolated cheap transfers may be missed.) In the search range below:
 
 - `cheapest` of each part costs at most 5 % + 1 m/s more than any such transfer departing in that part, and is present if there is one that costs less than twice the craft's speed;
 - `best()` costs at most 1 % + 1 m/s more than any such transfer in the whole request.
 
-**Search range.** The craft's and the target's paths over the request are supported coasts of eccentricity at most 0.7, more than `lowestDistance` from the centre; `longestFlight` is at least half the shorter of their periods and at most 12 times it; `latest − earliest` is at most 32 times it; `maxRevolutions ≤ 10`; `parts ≤ 100`; and each part is at least 0.1 times that period. Outside it, items 1 to 5 still hold and the call still ends (R10), but transfers may be dearer or missing.
+**Search range.** The craft's and the target's paths over the request are supported coasts of eccentricity at most 0.75, more than `lowestDistance` from the centre; `longestFlight` is at least half the shorter of their periods and at most 34 times it; `latest − earliest` is at most 34 times it; and each part is at least 0.1 times that period. Outside it, items 1 to 5 still hold and the call still ends (R10), but transfers may be dearer or missing.
 
 **Departure windows.** The parts show what leaving costs over time: a window is a run of parts whose `cheapest` is cheap, and its transfer gives the exact instant. `best()` is the cheapest of all parts, the earliest if equal, and empty if there is none.
 
@@ -217,17 +219,34 @@ Let a transfer from R7 or R8 be planned with `plan(craft, transfer.nodes())` and
 On the verification machine, with the JVM warm and no other heavy load:
 
 - `plan` takes at most 1 s for each node in R4's range, and at most 30 s for each node whatever the input;
-- `rendezvous` takes at most 2 s for reference case W1 and at most 30 s for any request in the search range; any other request ends within 60 s.
+- `rendezvous` takes at most 2 s for each of W1 to W3 and at most 120 s for any request in the search range; any other request ends within 240 s.
 
 These are ceilings against algorithmic mistakes, not performance targets.
 
 ### R11. Errors
 
-A null argument or element throws `NullPointerException`. The following throw `IllegalArgumentException`: an unknown body; a non-finite component or number; node times that are not strictly increasing, or are before the craft's state; `departure` or `earliest` before the craft's state; `radius ≤ 0`; `earliest ≥ latest`; `parts` below 1, above 1,000 or above `latest − earliest`; `longestFlight ≤ 0`; `latest + longestFlight` beyond a `long`; `maxRevolutions` or `revolutions` below 0 or above 20; `lowestDistance < 0`; `mu ≤ 0`, `micros ≤ 0`, a zero position or a zero `normal` in `Lambert.solve`. `ManoeuvreNode.between` and `inertial` throw it for a state without node axes. Everything else is a result, never an exception.
+A null argument or element throws `NullPointerException`. The following throw `IllegalArgumentException`: an unknown body; a non-finite component or number; node times that are not strictly increasing, or are before the craft's state; `departure` or `earliest` before the craft's state; `radius ≤ 0`; `earliest ≥ latest`; `parts` below 1, above 1,000 or above `latest − earliest`; `longestFlight ≤ 0`; `latest + longestFlight` beyond a `long`; `revolutions` below 0; `lowestDistance < 0`; `mu ≤ 0`, `micros ≤ 0`, a zero position or a zero `normal` in `Lambert.solve`. `ManoeuvreNode.between` and `inertial` throw it for a state without node axes. Everything else is a result, never an exception.
 
 ### R12. Documentation
 
 `docs/manoeuvre-planning.md` explains nodes, plans, transfers and windows for a reader who will build the map view on them, with an example, and states the limits of R3, R4 and R8. `docs/architecture.md` links to it.
+
+## Where the numbers come from
+
+Measurements are the prototype's; its README gives the ranges sampled.
+
+| Number | Basis |
+| --- | --- |
+| Burn angle 0.5 rad (R4) | A burn covering the angle `θ` wastes about `θ²/24` of its Δv: 1 % at 0.5 rad. In a low Earth orbit that is 7 minutes. All 15,226 sampled burns up to it were found; from 0.7 rad on some are not. |
+| Extra propellant 3 % (R4) | Twice the largest measured in any sweep, 1.5 %. |
+| Speeds 0.2 to 2.5, Δv up to `1.6 v_e`, 40 periods (R4) | The ranges sampled. They include escape (1.41) and leave room beyond R8's 34 periods. |
+| Position 0.1 m, velocity 2e-5 m/s (R3) | 16 and 3 times the largest measured at a burn's end, 6 mm and 7e-6 m/s. A burn starts on a whole microsecond, which alone leaves `\|Δv\| × 0.5 µs`. |
+| Relative part `4e-12` (R3) | Rounding of a stored velocity to a `double`, carried over 40 orbits: 0.7 m at about 8e11 m measured, five times less than allowed. |
+| 34 periods of flight and of departures (R8) | The standard Soyuz flight to the ISS took 34 orbits, two days. In a low Earth orbit it brings the dearest starting position in the same orbit to 74 m/s, a seventh of what the placeholder craft has. A search of 34 by 34 periods took 39 s. |
+| Eccentricity 0.75 (R8) | Includes the transfer orbit from 400 km to geostationary height, 0.72. |
+| Cheapness 5 % and 1 % (R8) | The largest excess over a grid three times as fine in 5,300 random parts was 1.6 %; the best of a request never measurably exceeded it. The 1 m/s keeps very cheap rendezvous from being judged on centimetres per second. |
+| A part at least 0.1 periods (R8), 1,000 parts (R11) | Finer parts show nothing more, since costs vary over about a period. 1,000 is a guard on memory, three times what the range can use. |
+| Lambert `1e-8` (R6) | Four times the largest miss measured, 2.3e-9. |
 
 ## Reference cases
 
@@ -254,9 +273,9 @@ A null argument or element throws `NullPointerException`. The following throw `I
 
 **Windows,** circular orbits in one plane, `lowestDistance` 6471008.8 m, offset zero:
 
-- **W1.** Craft at 6771000 m, target at 6791000 m and 10° ahead; departures over 24 h in 8 parts; flights up to 3 h; one turn allowed. `best()` costs at most 1 % + 1 m/s more than H1's total, 11.3065 m/s.
-- **W2.** Craft at 6771000 m, target at 42164000 m; departures over 24 h in 8 parts; flights up to 12 h; one turn allowed. The cheap alignment recurs every 5926.2 s, so every part contains one: every `cheapest` costs at most 5 % + 1 m/s more than H2's total, 3856.6888 m/s, and `best()` at most 1 % + 1 m/s.
-- **W3.** Craft and target at 6771000 m, target 5° ahead; departures over 6 h in 4 parts; flights up to 12 h; 7 turns allowed. Waiting never brings them together, and going round several times is cheap: the cheapest known transfer costs 10.17 m/s, so `best()` costs at most 1 % + 1 m/s more than that.
+- **W1.** Craft at 6771000 m, target at 6791000 m and 10° ahead; departures over 24 h in 8 parts; flights up to 3 h. `best()` costs at most 1 % + 1 m/s more than H1's total, 11.3065 m/s.
+- **W2.** Craft at 6771000 m, target at 42164000 m; departures over 24 h in 8 parts; flights up to 12 h. The cheap alignment recurs every 5926.2 s, so every part contains one: every `cheapest` costs at most 5 % + 1 m/s more than H2's total, 3856.6888 m/s, and `best()` at most 1 % + 1 m/s.
+- **W3.** Craft and target at 6771000 m, target 5° ahead; departures over 6 h in 4 parts; flights up to 12 h. Waiting never brings them together, and going round several times is cheap: the cheapest known transfer costs 10.17 m/s, so `best()` costs at most 1 % + 1 m/s more than that.
 
 **Engines** for flown cases: small, `Propulsion(1000, 20000, 3000)` with 200 kg (the placeholder craft); large, `Propulsion(5000, 200000, 3400)` with 15,000 kg. W1 and W3 are flown with the small engine, W2 with the large one.
 
@@ -265,11 +284,11 @@ A null argument or element throws `NullPointerException`. The following throw `I
 The level is V1: a passing final report from an independent suite, authored from this contract. The suite covers at least:
 
 1. **Burns.** R2 to R4 on random cases about the Earth, the Moon and the Sun, spread over the whole of R4's range, near its limits included, against an intended path computed independently in high precision. Success is required for every case in range. Changes of velocity in every direction; circular, elliptical and hyperbolic paths.
-2. **Several burns.** Plans of up to five nodes, with tiny burns after large ones, showing that errors do not add up. A subset of all burns is also integrated by the suite's own integrator (R3).
+2. **Several burns.** Plans of up to five nodes, with tiny burns up to 40 orbits after large ones, about the Earth and the Sun, showing that errors do not add up. A subset of all burns is also integrated by the suite's own integrator (R3).
 3. **Failures.** Each reason of R5, and `NO_BURN_FOUND` or a conforming `Success` for burns far too long (such as case W2 with 5,000 N).
-4. **Lambert.** Reference cases, and R6 on random cases over its range by independent propagation: 0 to 20 turns, transfers near 0°, 180° and 360°, parabolic and hyperbolic. For the number of solutions, an independent shortest time.
+4. **Lambert.** Reference cases, and R6 on random cases over its range by independent propagation: from no turns to as many as fit, transfers near 0°, 180° and 360°, parabolic and hyperbolic. For the number of solutions, an independent shortest time.
 5. **Hohmann.** R7, the reference cases, inward and outward, and from elliptical orbits.
-6. **Rendezvous.** Items 1 to 5 of R8 on every transfer returned; cheapness against the suite's own Lambert solver and a grid at least three times as fine as 1/24 of the shorter period, on W1 to W3 and at least 200 random requests covering coplanar and inclined orbits, both directions of radius, eccentricities up to 0.7, all three bodies, and offsets; targets that burn, fail, start late or are about another body, and a target written by the suite that offers only `segment` and `at` (`bound` empty).
+6. **Rendezvous.** Items 1 to 5 of R8 on every transfer returned; cheapness against the suite's own Lambert solver and a grid at least three times as fine as 1/24 of the shorter period, on W1 to W3 and at least 200 random requests covering coplanar and inclined orbits, both directions of radius, eccentricities up to 0.75, a slow distant craft meeting a low fast target, flights of up to 34 periods, all three bodies, and offsets; targets that burn, fail, start late or are about another body, and a target written by the suite that offers only `segment` and `at` (`bound` empty).
 7. **Search to arrival.** R9 for W1 to W3, for an inclined, an eccentric, a lunar and a heliocentric rendezvous, and for H1 and H2.
 8. **Purity, errors, cost.** R1, R10 and each rule of R11.
 

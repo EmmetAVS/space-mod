@@ -22,7 +22,8 @@ final class RandomWindows {
             all.add(pool.submit(() -> {
                 Random q = new Random(77 + id);
                 double floor = 6.4710088e6;
-                double[] e = {emax * q.nextDouble() * q.nextDouble(), emax * q.nextDouble() * q.nextDouble()};
+                double[] e = Boolean.getBoolean("elongated") ? new double[] {emax * (1 - 0.3 * q.nextDouble()), emax * q.nextDouble()}
+                        : new double[] {emax * q.nextDouble() * q.nextDouble(), emax * q.nextDouble() * q.nextDouble()};
                 double inc = q.nextInt(3) == 0 ? 0 : 20 * Math.pow(q.nextDouble(), 3);
                 double base = 6.6e6 * Math.pow(6, q.nextDouble());
                 double[] p = {base, q.nextInt(3) == 0 ? base * (1 + 0.02 * q.nextDouble()) : 6.6e6 * Math.pow(6, q.nextDouble())};
