@@ -203,6 +203,10 @@ final class Plans {
             long away = Math.max(b.burn().start() - node.time(), node.time() - end);
             margins.away.add(away, () -> at);
             bad.require(away <= 1000, () -> "R4: " + away + " us from its node: " + at);
+            // A tiny node's coast is not bounded by R4's table; past that bound the flag is not judged.
+            if (!Ideal.counts(node) && k > 0 && ideal.longCoast(k, T.mu(craft.body()))) {
+                continue;
+            }
             if (ideal.beyond(k, end)) {
                 margins.beyond.incrementAndGet();
                 if (s1.accuracyGuaranteed()) {

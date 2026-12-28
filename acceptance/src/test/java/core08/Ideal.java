@@ -176,6 +176,14 @@ final class Ideal {
     static final double FASTEST = 99e3;
     static final double FARTHEST = 9.9e11;
 
+    /** Whether the coast to node {@code k > 0} is longer than R4's table allows after a node. */
+    boolean longCoast(int k, double mu) {
+        double gap = elapsed(nodes.get(k - 1).time(), nodes.get(k).time()).value();
+        Orbit arc = arcs.get(k);
+        return !(gap <= (arc.period != null ? 40 * arc.period.value()
+            : Range.periodScale(before.get(k - 1).distance().value(), mu)));
+    }
+
     /** The least distance of arc {@code k} between two instants. */
     double least(int k, long from, long to) {
         return least(arcs.get(k), elapsed(starts.get(k), from), elapsed(starts.get(k), to));

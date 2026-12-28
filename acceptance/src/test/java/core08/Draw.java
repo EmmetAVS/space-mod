@@ -130,6 +130,9 @@ final class Draw {
             default -> 2 * Math.PI * scale * 3 * g.nextDouble();
         };
         long t0 = g.nextInt(3) == 0 ? 0 : (long) T.log(g, 1, 1e16);
+        if (!(wait < 4e12)) {
+            return null;                                        // far out, a period can pass what a long holds
+        }
         long node = t0 + (long) Math.ceil(wait * 1e6);
         StateVector there = new StateVector(up.scale(r), v);
         StateVector from = coast(body, node, there, t0);
@@ -184,6 +187,9 @@ final class Draw {
                 case 1 -> 30 + 9.9 * g.nextDouble();
                 default -> T.log(g, 0.05, 39);
             };
+            if (!(turns * period < 4e12)) {
+                continue;
+            }
             long next = t + (long) (turns * period * 1e6);
             StateVector before = coast(body, t, now, next);
             if (before == null) {
