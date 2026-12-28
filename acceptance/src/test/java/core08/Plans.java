@@ -35,6 +35,8 @@ final class Plans {
         /** Burns after which R4 does not promise accuracyGuaranteed, and those of them that have it all the same. */
         final AtomicInteger beyond = new AtomicInteger();
         final AtomicInteger beyondFlagged = new AtomicInteger();
+        /** Flags that are false after a tiny burn deeper than CORE-06 allows any burn: counted, not judged. */
+        final AtomicInteger deep = new AtomicInteger();
         /** Burns that miss by more than a thousandth of a limit, and those of them that claim to miss by nothing. */
         final AtomicInteger missed = new AtomicInteger();
         final AtomicInteger copied = new AtomicInteger();
@@ -44,7 +46,8 @@ final class Plans {
             return String.join("\n", position.toString(), velocity.toString(), extra.toString(), away.toString(),
                 slow.toString(), "intended equal to predicted: " + copied + " of " + missed + " burns that miss",
                 "plans with tiny nodes: " + kept + " with a burn for each, " + left + " as without them",
-                "burns faster than 99 km/s or farther than 9.9e11 m: " + beyond + ", flagged accurate " + beyondFlagged)
+                "burns faster than 99 km/s or farther than 9.9e11 m: " + beyond + ", flagged accurate " + beyondFlagged,
+                "flags false after a tiny burn below 630 s of period scale: " + deep)
                 + "\n";
         }
     }
@@ -141,6 +144,7 @@ final class Plans {
         sameTrajectory(craft, list, plan.trajectory(), bad, text);
         Propulsion e = craft.propulsion();
         long free = craft.state().time();
+        boolean deep = false;           // whether a tiny burn so far lies where CORE-06 allows no burn
         for (int k = 0; k < burns.size(); k++) {
             PlannedBurn b = burns.get(k);
             String at = "burn " + k + " of " + text;
@@ -203,7 +207,16 @@ final class Plans {
             long away = Math.max(b.burn().start() - node.time(), node.time() - end);
             margins.away.add(away, () -> at);
             bad.require(away <= 1000, () -> "R4: " + away + " us from its node: " + at);
-            if (ideal.beyond(k, end)) {
+            if (!Ideal.counts(node)) {
+                double mu = T.mu(craft.body());
+                deep |= Range.periodScale(Math.min(s0.state().state().position().norm(), got.position().norm()), mu)
+                    < Range.LEAST_SCALE;
+            }
+            if (deep) {
+                if (!s1.accuracyGuaranteed()) {
+                    margins.deep.incrementAndGet();
+                }
+            } else if (ideal.beyond(k, end)) {
                 margins.beyond.incrementAndGet();
                 if (s1.accuracyGuaranteed()) {
                     margins.beyondFlagged.incrementAndGet();
