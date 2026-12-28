@@ -6,7 +6,9 @@ Contract revision: set by the requester's approval. Before each candidate, read 
 
 Contract revision for candidate C1: `53acc16a3e88622236fa33da3efa37d7872a82f3`.
 
-**Open requirement changes: CR-1 and CR-3 (proposed), at the end of this file, written into the spec on this branch and awaiting `approve`. CR-2 is withdrawn.**
+Contract revision for candidate C3: `c6421e66c74fcfd2d2b654425d308590196caf9c`.
+
+No requirement change is open. CR-1 and CR-3 are approved and in the spec on `main`; CR-2 is withdrawn. Their history is at the end of this file.
 
 ## Purpose / Big Picture
 
@@ -25,8 +27,10 @@ The result can be seen in tests. A craft in a 400 km orbit asks for a rendezvous
 - [x] (2026-12-27) C2 checks: `build` and all core tests including the slow ones pass (763 tests); 320,000 random chains without failure; worst planner processor time 0.33 s a node in 40,000 chains.
 - [x] (2026-12-27) CR-1 and CR-3 written into the spec.
 - [x] (2026-12-27) CR-3 replaced by the two-attempt rule of R2, which leaves R4 as approved, so no cause review is needed.
-- [ ] `approve`.
-- [ ] Independent verification: report R002 on C2 is a fail (F5, `NO_STATE` on long escape paths); fix in the next candidate.
+- [x] (2026-12-27) `approve` of CR-1 and CR-3.
+- [x] (2026-12-27) Report R002 on C2: fail (F5, `NO_STATE` on long escape paths). Fixed in C3, with R2's two attempts.
+- [x] (2026-12-28) C3 checks: `build` passes (751 core and 127 mod tests), as do the 21 slow tests; 40,000 random chains with tiny nodes without failure or breach of R3 or R4, worst 0.572 of R3's limits and 0.31 s a node; a tiny node beside one far outside the range, 0.04 s (R10).
+- [ ] Independent verification of C3, and `accept`.
 
 ## Surprises & Discoveries
 
@@ -60,6 +64,13 @@ The result can be seen in tests. A craft in a 400 km orbit asks for a rendezvous
 - Observation (2026-12-27, planner, before `approve`): CR-3 as written (a 1e-9 m/s cut-off) makes plans fail that succeed today, and must not be approved. A tiny burn after others has to remove an error larger than its own Δv, and the fitter sizes it from the node.
   Evidence: chains from `BurnChainTest`'s generator with later nodes in [1e-9, 1e-7) m/s: 4,827 of 20,000 fail (44 in [1e-7, 1e-5)), none with today's 0.001. Sizing such burns from the velocity owed leaves 2,170 and 12. Skipping only the node without a burn still fails 104 of 20,000 mixed chains that succeed today. No single cut-off serves both this and R9, which by estimate needs about 1e-7 m/s or less in high orbits.
   Rule, agreed by the requester on 2026-12-27 and written into the spec: plan with every node of at least 1e-9 m/s; if that gives no `Success`, plan as today (leaving out all under 0.001 m/s). R4 then needs no change. Measured: 1 of 20,000 mixed chains fails (today 38, that one among them); Hohmann transfers with a tiny departure (10,736 flown) or arrival (13,960) are all within R9, where today 5,314 of the former miss it. Throwaway programs, not committed; search, cost and the test suite were not run with the rule.
+
+- Observation (C3): R002 F5 was the first guess of `PreciseState`'s solver, linear in time where the root of a hyperbola grows as its logarithm.
+  Evidence: after the fix, 518,400 random states (any eccentricity, to 1e12 m, radial ones included) all have a state where `Coast` has one, the slowest in 22 ms.
+- Observation (C3): a tiny burn never kept the next node's time. The response was probed with a change of 1e-7 m/s, more than such a burn has, so the probe had a negative throttle and `keepTime` gave up. The burn then undid what the one before had arranged.
+  Evidence: of 20,000 chains with tiny nodes, 402 needed the second attempt and one burn used 1.5 % more than R4 allows; with the probe scaled to the burn, 279 and one at 0.2 %.
+- Observation (C3): even so, a tiny burn can cost a later burn too much. It can hardly change its velocity, so over coasts of centuries it cannot restore an arrival it disturbs.
+  Evidence: `BurnChainTest.tinyNodesDoNotCostALaterBurnMorePropellantThanAllowed`.
 
 ## Decision Log
 
@@ -115,9 +126,24 @@ The result can be seen in tests. A craft in a 400 km orbit asks for a rendezvous
   Rationale: see Surprises.
   Date/Author: 2026-12-26, implementer.
 
+- Decision: the second attempt of R2 is also made where the first succeeds but a burn breaks R4's propellant or timing rule, and its result is taken if it succeeds within them. Otherwise the first stands.
+  Rationale: R4 binds every `Success` in its range, so such a first attempt is not one; where neither is within the rules (outside R4's range) R2 prefers a burn for every node.
+  Date/Author: 2026-12-27, implementer.
+- Decision: a burn keeps time for the next node of at least 0.001 m/s, and only if there is none for the next tiny one.
+  Rationale: a tiny node must not displace the ordinary one after it (chain 11710 of the planning sweep). A Hohmann transfer with a tiny arrival still needs the departure to be on time.
+  Date/Author: 2026-12-27, implementer.
+- Decision: the rendezvous search still moves an arrival until both nodes are at least 0.001 m/s.
+  Rationale: R9 then holds whichever attempt succeeds.
+  Date/Author: 2026-12-27, implementer.
+- Decision: where `Coast` has a state at a node but the precise path cannot be followed, the failure is `NO_BURN_FOUND`, not `NO_STATE`. No such case is known.
+  Rationale: R5 reserves `NO_STATE` for a path without a state.
+  Date/Author: 2026-12-27, implementer.
+
 ## Outcomes & Retrospective
 
 Candidate C1 (2026-12-26): every requirement is implemented and the development tests pass, except where CR-1 to CR-3 say a requirement cannot be met. Tier: advanced. Requester's interventions so far: none. Report R001 failed C1 on R3 over long chains, R6 near a whole turn, and two cases of extreme numbers. C2 fixes all four. The requester rejected CR-1 to CR-3 as written ("you should be able to justify all of these"): on a second look CR-2 was not a real limit, and CR-1 and CR-3 have better remedies than the exceptions first proposed. Lesson: before proposing to weaken a requirement, check that the evidence for infeasibility does what it says. To be completed after verification.
+
+C3 (2026-12-27) fixes R002's F5 and implements CR-3. Lesson: C2 added a second solver for coasts and tested it only where the first test's cases went; a sweep against `Coast` now covers it.
 
 A limitation beyond the spec's: a search is as slow as the target's `at`. A target in a burn of 100 hours, far beyond CORE-06 R7's 6 h, took 99 s; one many times longer could pass R10's 240 s.
 
@@ -251,22 +277,13 @@ No new library. The public types and signatures in `spacemod.plan` are those of 
 
 2026-12-26: revised after the requester asked for the basis of the limits on turns. The limits are gone or derived, and the review found and removed two structural faults of the search, a diverging correction in the burn fit, a tuned threshold, and ranges that did not fit together. The spec now states where each number comes from.
 
-## Requirement changes proposed
+## Requirement changes
 
-2026-12-27: the requester agreed to CR-1, and to CR-3 as revised after planning measurements (the first form, a lower cut-off alone, is in the Surprises). Both are written into the spec, which holds their wording and records; neither is in force until `approve`.
+The spec holds the wording and records of CR-1 and CR-3, which the requester approved on 2026-12-27. What follows is the history of how they were proposed.
 
-A roadmap session is needed to add the widening of CORE-06 R7 to `docs/roadmap.md`, before the solar-system phase, so that it is not lost.
+A roadmap session added the widening of CORE-06 R7 to `docs/roadmap.md` (CORE-16).
 
-For the implementer, after `approve`:
-
-- R2's two attempts. The second is today's planner, so its results, failures included, stay as they are.
-- Development tests: chains with tiny and ordinary later nodes; tiny nodes within seconds of a large burn; Hohmann transfers with a tiny departure and with a tiny arrival (R9, which relies on the first attempt succeeding); R4's propellant, timing and flag limits on the tiny burns.
-- `RendezvousSearch` moves an arrival until both nodes get burns, using `SMALLEST_NODE`; decide whether that is still needed, and test R9 either way.
-- Check R10 for a plan that needs both attempts.
-- R4's limits bind the first attempt's burns too, and the obvious two attempts do not always meet them. In chain 11710 of the planning sweep (seed `17_000_051 + 11710`, `BurnChainTest`'s generator with half the later nodes under 0.001 m/s) a tiny burn before a 14.9 m/s one made the latter use 1.0146 times what R4 allows; today's code is within it. Likely cause, not tested: the burn before looks ahead to the tiny node instead of the next large one. Fix the cause, or use the second attempt when the first breaks a limit.
-- Measured otherwise: no limit broken in 91,968 burns of pairs with a tiny node 1 µs to 100 s from a large one. In 20,000 chains, 577 had a flag false that today's code leaves true, all on paths beyond 99 km/s or 9.9e11 m (CR-1 excuses them): a tiny burn out there is still a burn, and the mod keeps the loss of accuracy. The widening of CORE-06 removes this.
-
-### CR-1 (proposed): the range in which powered flight claims accuracy (CORE-06 R7, and CORE-08 R4)
+### CR-1 (approved): the range in which powered flight claims accuracy (CORE-06 R7, and CORE-08 R4)
 
 Affected: CORE-08 R4, "`accuracyGuaranteed` of `trajectory` is true at the end of the burn", and CORE-06 R7, which this node's contract includes.
 
@@ -276,13 +293,13 @@ Evidence that the accuracy itself is there: 60 random burns at each of 100 to 70
 
 Proposed: widen CORE-06 R7's supported range to a speed of at most 1.2e6 m/s and a distance of at most 1.5e13 m (CORE-14's supported coast). This changes a `done` node's requirement and needs its own verification, so it is the requester's decision whether it is a change to CORE-06 or a new node. CORE-08 R4 can then stand, with "if the path up to there stays within CORE-06 R7's range" added. The measuring program was a throwaway and is not committed; a change to CORE-06 needs its own.
 
-Until this is decided, C2 does not meet R4's promise of `accuracyGuaranteed` in those parts of its range. An interim choice for the requester: add the same condition to R4 now, and widen CORE-06 before the solar-system phase (the first release, Earth and Moon, never leaves CORE-06's range).
+Before this was decided, C2 did not meet R4's promise of `accuracyGuaranteed` in those parts of its range. An interim choice for the requester: add the same condition to R4 now, and widen CORE-06 before the solar-system phase (the first release, Earth and Moon, never leaves CORE-06's range).
 
 ### CR-2 (withdrawn): coasts of centuries
 
 C1 proposed limiting coasts to 10 years. The evidence was faulty (see Surprises), and the limit would have excluded ordinary transfers to the outer planets. R4 stands as approved; `BurnChainTest` now tests it with no limit on the coast's length. One reservation: over coasts of centuries, success depends on how the state rounds, so no proof is possible that every plan in range succeeds. A plan that cannot be met still fails with `NO_BURN_FOUND`.
 
-### CR-3 (proposed): the smallest node that gets a burn (R2)
+### CR-3 (approved, in a revised form): the smallest node that gets a burn (R2)
 
 Problem: R7 fixes both nodes of a Hohmann transfer, so one can be under 0.001 m/s while the other is not, and leaving it out misses by more than R9 allows.
 

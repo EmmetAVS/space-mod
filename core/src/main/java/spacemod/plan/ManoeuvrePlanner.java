@@ -25,11 +25,18 @@ import spacemod.trajectory.TrajectoryResult;
  * fitted so that the craft is on that path when the burn ends, starting from where the burns before
  * it really leave the craft, so errors do not add up and no correction burns are needed.
  *
+ * <p>A plan is first sought with a burn for every node of at least 1e-9 m/s. Where there is none,
+ * nodes under 0.001 m/s are left out as well: a tiny burn after others has to remove what they
+ * left over, which can be more than its own change, and then often none is found (R2). The same is
+ * done where a tiny burn costs a later one more propellant than R4 allows.
+ *
  * <p>Stateless and thread-safe: a plan is a pure function of the arguments.
  */
 public final class ManoeuvrePlanner {
-    /** Smaller changes of velocity get no burn and are treated as absent. */
-    static final double SMALLEST_NODE = 0.001;
+    /** Smaller changes of velocity never get a burn and are treated as absent. */
+    static final double SMALLEST_NODE = 1e-9;
+    /** Smaller ones are left out too if there is no plan with a burn for each (R2). */
+    static final double SMALL_NODE = 0.001;
 
     private final BodyCatalog catalog;
 
@@ -48,7 +55,6 @@ public final class ManoeuvrePlanner {
         List<ManoeuvreNode> all = List.copyOf(nodes);
         String body = craft.body();
         double mu = catalog.body(body).mu();
-        Propulsion engine = craft.propulsion();
         FlightState start = craft.state();
         for (int i = 0; i < all.size(); i++) {
             if (all.get(i).time() < start.time()) {
@@ -59,6 +65,41 @@ public final class ManoeuvrePlanner {
             }
         }
 
+        PlanResult every = attempt(craft, mu, all, SMALLEST_NODE);
+        boolean small = all.stream().map(n -> n.deltaV().norm())
+                .anyMatch(size -> size >= SMALLEST_NODE && size < SMALL_NODE);
+        // Without a small node the second attempt would be the first again.
+        if (!small || economical(every)) {
+            return every;
+        }
+        PlanResult ordinary = attempt(craft, mu, all, SMALL_NODE);
+        // Where neither keeps to R4's allowance, a burn for every node is still the better.
+        return every instanceof PlanResult.Success && !economical(ordinary) ? every : ordinary;
+    }
+
+    /** Whether it is a plan whose every burn keeps to the propellant and timing rules of R4. */
+    private static boolean economical(PlanResult result) {
+        if (!(result instanceof PlanResult.Success success)) {
+            return false;
+        }
+        Propulsion engine = success.plan().craft().propulsion();
+        for (PlannedBurn b : success.plan().burns()) {
+            double dv = b.node().deltaV().norm();
+            double before = b.propellantLeft() + b.propellantUsed();
+            if (b.propellantUsed() > BurnFitter.propellantFor(engine, before, 1.03 * dv + 1e-4)
+                    || b.burn().start() - b.node().time() > 1000
+                    || b.node().time() - b.burn().end() > 1000) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** The plan with a burn for every node of at least {@code least} m/s, the others absent. */
+    private PlanResult attempt(Craft craft, double mu, List<ManoeuvreNode> all, double least) {
+        String body = craft.body();
+        Propulsion engine = craft.propulsion();
+        FlightState start = craft.state();
         // The arcs of the intended path: from the craft's state, and from each node.
         List<Arc> arcs = new ArrayList<>();
         arcs.add(Arc.from(body, mu, start.time(), PreciseState.of(start.state())));
@@ -70,14 +111,18 @@ public final class ManoeuvrePlanner {
         for (int i = 0; i < all.size(); i++) {
             ManoeuvreNode node = all.get(i);
             double size = node.deltaV().norm();
-            if (size < SMALLEST_NODE) {
+            if (size < least) {
                 continue;
             }
             Arc coming = arcs.get(arcs.size() - 1);
-            PreciseState there = coming.coast().at(node.time()) instanceof CoastResult.Success
-                    ? coming.at(mu, node.time()) : null;
-            if (there == null) {
+            if (!(coming.coast().at(node.time()) instanceof CoastResult.Success)) {
                 return failure(body, PlanFailure.NO_STATE, i, "the intended path has no state");
+            }
+            PreciseState there = coming.at(mu, node.time());
+            if (there == null) {
+                // The path has a state (R5), so this is the planner's own failure.
+                return failure(body, PlanFailure.NO_BURN_FOUND, i,
+                        "the intended path could not be followed precisely");
             }
             StateVector before = there.rounded();
             NodeAxes axes = NodeAxes.of(before);
@@ -100,14 +145,8 @@ public final class ManoeuvrePlanner {
             if (!turned.rounded().velocity().isFinite()) {
                 return failure(body, PlanFailure.NO_BURN_FOUND, i, "the change is not finite");
             }
-            long next = node.time();
-            for (int j = i + 1; j < all.size() && next == node.time(); j++) {
-                if (all.get(j).deltaV().norm() >= SMALLEST_NODE) {
-                    next = all.get(j).time();
-                }
-            }
             Burn burn = BurnFitter.fit(mu, engine, actual, coming.coast(), turned, node.time(),
-                    change, next);
+                    change, nextToKeepTimeFor(all, i, least));
             if (burn == null || !(new FlightPath(mu, engine, actual, List.of(burn))
                     .at(burn.end()) instanceof FlightResult.Success end)) {
                 return failure(body, PlanFailure.NO_BURN_FOUND, i,
@@ -144,6 +183,26 @@ public final class ManoeuvrePlanner {
                     from.propellant().orElseThrow() - left, left));
         }
         return new PlanResult.Success(new ManoeuvrePlan(craft, results, trajectory));
+    }
+
+    /**
+     * The time of the node that the burn for node {@code i} should leave the craft on time for:
+     * the next one of at least {@link #SMALL_NODE}, or else the next that gets a burn, or else its
+     * own. A small node does not stand in for an ordinary one after it: its burn cannot make up
+     * what a long coast to the ordinary one would leave.
+     */
+    private static long nextToKeepTimeFor(List<ManoeuvreNode> all, int i, double least) {
+        long small = all.get(i).time();
+        for (ManoeuvreNode later : all.subList(i + 1, all.size())) {
+            double size = later.deltaV().norm();
+            if (size >= SMALL_NODE) {
+                return later.time();
+            }
+            if (size >= least && small == all.get(i).time()) {
+                small = later.time();
+            }
+        }
+        return small;
     }
 
     /**

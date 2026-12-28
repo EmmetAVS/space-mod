@@ -23,7 +23,9 @@ public final class PreciseState {
     private static final DD MILLION = DD.of(1e6);
     /** A step this small, relative to χ, leaves less than the arithmetic can hold. */
     private static final double CONVERGED = 1e-22;
-    private static final int MOST_STEPS = 300;
+    /** More than the halvings that take any bracket of doubles down to neighbours, twice over. */
+    private static final int MOST_STEPS = 500;
+    private static final int PATIENCE = 60;
 
     private final DD[] r;
     private final DD[] v;
@@ -115,11 +117,8 @@ public final class PreciseState {
         double sign = Math.signum(target.hi());
         double near = 0.0;
         double far = Double.POSITIVE_INFINITY;
-        double first = Math.abs(target.hi()) / r0.hi();
-        if (alpha.hi() > 0.0) {
-            first = Math.min(first, 1.0 / Math.sqrt(alpha.hi()));
-        }
-        DD chi = DD.of(sign * first);
+        DD chi = DD.of(sign * firstGuess(Math.abs(target.hi()), r0.hi(), sign * sigma.hi(),
+                alpha.hi()));
         for (int step = 0; step < MOST_STEPS; step++) {
             DD chi2 = chi.times(chi);
             DD[] c = PreciseLeg.stumpff(alpha.times(chi2));
@@ -141,26 +140,68 @@ public final class PreciseState {
                 near = size;
             }
             double next = finite ? chi.hi() - miss.hi() / radius.hi() : Double.NaN;
-            if (sign * next > near && sign * next < far && next != chi.hi()) {
+            boolean inside = sign * next > near && sign * next < far;
+            // Newton's method may creep towards the root; after a while, halve every other time.
+            boolean halve = step >= PATIENCE && step % 2 == 0;
+            if (inside && next != chi.hi() && !halve) {
                 chi = chi.minus(miss.over(radius));
             } else if (finite && next == chi.hi()) {
                 // Newton's step is below a rounding of χ: apply it in full precision and finish.
-                chi = chi.minus(miss.over(radius));
-                DD x2 = chi.times(chi);
-                DD[] d = PreciseLeg.stumpff(alpha.times(x2));
-                DD w1 = chi.times(d[1]);
-                DD w2 = x2.times(d[2]);
-                return at(m, rootMu, r0, sigma, d[0], w1, w2,
-                        r0.times(d[0]).plus(sigma.times(w1)).plus(w2));
+                return finish(m, rootMu, r0, sigma, alpha, chi.minus(miss.over(radius)));
             } else {
-                double middle = far < Double.POSITIVE_INFINITY ? 0.5 * (near + far) : 2.0 * size;
+                double middle = middle(near, far, size);
                 if (middle == near || middle == far) {
-                    return null;
+                    // No double lies between: the root is found as closely as χ can be held.
+                    return finite ? finish(m, rootMu, r0, sigma, alpha,
+                            chi.minus(miss.over(radius))) : null;
                 }
                 chi = DD.of(sign * middle);
             }
         }
         return null;
+    }
+
+    /**
+     * Where to begin the search for |χ|. {@code time} is √μ|t| and {@code outward} is σ0 with the
+     * sign of {@code t}. On an open path far from the start, |χ| grows only as the logarithm of the
+     * time, so a guess in proportion to the time would take about a step for every {@code r0}
+     * travelled.
+     */
+    private static double firstGuess(double time, double r0, double outward, double alpha) {
+        double first = time / r0;
+        if (alpha > 0.0) {
+            return Math.min(first, 1.0 / Math.sqrt(alpha));
+        }
+        // Near a parabola the cube term leads.
+        first = Math.min(first, Math.cbrt(6.0 * time));
+        if (alpha < 0.0) {
+            // Where the exponentials lead: time = e^(kχ) (r0 k² + σ k + 1) / 2k³.
+            double k = Math.sqrt(-alpha);
+            double ratio = 2.0 * k * k * k * time / (r0 * k * k + outward * k + 1.0);
+            if (ratio > Math.E && ratio < Double.POSITIVE_INFINITY) {
+                first = Math.min(first, Math.log(ratio) / k);
+            }
+        }
+        return first;
+    }
+
+    /** A point between the ends of the bracket, by orders of magnitude while they are far apart. */
+    private static double middle(double near, double far, double size) {
+        if (far == Double.POSITIVE_INFINITY) {
+            return 2.0 * size;
+        }
+        return near > 0.0 && far > 4.0 * near ? Math.sqrt(near) * Math.sqrt(far)
+                : 0.5 * (near + far);
+    }
+
+    /** The state at {@code chi}, which is as close to the root as it can be made. */
+    private PreciseState finish(DD mu, DD rootMu, DD r0, DD sigma, DD alpha, DD chi) {
+        DD chi2 = chi.times(chi);
+        DD[] c = PreciseLeg.stumpff(alpha.times(chi2));
+        DD u1 = chi.times(c[1]);
+        DD u2 = chi2.times(c[2]);
+        return at(mu, rootMu, r0, sigma, c[0], u1, u2,
+                r0.times(c[0]).plus(sigma.times(u1)).plus(u2));
     }
 
     /** The state where the universal functions have these values. */

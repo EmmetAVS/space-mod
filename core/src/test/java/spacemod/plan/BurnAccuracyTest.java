@@ -136,8 +136,8 @@ class BurnAccuracyTest {
     }
 
     /**
-     * CORE-06 R7 guarantees no burn faster than 1e5 m/s or farther than 1e12 m, which R4's range
-     * does not exclude (CR-1 in the ExecPlan).
+     * CORE-06 R7 guarantees no burn faster than 1e5 m/s or farther than 1e12 m, so R4 does not
+     * ask for the flag beyond 99 km/s or 9.9e11 m.
      */
     private static boolean guaranteeable(Case c) {
         String body = c.craft().body();
@@ -147,7 +147,7 @@ class BurnAccuracyTest {
             StateVector from = i < 0 ? c.atNode()
                     : new StateVector(c.atNode().position(), after);
             StateVector s = Fixtures.coast(body, c.node().time(), from, t);
-            if (s.velocity().norm() > 0.98e5 || s.position().norm() > 0.98e12) {
+            if (s.velocity().norm() > 99_000 || s.position().norm() > 9.9e11) {
                 return false;
             }
         }

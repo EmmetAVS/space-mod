@@ -567,8 +567,9 @@ final class RendezvousSearch {
 
     /**
      * The transfer for what was found, checked against items 1 to 5 of R8, or empty if it fails
-     * them. A node too small to get a burn (R2) would spoil the arrival, so if just one is, or both
-     * are and the craft does not meet the point by itself, the arrival is moved a little.
+     * them. A node under 0.001 m/s may get no burn (R2), which would spoil the arrival, so if just
+     * one is that small, or both are and the craft does not meet the point by itself, the arrival
+     * is moved a little.
      */
     private Optional<Transfer> transfer(Found f, long from, long to) {
         Optional<Transfer> plain = build(f, f.arrival());
@@ -590,13 +591,13 @@ final class RendezvousSearch {
     private boolean burns(Transfer t) {
         double first = t.nodes().get(0).deltaV().norm();
         double second = t.nodes().get(1).deltaV().norm();
-        if (first >= ManoeuvrePlanner.SMALLEST_NODE && second >= ManoeuvrePlanner.SMALLEST_NODE) {
+        if (first >= ManoeuvrePlanner.SMALL_NODE && second >= ManoeuvrePlanner.SMALL_NODE) {
             return true;
         }
-        if (first >= ManoeuvrePlanner.SMALLEST_NODE || second >= ManoeuvrePlanner.SMALLEST_NODE) {
+        if (first >= ManoeuvrePlanner.SMALL_NODE || second >= ManoeuvrePlanner.SMALL_NODE) {
             return false;
         }
-        // Neither gets a burn: right only if the craft's own coast meets the point.
+        // Perhaps neither gets a burn: right only if the craft's own coast meets the point.
         StateVector c = craftAt(t.arrival());
         StateVector aim = aimAt(t.arrival());
         return c != null && aim != null && meets(c.position(), c.velocity(), aim);

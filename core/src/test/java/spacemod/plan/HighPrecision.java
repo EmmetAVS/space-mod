@@ -96,6 +96,10 @@ final class HighPrecision {
         double size = Math.abs(target.doubleValue()) / r0.doubleValue();
         if (alpha.signum() > 0) {
             size = Math.min(size, 1 / Math.sqrt(alpha.doubleValue()));
+        } else if (alpha.signum() < 0) {
+            // cosh of a large argument is too long a number to work with; on a fast hyperbola
+            // the time over r0 is far past the root, which the doubling below reaches.
+            size = Math.min(size, 30 / Math.sqrt(-alpha.doubleValue()));
         }
         BigDecimal near = BigDecimal.ZERO;
         BigDecimal far = null;

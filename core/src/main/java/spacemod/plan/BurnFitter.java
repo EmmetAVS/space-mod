@@ -647,7 +647,8 @@ final class BurnFitter {
      */
     private double[] nudged(double[] x, Vector3 change) {
         double[] to = x.clone();
-        to[1] = Math.min(1, to[1] + change.x() / dv);
+        // A tiny burn has less to give up than the change may ask: keep some throttle.
+        to[1] = Math.max(to[1] / 2, Math.min(1, to[1] + change.x() / dv));
         to[2] += change.y() / dv;
         to[3] += change.z() / dv;
         return to;
@@ -675,14 +676,16 @@ final class BurnFitter {
     private Vector3[] responseAtNext(double[] x, long duration, Vector3 miss, PreciseState there) {
         Vector3[] response = new Vector3[3];
         for (int j = 0; j < 3; j++) {
+            // A burn of less than the probe cannot be throttled or turned by that much.
+            double step = Math.min(AIM_PROBE / dv, j == 0 ? x[1] / 2 : 0.5);
             double[] moved = x.clone();
-            moved[j + 1] -= AIM_PROBE / dv; // downwards: the throttle may be at its limit
+            moved[j + 1] -= step; // downwards: the throttle may be at its limit
             End end = evaluate(moved, duration, 1);
             Vector3 other = end == null ? null : missAtNext(end, there);
             if (other == null) {
                 return null;
             }
-            response[j] = miss.minus(other).scale(1 / AIM_PROBE);
+            response[j] = miss.minus(other).scale(1 / (step * dv));
         }
         return response;
     }

@@ -83,15 +83,77 @@ class ManoeuvrePlannerTest {
     }
 
     @Test
-    void noNodesAndTinyNodesGiveNoBurns() {
+    void nodesFrom1e9MetresASecondGetABurn() {
         assertTrue(success(CRAFT).burns().isEmpty());
-        ManoeuvrePlan tiny = success(CRAFT, node(600, 0.000999), node(700, 0));
-        assertTrue(tiny.burns().isEmpty());
-        // A tiny node is absent: it does not turn the axes or take up time.
+        assertTrue(success(CRAFT, node(600, 0.999e-9), node(700, 0)).burns().isEmpty());
+        for (double size : new double[] {1e-9, 1e-6, 0.000999, 0.001}) {
+            assertEquals(1, success(CRAFT, node(600, size), node(700, 0)).burns().size());
+        }
+        assertEquals(2, success(CRAFT, node(600, 100), node(3000, 0.0005)).burns().size());
+    }
+
+    @Test
+    void whereThereIsNoBurnForATinyNodeItIsAbsent() {
+        // No burn fits a second before a large one: it does not turn the axes or take up time.
         ManoeuvreNode big = node(601, 100);
         assertEquals(success(CRAFT, big).burns(),
                 success(CRAFT, node(600, 0.0009), big).burns());
-        assertEquals(1, success(CRAFT, node(600, 0.001)).burns().size());
+        // Nor inside one.
+        assertEquals(success(CRAFT, node(600, 300)).burns(),
+                success(CRAFT, node(600, 300), node(603, 0.0005)).burns());
+    }
+
+    @Test
+    void aFailureIsThatOfThePlanWithoutTheTinyNodes() {
+        // With the tiny node the first failure would be its own, for want of time.
+        PlanResult.Failure failure =
+                failure(CRAFT, node(600, 400), node(601, 0.0005), node(3000, 400));
+        assertEquals(PlanFailure.INSUFFICIENT_PROPELLANT, failure.reason());
+        assertEquals(2, failure.node());
+    }
+
+    /**
+     * Verification report R002, F5: on a path that leaves the body, a node more than about 300
+     * times as far out as the start of its coast was said to have no state.
+     */
+    @Test
+    void aNodeFarAlongAnEscapePathHasAState() {
+        double day = 86_400;
+        Craft escaping = Fixtures.craft(BodyCatalog.EARTH, Fixtures.SMALL,
+                new StateVector(new Vector3(7_000_000, 0, 0), new Vector3(0, 11_320, 0)), 200);
+        for (double days : new double[] {7, 10, 30, 1000}) {
+            ManoeuvreNode correction = node((long) (days * day), 1);
+            PlannedBurn burn = success(escaping, correction).burns().get(0);
+            StateVector before = Fixtures.coast(BodyCatalog.EARTH, 0, escaping.state().state(),
+                    correction.time());
+            StateVector intended = Fixtures.coast(BodyCatalog.EARTH, correction.time(),
+                    new StateVector(before.position(),
+                            before.velocity().plus(correction.inertial(before))),
+                    burn.burn().end());
+            assertTrue(intended.position().minus(burn.predicted().state().position()).norm()
+                    <= 0.11 + 1e-11 * intended.position().norm(), "day " + days);
+        }
+        assertEquals(2, success(escaping, node(3600, 1), node((long) (30 * day), 1))
+                .burns().size());
+
+        // From 300 to a million times the starting distance, at many speeds.
+        double circular = Math.sqrt(Fixtures.EARTH / 7e6);
+        for (double speed : new double[] {1.415, 1.42, 1.5, 2, 5, 30, 100}) {
+            StateVector state = new StateVector(new Vector3(7e6, 0, 0),
+                    new Vector3(0, speed * circular, 0));
+            Craft craft = Fixtures.craft(BodyCatalog.EARTH, Fixtures.SMALL, state, 200);
+            double away = circular * Math.sqrt(speed * speed - 2);
+            for (double ratio : new double[] {300, 1e3, 1e4, 1e5, 1e6}) {
+                long time = (long) (ratio * 7e6 / away * 1e6);
+                PlanResult result = PLANNER.plan(craft,
+                        List.of(new ManoeuvreNode(time, new Vector3(1, 0, 0))));
+                if (result instanceof PlanResult.Failure f) {
+                    // Far outside R4 a plan may fail, but the path has a state there.
+                    Fixtures.coast(BodyCatalog.EARTH, 0, state, time);
+                    assertEquals(PlanFailure.NO_BURN_FOUND, f.reason(), speed + " " + ratio);
+                }
+            }
+        }
     }
 
     @Test
@@ -206,14 +268,17 @@ class ManoeuvrePlannerTest {
         double mu = Fixtures.mu(craft.body());
         HighPrecision path = HighPrecision.of(craft.state().state());
         long since = craft.state().time();
+        List<ManoeuvreNode> burnt =
+                success.plan().burns().stream().map(PlannedBurn::node).toList();
+        assertTrue(burnt.containsAll(
+                nodes.stream().filter(node -> node.deltaV().norm() >= 0.001).toList()));
         int k = 0;
-        for (ManoeuvreNode node : nodes) {
-            if (node.deltaV().norm() < 0.001) {
-                continue;
-            }
+        for (PlannedBurn planned : success.plan().burns()) {
+            ManoeuvreNode node = planned.node();
             path = path.after(mu, node.time() - since).turned(node.deltaV());
             since = node.time();
-            long end = success.plan().burns().get(k++).burn().end();
+            long end = planned.burn().end();
+            k++;
             HighPrecision intended = path.after(mu, end - since);
             TrajectoryResult.Success flown =
                     (TrajectoryResult.Success) success.plan().trajectory().at(end);

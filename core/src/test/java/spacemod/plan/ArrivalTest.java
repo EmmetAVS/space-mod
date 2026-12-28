@@ -124,9 +124,12 @@ class ArrivalTest {
     }
 
     private static void hohmann(double radius, Propulsion engine, double propellant) {
-        Craft craft = Fixtures.craft(BodyCatalog.EARTH, engine,
-                Fixtures.orbit(Fixtures.EARTH, 6.771e6, 0, 51.6, 10, 0, 0), propellant);
-        long departure = 600_000_000L;
+        hohmann(Fixtures.craft(BodyCatalog.EARTH, engine,
+                Fixtures.orbit(Fixtures.EARTH, 6.771e6, 0, 51.6, 10, 0, 0), propellant),
+                600_000_000L, radius);
+    }
+
+    private static Transfer hohmann(Craft craft, long departure, double radius) {
         Transfer t = new TransferPlanner(Fixtures.CATALOG).hohmann(craft, departure, radius)
                 .orElseThrow();
         // The circular orbit through the arrival point.
@@ -138,11 +141,29 @@ class ArrivalTest {
         Vector3 circular = h.cross(there.position()).scale(
                 Math.sqrt(Fixtures.EARTH / radius) / (h.norm() * there.position().norm()));
         assertTrue(arrives(craft, t, new StateVector(there.position(), circular)));
+        return t;
     }
 
     @Test
     void hohmannH1AndH2() {
         hohmann(6791000, Fixtures.SMALL, 200);
         hohmann(42164000, Fixtures.LARGE, 15000);
+    }
+
+    /** From an ellipse to almost an apsis one of the two nodes is tiny, and R9 holds still. */
+    @Test
+    void hohmannWithATinyNode() {
+        // Periapsis 7,000 km, apoapsis 8,000 km, leaving at periapsis, at every other orbit.
+        StateVector state = Fixtures.orbit(Fixtures.EARTH, 7.5e6, 1.0 / 15, 30, 10, 0, 0);
+        Craft craft = Fixtures.craft(BodyCatalog.EARTH, Fixtures.SMALL, state, 200);
+        long period = Math.round(Rendezvous.period(Fixtures.EARTH, state) * 1e6);
+
+        Transfer departing = hohmann(craft, period, 8_000_003);
+        double first = departing.nodes().get(0).deltaV().norm();
+        assertTrue(first >= 1e-9 && first < 0.001, "departure " + first);
+
+        Transfer arriving = hohmann(craft, period, 7_000_003);
+        double second = arriving.nodes().get(1).deltaV().norm();
+        assertTrue(second >= 1e-9 && second < 0.001, "arrival " + second);
     }
 }

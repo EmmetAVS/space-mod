@@ -61,7 +61,9 @@ Nodes can also be written from a wanted velocity: `ManoeuvreNode.between(time, s
 
 **Plans.** The *intended path* is the motion if every node acted at once. Each burn is one full turn of the engine, at nearly full throttle, with a slowly turning thrust direction: six numbers (start, throttle, two direction angles, two turn rates) that are solved for by Newton's method so that the craft is on the intended path, in position and velocity, when the burn ends. Each burn starts from where the earlier ones really leave the craft, so errors do not add up and no correction burns are needed. The intended path is held to about 31 digits (`spacemod.orbit.PreciseState`): rounding it to a `double` at each node would leave an error in the velocity that grows with every coast.
 
-When a long coast follows, throttle and direction are corrected once more, so that the craft is on time at the next node; a burn therefore depends very slightly on the node after it. This moves the final velocity by no more than a few hundredths of a millimetre per second. Over coasts of centuries the correction needed is finer than a `double` state can show, and the planner tries burns that differ in their last digits until one rounds well. There is no limit on the length of a coast as such; if no burn rounds well enough, the plan fails with `NO_BURN_FOUND`. In tests of random chains this did not happen for coasts of up to 40 periods, some of them thousands of years.
+**Tiny nodes.** A node under 1e-9 m/s is ignored. A node under 0.001 m/s gets a burn where it can: the planner first looks for a plan with a burn for every node, and if there is none, or a tiny burn would cost a later one more propellant than R4 allows or push it off its instant, it leaves out all nodes under 0.001 m/s. So `burns` may be shorter than the list of nodes: match them by `PlannedBurn.node`, not by index.
+
+When a long coast follows, throttle and direction are corrected once more, so that the craft is on time at the next node; a burn therefore depends very slightly on the node after it. This moves the final velocity by no more than a few hundredths of a millimetre per second. Over coasts of centuries the correction needed is finer than a `double` state can show, and the planner tries burns that differ in their last digits until one rounds well. There is no limit on the length of a coast as such, closed or open; if no burn rounds well enough, the plan fails with `NO_BURN_FOUND`. In tests of random chains this did not happen for coasts of up to 40 periods, some of them thousands of years.
 
 **Rendezvous.** For each part, a grid of departure and arrival instants is solved with Lambert's method for every number of whole turns, and the best points are improved by a simplex descent over the two instants. The target is read only through `Trajectory.at`, so it may burn, or be any future kind of trajectory.
 
@@ -71,13 +73,12 @@ When a long coast follows, throttle and direction are corrected once more, so th
 
 **When a plan succeeds (R4).** Guaranteed inside all of these; outside them a plan may still succeed, or fail with a reason.
 
-- Nodes under 0.001 m/s are ignored. From 0.01 m/s up to 1.6 times the exhaust velocity.
+- Nodes from 0.01 m/s up to 1.6 times the exhaust velocity. (The other conditions below are for nodes of at least 0.001 m/s; tiny ones never make a plan fail that would succeed without them.)
 - The burn covers at most 0.5 rad of the orbit (7 minutes in a low Earth orbit) and lasts at most 5 h at full throttle. There are no split burns and no low-thrust spirals.
 - Acceleration 0.001 to 150 m/s²; speed 0.2 to 2.5 times the local circular speed; period scale of at least 630 s.
 - At least 1.1 times the propellant the rocket equation asks for.
 - Nodes leave each other room: at least both full-throttle times plus a second apart, and at most 40 periods of coasting between them.
-- A Hohmann transfer with one node under 0.001 m/s (from an ellipse, to nearly the opposite apsis) gets no burn for it, and arrives some metres off.
-- Faster than 100 km/s, or farther than 1e12 m from the body (6.7 au, inside Saturn's orbit), `trajectory` does not claim `accuracyGuaranteed`, because powered flight guarantees it no further (CORE-06 R7). The plan still meets the limits above.
+- Where the path has gone faster than 100 km/s, or farther than 1e12 m from the body (6.7 au, inside Saturn's orbit), `trajectory` does not claim `accuracyGuaranteed`, because powered flight guarantees it no further (CORE-06 R7); R4 promises the flag up to 99 km/s and 9.9e11 m. The plan still meets the limits above.
 
 **Rendezvous (R8).** Its transfers are always correct (they arrive, make the turns they state and stay above `lowestDistance`). They are also close to the cheapest when both paths are coasts of eccentricity at most 0.75 that stay above `lowestDistance`, flights and the range of departures are at most 34 of the shorter period, the longest flight is at least half that period, and each part is at least a tenth of it. Outside this, transfers may be dearer or missing. Transfers whose two directions are within 2° of the same or opposite may be missed. Longer flights give cheaper transfers with more turns; `longestFlight` is how the caller trades time against propellant.
 

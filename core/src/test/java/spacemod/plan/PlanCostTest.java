@@ -54,6 +54,20 @@ class PlanCostTest {
         assertTrue(worst <= 30);
     }
 
+    /** A tiny node beside one with no burn has the plan attempted twice (R2). */
+    @Test
+    void aTinyNodeBesideANodeFarOutsideTheRange() {
+        StateVector state = Fixtures.orbit(Fixtures.EARTH, 6.8e6, 0, 10, 20, 30, 0);
+        Craft craft = Fixtures.craft(BodyCatalog.EARTH,
+                new Propulsion(1000, 1_001_000.0 * 20000 / 20000, 20000), state, 1e6);
+        List<ManoeuvreNode> nodes = List.of(
+                new ManoeuvreNode(1_000_000_000L, new Vector3(1e-6, 0, 0)),
+                new ManoeuvreNode(10_000_000_000L, new Vector3(20000, 3000, -2000)));
+        double taken = seconds(() -> PLANNER.plan(craft, nodes));
+        System.out.printf("cost: tiny node and a node outside the range %.3f s%n", taken);
+        assertTrue(taken <= 30);
+    }
+
     @Test
     void theReferenceWindows() {
         for (Rendezvous.Case c : List.of(Rendezvous.w1(), Rendezvous.w2(), Rendezvous.w3())) {
