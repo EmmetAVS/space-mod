@@ -1,11 +1,12 @@
 # REGION-04 acceptance suite — freeze record
 
-Suite revision: acceptance/REGION-04/v17
+Suite revision: acceptance/REGION-04/v18
 Contract revision: 9fc8689675ed8b4921fb44ef2168299cc4c445e5
 
 - Node: REGION-04 (local-region manager). Spec: `docs/tasks/REGION-04-local-region-manager.md`,
   with the contract documents it lists. Verification level V1.
-- Tag `acceptance/REGION-04/v17` on commit `3af78d18320d2e8858cf47c17c1466b99c08e6e6`.
+- Tag `acceptance/REGION-04/v18` on commit `85caeb854f86e7b039574a70e9c3b3db02d10318`.
+  v17 is tag `acceptance/REGION-04/v17` on `3af78d18320d2e8858cf47c17c1466b99c08e6e6`.
   v16 is tag `acceptance/REGION-04/v16` on `a697247b50aa359cfa28eacbd01e2f01547b243d`.
   v15 is tag `acceptance/REGION-04/v15` on `c43e3ee28a53dff11d2c2e8a38758947b18bd154`. **It is void**: it was
   frozen with v14's manifest by mistake. v16 is the same with the manifest put right. Nothing was evaluated with v15.
@@ -26,7 +27,7 @@ Contract revision: 9fc8689675ed8b4921fb44ef2168299cc4c445e5
 - Sources: `acceptance/region04/` (31 files). The shared `acceptance/build.gradle.kts` is unchanged;
   the suite adds its tasks by init script.
 - Manifest: `acceptance/REGION-04.MANIFEST.sha256`, SHA-256 of the manifest file
-  `85b20751e77d7a140a7131bc556765f780a753c842f451a09fe753cf5bb0cd55`.
+  `3410053220da19d442d37e65acd5e68ae6b214510f6eea4f55cdcb083501dea9`.
 - v1 was frozen by the verification agent (session verify-REGION-04) before any candidate existed;
   v2 to v5 after earlier versions had run on candidate C1, v6 after v5 had passed C5,
   v7 after v6 had failed two cases on C7, and v8 and v9 for the contract revisions of 2026-12-25,
@@ -35,7 +36,8 @@ Contract revision: 9fc8689675ed8b4921fb44ef2168299cc4c445e5
   v11 with a fault that v11 does not cover, v13 after C10 had passed v12 and the requester's own session had
   found two faults that v12 does not cover, before C11 existed, v14 after
   v13 had failed one case on C11, v16 after C11 had passed v14, and v17 after C11 had failed
-  v16 and C12 had been committed, before anything was run on C12 (below).
+  v16 and C12 had been committed, before anything was run on C12, and v18 after v17 had
+  failed one case on C12 by a fault of the suite (below).
 
 How to run it, and how it observes the mod: `acceptance/region04/README.md`.
 
@@ -348,6 +350,25 @@ lines at once. The velocity is printed and not judged: the client applies it.
 not changed, and no other case was changed.
 
 **Validation** on C11: the control passes with 0.0000 m, and the case fails with 0.0800 m, as the thing does.
+
+## Changes in v18
+
+v17 failed one case of 240 on C12, `PreservationTest.mergeAndSplit` at view distance 32: "position of <craft> in its
+region", 318 blocks off along x. The fault is the suite's.
+
+- **Evidence**, the server's log of that run. The suite reads a craft's record and its region's record by two commands,
+  each in a tick of its own. The craft's was read in tick 283 and the region's in tick 284. In tick 281 the region's
+  anchor was -100000.400 and in tick 284 it was -100000.240, so the region was recentred in between. The 318 blocks are
+  that recentring: from the mean of the first two members (122 blocks) to that of all five (440).
+- **Why it may happen then.** The last recentring was before tick 227 and the interval is 40 ticks (R3), so another was
+  due from about tick 267. It waits for the chunks it needs (R4). The machine's load average was about 40.
+
+| Correction | Ground |
+| --- | --- |
+| `assertPlaced` and `stateOfThing` read the region before and after, and read all again, at most five times, if its anchor or origin has changed. | "Both states at the same instant" (Terms). |
+
+No tolerance and no case was changed. A craft or thing that is not at its place while its region stays as it is still
+fails. **The correction was made after seeing C12 fail**; the whole suite is run again with it.
 
 ## Coverage
 
