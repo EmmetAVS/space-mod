@@ -7,7 +7,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 import org.junit.jupiter.api.Test;
-import spacemod.bodies.Body;
 import spacemod.bodies.BodyCatalog;
 import spacemod.flight.Burn;
 import spacemod.flight.FlightFailure;
@@ -169,8 +168,7 @@ class UsersTest {
         Random g = C.rng("r53");
         C.Failures bad = new C.Failures();
         for (String id : new String[] {BodyCatalog.MOON, BodyCatalog.EARTH}) {
-            Body body = catalog.body(id);
-            double mu = catalog.body(body.parentId()).mu();
+            double mu = catalog.orbitMu(id);
             StateVector anchor = catalog.state(id, BodyCatalog.EPOCH_UT);
             List<Long> times = new ArrayList<>(List.of(0L, 1L, -1L, C.HOP, C.HOP + 1, (1L << 53) - 1, (1L << 53) + 1,
                 1L << 62, Long.MAX_VALUE, Long.MIN_VALUE, Long.MAX_VALUE - 1));
@@ -200,7 +198,7 @@ class UsersTest {
         var earlier = new core11.earlier.KeplerPropagator();
         C.Failures bad = new C.Failures();
         for (String id : new String[] {BodyCatalog.MOON, BodyCatalog.EARTH}) {
-            double mu = catalog.body(catalog.body(id).parentId()).mu();
+            double mu = catalog.orbitMu(id);
             double[] a = C.six(catalog.state(id, 0));
             var anchor = new core11.earlier.StateVector(new core11.earlier.Vector3(a[0], a[1], a[2]),
                 new core11.earlier.Vector3(a[3], a[4], a[5]));
