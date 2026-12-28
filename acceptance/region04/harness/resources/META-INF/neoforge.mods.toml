@@ -1,0 +1,14 @@
+modLoader="javafml"
+loaderVersion="[1,)"
+license="test only"
+
+[[mods]]
+modId="r04harness"
+version="1.0"
+displayName="REGION-04 acceptance harness"
+
+[[dependencies.r04harness]]
+modId="spacemod"
+type="required"
+ordering="AFTER"
+side="BOTH"
