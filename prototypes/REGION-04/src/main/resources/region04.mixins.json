@@ -1,0 +1,2 @@
+{"required": true, "package": "region04.mixin", "compatibilityLevel": "JAVA_21",
+ "mixins": ["EntityStorageMixin"], "injectors": {"defaultRequire": 1}}

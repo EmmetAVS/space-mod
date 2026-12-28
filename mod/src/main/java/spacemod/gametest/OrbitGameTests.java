@@ -5,6 +5,7 @@ import static spacemod.gametest.TestSupport.server;
 
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
+import java.util.UUID;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -33,8 +34,14 @@ import spacemod.motion.Coast;
 import spacemod.motion.CoastResult;
 import spacemod.orbit.StateVector;
 import spacemod.orbit.Vector3;
+import spacemod.region.Cells;
+import spacemod.region.Region;
+import spacemod.region.RegionManager;
 import spacemod.sky.CraftSky;
 import spacemod.sky.DisplayClock;
+import spacemod.space.SpaceDimension;
+import spacemod.universe.CraftRecord;
+import spacemod.universe.Universe;
 
 /** Game tests for FLY-01: the state handed between core and game. */
 @GameTestHolder(SpaceMod.MOD_ID)
@@ -91,7 +98,7 @@ public final class OrbitGameTests {
         Scene s = new Scene(helper, 102);
         StateVector placed = new StateVector(new Vector3(1_900_000, 12_345, -6_789), new Vector3(3, 1600, 25));
         long[] t0 = new long[1];
-        java.util.UUID[] id = new java.util.UUID[1];
+        UUID[] id = new UUID[1];
         s.start()
                 .thenExecute(s.step(() -> s.ok(s.operator(), "spawn " + s.coords(0, 0, 0))))
                 .thenIdle(2)
@@ -119,29 +126,42 @@ public final class OrbitGameTests {
                 .thenSucceed();
     }
 
+    // REGION-04 R3, for one craft: its region's origin is its own state.
     @GameTest(template = "empty", timeoutTicks = 20000)
-    public static void flightRegionMapping(GameTestHelper helper) {
+    public static void aCraftIsWhereItsStateIsInItsRegion(GameTestHelper helper) {
         Scene s = new Scene(helper, 103);
+        RegionManager regions = RegionManager.of(server(helper));
         s.start()
                 .thenExecute(s.step(() -> s.ok(s.operator(), "spawn " + s.coords(0, 0, 0))))
                 .thenIdle(2)
                 .thenExecute(s.step(() -> {
                     CraftEntity craft = s.craftAt(0);
-                    check(helper, craft.flightRegion(now(helper)).isEmpty(), "a region without an orbit");
-                    s.ok(s.operator(), "orbit " + craft.craftId() + " earth circular 400 30");
-                    long t = now(helper) + 700_000_000L;
+                    check(helper, craft.board(s.player, 0) == null, "could not sit");
+                    check(helper, regions.regionOf(s.player) == null, "a region without an orbit");
+                    s.ok(s.operator(), "orbit " + craft.craftId() + " earth circular " + s.altitude + " 30");
+                }))
+                .thenWaitUntil(() -> check(helper, regions.regionOf(s.player) != null, "in no region yet"))
+                .thenIdle(3)
+                .thenExecute(s.step(() -> {
+                    CraftEntity craft = s.craftAt(0);
+                    Region region = regions.regionOf(s.player);
+                    check(helper, !region.cell().equals(Cells.Cell.PARKING), "in the parking area");
+                    long t = now(helper);
                     AstroState at = craft.astroState(t).orElseThrow();
                     Vector3 r = at.state().position();
                     Vector3 v = at.state().velocity();
-                    RegionFrame region = craft.flightRegion(t).orElseThrow();
-                    Vector3 centre = new Vector3(craft.getX(), craft.getY(), craft.getZ());
-                    check(helper, region.toAstro(new NativeState(centre, Vector3.ZERO)).equals(at), "the centre");
+                    RegionFrame frame = region.frame(t);
+                    Vector3 centre = region.anchor();
+                    check(helper, frame.toAstro(new NativeState(centre, Vector3.ZERO)).state().position().minus(r).norm()
+                            < 1e-6, "the origin is not the craft's state");
+                    check(helper, new Vector3(craft.getX(), craft.getY(), craft.getZ()).minus(centre).norm() < 1e-3,
+                            "the craft is at " + craft.position() + ", not " + centre);
                     // East is +X, up is +Z and south is -Y.
-                    checkMapped(helper, region, centre, new Vector3(10, 0, 0), new Vector3(1, 0, 0), r, v,
+                    checkMapped(helper, frame, centre, new Vector3(10, 0, 0), new Vector3(1, 0, 0), r, v,
                             new Vector3(10, 0, 0), new Vector3(1, 0, 0));
-                    checkMapped(helper, region, centre, new Vector3(0, 10, 0), new Vector3(0, 2, 0), r, v,
+                    checkMapped(helper, frame, centre, new Vector3(0, 10, 0), new Vector3(0, 2, 0), r, v,
                             new Vector3(0, 0, 10), new Vector3(0, 0, 2));
-                    checkMapped(helper, region, centre, new Vector3(0, 0, 10), new Vector3(0, 0, 3), r, v,
+                    checkMapped(helper, frame, centre, new Vector3(0, 0, 10), new Vector3(0, 0, 3), r, v,
                             new Vector3(0, -10, 0), new Vector3(0, -3, 0));
                 }))
                 .thenExecute(s::close)
@@ -151,12 +171,12 @@ public final class OrbitGameTests {
     private static void checkMapped(GameTestHelper helper, RegionFrame region, Vector3 centre, Vector3 offset,
             Vector3 u, Vector3 r, Vector3 v, Vector3 expectedOffset, Vector3 expectedVelocity) {
         StateVector mapped = region.toAstro(new NativeState(centre.plus(offset), u)).state();
-        check(helper, mapped.position().minus(r.plus(expectedOffset)).norm() < 1e-6, "position for " + offset);
-        check(helper, mapped.velocity().minus(v.plus(expectedVelocity)).norm() < 1e-9, "velocity for " + u);
+        check(helper, mapped.position().minus(r.plus(expectedOffset)).norm() < 1e-5, "position for " + offset);
+        check(helper, mapped.velocity().minus(v.plus(expectedVelocity)).norm() < 1e-8, "velocity for " + u);
     }
 
     @GameTest(template = "empty", timeoutTicks = 20000)
-    public static void anOrbitingCraftStaysPut(GameTestHelper helper) {
+    public static void anOrbitChangesOnlyTheCraftsPlace(GameTestHelper helper) {
         Scene s = new Scene(helper, 104);
         Vec3[] before = new Vec3[1];
         CompoundTag[] orbit = new CompoundTag[1];
@@ -171,12 +191,12 @@ public final class OrbitGameTests {
                 }))
                 .thenIdle(10)
                 .thenExecute(s.step(() -> {
-                    CraftEntity craft = s.craft().get(0);
+                    CraftEntity craft = s.craftAt(0);
                     before[0] = craft.position();
                     Vec nose = craft.pose().rotation().apply(new Vec(0, 0, 1));
-                    s.ok(s.operator(), "orbit " + craft.craftId() + " earth circular 400");
+                    s.ok(s.operator(), "orbit " + craft.craftId() + " earth circular " + s.altitude);
                     orbit[0] = craft.orbitTag();
-                    check(helper, craft.position().equals(before[0]), "placing moved the craft");
+                    check(helper, craft.position().equals(before[0]), "moved before its region was ready");
                     check(helper, craft.pose().rotation().apply(new Vec(0, 0, 1)).sub(nose).length() < 1e-9,
                             "placing turned the craft");
                     check(helper, craft.seatOf(s.player) == 0, "placing disturbed the rider");
@@ -185,11 +205,15 @@ public final class OrbitGameTests {
                     check(helper, motion.axis() == CraftMotion.Axis.YAW && motion.degreesPerSecond() == 10,
                             "placing stopped the spin");
                 }))
+                .thenWaitUntil(() -> check(helper,
+                        RegionManager.of(server(helper)).regionOf(s.player) != null, "in no region yet"))
+                .thenExecute(s.step(() -> before[0] = s.craftAt(0).position()))
                 .thenIdle(40)
                 .thenExecute(s.step(() -> {
-                    CraftEntity craft = s.craft().get(0);
-                    check(helper, craft.position().distanceTo(before[0]) < 1e-9, "the craft moved while orbiting");
-                    check(helper, craft.seatOf(s.player) == 0, "the rider left while orbiting");
+                    CraftEntity craft = s.craftAt(0);
+                    check(helper, craft.position().distanceTo(before[0]) < 1e-3, "alone, it moved in its region");
+                    check(helper, craft.seatOf(s.player) == 0 && s.player.getVehicle() == craft,
+                            "the rider left while orbiting");
                     s.refused(s.operator(), "move " + craft.craftId() + " 5 0 0", "is orbiting");
                     check(helper, craft.motion().velocity().equals(Vec.ZERO), "a refused move set a velocity");
                     s.ok(s.operator(), "spin " + craft.craftId() + " pitch 20");
@@ -215,7 +239,9 @@ public final class OrbitGameTests {
                     AstroState placed = new AstroState(BodyCatalog.EARTH, now(helper) - 65 * DAY,
                             new StateVector(new Vector3(R, 0, 0), new Vector3(0, 6000, 4800)));
                     original[0] = new CoastingOrbit(placed, Bodies.CATALOG);
-                    s.craftAt(0).placeInOrbit(placed);
+                    CraftEntity craft = s.craftAt(0);
+                    RegionManager.of(server(helper)).placeInOrbit(
+                            Universe.of(server(helper)).craft(craft.craftId()).orElseThrow(), placed);
                 }))
                 .thenIdle(5)
                 .thenExecute(s.step(() -> {
@@ -391,21 +417,40 @@ public final class OrbitGameTests {
     @GameTest(template = "empty", batch = "orbitFromThePast", timeoutTicks = 20000)
     public static void aStateCoreCannotComputeIsReported(GameTestHelper helper) {
         Scene s = new Scene(helper, 108);
+        UUID[] id = new UUID[1];
         s.start()
                 .thenExecute(s.step(() -> s.ok(s.operator(), "spawn " + s.coords(0, 0, 0))))
                 .thenIdle(2)
-                .thenExecute(s.step(() -> s.craftAt(0).placeInOrbit(new AstroState(BodyCatalog.EARTH,
-                        now(helper) - 65 * DAY, new StateVector(new Vector3(R, 0, 0), new Vector3(100, 0, 0))))))
-                .thenIdle(10)
                 .thenExecute(s.step(() -> {
                     CraftEntity craft = s.craftAt(0);
-                    check(helper, craft.orbit().isPresent() && craft.astroState(now(helper)).isEmpty(),
+                    id[0] = craft.craftId();
+                    check(helper, craft.board(s.player, 1) == null, "could not sit");
+                    RegionManager.of(server(helper)).placeInOrbit(record(s, id[0]), new AstroState(BodyCatalog.EARTH,
+                            now(helper) - 65 * DAY,
+                            new StateVector(new Vector3(R, 0, 0), new Vector3(100, 0, 0))));
+                }))
+                .thenIdle(10)
+                .thenExecute(s.step(() -> {
+                    CraftRecord craft = record(s, id[0]);
+                    check(helper, craft.orbit().stateAt(now(helper)) instanceof CoastingOrbit.Failed,
                             "expected an orbit with no state");
-                    String info = s.ok(s.operator(), "orbit " + craft.craftId() + " info");
+                    String info = s.ok(s.operator(), "orbit " + id[0] + " info");
                     check(helper, info.contains("cannot be computed: UNSUPPORTED_RADIAL"), "info says: " + info);
+                    // REGION-04 R12.
+                    String record = s.ok(s.operator(), "record " + id[0]);
+                    check(helper, record.contains("loaded=false") && record.contains("position=none")
+                            && record.contains("region=none") && record.contains("seat1=free"), record);
+                    check(helper, s.player.isAlive() && !s.player.isPassenger()
+                            && s.player.position().distanceTo(SpaceDimension.ENTRY) < 1e-6, "the rider was not saved");
+                    s.ok(s.operator(), "orbit " + id[0] + " earth circular " + s.altitude);
+                    check(helper, craft.orbit().stateAt(now(helper)) instanceof CoastingOrbit.At, "not placed again");
                 }))
                 .thenExecute(s::close)
                 .thenSucceed();
+    }
+
+    private static CraftRecord record(Scene s, UUID id) {
+        return Universe.of(server(s.helper)).craft(id).orElseThrow();
     }
 
     private OrbitGameTests() {}

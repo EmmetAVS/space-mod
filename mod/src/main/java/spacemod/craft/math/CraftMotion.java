@@ -50,6 +50,11 @@ public record CraftMotion(CraftPose start, Vec velocity, Axis axis, double degre
         return new CraftMotion(poseAt(ticks), newVelocity, axis, degreesPerSecond);
     }
 
+    /** The same motion from {@code ticks} onwards from another place; the new motion counts from 0. */
+    public CraftMotion from(long ticks, Vec position) {
+        return new CraftMotion(new CraftPose(position, poseAt(ticks).rotation()), velocity, axis, degreesPerSecond);
+    }
+
     public CraftMotion withSpin(long ticks, Axis newAxis, double newDegreesPerSecond) {
         return new CraftMotion(poseAt(ticks), velocity, newAxis, newDegreesPerSecond);
     }
