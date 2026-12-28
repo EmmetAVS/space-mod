@@ -1,5 +1,7 @@
 # BODY-02: Celestial body rotation
 
+> **Superseded in part by [BODY-03](BODY-03-orbital-gravity-parameters.md), in force once that node is `done`:** R1, the Moon row's rate and the sentence deriving it from the values "used for propagation"; R3, the Moon's period "about 2 371 843.623 s".
+
 Roadmap node: **BODY-02** in [the roadmap](../roadmap.md).
 
 Verification level: V0
