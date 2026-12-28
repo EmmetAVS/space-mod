@@ -29,6 +29,12 @@ final class Plans {
         final T.Worst extra = new T.Worst("propellant beyond the rocket equation, as a part of delta-v");
         final T.Worst away = new T.Worst("burn away from its node, us");
         final T.Worst slow = new T.Worst("slowest plan per node, s");
+        /** Plans with tiny nodes: with a burn for each of them, or as planned without them. */
+        final AtomicInteger kept = new AtomicInteger();
+        final AtomicInteger left = new AtomicInteger();
+        /** Burns after which R4 does not promise accuracyGuaranteed, and those of them that have it all the same. */
+        final AtomicInteger beyond = new AtomicInteger();
+        final AtomicInteger beyondFlagged = new AtomicInteger();
         /** Burns that miss by more than a thousandth of a limit, and those of them that claim to miss by nothing. */
         final AtomicInteger missed = new AtomicInteger();
         final AtomicInteger copied = new AtomicInteger();
@@ -36,7 +42,10 @@ final class Plans {
         @Override
         public String toString() {
             return String.join("\n", position.toString(), velocity.toString(), extra.toString(), away.toString(),
-                slow.toString(), "intended equal to predicted: " + copied + " of " + missed + " burns that miss") + "\n";
+                slow.toString(), "intended equal to predicted: " + copied + " of " + missed + " burns that miss",
+                "plans with tiny nodes: " + kept + " with a burn for each, " + left + " as without them",
+                "burns faster than 99 km/s or farther than 9.9e11 m: " + beyond + ", flagged accurate " + beyondFlagged)
+                + "\n";
         }
     }
 
@@ -65,9 +74,22 @@ final class Plans {
             bad.add("R11: plan threw " + e + ": " + Range.describe(craft, nodes));
             return null;
         }
-        double seconds = (System.nanoTime() - began) / 1e9 / Math.max(1, ideal.nodes.size());
+        double seconds = (System.nanoTime() - began) / 1e9 / Math.max(1, nodes.size());
         margins.slow.add(seconds, () -> Range.describe(craft, nodes));
         bad.require(result.body().equals(craft.body()), () -> "R1: body " + result.body());
+        if (nodes.stream().anyMatch(Ideal::tiny)) {
+            Ideal every = Ideal.every(craft, nodes);
+            if (result instanceof PlanResult.Success s && s.plan().burns().size() == every.nodes.size()) {
+                margins.kept.incrementAndGet();
+                check(craft, nodes, every, s.plan(), must, bad, margins);
+                return s.plan();
+            }
+            // R2: otherwise the result is that of planning without the nodes below 0.001 m/s.
+            margins.left.incrementAndGet();
+            String differs = differsWithout(craft, nodes, result);
+            bad.require(differs == null, () -> "R2: neither a burn for every node nor the result without the tiny ones, "
+                + differs + ": " + Range.describe(craft, nodes));
+        }
         if (result instanceof PlanResult.Failure f) {
             bad.require(!must, () -> "R4: must succeed, got " + f + ": " + Range.describe(craft, nodes));
             String wrong = wrongReason(craft, nodes, ideal, f);
@@ -77,6 +99,32 @@ final class Plans {
         ManoeuvrePlan plan = ((PlanResult.Success) result).plan();
         check(craft, nodes, ideal, plan, must, bad, margins);
         return plan;
+    }
+
+    /** The nodes without those that the second attempt leaves out, or that never get a burn. */
+    static List<ManoeuvreNode> counted(List<ManoeuvreNode> nodes) {
+        return nodes.stream().filter(Ideal::counts).toList();
+    }
+
+    /** Null if {@code result} is what planning only the counted nodes gives, else how it differs. */
+    private static String differsWithout(Craft craft, List<ManoeuvreNode> nodes, PlanResult result) {
+        List<ManoeuvreNode> counted = counted(nodes);
+        PlanResult without = PLANNER.plan(craft, counted);
+        if (without instanceof PlanResult.Failure w) {
+            return result instanceof PlanResult.Failure f && f.reason() == w.reason()
+                && nodes.get(f.node()).equals(counted.get(w.node())) ? null : result + " against " + w;
+        }
+        return same(result, without) ? null : describeResult(result) + " against " + describeResult(without);
+    }
+
+    private static String describeResult(PlanResult r) {
+        return r instanceof PlanResult.Success s ? "burns " + s.plan().burns() : r.toString();
+    }
+
+    /** The path whose nodes the plan's burns are for. */
+    static Ideal idealOf(Craft craft, List<ManoeuvreNode> nodes, ManoeuvrePlan plan) {
+        Ideal every = Ideal.every(craft, nodes);
+        return plan.burns().size() == every.nodes.size() ? every : new Ideal(craft, nodes);
     }
 
     static void check(Craft craft, List<ManoeuvreNode> nodes, Ideal ideal, ManoeuvrePlan plan, boolean inRange,
@@ -155,7 +203,14 @@ final class Plans {
             long away = Math.max(b.burn().start() - node.time(), node.time() - end);
             margins.away.add(away, () -> at);
             bad.require(away <= 1000, () -> "R4: " + away + " us from its node: " + at);
-            bad.require(s1.accuracyGuaranteed(), () -> "R4: accuracy not guaranteed: " + at);
+            if (ideal.beyond(k, end)) {
+                margins.beyond.incrementAndGet();
+                if (s1.accuracyGuaranteed()) {
+                    margins.beyondFlagged.incrementAndGet();
+                }
+            } else {
+                bad.require(s1.accuracyGuaranteed(), () -> "R4: accuracy not guaranteed: " + at);
+            }
         }
     }
 
@@ -231,7 +286,7 @@ final class Plans {
         double left = craft.state().propellant();
         long free = craft.state().time();
         if (k > 0) {
-            if (!(PLANNER.plan(craft, nodes.subList(0, f.node())) instanceof PlanResult.Success before)) {
+            if (!(PLANNER.plan(craft, counted(nodes.subList(0, f.node()))) instanceof PlanResult.Success before)) {
                 return "the nodes before it fail when planned alone";
             }
             PlannedBurn last = before.plan().burns().get(k - 1);
@@ -279,7 +334,7 @@ final class Plans {
      * give, to its end, against the trajectory (CORE-06 R6) and against the intended path (R3 and R6).
      */
     static void integrate(Craft craft, List<ManoeuvreNode> nodes, ManoeuvrePlan plan, T.Failures bad, T.Worst worst) {
-        Ideal ideal = new Ideal(craft, nodes);
+        Ideal ideal = idealOf(craft, nodes, plan);
         double mu = T.mu(craft.body());
         StateVector from = craft.state().state();
         long since = craft.state().time();

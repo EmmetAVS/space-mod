@@ -28,11 +28,13 @@ class ArrivalTest {
             throw new IllegalStateException("suite defect: outside R4, " + outside + ": " + text);
         }
         ManoeuvrePlan plan = Plans.plan(craft, x.nodes(), true, bad, new Plans.Margins());
-        if (plan == null || plan.burns().isEmpty()) {
-            bad.add("R9: no burns for " + text);
+        if (plan == null) {
+            bad.add("R9: no plan for " + text);
             return;
         }
-        long end = plan.burns().get(plan.burns().size() - 1).burn().end();
+        // A node left out leaves no burn at its end: then the craft must be where R9 says at the arrival.
+        long end = plan.burns().size() == x.nodes().size() ? plan.burns().get(plan.burns().size() - 1).burn().end()
+            : x.arrival();
         StateVector got = ((TrajectoryResult.Success) plan.trajectory().at(end)).state().state();
         Orbit.State due = new Orbit(aim, T.mu(craft.body())).after(Ideal.elapsed(x.arrival(), end));
         double dr = Transfers.apart(due.r(), got.position());
@@ -40,7 +42,7 @@ class ArrivalTest {
         double lr = 0.3 + 1e-8 * due.distance().value();
         worst.add(Math.max(dr / lr, dv / 2e-4), () -> text);
         bad.require(dr <= lr && dv <= 2e-4, () -> "R9: " + dr + " m (limit " + lr + ") and " + dv
-            + " m/s from the aim after the last burn: " + text);
+            + " m/s from the aim, with " + plan.burns().size() + " burns: " + text);
     }
 
     private static void rendezvous(Meet.Request r, T.Failures bad, T.Worst worst) {
@@ -140,6 +142,82 @@ class ArrivalTest {
         T.report("arrival-random.txt", flown + " flown\n" + worst);
         bad.check("random rendezvous flown");
         assertTrue(flown.get() >= T.count(200) / 4, "suite defect: only " + flown + " transfers could be flown");
+    }
+
+    /** A Hohmann transfer flown to the circular orbit through its arrival point. */
+    private static void hohmann(Craft craft, long departure, double radius, T.Failures bad, T.Worst worst,
+                                AtomicInteger[] sizes) {
+        Transfer x = HohmannTest.PLANNER.hohmann(craft, departure, radius).orElse(null);
+        if (x == null) {
+            bad.add("R7: empty, to " + radius + " m of " + craft);
+            return;
+        }
+        Orbit.State met = HohmannTest.check(craft, departure, radius, x, bad);
+        if (met == null || Range.outside(craft, new Ideal(craft, x.nodes())) != null) {
+            return;
+        }
+        for (int k = 0; k < 2; k++) {
+            if (Ideal.tiny(x.nodes().get(k))) {
+                sizes[k].incrementAndGet();
+            }
+        }
+        Big[] along = Orbit.cross(new Orbit(craft.state().state(), T.mu(craft.body())).h, met.r());
+        Big speed = Big.of(T.mu(craft.body())).div(met.distance()).sqrt();
+        fly(craft, x, new Orbit.State(met.r(), Orbit.times(along, speed.div(Orbit.norm(along)))), bad, worst);
+    }
+
+    /**
+     * R9 for Hohmann transfers with a node below 0.001 m/s, which R7 fixes: both nodes on a circular orbit
+     * with a radius a few metres away, the first from an apsis of an ellipse to nearly the other one, and the
+     * second from any point of an ellipse to nearly the present distance.
+     */
+    @Test
+    void hohmannWithTinyNodes() {
+        T.Failures bad = new T.Failures();
+        T.Worst worst = new T.Worst("arrival / limit");
+        AtomicInteger[] sizes = {new AtomicInteger(), new AtomicInteger()};
+        // From 6771000 m a metre of radius is 2.8e-4 m/s in each node.
+        for (double more : new double[] {-3, -1.5, -0.75, 0.75, 1, 2, 3, 3.5}) {
+            hohmann(HohmannTest.circular(6771000, 200, T.SMALL), T.HOUR, 6771000 + more, bad, worst, sizes);
+        }
+        T.parallel(T.count(600), i -> {
+            Random g = T.rng("tiny hohmann", i);
+            String body = T.BODIES[i % 3];
+            double mu = T.mu(body);
+            double r = body.equals(T.SUN) ? T.log(g, 2e10, 5e11) : T.log(g, 1.2 * Draw.lowest(mu), 20 * Draw.lowest(mu));
+            double circular = Math.sqrt(mu / r);
+            Vector3 up = T.randomUnit(g);
+            Vector3 across = T.randomAcross(g, up);
+            int kind = i % 3;
+            double f = kind == 0 ? 1 : 1 + (g.nextBoolean() ? 1 : -1) * T.log(g, 1e-3, 0.1);
+            Vector3 v = across.scale(f * circular);
+            if (kind == 2) {
+                v = v.plus(up.scale(0.1 * g.nextGaussian() * circular));
+            }
+            Craft craft = new Craft(body, new Propulsion(2000, T.log(g, 2000, 40000), 4000),
+                T.flight(0, new StateVector(up.scale(r), v), 1500));
+            Orbit orbit = new Orbit(craft.state().state(), mu);
+            long departure = T.HOUR;
+            double now = r;
+            double radius;
+            // A change of radius that moves a node by about this much.
+            double metres = T.log(g, 1e-6, 0.999e-3) * 4 * r / circular;
+            if (kind == 1) {
+                // At the apsis where it starts, one period on: the other apsis is 2a - r away.
+                departure = (long) Math.rint(1e6 * orbit.period.value());
+                radius = 2 / orbit.alpha.value() - r;
+            } else {
+                now = orbit.after(Orbit.seconds(java.math.BigInteger.valueOf(departure))).distance().value();
+                radius = now;
+            }
+            radius += g.nextBoolean() ? metres : -metres;
+            hohmann(craft, departure, radius, bad, worst, sizes);
+        });
+        T.report("arrival-hohmann-tiny.txt", "tiny first nodes " + sizes[0] + ", tiny second nodes " + sizes[1] + "\n"
+            + worst);
+        bad.check("Hohmann transfers with tiny nodes");
+        assertTrue(sizes[0].get() > T.count(600) / 8 && sizes[1].get() > T.count(600) / 8,
+            "suite defect: tiny nodes " + sizes[0] + " and " + sizes[1]);
     }
 
     /** H1 and H2: after the last burn, the circular orbit through the arrival point. */

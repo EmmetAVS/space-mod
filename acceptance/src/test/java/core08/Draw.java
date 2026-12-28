@@ -76,6 +76,23 @@ final class Draw {
         if (body.equals(T.SUN)) {
             r = T.log(g, 1.4e10, 0.979e12);
         }
+        return at(g, body, r, false);
+    }
+
+    /**
+     * One node inside R4's range but faster than 99 km/s (about the Sun, close in) or farther than 9.9e11 m,
+     * where R4 still requires a success; or null.
+     */
+    static Case beyond(Random g, String body, boolean fast) {
+        double mu = T.mu(body);
+        double r = fast ? T.spread(g, lowest(mu) * 1.004, 1.3e10) : T.spread(g, 1.0e12, 1.4e13);
+        Case c = at(g, body, r, true);
+        return c != null && c.ideal().beyond(0, c.nodes().get(0).time()) ? c : null;
+    }
+
+    /** {@code gentle}: changes that are small beside a high circular speed, as the engine's limits require. */
+    private static Case at(Random g, String body, double r, boolean gentle) {
+        double mu = T.mu(body);
         double circular = Math.sqrt(mu / r);
         double scale = Orbit.timeScale(r, mu);
         Vector3 up = g.nextInt(4) == 0 ? T.v(1, 0, 0) : T.randomUnit(g);
@@ -83,7 +100,8 @@ final class Draw {
         if (!(up.cross(v).norm() > 0)) {
             return null;
         }
-        Vector3 dv = change(g, up, v, circular, 0.0101, 4.9 * circular);
+        Vector3 dv = gentle && g.nextInt(4) != 0 ? T.randomUnit(g).scale(T.spread(g, 0.0101, Math.min(4.9 * circular, 1.5e5)))
+            : change(g, up, v, circular, 0.0101, 4.9 * circular);
         double size = dv.norm();
         if (!(size >= 0.01 && size <= 1.599 * 0.98e5)) {
             return null;
@@ -136,6 +154,12 @@ final class Draw {
         double mu = T.mu(body);
         double low = lowest(mu);
         double r = body.equals(T.SUN) ? T.log(g, 2e10, 0.8e12) : T.log(g, 1.05 * low, 100 * low);
+        return several(g, body, count, r);
+    }
+
+    /** As {@link #several}, but near {@code r}, which may be beyond CORE-06's range. */
+    static Case several(Random g, String body, int count, double r) {
+        double mu = T.mu(body);
         double circular = Math.sqrt(mu / r);
         Vector3 up = T.randomUnit(g);
         StateVector s = new StateVector(up.scale(r), T.turn(T.randomAcross(g, up), T.randomUnit(g),

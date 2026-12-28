@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
+import java.util.TreeMap;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -121,28 +122,166 @@ class PlanTest {
         bad.check("plans without burns");
     }
 
-    /** Nodes below 0.001 m/s are absent: from the burns, the intended path, the times and the failures. */
+    /** R2: tiny nodes get a burn each, or the plan is the one without them; below 1e-9 m/s never. */
     @Test
-    void tinyNodesAreAbsent() {
+    void tinyNodes() {
         T.Failures bad = new T.Failures();
+        Plans.Margins margins = new Plans.Margins();
         ManoeuvreNode real = Plans.node(600 * T.S, 12, -3, 5);
         ManoeuvreNode later = Plans.node(4000 * T.S, 0, 0, -9);
         List<ManoeuvreNode> all = List.of(Plans.node(0, 0.0009, 0, 0), Plans.node(600 * T.S - 1, 0, 0.0005, 0.0005),
             real, Plans.node(600 * T.S + 1, 0, 0, 0), later, Plans.node(4000 * T.S + 1, 0.0007, 0.0007, 0));
-        ManoeuvrePlan with = Plans.plan(PLACEHOLDER, all, true, bad, new Plans.Margins());
-        ManoeuvrePlan without = Plans.plan(PLACEHOLDER, List.of(real, later), true, bad, new Plans.Margins());
-        bad.check("plans with tiny nodes");
-        assertEquals(without.burns(), with.burns(), "tiny nodes change the burns");
+        Plans.plan(PLACEHOLDER, all, true, bad, margins);
+        for (double dv : new double[] {0, 1e-12, 0.999e-9, 1e-9, 1e-7, 1e-4, 0.000999999, 0.001, 0.0010001}) {
+            Plans.plan(PLACEHOLDER, List.of(Plans.node(600 * T.S, dv, 0, 0)), false, bad, margins);
+            Plans.plan(PLACEHOLDER, List.of(real, Plans.node(2000 * T.S, 0, dv, 0), later), true, bad, margins);
+        }
 
-        // Where the path has no state, a tiny node is absent too.
+        // Where the path has no state, a tiny node cannot have a burn and is left out.
         Craft falling = new Craft(T.EARTH, T.SMALL, T.flight(0, T.state(7e6, 0, 0, -100, 0, 0), 200));
         PlanResult r = Plans.PLANNER.plan(falling, List.of(Plans.node(T.DAY, 0, 0.0005, 0)));
         assertInstanceOf(PlanResult.Success.class, r);
         assertTrue(((PlanResult.Success) r).plan().burns().isEmpty());
         // And a failing node keeps its place in the caller's list.
         PlanResult.Failure f = assertInstanceOf(PlanResult.Failure.class, Plans.PLANNER.plan(PLACEHOLDER,
-            List.of(Plans.node(1, 0, 0, 0), Plans.node(2, 0, 0, 0), Plans.node(600 * T.S, 5000, 0, 0))));
+            List.of(Plans.node(1, 0, 0, 0), Plans.node(2, 1e-5, 0, 0), Plans.node(600 * T.S, 5000, 0, 0))));
         assertEquals(2, f.node());
+        bad.check("tiny nodes");
+    }
+
+    /**
+     * Random plans with nodes below 0.001 m/s among them: between, before and after the others, a microsecond
+     * from one, and up to 40 orbits later. R4 requires a success for the others, whatever becomes of the tiny ones.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"spacemod:earth", "spacemod:moon", "spacemod:sun"})
+    void tinyNodesAmongOthers(String body) {
+        T.Failures bad = new T.Failures();
+        Plans.Margins margins = new Plans.Margins();
+        T.Worst integrated = new T.Worst("integrated, part of the limit");
+        T.parallel(T.count(1000), i -> {
+            Random g = T.rng("among " + body, i);
+            Draw.Case c;
+            do {
+                c = g.nextInt(3) == 0 ? Draw.one(g, body) : Draw.several(g, body, 2 + g.nextInt(3));
+            } while (c == null);
+            List<ManoeuvreNode> nodes = withTiny(g, c);
+            double floor = 0;
+            for (int k = 0; k < c.nodes().size(); k++) {
+                floor = Math.max(floor, Range.rounding(c.ideal(), k));
+            }
+            ManoeuvrePlan plan = Plans.plan(c.craft(), nodes, floor <= ROUNDING, bad, margins);
+            if (plan != null && i % 20 == 0) {
+                Plans.integrate(c.craft(), nodes, plan, bad, integrated);
+            }
+        });
+        T.report("tiny-among-" + body.substring(9) + ".txt", margins + integrated.toString());
+        bad.check("tiny nodes among others about " + body);
+    }
+
+    static List<ManoeuvreNode> withTiny(Random g, Draw.Case c) {
+        TreeMap<Long, ManoeuvreNode> nodes = new TreeMap<>();
+        c.nodes().forEach(n -> nodes.put(n.time(), n));
+        long first = c.craft().state().time();
+        int added = 1 + g.nextInt(3);
+        for (int tries = 0; added > 0 && tries < 50; tries++) {
+            ManoeuvreNode next = c.nodes().get(g.nextInt(c.nodes().size()));
+            double period = Range.periodScale(c.craft().state().state().position().norm(), T.mu(c.craft().body()));
+            long t = switch (g.nextInt(6)) {
+                case 0 -> next.time() + 1;
+                case 1 -> next.time() - 1;
+                case 2 -> first + (long) (g.nextDouble() * (next.time() - first));
+                case 3 -> next.time() + (long) (1e6 * period * 40 * g.nextDouble());
+                case 4 -> first;
+                default -> next.time() + (long) (1e6 * period * g.nextDouble());
+            };
+            if (t >= first && !nodes.containsKey(t)) {
+                double size = g.nextInt(8) == 0 ? T.log(g, 1e-12, 1e-9) : T.log(g, 1.001e-9, 0.999e-3);
+                nodes.put(t, new ManoeuvreNode(t, T.randomUnit(g).scale(size)));
+                added--;
+            }
+        }
+        return List.copyOf(nodes.values());
+    }
+
+    /** A tiny node on its own, on any path of R4's range: what becomes of it is counted, and R3 holds. */
+    @Test
+    void oneTinyNode() {
+        T.Failures bad = new T.Failures();
+        Plans.Margins margins = new Plans.Margins();
+        T.parallel(T.count(2000), i -> {
+            Random g = T.rng("alone", i);
+            Draw.Case c;
+            do {
+                c = Draw.one(g, T.BODIES[i % 3]);
+            } while (c == null);
+            ManoeuvreNode n = new ManoeuvreNode(c.nodes().get(0).time(),
+                T.randomUnit(g).scale(T.log(g, 1.001e-9, 0.999e-3)));
+            Plans.plan(c.craft(), List.of(n), true, bad, margins);
+        });
+        T.report("tiny-alone.txt", margins.toString());
+        bad.check("one tiny node");
+    }
+
+    /**
+     * R4 beyond CORE-06's range: close to the Sun, where speeds pass 99 km/s, and farther than 9.9e11 m. A
+     * success is required and must meet R3; {@code accuracyGuaranteed} is not.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"fast spacemod:sun", "far spacemod:sun", "far spacemod:earth", "far spacemod:moon"})
+    void oneBurnFastOrFar(String kind) {
+        boolean fast = kind.startsWith("fast");
+        String body = kind.substring(4).trim();
+        T.Failures bad = new T.Failures();
+        Plans.Margins margins = new Plans.Margins();
+        T.parallel(T.count(fast ? 2000 : 500), i -> {
+            Random g = T.rng("beyond " + kind, i);
+            Draw.Case c = null;
+            for (int tries = 0; c == null && tries < 20_000; tries++) {
+                c = Draw.beyond(g, body, fast);
+            }
+            if (c == null) {
+                bad.add("suite defect: no case " + kind);
+                return;
+            }
+            Plans.plan(c.craft(), c.nodes(), true, bad, margins);
+        });
+        T.report("beyond-" + kind.substring(0, 4).trim() + "-" + body.substring(9) + ".txt", margins.toString());
+        bad.check("one burn " + kind);
+    }
+
+    /** The same for several burns. */
+    @ParameterizedTest
+    @ValueSource(strings = {"fast spacemod:sun", "far spacemod:sun", "far spacemod:earth"})
+    void severalBurnsFastOrFar(String kind) {
+        boolean fast = kind.startsWith("fast");
+        String body = kind.substring(4).trim();
+        T.Failures bad = new T.Failures();
+        Plans.Margins margins = new Plans.Margins();
+        java.util.concurrent.atomic.AtomicInteger open = new java.util.concurrent.atomic.AtomicInteger();
+        T.parallel(T.count(300), i -> {
+            Random g = T.rng("several " + kind, i);
+            Draw.Case c = null;
+            for (int tries = 0; c == null && tries < 2000; tries++) {
+                double r = fast ? T.log(g, 1.1 * Draw.lowest(T.mu(body)), 1.3e10) : T.log(g, 1.0e12, 1.0e13);
+                c = Draw.several(g, body, 2 + g.nextInt(3), r);
+            }
+            if (c == null) {
+                bad.add("suite defect: no case " + kind);
+                return;
+            }
+            double floor = 0;
+            for (int k = 0; k < c.nodes().size(); k++) {
+                floor = Math.max(floor, Range.rounding(c.ideal(), k));
+            }
+            if (floor > ROUNDING) {
+                open.incrementAndGet();
+            }
+            Plans.plan(c.craft(), c.nodes(), floor <= ROUNDING, bad, margins);
+        });
+        T.report("beyond-several-" + kind.substring(0, 4).trim() + "-" + body.substring(9) + ".txt",
+            margins + "plans free to fail: " + open);
+        bad.check("several burns " + kind);
     }
 
     /** {@code between} and {@code inertial} against the node axes in exact arithmetic. */

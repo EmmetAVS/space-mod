@@ -67,10 +67,6 @@ final class Range {
             if (!(dv >= 0.01 && dv <= 1.6 * ve)) {
                 return "change of velocity" + at;
             }
-            // CORE-06 R7, which accuracyGuaranteed follows, stops at 1e12 m and 1e5 m/s.
-            if (!(r <= 0.98e12 && Math.max(v1, v2) <= 0.98e5)) {
-                return "distance or speed" + at;
-            }
             double full = seconds(e, dry + most, dv);
             if (!(full / Orbit.timeScale(r, mu) <= 0.5 && full <= 5 * 3600)) {
                 return "burn angle or time" + at;

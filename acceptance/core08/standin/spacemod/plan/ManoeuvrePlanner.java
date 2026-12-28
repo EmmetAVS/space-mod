@@ -33,9 +33,23 @@ public final class ManoeuvrePlanner {
         return c.at(t) instanceof CoastResult.Success s ? s.state().state() : null;
     }
 
+    /** R2: a burn for every node from 1e-9 m/s, or else for those from 0.001 m/s. */
     public PlanResult plan(Craft craft, List<ManoeuvreNode> all) {
         Objects.requireNonNull(craft, "craft");
         List<ManoeuvreNode> nodes = List.copyOf(all);
+        boolean tiny = nodes.stream().anyMatch(n -> n.deltaV().norm() >= 1e-9 && n.deltaV().norm() < 0.001);
+        if (!tiny || core08.StandIn.is("old-threshold")) {
+            return attempt(craft, nodes, 0.001);
+        }
+        PlanResult first = attempt(craft, nodes, 1e-9);
+        if (first instanceof PlanResult.Success || core08.StandIn.is("one-attempt")) {
+            return first;
+        }
+        PlanResult second = attempt(craft, nodes, core08.StandIn.is("keeps-some") ? 1e-6 : 0.001);
+        return core08.StandIn.is("first-failure") && second instanceof PlanResult.Failure ? first : second;
+    }
+
+    private PlanResult attempt(Craft craft, List<ManoeuvreNode> nodes, double smallest) {
         double mu = catalog.body(craft.body()).mu();
         long last = craft.state().time();
         for (int i = 0; i < nodes.size(); i++) {
@@ -51,13 +65,13 @@ public final class ManoeuvrePlanner {
         List<ManoeuvreNode> used = new ArrayList<>();
         List<StateVector> intended = new ArrayList<>();
         Coast path = Coast.of(new AstroState(craft.body(), craft.state().time(), craft.state().state()), mu);
-        core08.StandIn.Exact exact = new core08.StandIn.Exact(craft, nodes);
+        core08.StandIn.Exact exact = new core08.StandIn.Exact(craft, nodes, smallest < 0.001);
         int counted = -1;
         FlightState base = craft.state();       // the craft at the end of the last burn
         for (int i = 0; i < nodes.size(); i++) {
             ManoeuvreNode node = nodes.get(i);
             double dv = node.deltaV().norm();
-            if (dv < 0.001) {
+            if (dv < smallest) {
                 continue;
             }
             StateVector before = core08.StandIn.is("aim-from-actual") ? at(path, node.time()) : exact.before(++counted);
@@ -82,13 +96,13 @@ public final class ManoeuvrePlanner {
             // Too long a burn is not tried: R10 leaves 30 s, and the integrator may need them.
             double r = before.position().norm();
             if (!core08.StandIn.is("loose") && (seconds > 21_000 || seconds * Math.sqrt(mu / r / r / r) > 3
-                || Math.sqrt(r * r * r / mu) < 50 || r > 1e13 || e.maxThrust() / (mass - need) > 1000
-                || Math.max(before.velocity().norm(), after.velocity().norm()) > 2e5)) {
+                || Math.sqrt(r * r * r / mu) < 50 || r > 2e13 || e.maxThrust() / (mass - need) > 1000
+                || Math.max(before.velocity().norm(), after.velocity().norm()) > 3e6)) {
                 return fail(craft, PlanFailure.NO_BURN_FOUND, i);
             }
             long ahead = 0;
             for (int j = i + 1; j < nodes.size() && ahead == 0; j++) {
-                ahead = nodes.get(j).deltaV().norm() < 0.001 ? 0 : nodes.get(j).time();
+                ahead = nodes.get(j).deltaV().norm() < smallest ? 0 : nodes.get(j).time();
             }
             StateVector there = ahead == 0 || core08.StandIn.is("aim-from-actual") ? null : exact.before(counted + 1);
             Burn burn = null;

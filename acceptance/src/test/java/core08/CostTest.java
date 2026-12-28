@@ -79,6 +79,35 @@ class CostTest {
         bad.check("cost of plans");
     }
 
+    /** With tiny nodes, which may make R2 try twice, and beyond CORE-06's range. */
+    @Test
+    @Timeout(value = 180, unit = TimeUnit.MINUTES, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void plansWithTinyNodesAndBeyond() {
+        T.Failures bad = new T.Failures();
+        T.Worst worst = new T.Worst("seconds over the ceiling");
+        T.Worst each = new T.Worst("seconds for each node at or above 0.001 m/s");
+        int done = 0;
+        for (int i = 0; done < T.count(600); i++) {
+            Random g = T.rng("cost tiny", i);
+            String body = T.BODIES[i % 3];
+            Draw.Case c = i % 4 == 0 ? Draw.beyond(g, i % 8 == 0 ? T.SUN : body, i % 8 == 0)
+                : Draw.several(g, body, 4);
+            if (c == null) {
+                continue;
+            }
+            done++;
+            List<ManoeuvreNode> nodes = i % 4 == 0 ? c.nodes() : PlanTest.withTiny(g, c);
+            // R4's ceiling for each node in its range, and R10's for any node for each tiny one.
+            double limit = c.nodes().size() + 30.0 * (nodes.size() - c.nodes().size());
+            double s = least(() -> Plans.PLANNER.plan(c.craft(), nodes), limit);
+            worst.add(s / limit, () -> Range.describe(c.craft(), nodes));
+            each.add(s / c.nodes().size(), () -> Range.describe(c.craft(), nodes));
+            bad.require(s <= limit, () -> "R10: " + s + " s, limit " + limit + ": " + Range.describe(c.craft(), nodes));
+        }
+        T.report("cost-plans-tiny.txt", worst + "\n" + each);
+        bad.check("cost of plans with tiny nodes");
+    }
+
     @Test
     @Timeout(value = 300, unit = TimeUnit.MINUTES, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     void plansWhateverTheInput() {

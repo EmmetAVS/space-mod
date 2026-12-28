@@ -183,6 +183,53 @@ class FailureTest {
         bad.check("nodes near R5's limits");
     }
 
+    /** R2: with tiny nodes that get no burns, the failure is the second attempt's. */
+    @Test
+    void failuresWithTinyNodes() {
+        T.Failures bad = new T.Failures();
+        T.parallel(T.count(1000), i -> {
+            Random g = T.rng("tiny failures", i);
+            Draw.Case c;
+            do {
+                c = Draw.one(g, T.BODIES[i % 3]);
+            } while (c == null);
+            Propulsion e = c.craft().propulsion();
+            ManoeuvreNode n = c.nodes().get(0);
+            double dv = n.deltaV().norm();
+            double propellant = c.craft().state().propellant();
+            if (g.nextBoolean()) {      // 0.8 to 1.2 times the propellant it needs
+                propellant = e.dryMass() * Math.expm1(dv / e.exhaustVelocity()) * (0.8 + 0.4 * g.nextDouble());
+            }
+            Craft craft = new Craft(c.craft().body(), e,
+                T.flight(c.craft().state().time(), c.craft().state().state(), propellant));
+            List<ManoeuvreNode> nodes = new ArrayList<>(PlanTest.withTiny(g, c));
+            if (g.nextBoolean()) {      // a node that cannot be flown, after the others
+                long last = nodes.get(nodes.size() - 1).time();
+                nodes.add(new ManoeuvreNode(last + 1 + (g.nextBoolean() ? 0 : 3600 * T.S),
+                    T.randomUnit(g).scale(g.nextBoolean() ? 1e7 : dv)));
+            }
+            Plans.plan(craft, nodes, false, bad, new Plans.Margins());
+        });
+        bad.check("failures with tiny nodes");
+    }
+
+    /** R5: an open path has a state however far it goes, so a node there never fails with NO_STATE. */
+    @Test
+    void longOpenPaths() {
+        T.Failures bad = new T.Failures();
+        double circular = Math.sqrt(T.mu(T.EARTH) / 7e6);
+        Propulsion e = new Propulsion(1000, 20000, 3000);
+        for (double speed : new double[] {1.42, 1.5, 2, 5, 30}) {
+            Craft craft = new Craft(T.EARTH, e, T.flight(0, T.state(7e6, 0, 0, 0, speed * circular, 0), 200));
+            for (long t : new long[] {T.DAY, 7 * T.DAY, 30 * T.DAY, 400 * T.DAY, 10_000 * T.DAY, 1_000_000 * T.DAY}) {
+                Plans.plan(craft, List.of(Plans.node(t, 1, 0, 0)), false, bad, new Plans.Margins());
+            }
+            Plans.plan(craft, List.of(Plans.node(T.HOUR, 1, 0, 0), Plans.node(30 * T.DAY, 1, 0, 0)), false, bad,
+                new Plans.Margins());
+        }
+        bad.check("nodes far out on open paths");
+    }
+
     /** Whatever the numbers, a plan is a result and not an exception, and keeps R2, R3 and R5. */
     @Test
     void anyNumbersAtAll() {

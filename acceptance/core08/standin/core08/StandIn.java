@@ -92,8 +92,9 @@ public final class StandIn {
     public static final class Exact {
         private final Ideal ideal;
 
-        public Exact(Craft craft, List<spacemod.plan.ManoeuvreNode> nodes) {
-            ideal = new Ideal(craft, nodes);
+        /** {@code every}: with the nodes from 1e-9 m/s, else from 0.001 m/s. */
+        public Exact(Craft craft, List<spacemod.plan.ManoeuvreNode> nodes, boolean every) {
+            ideal = every ? Ideal.every(craft, nodes) : new Ideal(craft, nodes);
         }
 
         public spacemod.orbit.StateVector before(int k) {
