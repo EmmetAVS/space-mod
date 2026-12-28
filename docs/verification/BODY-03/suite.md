@@ -1,10 +1,20 @@
 # BODY-03 acceptance suite freeze
 
-Suite revision: acceptance/BODY-03/v1
+Suite revision: acceptance/BODY-03/v2
 Contract revision: 5a9f2dc2b8779c8c9e03937ae7d381cfa6a584f4
 
 Frozen before the first evaluation. How to run it: `acceptance/body03/README.md`. Manifest:
 `acceptance/BODY-03.MANIFEST.sha256`.
+
+## v2: correction to the R7 comparison
+
+v1 failed `UnchangedTest.coasts` on candidate c6be7ad because of a fault in the suite. It compared
+whole `apsides` events. An event carries the states of both subjects, and for a reference body that
+is the body's own state about its parent, which R2 requires to differ from the build at approval.
+R7 fixes apsides computed about a body. v2 compares each event's kind, instant, subjects,
+parameter, value, initial flag and the object's state, all bit for bit. Only `Now.java` and
+`Was.java` under `acceptance/body03/src/body03/` and their manifest lines differ from v1. The other
+suites' tags are unchanged.
 
 ## Coverage
 

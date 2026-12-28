@@ -48,8 +48,13 @@ final class Was {
             }
         }
         out.add("segment " + trajectory.segment(anchor + times[0]));
-        out.add("apsides " + new EventSearch(new BodyCatalog()).apsides(
-            Subject.object(new UUID(0, 1), trajectory), anchor, anchor + 3 * 86_400_000_000L));
+        // Each event also carries the reference body's own state about its parent, which R2 changes.
+        // R7 covers the motion about the body: everything else, and the object's state, which is first.
+        for (var e : new EventSearch(new BodyCatalog()).apsides(
+                Subject.object(new UUID(0, 1), trajectory), anchor, anchor + 3 * 86_400_000_000L)) {
+            out.add("apsis " + e.kind() + " " + e.instant() + " " + e.subjects() + " " + e.parameter() + " "
+                + e.value() + " " + e.initial() + " " + e.states().get(0));
+        }
         return out;
     }
 
