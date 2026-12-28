@@ -14,6 +14,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import statistics
 import subprocess
 import sys
@@ -25,22 +26,18 @@ OUT = servers.ROOT / "results/terrain.json"
 LEAST_CHARGE = 30
 
 
-def flights(kinds, speeds):
-    return [f"{kind}:{speed}" for kind in kinds for speed in speeds]
-
-
-# label: (view distance, properties, flights)
+SPEEDS = [25, 50, 100, 150, 200, 250]
+# label: (view distance, properties, kinds of flight, speeds)
 BASE = {
-    "view 10": (10, {}, flights(["new", "old"], [25, 50, 100, 150, 200, 250])
-                + flights(["arrive"], [50, 100, 150, 200, 250])),
-    "view 5": (5, {}, flights(["new", "old"], [50, 100, 250])),
-    "view 20": (20, {}, flights(["new", "old"], [50, 100, 250])),
+    "view 10": (10, {}, ["new", "old", "arrive"], SPEEDS),
+    "view 5": (5, {}, ["new", "old"], [50, 100, 250]),
+    "view 20": (20, {}, ["new", "old"], [50, 100, 250]),
 }
 REMEDIES = {
-    "view 10, Minecraft as it is": (10, {"world01.keepKnown": "false", "world01.noWaiting": "false"},
-                                    flights(["new", "old"], [100, 150, 250])),
-    "view 10, craft not kept known": (10, {"world01.keepKnown": "false"}, flights(["new", "old"], [100, 150, 250])),
-    "view 10, 5 s asked ahead": (10, {"world01.strip": "5"}, flights(["new", "old"], [100, 150, 250])),
+    "view 10, Minecraft as it is": (10, {"world01.keepKnown": "false", "world01.noWaiting": "false"}, ["new", "old"],
+                                    [100, 150, 250]),
+    "view 10, craft not kept known": (10, {"world01.keepKnown": "false"}, ["new", "old"], [100, 150, 250]),
+    "view 10, 5 s asked ahead": (10, {"world01.strip": "5"}, ["new", "old"], [100, 150, 250]),
 }
 
 
@@ -61,25 +58,56 @@ def need_power(when):
     return now
 
 
-def measure(label, run, only=None):
+def made_world():
+    """Finished terrain for the flights over "made" terrain, on this machine once. A track that a craft has flown over
+    before will not do: beside the line of a fast flight hardly any chunk was ever finished."""
+    directory = servers.ROOT / "run/terrain-made"
+    areas = []
+    for speed in SPEEDS:
+        around = (max(view for view, _, _, speeds in (BASE | REMEDIES).values() if speed in speeds) + 4) * 16
+        z = -speed // 25 * 2048
+        areas.append(f"{-around}:{speed * 10 + around}:{z - around}:{z + around}")
+    wanted = ",".join(areas)
+    done = directory / "complete"
+    if not done.exists() or done.read_text() != wanted:
+        print("making the terrain for the flights over made terrain...", flush=True)
+        scenarios.prepare(directory, 25651)
+        code = servers.run("server", directory, {"world01.generate": wanted}, 1800, "4G", light=False)
+        if code != 0:
+            sys.exit(f"making terrain: the server exited with {code}: run/terrain-made/server.out")
+        done.write_text(wanted)
+    return directory / "world"
+
+
+def measure(label, run, made, again=True):
+    """One server: the flights of `label` over made terrain, or all its others."""
     need_power("not started")
-    view, properties, wanted = (BASE | REMEDIES)[label]
-    wanted = only or wanted
+    view, properties, kinds, speeds = (BASE | REMEDIES)[label]
+    kinds = [kind for kind in kinds if (kind == "old") == made]
+    wanted = [f"{kind}:{speed}" for kind in kinds for speed in speeds if (kind, speed) != ("arrive", 25)]
     directory = servers.ROOT / "run/terrain"
-    scenarios.prepare(directory, 25650)
+    source = made_world() if made else None
+    scenarios.prepare(directory, 25650, copy=not made)
+    if made:
+        shutil.copytree(source, directory / "world", ignore=shutil.ignore_patterns("session.lock"))
     file = directory / "server.properties"
     file.write_text(file.read_text().replace("view-distance=10", f"view-distance={view}").replace(
         "simulation-distance=10", f"simulation-distance={min(view, 10)}"))
     code = servers.run("server", directory, properties | {"world01.terrain": ",".join(wanted)}, 1200, "4G", light=False)
+    if code == servers.BROKEN_TERRAIN and again:
+        print(f"{label}, run {run}: {code}; once more from the start", flush=True)
+        return measure(label, run, made, again=False)
     if code != 0 or not (directory / "terrain.json").exists():
         sys.exit(f"{label}: the server exited with {code}: run/terrain/server.out")
     after = need_power(f"{label}, run {run}: thrown away")
     # Read again just before writing: this is the only record of a long measurement.
     data = json.loads(OUT.read_text()) if OUT.exists() else {}
-    data.setdefault(label, {})[str(run)] = json.loads((directory / "terrain.json").read_text())
+    runs = data.setdefault(label, {})
+    others = [f for f in runs.get(str(run), []) if (f["kind"] == "old") != made]
+    runs[str(run)] = others + json.loads((directory / "terrain.json").read_text())
     OUT.parent.mkdir(exist_ok=True)
     OUT.write_text(json.dumps(data, indent=1) + "\n")
-    print(f"{label}, run {run}: {len(wanted)} flights, {after}", flush=True)
+    print(f"{label}, run {run}, {'made' if made else 'new'} terrain: {len(wanted)} flights, {after}", flush=True)
 
 
 def cell(values, form="{:.0f}", scale=1.0):
@@ -98,7 +126,7 @@ def report():
     lines = ["# How far terrain keeps up (spec R8)", "",
              "Written by `tools/terrain.py`. One craft, one simulated rider, 10 s of level flight after the whole view had",
              "been sent and nothing was left to do; one server at a time, on mains power. Median of the runs,",
-             "with the range in brackets. *New* terrain has never been made; *made* terrain is on disk and not loaded.", "",
+             "with the range in brackets. *New* terrain has never been made; *made* terrain was finished before, is on disk and not loaded.", "",
              "- *not running*: share of ticks in which the craft's own chunk ran no entities. Without a remedy, Minecraft",
              "  then takes the craft away from its riders' clients.",
              "- *not sent*: share of ticks in which the rider did not have the chunk they were in.",
@@ -138,6 +166,7 @@ def main():
     parser.add_argument("what", choices=["base", "remedies", "report"])
     parser.add_argument("--run", type=int, action="append", help="only this run, 1 to 3")
     parser.add_argument("--only", help="only this label")
+    parser.add_argument("--terrain", choices=["new", "made"], help="only the flights over this terrain")
     args = parser.parse_args()
     if args.what != "report":
         if sys.platform == "darwin":
@@ -145,7 +174,8 @@ def main():
         for run in args.run or [1, 2, 3]:
             for label in (BASE if args.what == "base" else REMEDIES):
                 if args.only in (None, label):
-                    measure(label, run)
+                    for terrain in [args.terrain] if args.terrain else ["new", "made"]:
+                        measure(label, run, terrain == "made")
     report()
 
 

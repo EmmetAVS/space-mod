@@ -38,7 +38,7 @@ import world01.server.Waits;
 
 /**
  * Spec R8's measurements of how far terrain keeps up, driven by tools/terrain.py. {@code -Dworld01.terrain=} lists
- * {@code new:<speed>}, {@code old:<speed>} (the same track as the {@code new} before it, unloaded since) and
+ * {@code new:<speed>}, {@code old:<speed>} (over terrain that terrain.py has had made before) and
  * {@code arrive:<speed>}, done in turn by one craft with one rider.
  */
 @EventBusSubscriber(modid = SpaceMod.MOD_ID)
@@ -50,7 +50,6 @@ public final class TerrainCheck {
 
     private static Deque<String> todo;
     private static final List<Map<String, Object>> results = new ArrayList<>();
-    private static final Map<Integer, Integer> tracks = new LinkedHashMap<>();
     private static FakeClient client;
     private static TerrainCheck current;
 
@@ -80,11 +79,8 @@ public final class TerrainCheck {
         speed = Integer.parseInt(name.split(":")[1]);
         flight = Flight.of(server);
         flight.clear();
-        int track = kind.equals("old") ? tracks.get(speed) : results.size() + 1;
-        if (kind.equals("new")) {
-            tracks.put(speed, track);
-        }
-        z = track * APART;
+        // terrain.py makes the terrain for speeds 25, 50, ... at z -APART, -2 APART, ...
+        z = kind.equals("old") ? -speed / 25 * APART : (results.size() + 1) * APART;
         flight.crossings = false;
         Vector3 at = new Vector3(0, 1000 + Site.SEA_LEVEL, z);
         if (kind.equals("arrive")) {

@@ -24,17 +24,27 @@ def command(kind, properties, memory="1G", light=True):
     return out + ["-cp", launch["classpath"], launch["main"]] + launch["args"]
 
 
+BROKEN_TERRAIN = "Minecraft's light engine died"
+
+
 def run(kind, directory, properties, timeout, memory="1G", light=True):
     """Runs one server in `directory` to its end and returns its exit code; its output is in server.out.
 
-    One that takes too long is made to write what its threads are doing, then killed, and gives "timeout".
+    One that takes too long is made to write what its threads are doing, then killed, and gives "timeout". One whose
+    light engine died (a race inside Minecraft: LinearPalette is read while another thread adds to it) makes no more
+    terrain and cannot stop either; it is killed at once and gives BROKEN_TERRAIN.
     """
+    start = time.monotonic()
     with open(directory / "server.out", "ab") as out:
         process = subprocess.Popen(command(kind, properties, memory, light), cwd=directory, stdin=subprocess.DEVNULL,
                                    stdout=out, stderr=subprocess.STDOUT)
         try:
-            return process.wait(timeout)
-        except subprocess.TimeoutExpired:
+            while time.monotonic() - start < timeout:
+                try:
+                    return process.wait(2)
+                except subprocess.TimeoutExpired:
+                    if "MissingPaletteEntryException" in (directory / "server.out").read_text(errors="replace"):
+                        return BROKEN_TERRAIN
             process.send_signal(signal.SIGQUIT)
             time.sleep(3)
             return "timeout"

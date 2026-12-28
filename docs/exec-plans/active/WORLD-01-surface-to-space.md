@@ -22,7 +22,7 @@ After this work the requester can start one script, sit in a craft next to a sec
 - [x] (2026-12-27) Milestone 2: the arithmetic of the crossing.
 - [x] (2026-12-27) Milestone 3: the crossing on the server, with simulated players. `tools/scenarios.py`: 15 of 15 as they must be, one of which has to fail. `tools/gametests.py`: 84 tests, none failed.
 - [x] (2026-12-27) Milestone 4: disconnects, stops and kills. `tools/restarts.py`: 18 of 18, and 4 of 4 servers stopped in flight over new terrain ended.
-- [ ] Milestone 5: how fast terrain keeps up. (Tool done and tried. The first full measurement did not count, see Surprises; to be repeated on mains power.)
+- [x] (2026-12-28) Milestone 5: how fast terrain keeps up. `results/terrain.md`, three runs on mains power.
 - [ ] Milestone 6: the client: three ways of hiding the cut, and the recorder. (Written; its mixins apply; analysis tested on invented recordings. It has never drawn a frame: that is left to the session.)
 - [ ] Milestone 7: the session. (Script and all 25 steps rehearsed without windows by `tools/session.sh --headless`. The requester's session is left.)
 - [ ] Milestone 8: analysis, report, candidate C1.
@@ -75,6 +75,14 @@ Items marked *spike* were run; items marked *code* were read in Minecraft 1.21.1
 - Observation (*run*): the first full terrain measurement was thrown away. The laptop was on battery for most of it, down to 1 %, and hibernated for half a minute in the third run. That run showed one tick of 13.6 s without any wait for a chunk, and its terrain took about twice as long as the second run's. `terrain.py` now measures only on mains power with at least 30 % charge, checks again after each server and keeps the machine awake; `session.sh` also refuses to start on battery.
   Evidence: `pmset -g log`: `22:49:52 Entering Sleep state due to 'Low Power Sleep' ... (Charge:1%)`.
 
+- Observation (*run*, cause *code*): Minecraft's terrain can stop for good. In the third run of the repeated measurement a worker thread died with `MissingPaletteEntryException: Missing Palette entry for index 7` in `BlockLightEngine.checkNode`, while the craft stood still before a flight. From then on no new chunk was finished, and the server could not stop. `ChunkPyramid` lets a chunk be lit while its neighbours may still get features from theirs; `LinearPalette` adds an entry without any memory barrier, and the light engine reads it without a lock. No class of the prototype is involved. The race was not reproduced on demand. `servers.py` recognises it and `terrain.py` repeats those flights, saying so.
+  Consequence for WORLD-04: "wait until the arrival's chunks are there" needs an end, because they may never come.
+
+- Observation (*run*): flying over a track once does not make its terrain. In the first two measurements the flights over "made" terrain repeated the track of a flight before them. After two such flights at 250 m/s only 13 of 156 chunks 8 chunks beside the line were finished; at 100 m/s all were. So those rows measured the making of terrain again, and made the remedy look worse than Minecraft as it is (38 % of ticks not running against 0 %), because unchanged Minecraft stands still over new terrain and so finishes more of it. `terrain.py` now has that terrain made completely beforehand (`run/terrain-made`); only these flights were measured again. The flights over new terrain came first on each server and are not affected.
+  Evidence: `Status` in the region files of the last server.
+
+- Observation (*run*): how far terrain keeps up on this machine, view distance 10. New terrain keeps up at 100 m/s (50 m ahead) and not at 150: the craft's own chunk ran nothing in 41 % (12–67) of ticks. Finished terrain keeps up at 200 m/s (65 m ahead) and not at 250 (25 %). View distances 5 and 20, measured at 50, 100 and 250 m/s, give the same picture, but for one run of three at view 5 over new terrain, which fell behind at 100 m/s (28 %). Without the remedy a rider at 150 m/s over new terrain has no craft in 65 % (55–74) of ticks, and at 250 the server stands still for 8 to 11 s in all. With it no rider lost the craft at any speed, and the only waits left are Minecraft's own blocks'. Asking for chunks 5 s ahead keeps terrain in front of the rider but makes the craft's own chunk no readier over new terrain. Coming down at 50 to 250 m/s the arrival's chunks were ready 0.7 to 1.2 s after asking, so no crossing was late, and the whole view 6 to 9 s after it.
+
 
 ## Decision Log
 
@@ -125,6 +133,10 @@ Items marked *spike* were run; items marked *code* were read in Minecraft 1.21.1
 - Decision: the session compares the three ways both up and down (six rated steps) and starts at local noon.
   Rationale: the two worlds differ in height and content, so the cut may too. By night nothing of the Earth would be seen from 3 km.
   Date/Author: 2026-12-27, implementer.
+
+- Decision: the report will propose 100 m/s along the ground over terrain that has never been made and 200 m/s over finished terrain as the speeds terrain keeps up with, instead of RMAP-5's 150 m/s for both. Above them the craft must be kept known to its riders, and nothing may wait for its chunks.
+  Rationale: the figures above, from one machine, so they are its limits and not everybody's.
+  Date/Author: 2026-12-28, implementer.
 
 
 ## Outcomes & Retrospective
