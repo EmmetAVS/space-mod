@@ -304,6 +304,7 @@ flowchart TD
 
     subgraph P7c_G["Phase 7 Solar system (coarse)"]
         RMAP_3[["RMAP-3 Detail solar system"]]
+        CORE_16["CORE-16 Wider powered-flight range"]
         DATA_01{{"DATA-01 Celestial data pipeline"}}
         SOL_01["SOL-01 Solar-system bodies"]
         SOL_02{{"SOL-02 Further planet surfaces"}}
@@ -338,6 +339,10 @@ flowchart TD
     CORE_02 --> BODY_01
     CORE_01 --> CORE_06
     CORE_02 --> CORE_06
+    CORE_06 --> CORE_16
+    CORE_08 --> CORE_16
+    CORE_14 --> CORE_16
+    CORE_16 --> SOL_01
     PLAT_03 --> FLY_01
     CORE_03 --> FLY_01
     BODY_01 --> FLY_01
@@ -630,7 +635,7 @@ flowchart TD
 
     class ORB_01,ORB_03,ORB_04,SAT_01,SYS_01,SYS_02,SYS_03,SYS_04,CRAFT_07,IND_01,IND_02,IND_03,IND_04,PLAT_04,INT_01,INT_02,INT_03,INT_04,INT_05,INT_06,API_01,PLAT_05,DATA_01,SOL_01,SOL_02,SOL_03,SOL_04,SOL_05,SOL_06,STAR_01,STAR_02,STAR_03 coarse
     class CORE_01,PLAT_01,PLAT_02,CORE_02,SPACE_01,SPACE_02,VEH_01,VEH_02,REND_04,DEMO_1,PLAT_03,CORE_03,BODY_01,BODY_02,CORE_06,FLY_01,CTRL_01,CTRL_02,UI_02,REND_07,REND_10,REND_12,DEMO_2,REGION_01,VEH_03,VEH_04,REGION_02,REND_05,REGION_03,PERSIST_01,CORE_04,CORE_11,CORE_12,CORE_13,CORE_07,PLAT_06,ASSY_01,CORE_14,RMAP_5 done
-    class REGION_04,CORE_08 inprogress
+    class REGION_04,CORE_08,BODY_03,WORLD_01 inprogress
     class REND_06,ASSY_02 blocked
 ```
 
@@ -736,11 +741,11 @@ Columns: **Type** and **Coarse** as above; **Depends on** lists every direct dep
 | ID | Node | Type | Coarse | Depends on | Status | Level | Tiers (plan / exec / verify) | Done when | Artifacts |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | RMAP-5 | Detail the planetary-missions phase | roadmap | no | DEMO-2, REGION-03 | done | — | — | Coarse WORLD, CRAFT-05, CORE-05, CORE-09 and REND-09 nodes replaced or confirmed with detailed dependencies, levels and tiers; the Moon's gravity parameter and the owner of instruments on multi-body paths decided ([DR-003](decisions/DR-003-engineering-audit.md), findings 7 and 8); changelog updated. | [record](decisions/RMAP-5-planetary-missions.md) |
-| BODY-03 | Orbital gravity parameters: a body's orbit about its parent uses the sum of both gravity parameters (DR-003, finding 7) | impl | no | RMAP-5, BODY-02, CORE-07, CORE-11 | not-started | V1 | standard / standard / standard | One rule gives every orbit's parameter, and `BodyCatalog`'s orbits, the Moon's spin, `BodyTrajectories` and the acceleration bound in `EventSearch` all take it. The Moon's period is 27.285 days and it still turns once per orbit. Event bounds hold against dense sampling. The spec quotes and supersedes the statements it changes in BODY-01, BODY-02, CORE-07 and CORE-11; the verifier updates the affected suites, as in CORE-12. |  |
+| BODY-03 | Orbital gravity parameters: a body's orbit about its parent uses the sum of both gravity parameters (DR-003, finding 7) | impl | no | RMAP-5, BODY-02, CORE-07, CORE-11 | in-progress | V1 | standard / standard / standard | One rule gives every orbit's parameter, and `BodyCatalog`'s orbits, the Moon's spin, `BodyTrajectories` and the acceleration bound in `EventSearch` all take it. The Moon's period is 27.285 days and it still turns once per orbit. Event bounds hold against dense sampling. The spec quotes and supersedes the statements it changes in BODY-01, BODY-02, CORE-07 and CORE-11; the verifier updates the affected suites, as in CORE-12. | [task](tasks/BODY-03-orbital-gravity-parameters.md), [ExecPlan](exec-plans/active/BODY-03-orbital-gravity-parameters.md) |
 | CORE-05 | Patched-conic trajectories: Kepler arcs joined at spheres of influence, for every body and its parent, as a CORE-04 provider | impl | no | RMAP-5, CORE-07, BODY-03 | not-started | V1 | advanced / advanced / advanced | Position and velocity are continuous at each hand-off within a stated tolerance; the path is the same however it is queried; no hand-off is missed or repeated, grazing passes included; apsis events work on every arc (today `EventSearch.apsides` accepts only a `KeplerCoast`); `predictableUntil` stays cheap; an orbit that cannot leave its body costs no more than today. No three-body model. |  |
 | CORE-09 | Simplified atmosphere and drag, for burns and coasts, as a trajectory provider joined to coasts at the top of the atmosphere (100 km) | impl | no | RMAP-5, CORE-06, CORE-05, BODY-02 | not-started | V1 | advanced / advanced / advanced | Density agrees with published standard-atmosphere values; drag in burns and coasts agrees with independent integration from launch to an 11 km/s entry, in air that turns with the body; without an atmosphere results are bit-identical to CORE-06; atmospheric segments are not warp eligible. Depends on CORE-05 for the one mechanism that joins segments of different models. |  |
 | CORE-15 | Lunar transfer planning: departures to the Moon and returns to Earth, over CORE-05's trajectories | impl | no | RMAP-5, CORE-05, CORE-08 | not-started | V1 | advanced / advanced / advanced | From a stated low orbit it finds a departure that passes the Moon at a chosen height, and a return with a chosen entry periapsis; flown with finite burns, both arrive within stated tolerances. |  |
-| WORLD-01 | Prototype: placeholder craft pass between a surface dimension and space in both directions, at about 3 km | research | no | RMAP-5, FLY-01, REGION-02 | not-started | review | advanced / advanced / — | Two players in two placeholder craft cross both ways at up to 250 m/s. The report gives the length of the visible cut and how to hide it, what observers see, any lost riders or duplicates, the view at 3 km, and the height and speed limits that chunk loading allows, confirming or replacing §1 of the [RMAP-5 record](decisions/RMAP-5-planetary-missions.md). |  |
+| WORLD-01 | Prototype: placeholder craft pass between a surface dimension and space in both directions, at about 3 km | research | no | RMAP-5, FLY-01, REGION-02 | in-progress | review | advanced / advanced / — | Two players in two placeholder craft cross both ways at up to 250 m/s. The report gives the length of the visible cut and how to hide it, what observers see, any lost riders or duplicates, the view at 3 km, and the height and speed limits that chunk loading allows, confirming or replacing §1 of the [RMAP-5 record](decisions/RMAP-5-planetary-missions.md). | [task](tasks/WORLD-01-surface-to-space.md), [ExecPlan](exec-plans/active/WORLD-01-surface-to-space.md) |
 | WORLD-02 | Lunar surface dimension: terrain, lunar gravity, and the sky of a site on the Moon | impl | no | RMAP-5, SPACE-02, REND-10 | not-started | V0 | standard / standard / — | A player walks and builds under lunar gravity, which also acts on items, mobs and falling blocks; Earth, Sun and stars stand where the site says; relief stays below 200 blocks; other dimensions are unchanged. No effect of vacuum (SYS-04). |  |
 | CRAFT-05 | Flight near the ground and touchdown, with the placeholder craft in a surface dimension: gravity, thrust, drag, terrain collision, landing instruments | impl | no | RMAP-5, REGION-04, CTRL-01, CORE-09 | not-started | V1 | advanced / advanced / advanced | The craft lifts off, hovers and lands in the Overworld, seen by a second player; the three touchdown outcomes (landed, on its side, destroyed) follow limits on speed and tilt; no hull passes through terrain at any speed reached; a restart or logout in flight neither loses, doubles nor freezes the craft; height above ground, speeds and tilt are shown. Runs the same under `/tick rate` and `/tick sprint`, so that testing can be sped up. The hull is taken as a set of blocks, so that ASSY-02's craft can replace the placeholder. |  |
 | WORLD-04 | Ascent to space: the handover from a surface dimension to a region of the space dimension, in the product | impl | no | RMAP-5, WORLD-01, CRAFT-05, IMPACT-01 | not-started | V1 | advanced / advanced / advanced | A craft launches to orbit from the Overworld and from a surface with lunar gravity; height, velocity, ID, fuel and seats are kept at the handover; a craft without enough speed falls back; two launched side by side stay side by side; killing the server at any step leaves one craft; no player leaves a seat inside an atmosphere. Runs the same under `/tick rate` and `/tick sprint`, so that testing can be sped up. The spec supersedes CORE-02 §4's statement that surfaces are not mapped. |  |
@@ -792,8 +797,9 @@ Columns: **Type** and **Coarse** as above; **Depends on** lists every direct dep
 | ID | Node | Type | Coarse | Depends on | Status | Level | Tiers (plan / exec / verify) | Done when | Artifacts |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | RMAP-3 | Detail the solar-system phase | roadmap | no | DEMO-6, RMAP-1, RMAP-2 | not-started | — | — | Coarse SOL and DATA nodes replaced or confirmed; changelog updated. |  |
+| CORE-16 | Wider powered-flight range: powered flight reports `accuracyGuaranteed` for speeds and distances met across the solar system, so that burns there can be planned and warped ([CORE-08 CR-1](tasks/CORE-08-manoeuvre-planning.md#change-requests)) | impl | no | CORE-06, CORE-08, CORE-14 | not-started | V1 | advanced / advanced / advanced | The accuracy guarantee for powered flight holds up to 1.2e6 m/s and 1.5e13 m from the central body (today 100 km/s and 1e12 m, CORE-06 R7), backed by new measurements and independent verification; manoeuvre plans claim it over the same range (CORE-08 R4). The spec quotes and supersedes the approved statements it changes. |  |
 | DATA-01 | Celestial data pipeline: sources, provenance and licences, format, observed / modelled / generated labels | design | yes | RMAP-3 | not-started | — | provisional | To be defined by RMAP-3. |  |
-| SOL-01 | Solar-system ephemerides and body catalog | impl | yes | RMAP-3, DATA-01, CORE-05 | not-started | — | provisional | To be defined by RMAP-3. |  |
+| SOL-01 | Solar-system ephemerides and body catalog | impl | yes | RMAP-3, DATA-01, CORE-05, CORE-16 | not-started | — | provisional | To be defined by RMAP-3. |  |
 | SOL-02 | Surfaces for further planets and moons | design | yes | RMAP-3 | not-started | — | provisional | To be defined by RMAP-3. |  |
 | SOL-03 | Terrain dataset pipeline and generation | impl | yes | RMAP-3, SOL-02 | not-started | — | provisional | To be defined by RMAP-3. |  |
 | SOL-04 | Off-Earth resource extraction and in-situ propellant | impl | yes | RMAP-3, IND-02, SOL-03 | not-started | — | provisional | To be defined by RMAP-3. |  |
@@ -852,10 +858,10 @@ These nodes were removed in the 2026-12-14 revision. They have no status and the
 Generated from the tables by the launcher; `check-invariants roadmap` (R8) checks it.
 
 <!-- ready:start -->
-- Ready to plan: SPACE-04, REND-11, REND-14, BODY-03, WORLD-01, WORLD-02.
+- Ready to plan: SPACE-04, REND-11, REND-14, WORLD-02.
 - Planning: none.
 - Planned (approved, awaiting execution): none.
-- In progress: REGION-04, CORE-08.
+- In progress: REGION-04, CORE-08, BODY-03, WORLD-01.
 - Blocked: REND-06, ASSY-02.
 - Gates ready to check: none.
 <!-- ready:end -->
@@ -906,3 +912,4 @@ Generated from the tables by the launcher; `check-invariants roadmap` (R8) check
 - 2026-12-24: New: SPACE-06 (source velocity, phase 1, V0, after SPACE-02 and REGION-04) on the requester's report; SPACE-05 now depends on it, so that a body drifts by the same definition. REGION-04 makes craft move within their region, so SPACE-02's speeds (R6: the player's movement is not added; R7: at most 0.02) are now relative to the region, and what a moving craft's occupants throw or release is left behind. Minecraft adds a shooter's known movement to some shots only (not crossbows, fishing rods, fireworks or mobs' shots), drops its vertical part for a shooter counted as on the ground, gets nothing from a craft, and does not convert it at a transfer. Rejected: leaving it (a craft moving faster than 6 m/s in its region outruns its own thrown item); a patch per item type in SPACE-02 (misses other mods, and the node is done); guessing a source when an entity enters the world (block drops have none, and shots and reloaded things would be counted twice); adding it to REGION-04, whose acceptance must not wait and whose R4 already keeps the state of what is in flight through a transfer. One definition of source velocity, exposed where possible through Minecraft's own known movement, is the intended shape; the planner decides the hooks. V0 rather than V1: REGION-04 verifies transfers, and a wrong starting velocity is seen at once and loses no saved state. REGION-04 and the demonstrations do not wait for it.
 - 2026-12-25: REND-06 now depends on REGION-04, on the requester's request after its planning session found that the work needs it: drawing a craft outside the viewer's region, and handing over to its entity, only exists once regions do. REND-06 is `blocked` until REGION-04 is done and resumes at `planning`. No level or tier changed.
 - 2026-12-26: ASSY-02 now depends on REGION-04, on the requester's request after its planning session found that its draft is written against REGION-04's contract (universe file `Format` 2, regions, things saved in the universe file) and rewrites craft code that REGION-04 changes. ASSY-02 is `blocked` until REGION-04 is done and resumes at `planning`. No level or tier changed.
+- 2026-12-27: New: CORE-16 (wider powered-flight range, phase 7 solar system, V1, after CORE-06, CORE-08 and CORE-14) on the requester's request, for the fix CORE-08 CR-1 deferred. SOL-01 now depends on it, so it is done before solar-system bodies exist; RMAP-3 keeps that ordering if it replaces SOL-01. It waits for CORE-08 because it also lifts the limit CORE-08 R4 states. No existing level or tier changed.
