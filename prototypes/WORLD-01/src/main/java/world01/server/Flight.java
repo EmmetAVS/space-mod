@@ -228,6 +228,23 @@ public final class Flight {
         }
     }
 
+    private static long tickBegan;
+    private static int numberBefore;
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    static void tickBegins(ServerTickEvent.Pre event) {
+        tickBegan = System.nanoTime();
+        numberBefore = current == null ? 0 : current.number;
+    }
+
+    /** How long the whole tick of a crossing took, with everything else the server did in it. */
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    static void tickEnds(ServerTickEvent.Post event) {
+        if (current != null && current.log != null && current.number > numberBefore) {
+            current.log.row("server-ticks", "number,ms", current.number, (System.nanoTime() - tickBegan) / 1e6);
+        }
+    }
+
     @SubscribeEvent
     static void stopped(ServerStoppedEvent event) {
         if (current != null && current.log != null) {

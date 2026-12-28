@@ -79,7 +79,7 @@ neoForge {
                     programArguments.addAll("--quickPlayMultiplayer", "127.0.0.1:25566")
                 }
                 if (sessionDir != null) {
-                    systemProperty("world01.output", sessionDir)
+                    systemProperty("world01.output", "$sessionDir/client$letter")
                 }
             }
         }
@@ -92,9 +92,6 @@ neoForge {
                 systemProperty("world01.output", sessionDir)
                 systemProperty("world01.session", "true")
                 systemProperty("world01.step", providers.gradleProperty("sessionStep").getOrElse("1"))
-                if (providers.gradleProperty("fakePlayers").isPresent) {
-                    systemProperty("world01.fake", "true")
-                }
             }
             if (providers.gradleProperty("smokeStop").isPresent) {
                 systemProperty("spacemod.smoke.autostop", "true")

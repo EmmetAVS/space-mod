@@ -1,7 +1,9 @@
 package world01.server;
 
 import com.mojang.logging.LogUtils;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.server.level.ServerLevel;
@@ -21,6 +23,7 @@ public final class Waits {
     private static final Logger LOG = LogUtils.getLogger();
     private static final Map<String, Integer> WHO = new HashMap<>();
     private static boolean riderTicking;
+    private static final List<String> recent = new ArrayList<>();
     private static int count;
     private static long nanos;
 
@@ -60,9 +63,24 @@ public final class Waits {
                     .append(f.getMethodName()));
             return null;
         });
+        if (recent.size() < 100) {
+            recent.add(time / 1_000_000 + " ms:" + who);
+        }
         if (WHO.merge(who.toString(), 1, Integer::sum) == 1) {
             LOG.warn("WORLD-01 the server waited {} ms for chunk {} {}:{}", time / 1_000_000, x, z, who);
         }
+    }
+
+    /** What was waited for since this was last asked. */
+    public static List<String> takeRecent() {
+        List<String> out = List.copyOf(recent);
+        recent.clear();
+        return out;
+    }
+
+    /** Trial spawners and vaults beside a chunk that is not there wait for it, with or without a craft. */
+    public static boolean ofABlock(String wait) {
+        return wait.contains("BlockEntity.setChanged");
     }
 
     /** How often since the server started. */

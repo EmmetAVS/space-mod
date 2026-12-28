@@ -75,6 +75,7 @@ public final class ScenarioCheck {
     private double worstStep;
     private double lowest = Double.POSITIVE_INFINITY;
     private int notTicking;
+    private int waitsOfBlocks;
     private int surfaceTicks;
 
     private ScenarioCheck(MinecraftServer server, String name) {
@@ -143,6 +144,7 @@ public final class ScenarioCheck {
         out.put("lowest height over sea, m", lowest);
         out.put("craft ticks on the surface", surfaceTicks);
         out.put("of these in a chunk not running entities", notTicking);
+        out.put("times a block made the server wait", waitsOfBlocks);
         return out;
     }
 
@@ -156,8 +158,16 @@ public final class ScenarioCheck {
         }
         if (waits < 0) {
             waits = Waits.count();
+            Waits.takeRecent();
         } else if (Waits.count() > waits) {
-            problem("the server waited for a chunk: see its log");
+            for (String wait : Waits.takeRecent()) {
+                if (Waits.ofABlock(wait)) {
+                    waitsOfBlocks++;
+                } else {
+                    problem("the server waited " + wait.replaceFirst("^[0-9]+ ms", ""));
+                }
+            }
+            waits = Waits.count();
         }
         for (CraftRecord craft : run.craft()) {
             everyTick(server, craft);

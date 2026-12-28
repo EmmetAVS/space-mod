@@ -42,6 +42,7 @@ public final class Scenarios {
             case "loop", "ground" -> 200;
             case "together" -> 100;
             case "early" -> 200;
+            case "still" -> 5;
             default -> 250;
         };
     }
@@ -77,8 +78,8 @@ public final class Scenarios {
                     new Vector3(0, ground + 40 + Site.SEA_LEVEL, 0), Vector3.ZERO, FIRST))), List.of(0, -1), "UD", 26);
             case "together" -> new Plan(name, speed, Side.SURFACE, Leg.RISE, List.of(List.of(
                     pair(low, 0, speed, 0).get(0))), List.of(0, 0), "UD", 26);
-            // Held at 3 km; whoever plays it makes it cross.
-            case "still" -> new Plan(name, 0, Side.SURFACE, Leg.RISE, List.of(pair(2999, 0, 0, 0)), each, "U", 1);
+            // Held just under 3 km until it starts, then goes over the line; the session holds it there.
+            case "still" -> new Plan(name, speed, Side.SURFACE, Leg.RISE, List.of(pair(2999, 0, 0, 0)), each, "U", 18);
             default -> throw new IllegalArgumentException("no scenario " + name);
         };
     }

@@ -35,6 +35,8 @@ import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.world.entity.player.ChatVisiblity;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -57,6 +59,9 @@ public final class FakeClient {
     /** One thing the client was sent; {@code bundle} counts bundles, 0 for none. */
     public record Heard(String what, int bundle, Packet<?> packet) {}
 
+    /** Minecraft's default asks for 2 chunks around the player; this gets as many as the server gives. */
+    private static final ClientInformation FAR = new ClientInformation("en_us", 32, ChatVisiblity.FULL, true, 0,
+            HumanoidArm.RIGHT, false, false);
     private static final List<FakeClient> ALL = new ArrayList<>();
 
     public final ServerPlayer player;
@@ -79,11 +84,11 @@ public final class FakeClient {
 
     public FakeClient(MinecraftServer server, String name) {
         GameProfile profile = new GameProfile(id(name), name);
-        player = new ServerPlayer(server, server.overworld(), profile, ClientInformation.createDefault());
+        player = new ServerPlayer(server, server.overworld(), profile, FAR);
         Connection connection = new Connection(PacketFlow.SERVERBOUND);
         channel = new EmbeddedChannel(connection);
         NetworkRegistry.configureMockConnection(connection);
-        server.getPlayerList().placeNewPlayer(connection, player, CommonListenerCookie.createInitial(profile, false));
+        server.getPlayerList().placeNewPlayer(connection, player, new CommonListenerCookie(profile, 0, FAR, false));
         player.setGameMode(GameType.CREATIVE);
         // The server ticks it, and notices when it is gone, as with any other.
         server.getConnection().getConnections().add(connection);

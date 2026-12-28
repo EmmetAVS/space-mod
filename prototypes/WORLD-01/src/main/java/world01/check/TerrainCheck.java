@@ -162,6 +162,7 @@ public final class TerrainCheck {
                 }
                 flown = 0;
                 waits = Waits.count();
+                Waits.takeRecent();
                 waitedMillis = Waits.millis();
             }
             return false;
@@ -234,6 +235,7 @@ public final class TerrainCheck {
         out.put("tick_ms_median", sorted[sorted.length / 2] / 1e6);
         out.put("tick_ms_max", sorted[sorted.length - 1] / 1e6);
         out.put("waits", Waits.count() - waits);
+        out.put("waited_for", Waits.takeRecent());
         out.put("waited_ms", Waits.millis() - waitedMillis);
         if (kind.equals("arrive")) {
             out.put("ready_s", crossing.ready());

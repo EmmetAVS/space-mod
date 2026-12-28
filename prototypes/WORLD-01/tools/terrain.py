@@ -32,13 +32,16 @@ BASE = {
     "view 20": (20, {}, flights(["new", "old"], [50, 100, 250])),
 }
 REMEDIES = {
+    "view 10, Minecraft as it is": (10, {"world01.keepKnown": "false", "world01.noWaiting": "false"},
+                                    flights(["new", "old"], [100, 150, 250])),
     "view 10, craft not kept known": (10, {"world01.keepKnown": "false"}, flights(["new", "old"], [100, 150, 250])),
     "view 10, 5 s asked ahead": (10, {"world01.strip": "5"}, flights(["new", "old"], [100, 150, 250])),
 }
 
 
-def measure(label, run):
+def measure(label, run, only=None):
     view, properties, wanted = (BASE | REMEDIES)[label]
+    wanted = only or wanted
     directory = servers.ROOT / "run/terrain"
     scenarios.prepare(directory, 25650)
     file = directory / "server.properties"
@@ -76,19 +79,21 @@ def report():
              "  then takes the craft away from its riders' clients.",
              "- *not sent*: share of ticks in which the rider did not have the chunk they were in.",
              "- *ahead*: metres of terrain the rider had ahead of the craft at the end of the 10 s.",
-             "- *craft lost*: share of ticks in which the rider's client had no craft.", ""]
+             "- *craft lost*: share of ticks in which the rider's client had no craft.",
+             "- *stood waiting*: how long, of the 10 s of flight, the whole server stood still for a chunk.", ""]
     for label in data:
         runs = data[label]
         lines += [f"## {label[0].upper()}{label[1:]} ({len(runs)} runs)", "",
-                  "| m/s | terrain | not running, % | not sent, % | ahead, m | craft lost, % | longest tick, ms |",
-                  "|---|---|---|---|---|---|---|"]
+                  "| m/s | terrain | not running, % | not sent, % | ahead, m | craft lost, % | server stood waiting, s | longest tick, ms |",
+                  "|---|---|---|---|---|---|---|---|"]
         seen = {(f["kind"], f["speed"]) for run in runs.values() for f in run}
         for kind, name in (("new", "new"), ("old", "made")):
             for speed in sorted(s for k, s in seen if k == kind):
                 v = lambda key: values(label, kind, speed, key)
                 lines.append(f"| {speed} | {name} | {cell(v('not_running'), scale=100)} | "
                              f"{cell(v('not_sent'), scale=100)} | {cell(v('ahead_last'))} | "
-                             f"{cell(v('without_craft'), scale=100)} | {cell(v('tick_ms_max'))} |")
+                             f"{cell(v('without_craft'), scale=100)} | "
+                             f"{cell(v('waited_ms'), '{:.1f}', 0.001)} | {cell(v('tick_ms_max'))} |")
         lines.append("")
         arrivals = sorted(s for k, s in seen if k == "arrive")
         if arrivals:
