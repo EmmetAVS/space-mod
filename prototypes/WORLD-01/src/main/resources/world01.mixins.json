@@ -1,0 +1,12 @@
+{
+  "required": true,
+  "package": "world01.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "GameTestServerMixin"
+  ],
+  "client": [],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
