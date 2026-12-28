@@ -1,0 +1,256 @@
+# Prototype a craft that crosses between the Overworld and space with its riders
+
+This ExecPlan is a living document. The sections `Progress`, `Surprises & Discoveries`, `Decision Log`, and `Outcomes & Retrospective` must be kept up to date as work proceeds. It is maintained in accordance with `PLANS.md` at the repository root.
+
+It implements roadmap node WORLD-01 (`docs/roadmap.md`), a `research` node at verification level `review`. The binding requirements are in `docs/tasks/WORLD-01-surface-to-space.md`, cited here as R1 to R9. That file, with its contract document `docs/decisions/CORE-02-coordinate-time-identity.md`, wins over this one. The implementer edits neither. A requirement that proves wrong or infeasible is recorded here as `CR-<n> (proposed)` with evidence, and the work that depends on it stops until the requester decides.
+
+Contract revision: to be recorded at the first implementer start, with `git log -1 --format=%H main -- docs/tasks/WORLD-01-surface-to-space.md docs/decisions/CORE-02-coordinate-time-identity.md`. Name it in every candidate message.
+
+
+## Purpose / Big Picture
+
+In this mod a player will launch from the Overworld, reach orbit and land again. The Overworld and space are two Minecraft dimensions, so at some height the craft and everyone in it must be moved from one to the other. The plan of record says: at about 3 km. Minecraft was not made for this. Its client throws its whole world away, stops drawing, and shows a loading screen.
+
+After this work the requester can start one script, sit in a craft next to a second player's, rise at up to 250 m/s, go from the blue sky to the black one, coast over the top and come back down above the terrain. They will have seen the crossing done three ways and rated each. A report, `docs/decisions/WORLD-01-surface-to-space.md`, says how long the cut is, how to hide it, what others see, whether anyone can be lost, and which heights and speeds work. The code in `prototypes/WORLD-01/` is evidence, not product.
+
+
+## Progress
+
+- [x] (2026-12-27) Planning: sources read, spike of the server's half run (`prototypes/WORLD-01/planning/`), task spec and this plan written.
+- [ ] Contract revision recorded (implementer, first start).
+- [ ] Milestone 1: the build, on pinned product sources.
+- [ ] Milestone 2: the arithmetic of the crossing.
+- [ ] Milestone 3: the crossing on the server, with simulated players.
+- [ ] Milestone 4: disconnects, stops and kills.
+- [ ] Milestone 5: how fast terrain keeps up.
+- [ ] Milestone 6: the client: three ways of hiding the cut, and the recorder.
+- [ ] Milestone 7: the session's script, rehearsed without windows. Stop for the requester's session.
+- [ ] Milestone 8: analysis, report, candidate C1.
+
+
+## Surprises & Discoveries
+
+Items marked *spike* were run; items marked *code* were read in Minecraft 1.21.1 with NeoForge 21.1.268 or in this repository, and still have to be seen.
+
+- Observation (*spike*): sending the destination's chunks to the rider in the tick of the crossing makes the whole crossing arrive in one tick. Without it, a rider going up was never sent their own craft.
+  Evidence: `ahead up: RESPAWN spacemod:space, ..., position, load start, chunks 49, add 433 (vehicle), passengers of 433: 1`, all in tick 300; nothing removed afterwards.
+
+- Observation (*spike*): terrain does not keep up with RMAP-5's 150 m/s along the ground. At 100 m/s over new terrain the craft's own chunk ran no entities in 86 of 120 ticks; at 250 m/s over terrain generated moments before, in 81 of 120. In that state Minecraft takes the entity away from every client, so a rider would lose their craft.
+  Evidence: `prototypes/WORLD-01/planning/README.md`. One run each, so indicative only.
+
+- Observation (*spike*): above terrain never generated, arrival chunks were ready after 1.1 to 1.9 s and the full view 5 to 8 s after that. At 250 m/s it takes 10 s from 2.5 km to the ground.
+
+- Observation (*code*): the cut has a part no loading screen explains. `ClientPacketListener.handleRespawn` builds the new world on the game thread. `Minecraft.setLevel` draws one frame without any world (`runTick(false)`), then `LevelRenderer.allChanged` creates one object per 16-block cube in view. That number grows with the square of the render distance and with the dimension's height. At render distance 10 it is 441 × 24 for the Overworld and 441 × 64 for a space dimension of 1,024 blocks. Nothing is drawn meanwhile.
+
+- Observation (*code*): the loading screen itself closes one or two client ticks later, because outside the build height `LevelLoadStatusManager` does not wait for terrain. Opening any screen also releases all held keys and the mouse (`Minecraft.setScreen`), and on macOS keys that are still held do not come back by themselves (`MouseHandler.grabMouse`). `Minecraft.updateScreenAndTick` stops all sounds.
+
+- Observation (*code*): the first frames in space would show the wrong sky. `SkyState` draws a default scene, 400 km up, until the client has the world clock and has ticked once with the craft; the clock is sent only to players already in space, at the end of a server tick (`ClockSync`), and is forgotten by every client tick outside space.
+
+- Observation (*code*): on the surface nobody sees the ground from 3 km. Minecraft's fog hides everything farther than the render distance in blocks, up and down included (`FogRenderer.setupFog`, a cylinder), so at render distance 10 the ground fades out at 160 blocks. The product draws the Earth in space from a map texture, and not at all below 1 km (`SkyScene.MIN_ALTITUDE`). So the view at 3 km goes from plain sky colour to a planet.
+
+- Observation (*code*): somebody on the ground loses the craft long before 3 km. The far plane is four times the render distance, 640 blocks at 10 (`GameRenderer.getDepthFar`), and entities are sent only within 160 blocks horizontally, at any height (`ChunkMap.TrackedEntity.updatePlayer`).
+
+
+## Decision Log
+
+- Decision: build on the product's sources at commit `0e4869d`, taken from Git by the build.
+  Rationale: REGION-04 is being implemented and will change craft, records and regions on `main`. REND-05 had to be ported in mid-flight for such a reason. WORLD-01 does not depend on REGION-04.
+  Date/Author: 2026-12-27, planner.
+
+- Decision: do not build on REGION-02's or REND-05's prototype; copy single classes with a note of where they came from.
+  Rationale: their region machinery (merging, journal, recentring) answers other questions. Here one or two regions, made at a crossing and dropped after it, are enough.
+  Date/Author: 2026-12-27, planner.
+
+- Decision: do not use Minecraft's own way of taking a vehicle to another dimension (`Entity.changeDimension` with passengers). Make a new entity for the same craft record, move each rider, seat them again.
+  Rationale: the product already treats the entity as a disposable picture of a record (PERSIST-01), seats need the product's `board`, and the spike shows this order works.
+  Date/Author: 2026-12-27, planner.
+
+- Decision: on the surface the server moves the craft from its own tick, not from the entity's.
+  Rationale: an entity stops ticking when its chunk is not ready, which is what happens at speed. The craft's truth must not depend on it.
+  Date/Author: 2026-12-27, planner.
+
+- Decision: linked craft are mapped as one rigid group around their mean position.
+  Rationale: mapping each separately would stretch 100 m to 100.05 m at 3 km, because the Earth is round and blocks are not.
+  Date/Author: 2026-12-27, planner.
+
+- Decision: give the space dimension 1,024 blocks of height in every measurement.
+  Rationale: REGION-04's approved spec sets it, and the code says the stall grows with it. Going down enters a 384-block dimension, so both sizes are measured anyway.
+  Date/Author: 2026-12-27, planner.
+
+
+## Outcomes & Retrospective
+
+Nothing yet. At completion, state the tiers used, the number of candidates and the requester's interventions.
+
+
+## Context and Orientation
+
+The repository holds a Minecraft mod in two parts. `core/` is plain Java and does the orbital mechanics. `mod/` is the NeoForge mod. Prototypes live in `prototypes/<node>/`, each a Gradle build of its own that compiles the product's sources with some files replaced; `prototypes/REND-05/build.gradle.kts` is the closest example.
+
+A *craft* is a `CraftRecord` (ID, position, attitude, fuel, orbit, who is aboard), kept in `Universe`, which is saved as one file, `<world>/data/spacemod_universe.dat`. A `CraftEntity` stands for a record in the world and is not saved. `CraftPresence.tick` creates missing entities and brings connected players aboard back to their seats, also from another dimension. All of these allow craft only in the dimension `spacemod:space`: `CraftPresence.onJoin` refuses the entity elsewhere, `CraftEntity` refuses to change dimension, and `UniverseFile` accepts only that dimension's name. `CraftEvents.onTravel` ends a player's being aboard when they change dimension, unless the move runs inside `CraftEvents.moving(player, ...)`.
+
+A *region* is a patch of the space dimension standing for a moving patch of real space. It has an anchor `A` (a Minecraft position) and an origin (a coasting state). A craft with state `(r, v)` is drawn at `A + M (r − r_origin)`, where `M` is a fixed rotation (`spacemod.frames.RegionFrame`, `NativeAxes`). Minecraft's axes are x east, y up, z south.
+
+On the server a player is told of an entity only once the chunk under it has been sent to them, and chunks are normally queued over several ticks. *Sending ahead* means updating the player's view (`ChunkMap.updateChunkTracking`, private, so called by reflection), sending the chunks around the arrival at once, and only then calling `ServerChunkCache.move(player)`, which makes the tracker look. `prototypes/WORLD-01/planning/spike/src/main/java/world01spike/Spike.java` does it across dimensions in 40 lines.
+
+A *ticket* asks the server to load chunks. A chunk *runs entities* when it and its neighbours two chunks around are fully loaded.
+
+An agent's sandbox cannot open a game window. Everything about frames, pictures and feel comes from the requester's session. Never claim that something looks right before that.
+
+
+## Plan of Work
+
+### The crossing's arithmetic
+
+`world01.math` uses `core` and no Minecraft class. `Site` holds the fixed point of the Earth, 20.9° north and 0° east, that stands for x 0, z 0. A horizontal place `(x, z)` is reached by going `√(x² + z²)` metres along the great circle in that direction; east, up and south there are the site's own directions carried along the way. Height is y − 63 above the Earth's radius (`BodyCatalog.body(EARTH).radius()`). Directions fixed to the Earth become astronomical ones through `BodyCatalog.axes(EARTH, t)`. The ground's own velocity is `ω k × r`, with `k` the pole; take `ω` from the same rotation, and check it against two evaluations of `axes`.
+
+`Mapping.up(group, t)` turns surface positions, velocities and attitudes into astronomical states and space attitudes; `Mapping.down(group, t, target)` is its inverse, with a landing place in blocks. The group's mean goes through `Site`; every craft keeps its offset and velocity difference in the local east, up and south axes. A craft's attitude is turned by the rotation from those axes to the space dimension's, so its angle to the vertical is unchanged.
+
+`Rule.next(side, height, velocity)` decides on a crossing by R3's numbers. Linked craft cross when the first of them is due.
+
+### The crossing on the server
+
+`Crossing` works on a linked group and has these steps.
+
+1. *Ask.* When the present motion reaches a limit within 5 s, put tickets at the destination and renew them each tick.
+2. *Wait.* Fly on until every arrival chunk runs entities, has its entities loaded and can be sent. Never call anything that loads a chunk on the spot.
+3. *Cross*, in one tick, before the levels tick, at one universe time. For each rider's connection, hold back flushing. Compute all new states. Change each record from one side to the other in one assignment. Add the new entity for each record in the destination, then for each rider, inside `CraftEvents.moving`: `teleportTo(level, ...)`, then `board` into the same seat with the same look. Discard the old entity without destroying the record. Send each rider the world clock. Update every rider's view, send chunks 3 around each arrival, then let the tracker look. Resume flushing.
+4. *After.* On the surface, move the craft and call `ServerChunkCache.move` for each rider every tick, since a client that is still busy sends nothing and its chunk tickets would stay behind.
+
+All packets of step 3 for one player go out in one bundle (`ClientboundBundlePacket`, at most 4,096 packets), which the client handles in one go; otherwise a frame could fall between the new world and the craft. Collect them with a mixin on `ServerCommonPacketListenerImpl.send` that is active only during step 3. If a packet cannot go in a bundle, send without one and record it.
+
+If the event for changing dimension is refused for a rider, that rider stays behind as an ordinary unseated player and the craft goes on. Test it and report it.
+
+Replace these product files with marked copies: `CraftEntity` (the surface side, look kept when boarding), `CraftPresence` (either dimension), `CraftRecord` and `UniverseFile` (which side; on the surface dimension, position and velocity; in space the orbit). Put helper code that needs package access in the package `spacemod.craft` of the prototype's sources.
+
+Regions: a group going up gets a free place on the 100,000-block grid at y 128, with the group's mean state as origin, or the region of any craft already in space within 192 m. There is no recentring; coasting craft do not leave the origin.
+
+### Hiding the cut
+
+`CrossingScreen` applies one of three ways, chosen by the server. `vanilla` does nothing. `clear` registers a loading screen that draws nothing, with `RegisterDimensionTransitionScreenEvent`, for both directions. `hold` cancels `ScreenEvent.Opening` for the loading screen, so that keys and mouse stay as they are. From a notice the server sends 2 s ahead, it copies each finished frame to a texture. From the new world's first message until the end condition it draws that texture over the frame in `RenderFrameEvent.Post`, including the frame without a world, and then fades it out within 0.2 s. The end condition is: the player rides their craft, a client tick has passed, and going up, `SkyState.drawn().source()` names the craft. After 2 s it gives up and shows what there is.
+
+If the stall is over its target, find its largest part first. Candidates to try, in this order: a smaller render distance during the crossing, restored in steps; keeping the old `ViewArea`. Building the new world ahead of time is described in the report, not built.
+
+### Recording
+
+For each frame the client writes the time, the dimension, the open screen, the way in use and whether the held picture was drawn, whether the player rides their craft, the craft's place relative to the camera, the sky's source, every other craft and player it has, and which keys are down. Around `handleRespawn`, `setLevel` and `allChanged` it writes start and end times, through mixins. `tools/analyze.py` computes cut, stall and wrong frames from this, and what is kept (R3) from the server's log with its own arithmetic.
+
+
+## Milestones
+
+### Milestone 1: the build
+
+At the end `prototypes/WORLD-01/` builds the product at the pinned commit with an empty `world01` package, and the product's GameTests that do not contradict R2 pass in it. Take `settings.gradle.kts`, `gradle.properties` and the client, server and GameTest runs from `prototypes/REND-05/` and `prototypes/REGION-02/`. A task runs `git archive 0e4869d core/src/main mod/src/main` into `build/product/` and the source sets use that. Give the space dimension type `min_y` −384 and `height` 1024. A GameTest that asserts craft exist only in space is left out and named in the README.
+
+### Milestone 2: the arithmetic
+
+At the end `./gradlew -p prototypes/WORLD-01 test` shows the mapping right. Compare with an independent calculation in the test (`BigDecimal` or a different formula), not with the code itself. Cover: up then down gives the start back to 1 µm; a craft at rest on the ground moves at the ground's speed, about 434 m/s at the site; height, climb rate, speed along the ground, tilt and distances are kept at offsets up to 100 km; the rule at its edges, including a craft hovering between 2.5 and 3 km, which never crosses twice.
+
+### Milestone 3: the crossing on the server
+
+At the end GameTests and a headless run show every scenario of R5 with simulated players: each rider's messages in one tick and one bundle, in the order new world, position, clock, chunks, craft, seat; no removal of the own craft afterwards; what is kept (R3) equal; an observer's removal and arrival messages; the server's time. Start from the spike's `FakeClient`. Prove that the checks can fail: without sending ahead the test must report a rider without a craft.
+
+### Milestone 4: disconnects, stops and kills
+
+At the end `tools/restarts.py` runs the cases of R6 and writes `results/restarts.md`. Copy the method of `prototypes/REGION-02/tools/restarts.py` and its `Harness`: one server sets the case up and ends, a second on the same world checks. Cases: up and down, times orderly stop before and after, kill before and after, and kill with only the universe file or only the player data written; two disconnect cases each way; one refused rider each way. That is 18. Servers may run three at a time, since nothing here is timed.
+
+### Milestone 5: how fast terrain keeps up
+
+At the end `results/terrain.md` holds R8's two terrain tables. Each measurement has a new server and world with a fixed seed, waits until the whole view is loaded and the backlog is gone, and flies 10 s. Run them one after another with nothing else running, because terrain generation uses all cores and the figures are times. Three runs of each case; give the median and the range. To keep it short, measure view distance 10 at every speed and 5 and 20 only at 50, 100 and 250 m/s.
+
+Then try remedies for a craft whose own chunk falls behind, cheapest first: a strip of tickets ahead of the craft over existing terrain, and keeping the craft's entity known to its riders although its chunk is not ready. If none works at 150 m/s, propose the highest speed that does, for the rule in R3. Whatever remains, `early` and `slanted` in the session fly over terrain that the session's set-up has generated, and the report says so.
+
+### Milestone 6: the client
+
+At the end everything compiles, a dedicated server starts without loading client classes, and the end condition of `hold`, the fade and the analysis are tested without a window. Keep decisions in classes that name no Minecraft class. Test the analysis on invented recordings with known faults: a frame without a craft, a default sky, a loading screen, a stall of 300 ms.
+
+### Milestone 7: the session
+
+At the end `tools/session.sh --headless` runs every step with simulated players and all checks hold. Copy the runner, panel, keys, delay proxy and script from `prototypes/REGION-02/`. The world is ordinary terrain, seed 1, generated along the tracks beforehand.
+
+Order the steps so that the most important come first: the three ways on `up` at 50 m/s, in an order the panel does not reveal; `up` and `down` at 250 m/s with `hold`; `loop`; `slanted`; `early`; `apart`; `ground`, once for each player; `together`; the held key; render distance 32 (set on server and client by the runner); the delay; the view at 3 km, where the clock is frozen and the client takes its pictures by itself. Aim for 30 minutes.
+
+Write `TEST-SESSION.md`. Commit, and stop. Give the requester the exact command.
+
+### Milestone 8: report
+
+Read `analysis.md`, the marks and the notes. Explain every wrong frame or list it as unexplained. Fix faults of the prototype and ask for only the affected steps again. Write the report (R9), then commit `WORLD-01: candidate C1` with the contract revision, commands, results, decisions and limitations.
+
+
+## Concrete Steps
+
+Run everything from the worktree's root. In an agent's sandbox `~/.gradle` cannot be written and `java` on the path may be a stub. Planning filled the git-ignored `.gradle-home/`; if it is missing, create it with `mkdir -p .gradle-home && cp -cR ~/.gradle/caches ~/.gradle/wrapper .gradle-home/`. Then:
+
+    export JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home
+    export GRADLE_USER_HOME="$PWD/.gradle-home"
+    export JAVA_TOOL_OPTIONS="$JAVA_TOOL_OPTIONS -Djava.io.tmpdir=$TMPDIR -Djna.tmpdir=$TMPDIR"
+    ./gradlew --offline --no-daemon -p prototypes/WORLD-01 test runGameTestServer
+
+An access transformer of the prototype's own makes the build tool rebuild Minecraft, which needs the network; use mixins or reflection instead.
+
+    python3 prototypes/WORLD-01/tools/restarts.py --jobs 3
+    python3 prototypes/WORLD-01/tools/terrain.py
+    python3 -m unittest discover -s prototypes/WORLD-01/tools
+    prototypes/WORLD-01/tools/session.sh --headless
+    ./gradlew --offline --no-daemon build
+    git diff --stat main -- core mod prototypes ':!prototypes/WORLD-01'    # empty
+
+The requester's session, in a normal terminal:
+
+    JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home prototypes/WORLD-01/tools/session.sh
+
+Minecraft's sources are in `prototypes/WORLD-01/build/moddev/artifacts/neoforge-21.1.268-sources.jar` after a build.
+
+
+## Validation and Acceptance
+
+The node is accepted on the report and the candidate's summary. Before the candidate, all commands above succeed and the session has run.
+
+What a person should see with `hold`: the craft rises through a blue sky, the picture stands still for a moment, and the same cabin is there again under a black sky with the Earth below; the other craft is where it was. Nobody stands up, no text appears, a held key still works. On the way down the sky turns blue and terrain appears out of the fog before the craft stops above it.
+
+
+## Idempotence and Recovery
+
+Every command can be repeated. Tests and sessions use new worlds under `prototypes/WORLD-01/run/`, which Git ignores. If a session breaks off, `session.sh --step N` goes on from step N. To go back entirely, delete `prototypes/WORLD-01/`; nothing depends on it.
+
+
+## Artifacts and Notes
+
+From the spike, a crossing with chunks sent ahead as the rider hears it, all in one tick:
+
+    t430 rider: [RESPAWN minecraft:overworld, remove [433], position 3001 2500 1, load start,
+                 position 3001 2499 1, chunks 49, add 450 (vehicle), passengers of 450: 1, ...]
+
+Numbers for the scenarios, with gravity at 9.8 m/s² and no air. To cross down at 250 m/s at 2.5 km, start at 5 km falling at 116 m/s; that gives 14 s before the crossing. To stop from there at y 170, about 100 m above the ground, brake at 13.1 m/s² for 19 s. `loop` at 200 m/s peaks at 5.0 km and is back at 2.5 km after 43 s, at 223 m/s.
+
+Risks, most likely first. The stall may be far above 100 ms at render distance 32 or in the tall dimension; then the report says so and names the part that costs most. Holding the last frame while the craft moves at 250 m/s may itself be noticed; near 3 km nothing but the other craft gives a sense of speed, so compare `up` with `slanted`. Two clients on one machine share its processor and graphics, so frame times are worse than for one; run the render-distance step a second time with one window minimised if its figures look odd.
+
+Escalate the tier if `hold` still shows wrong frames after two corrected sessions.
+
+
+## Interfaces and Dependencies
+
+No new libraries. In `prototypes/WORLD-01/src/main/java/world01/`:
+
+    package world01.math;   // no Minecraft classes
+
+    /** One craft in a surface dimension: metres, metres per second, Minecraft's axes. */
+    public record SurfaceState(Vector3 position, Vector3 velocity, Quat rotation) {}
+    /** One craft in space; the rotation is in the space dimension's axes. */
+    public record SpaceState(AstroState state, Quat rotation) {}
+
+    public final class Mapping {
+        static List<SpaceState> up(List<SurfaceState> group, long t);
+        static List<SurfaceState> down(List<SpaceState> group, long t, double targetX, double targetZ);
+    }
+
+    public final class Rule {
+        enum Side { SURFACE, SPACE }
+        record Limits(double upHeight, double earlyHeight, double alongLimit, double downHeight) {}
+        static Side next(Side now, double height, double alongGround, Limits limits);
+    }
+
+`world01.Crossing` runs one group's steps and offers a halt point after each for the restart cases. `world01.SurfaceFlight` moves craft on the surface from a scripted velocity. `world01.client.CrossingScreen` and `world01.client.Recorder` are as described above. Operators have `/world01 scenario <name> [speed]`, `/world01 way vanilla|clear|hold` and `/world01 limits <up> <early> <along> <down>`. Names may change; record why.
+
+
+Revision note (2026-12-27): first version, written at planning.
