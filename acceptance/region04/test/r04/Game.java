@@ -374,19 +374,43 @@ public final class Game {
         assertNotEquals(regionOf(a), regionOf(b), "in one region");
     }
 
+    /** What was read from a region that did not change meanwhile. */
+    private record Still<T>(Out region, T read) {}
+
+    /**
+     * Each command runs in a tick of its own, and a region may be recentred between two of them, also while the
+     * game is frozen. What is compared with a region is therefore read again if its anchor or origin has changed.
+     */
+    private <T> Still<T> whileStill(String region, java.util.function.Supplier<T> reading) {
+        for (int i = 0; i < 5; i++) {
+            Out before = region(region);
+            T read = reading.get();
+            Out after = region(region);
+            if (before.get("anchor").equals(after.get("anchor")) && (!before.get("time").equals(after.get("time"))
+                    || before.get("origin").equals(after.get("origin")))) {
+                return new Still<>(after, read);
+            }
+        }
+        throw new AssertionError("region " + region + " changed its anchor or origin during each of 5 readings");
+    }
+
+    private record Seen(Out record, List<Craft> entities) {}
+
     /** R3: a loaded craft in a region is where its state corresponds to, within 1 mm. */
     public void assertPlaced(String craft) {
-        Out record = craft(craft);
-        String region = record.get("region");
-        assertNotEquals("none", region, "no region: " + record.values());
-        Out r = region(region);
+        String region = regionOf(craft);
+        assertNotEquals("none", region, "no region: " + craft(craft).values());
+        Still<Seen> still = whileStill(region, () -> new Seen(craft(craft), entitiesOf(craft)));
+        Out record = still.read().record();
+        assertEquals(region, record.get("region"), "the region of " + craft);
+        Out r = still.region();
         assertEquals(record.time(), r.time(), "records of one moment");
         double[] mapped = Space.toNative(r, record.numbers("state", 6), record.get("body"));
         double[] expected = Space.pos(mapped);
         assertArrayEquals(expected, record.numbers("position", 3), 1e-3, "position of " + craft + " in its region");
         // The entity may show a clock value one tick old.
         double[] before = Space.sub(expected, Space.scale(Space.vel(mapped), 0.05));
-        for (Craft c : entitiesOf(craft)) {
+        for (Craft c : still.read().entities()) {
             assertTrue(Space.distance(expected, c.pos()) <= 1e-3 || Space.distance(before, c.pos()) <= 1e-3,
                     "entity of " + craft + " is at " + java.util.Arrays.toString(c.pos()) + ", not "
                             + java.util.Arrays.toString(expected));
@@ -401,8 +425,9 @@ public final class Game {
 
     /** The state of a thing in a region, from its position and movement. */
     public double[] stateOfThing(String tag, String region) {
-        Thing t = thing(tag);
-        return Space.toSpace(region(region), t.pos(), Space.scale(t.velocity(), 20));
+        Still<Thing> still = whileStill(region, () -> thing(tag));
+        Thing t = still.read();
+        return Space.toSpace(still.region(), t.pos(), Space.scale(t.velocity(), 20));
     }
 
     // ---- things and blocks ----
