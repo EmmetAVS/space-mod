@@ -1,5 +1,7 @@
 # CORE-14: Long-duration coasting accuracy
 
+> **Superseded in part by [BODY-03](BODY-03-orbital-gravity-parameters.md), in force once that node is `done`:** R9, first sentence, for `BodyCatalog`.
+
 Roadmap node: **CORE-14** in [the roadmap](../roadmap.md), which holds this node's status, dependencies and artifacts. Node type: `impl`. Evidence: [`prototypes/CORE-14/`](../../prototypes/CORE-14/README.md).
 
 Verification level: V1
