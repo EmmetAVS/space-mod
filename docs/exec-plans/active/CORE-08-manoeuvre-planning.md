@@ -6,7 +6,7 @@ Contract revision: set by the requester's approval. Before each candidate, read 
 
 Contract revision for candidate C1: `53acc16a3e88622236fa33da3efa37d7872a82f3`.
 
-**Open requirement changes: CR-1 and CR-3 (proposed), at the end of this file. CR-2 is withdrawn.**
+**Open requirement changes: CR-1 and CR-3 (proposed), at the end of this file, written into the spec on this branch and awaiting `approve`. CR-2 is withdrawn.**
 
 ## Purpose / Big Picture
 
@@ -23,7 +23,9 @@ The result can be seen in tests. A craft in a 400 km orbit asks for a rendezvous
 - [x] (2026-12-26) Milestone 4: search to arrival, cost, documentation, full build, candidate C1.
 - [x] (2026-12-26) Report R001 on C1: fail (F1 to F4). All four fixed with regression tests; CR-1 to CR-3 reworked at the requester's direction. Candidate C2.
 - [x] (2026-12-27) C2 checks: `build` and all core tests including the slow ones pass (763 tests); 320,000 random chains without failure; worst planner processor time 0.33 s a node in 40,000 chains.
-- [ ] Independent verification of C2.
+- [x] (2026-12-27) CR-1 and CR-3 written into the spec.
+- [ ] Cause review by a roadmap session (CR-3 changes R4 after CR-1), then `approve`.
+- [ ] Independent verification: report R002 on C2 is a fail (F5, `NO_STATE` on long escape paths); fix in the next candidate.
 
 ## Surprises & Discoveries
 
@@ -270,6 +272,8 @@ No new library. The public types and signatures in `spacemod.plan` are those of 
       - Inherited by: none.
 
 A roadmap session is needed to add the CORE-06 widening to `docs/roadmap.md`, so that it is not lost.
+
+2026-12-27: the text above is in the spec. `approve` will refuse it until a record in `docs/decisions/` on `main`, naming CORE-08 and CR-1, reviews the cause, because CR-1 and CR-3 both change R4; CR-3's record then needs a `- Cause review:` line naming that file. The same roadmap session can do this and add the widening.
 
 ### CR-1 (proposed): the range in which powered flight claims accuracy (CORE-06 R7, and CORE-08 R4)
 
