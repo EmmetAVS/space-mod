@@ -144,6 +144,60 @@ class StructureTest {
         }
     }
 
+    /**
+     * The same for a floating player, with the block typed at the console. A mock player stays at its Minecraft
+     * place, where a client would go on in space, so its state is good only in the tick in which the structure
+     * begins: the console freezes the game in that same tick. Without the block it is the control.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aFloatingPlayerKeepsTheirStateWhenAStructureBegins(boolean begins) {
+        try (Server s = Server.start(Env.freshDir("structure-begins-player-" + begins))) {
+            Game g = new Game(s);
+            g.freeze();
+            String a = g.launch("A", Space.base());
+            String c = g.unmanned(Space.offset(Space.base(), new double[] {apart(60), 0, 0},
+                    new double[] {0, 1.6, 0}));
+            g.awaitSameRegion(a, c, 100);
+            g.await("the other craft's entity", 100, () -> g.entitiesOf(c).size() == 1);
+            double[] at = g.entity(a).pos();
+            g.arrive("F", at[0] + 10, at[1], at[2]);
+            String region = g.regionOf(a);
+            g.await("F is in the region", 100, () -> g.regionOfPlayer("F").equals(region));
+            s.ticks(20);
+            double[] before = g.stateOfPlayer("F", Space.EARTH);
+            double[] originBefore = g.region(region).numbers("origin", 6);
+            double[] stood = g.player("F").pos();
+            long from = g.clock();
+
+            s.ok("tick unfreeze");
+            s.ticks(10);
+            double[] beside = g.entity(c).pos();
+            int[] b = block(new double[] {beside[0] + 15, beside[1], beside[2]});
+            s.request("console", (begins ? "execute in spacemod:space run setblock " + b[0] + " " + b[1] + " " + b[2]
+                    + " minecraft:stone ;; " : "") + "tick freeze");
+            s.ticks(5);
+
+            assertEquals(begins ? 1 : 0, g.structures().size());
+            assertEquals(region, g.regionOfPlayer("F"));
+            long to = g.clock();
+            s.ticks(5);
+            assertEquals(to, g.clock(), "the game stands still");
+            assertTrue(to > from, "the game ran");
+            assertArrayEquals(stood, g.player("F").pos(), 1e-3, "no player moves in Minecraft (R7)");
+            double[] after = g.stateOfPlayer("F", Space.EARTH);
+            double[] expected = Space.at(Space.EARTH, from, before, to);
+            double[] origin = Space.at(Space.EARTH, from, originBefore, to);
+            double change = Space.distance(Space.vel(origin), Space.vel(g.region(region).numbers("origin", 6)));
+            double place = Space.distance(Space.pos(expected), Space.pos(after));
+            System.out.printf("MEASURED a structure begins, %s: floating player %.4f m, reported velocity %.4f m/s, "
+                    + "origin %.4f m/s, %d ticks%n", begins, place,
+                    Space.distance(Space.vel(expected), Space.vel(after)), change, (to - from) / 50_000);
+            assertEquals(begins, change > 0.5, "the origin's velocity changed: " + change);
+            assertTrue(place <= 0.01, "the player's place in space changed by " + place + " m");
+        }
+    }
+
     @Test
     void theStructureCoastsKeepsItsBlocksAndEndsWithTheLast() {
         try (Server s = Server.start(Env.freshDir("structure-life"))) {

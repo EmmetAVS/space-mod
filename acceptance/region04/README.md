@@ -61,6 +61,7 @@ server's game directory and console logs stay under `acceptance/build/region04/r
   such a failure before reporting it.
 - The harness runs its commands between two ticks. `StructureTest` also types a line at the server's console,
   which Minecraft runs within a tick, after entities have moved and before the universe clock does.
+  Its `console` request hands the server's console several lines at once, which then run within one tick.
 - Everything else is observed through commands, the universe file, the chunk files (both read by
   the suite's own NBT code), the log and process exit.
 - Expected states come from `core`'s `Coast` (CORE-14), `BodyCatalog` and CORE-02's mapping, computed in

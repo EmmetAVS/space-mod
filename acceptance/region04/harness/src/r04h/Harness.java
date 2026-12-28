@@ -45,6 +45,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ClientInformation;
+import net.minecraft.server.dedicated.DedicatedServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
@@ -404,6 +405,13 @@ public final class Harness {
             case "runas" -> {
                 String[] p = rest.split(" ", 2);
                 yield run(server, bot(p[0]).player.createCommandSourceStack(), p[1]);
+            }
+            // Lines for the server's console, handed over together: the server runs them all within its next tick.
+            case "console" -> {
+                for (String line : rest.split(" ;; ")) {
+                    ((DedicatedServer) server).handleConsoleInput(line, server.createCommandSourceStack());
+                }
+                yield map();
             }
             case "join" -> join(server, a[0]);
             case "leave" -> {
