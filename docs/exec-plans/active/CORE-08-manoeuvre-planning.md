@@ -24,7 +24,8 @@ The result can be seen in tests. A craft in a 400 km orbit asks for a rendezvous
 - [x] (2026-12-26) Report R001 on C1: fail (F1 to F4). All four fixed with regression tests; CR-1 to CR-3 reworked at the requester's direction. Candidate C2.
 - [x] (2026-12-27) C2 checks: `build` and all core tests including the slow ones pass (763 tests); 320,000 random chains without failure; worst planner processor time 0.33 s a node in 40,000 chains.
 - [x] (2026-12-27) CR-1 and CR-3 written into the spec.
-- [ ] Cause review by a roadmap session (CR-3 changes R4 after CR-1), then `approve`.
+- [x] (2026-12-27) CR-3 replaced by the two-attempt rule of R2, which leaves R4 as approved, so no cause review is needed.
+- [ ] `approve`.
 - [ ] Independent verification: report R002 on C2 is a fail (F5, `NO_STATE` on long escape paths); fix in the next candidate.
 
 ## Surprises & Discoveries
@@ -58,7 +59,7 @@ The result can be seen in tests. A craft in a 400 km orbit asks for a rendezvous
   Evidence: requests of 1,000 hours and of 2⁶² µs ran for more than 500 s. With the grids coarsened to a share of the budget, and fewer solutions tried for flights over 40 periods, they end in 91 s at most (Apple M5 Pro, load about 24).
 - Observation (2026-12-27, planner, before `approve`): CR-3 as written (a 1e-9 m/s cut-off) makes plans fail that succeed today, and must not be approved. A tiny burn after others has to remove an error larger than its own Δv, and the fitter sizes it from the node.
   Evidence: chains from `BurnChainTest`'s generator with later nodes in [1e-9, 1e-7) m/s: 4,827 of 20,000 fail (44 in [1e-7, 1e-5)), none with today's 0.001. Sizing such burns from the velocity owed leaves 2,170 and 12. Skipping only the node without a burn still fails 104 of 20,000 mixed chains that succeed today. No single cut-off serves both this and R9, which by estimate needs about 1e-7 m/s or less in high orbits.
-  Candidate rule, not yet agreed: plan with every node of at least 1e-9 m/s; if that gives no `Success`, plan as today (leaving out all under 0.001 m/s). R4 then needs no change. Measured: 1 of 20,000 mixed chains fails (today 38, that one among them); Hohmann transfers with a tiny departure (10,736 flown) or arrival (13,960) are all within R9, where today 5,314 of the former miss it. Throwaway programs, not committed; search, cost and the test suite were not run with the rule.
+  Rule, agreed by the requester on 2026-12-27 and written into the spec: plan with every node of at least 1e-9 m/s; if that gives no `Success`, plan as today (leaving out all under 0.001 m/s). R4 then needs no change. Measured: 1 of 20,000 mixed chains fails (today 38, that one among them); Hohmann transfers with a tiny departure (10,736 flown) or arrival (13,960) are all within R9, where today 5,314 of the former miss it. Throwaway programs, not committed; search, cost and the test suite were not run with the rule.
 
 ## Decision Log
 
@@ -252,31 +253,18 @@ No new library. The public types and signatures in `spacemod.plan` are those of 
 
 ## Requirement changes proposed
 
-2026-12-27: the requester agreed to both open changes as recommended (CR-1: narrow CORE-08 R4 now and widen CORE-06 before the solar-system phase; CR-3: a threshold of 1e-9 m/s). Neither is in force until a planning session writes it into the spec and the requester runs `approve`. Text for that session:
+2026-12-27: the requester agreed to CR-1, and to CR-3 as revised after planning measurements (the first form, a lower cut-off alone, is in the Surprises). Both are written into the spec, which holds their wording and records; neither is in force until `approve`.
 
-- R4, under "Then also": "`accuracyGuaranteed` of `trajectory` is true at the end of the burn, unless the intended path up to there goes faster than 99 km/s or farther than 9.9e11 m from the body (CORE-06 R7's limits, with 1 % margin)." This excuses speed and distance only; `BurnAccuracyTest.guaranteeable` already tests no more than this.
-- R2 and the first sentence of R4: "`0.001 m/s`" becomes "`1e-9 m/s`". Without the change in R4, a node between the two figures would be neither covered by R4's conditions nor absent.
-- One "Change history" row for each, and these records under `## Change requests`:
+A roadmap session is needed to add the widening of CORE-06 R7 to `docs/roadmap.md`, before the solar-system phase, so that it is not lost.
 
-      ### CR-1: powered flight claims accuracy only within CORE-06's range
+For the implementer, after `approve`:
 
-      - Requirement: R4
-      - Cause: CORE-06 R7 requires `accuracyGuaranteed` to be false faster than 100 km/s or beyond 1e12 m, and R4's ranges include both.
-      - Where the cause is: CORE-06 R7 (node `done`), computed by `FlightPath`.
-      - Fix at the source: widen CORE-06 R7 to 1.2e6 m/s and 1.5e13 m, with its own measurements and verification. Deferred, not rejected: to be done before the solar-system phase. The first release (Earth and Moon) stays inside CORE-06's range.
-      - Inherited by: any node that plans or shows paths faster than 100 km/s or beyond 1e12 m, from the solar-system phase on.
-
-      ### CR-3: the smallest node that gets a burn
-
-      - Requirement: R2, R4
-      - Cause: R7 fixes both nodes of a Hohmann transfer, so one can be under 0.001 m/s; leaving it out misses by 7.3 m, against R9's 0.38 m.
-      - Where the cause is: the cut-off chosen in CORE-08's own spec.
-      - Fix at the source: this is the fix at the source: one constant.
-      - Inherited by: none.
-
-A roadmap session is needed to add the CORE-06 widening to `docs/roadmap.md`, so that it is not lost.
-
-2026-12-27: the text above is in the spec. `approve` will refuse it until a record in `docs/decisions/` on `main`, naming CORE-08 and CR-1, reviews the cause, because CR-1 and CR-3 both change R4; CR-3's record then needs a `- Cause review:` line naming that file. The same roadmap session can do this and add the widening.
+- R2's two attempts. The second is today's planner, so its results, failures included, stay as they are.
+- Development tests: chains with tiny and ordinary later nodes; tiny nodes within seconds of a large burn; Hohmann transfers with a tiny departure and with a tiny arrival (R9, which relies on the first attempt succeeding); R4's propellant, timing and flag limits on the tiny burns.
+- `RendezvousSearch` moves an arrival until both nodes get burns, using `SMALLEST_NODE`; decide whether that is still needed, and test R9 either way.
+- Check R10 for a plan that needs both attempts.
+- R4's limits bind the first attempt's burns too, and the obvious two attempts do not always meet them. In chain 11710 of the planning sweep (seed `17_000_051 + 11710`, `BurnChainTest`'s generator with half the later nodes under 0.001 m/s) a tiny burn before a 14.9 m/s one made the latter use 1.0146 times what R4 allows; today's code is within it. Likely cause, not tested: the burn before looks ahead to the tiny node instead of the next large one. Fix the cause, or use the second attempt when the first breaks a limit.
+- Measured otherwise: no limit broken in 91,968 burns of pairs with a tiny node 1 µs to 100 s from a large one. In 20,000 chains, 577 had a flag false that today's code leaves true, all on paths beyond 99 km/s or 9.9e11 m (CR-1 excuses them): a tiny burn out there is still a burn, and the mod keeps the loss of accuracy. The widening of CORE-06 removes this.
 
 ### CR-1 (proposed): the range in which powered flight claims accuracy (CORE-06 R7, and CORE-08 R4)
 
@@ -296,10 +284,8 @@ C1 proposed limiting coasts to 10 years. The evidence was faulty (see Surprises)
 
 ### CR-3 (proposed): the smallest node that gets a burn (R2)
 
-Affected: R2, "nodes with `|Δv| < 0.001 m/s` get no burn and are treated as absent", which contradicts R9 for some transfers of R7.
-
 Problem: R7 fixes both nodes of a Hohmann transfer, so one can be under 0.001 m/s while the other is not, and leaving it out misses by more than R9 allows.
 
-Evidence: from an ellipse with periapsis 7,000 km and apoapsis 8,000 km, leaving at periapsis for a radius of 8,000,003 m, the first node is 0.00068 m/s: the planned craft ends 7.3 m and 6.6e-3 m/s away (limits 0.38 m and 2e-4 m/s). The cut-off is not needed: with it set to 1e-12 m/s, every one of 30,035 random single nodes from 1e-10 to 1e-3 m/s was planned (590 of 9,965 from 1e-12 to 1e-10 were not), and both failing Hohmann cases arrive within 0.2 mm and 2e-10 m/s.
+Evidence: from an ellipse with periapsis 7,000 km and apoapsis 8,000 km, leaving at periapsis for a radius of 8,000,003 m, the first node is 0.00068 m/s: the planned craft ends 7.3 m and 6.6e-3 m/s away (limits 0.38 m and 2e-4 m/s).
 
-Proposed wording: in R2, "`0.001 m/s`" becomes "`1e-9 m/s`". A node left out below that moves the craft by centimetres at most, even over half a year about the Sun. R5 and R11 are unchanged. The implementation change is one constant.
+Proposed: the two attempts of R2 in the spec. Why not a lower cut-off alone: see Surprises.
