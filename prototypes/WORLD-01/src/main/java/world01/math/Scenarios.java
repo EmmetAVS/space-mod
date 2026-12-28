@@ -55,7 +55,8 @@ public final class Scenarios {
         double climb = Math.sqrt(speed * speed - along * along);
         return switch (name) {
             case "up" -> new Plan(name, speed, Side.SURFACE, Leg.RISE, List.of(pair(low, 0, speed, 0)), each, "U", 10);
-            case "down" -> new Plan(name, speed, Side.SPACE, Leg.DOWN, List.of(falling(speed, 0, 12)), each, "D", 24);
+            case "down" -> new Plan(name, speed, Side.SPACE, Leg.DOWN, List.of(falling(speed, 0,
+                    fromRest(speed, 12))), each, "D", 24);
             case "loop" -> new Plan(name, speed, Side.SURFACE, Leg.RISE, List.of(pair(low, 0, speed, 0)), each,
                     "UD", 24);
             case "slanted-up" -> new Plan(name, speed, Side.SURFACE, Leg.RISE, List.of(pair(
@@ -70,7 +71,8 @@ public final class Scenarios {
                         List.of(moved(both.get(1), -3 * speed))), each, "UU", 10);
             }
             case "apart-down" -> new Plan(name, speed, Side.SPACE, Leg.DOWN, List.of(
-                    List.of(falling(speed, 0, 10).get(0)), List.of(falling(speed, 0, 13).get(1))), each, "DD", 24);
+                    List.of(falling(speed, 0, fromRest(speed, 9)).get(0)),
+                    List.of(falling(speed, 0, fromRest(speed, 9) + 3).get(1))), each, "DD", 24);
             case "ground" -> new Plan(name, speed, Side.SURFACE, Leg.RISE, List.of(List.of(new SurfaceState(
                     new Vector3(0, ground + 40 + Site.SEA_LEVEL, 0), Vector3.ZERO, FIRST))), List.of(0, -1), "UD", 26);
             case "together" -> new Plan(name, speed, Side.SURFACE, Leg.RISE, List.of(List.of(
@@ -89,6 +91,11 @@ public final class Scenarios {
 
     private static SurfaceState moved(SurfaceState craft, double up) {
         return new SurfaceState(craft.position().plus(new Vector3(0, up, 0)), craft.velocity(), craft.rotation());
+    }
+
+    /** At most {@code seconds}, and no longer than a fall from rest takes to {@code speed}: it would start below. */
+    private static double fromRest(double speed, double seconds) {
+        return Math.min(seconds, speed / GRAVITY);
     }
 
     /** A pair that reaches 2.5 km {@code seconds} later, falling at {@code speed}. */
