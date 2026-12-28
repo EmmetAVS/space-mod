@@ -22,9 +22,9 @@ After this work the requester can start one script, sit in a craft next to a sec
 - [x] (2026-12-27) Milestone 2: the arithmetic of the crossing.
 - [x] (2026-12-27) Milestone 3: the crossing on the server, with simulated players. `tools/scenarios.py`: 15 of 15 as they must be, one of which has to fail. `tools/gametests.py`: 84 tests, none failed.
 - [x] (2026-12-27) Milestone 4: disconnects, stops and kills. `tools/restarts.py`: 18 of 18, and 4 of 4 servers stopped in flight over new terrain ended.
-- [ ] Milestone 5: how fast terrain keeps up. (Tool done and tried; the full measurement is left.)
-- [ ] Milestone 6: the client: three ways of hiding the cut, and the recorder. (Written and compiled; analysis tested on invented recordings. It has never drawn a frame.)
-- [ ] Milestone 7: the session's script, rehearsed without windows. Stop for the requester's session.
+- [ ] Milestone 5: how fast terrain keeps up. (Tool done and tried. The first full measurement did not count, see Surprises; to be repeated on mains power.)
+- [ ] Milestone 6: the client: three ways of hiding the cut, and the recorder. (Written; its mixins apply; analysis tested on invented recordings. It has never drawn a frame: that is left to the session.)
+- [ ] Milestone 7: the session. (Script and all 25 steps rehearsed without windows by `tools/session.sh --headless`. The requester's session is left.)
 - [ ] Milestone 8: analysis, report, candidate C1.
 
 
@@ -71,6 +71,9 @@ Items marked *spike* were run; items marked *code* were read in Minecraft 1.21.1
 - Observation (*run*): the rehearsal found that the "view at 3 km" step crossed before anybody was seated: its second craft stood exactly at 3,000 m, and crossings were still on in the tick that set the scenario up. Both corrected.
 
 - Observation (*run*): 26 crossings compared with `analyze.py`'s own arithmetic differ by at most 2 nm; velocities and attitudes by less than rounding shows.
+
+- Observation (*run*): the first full terrain measurement was thrown away. The laptop was on battery for most of it, down to 1 %, and hibernated for half a minute in the third run. That run showed one tick of 13.6 s without any wait for a chunk, and its terrain took about twice as long as the second run's. `terrain.py` now measures only on mains power with at least 30 % charge, checks again after each server and keeps the machine awake; `session.sh` also refuses to start on battery.
+  Evidence: `pmset -g log`: `22:49:52 Entering Sleep state due to 'Low Power Sleep' ... (Charge:1%)`.
 
 
 ## Decision Log

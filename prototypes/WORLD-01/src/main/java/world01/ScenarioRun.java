@@ -141,9 +141,12 @@ public final class ScenarioRun {
                 }
                 player.setGameMode(GameType.CREATIVE);
                 if (plan.seat().get(p) < 0) {
-                    // On the ground, west of the craft and looking at it.
+                    // On whatever stands there, a tree too, west of the craft and looking at it.
                     player.stopRiding();
-                    player.teleportTo(server.overworld(), -30.5, ground + Site.SEA_LEVEL + 0.1, 0.5, -90, -30);
+                    ServerLevel level = server.overworld();
+                    level.getChunk(-31 >> 4, 0); // The height is known only of a chunk that is there.
+                    player.teleportTo(level, -30.5, level.getHeight(Heightmap.Types.MOTION_BLOCKING, -31, 0) + 0.1, 0.5,
+                            -90, -30);
                 }
             }
         }

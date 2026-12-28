@@ -7,17 +7,22 @@
     python3 prototypes/WORLD-01/tools/terrain.py report      # writes results/terrain.md from what there is
 
 One server at a time and nothing else may run: the figures are times, and making terrain uses every core. That is why
-this takes long. Every figure is kept in results/terrain.json.
+this takes long. Every figure is kept in results/terrain.json. On a Mac it measures only on mains power, and keeps the
+machine awake.
 """
 import argparse
 import json
+import os
+import re
 import statistics
+import subprocess
 import sys
 
 import scenarios
 import servers
 
 OUT = servers.ROOT / "results/terrain.json"
+LEAST_CHARGE = 30
 
 
 def flights(kinds, speeds):
@@ -39,7 +44,25 @@ REMEDIES = {
 }
 
 
+def power():
+    """What the machine runs on and its charge; None where that cannot be told."""
+    if sys.platform != "darwin":
+        return None
+    out = subprocess.run(["pmset", "-g", "batt"], capture_output=True, text=True).stdout
+    charge = re.search(r"(\d+)%", out)
+    return {"mains": "'AC Power'" in out, "charge": int(charge[1]) if charge else 100}
+
+
+def need_power(when):
+    """A machine on battery, or with an empty one, is slower and may sleep: such figures would not count."""
+    now = power()
+    if now and (not now["mains"] or now["charge"] < LEAST_CHARGE):
+        sys.exit(f"{when}: {now}: measure on mains power with at least {LEAST_CHARGE} % charge")
+    return now
+
+
 def measure(label, run, only=None):
+    need_power("not started")
     view, properties, wanted = (BASE | REMEDIES)[label]
     wanted = only or wanted
     directory = servers.ROOT / "run/terrain"
@@ -50,12 +73,13 @@ def measure(label, run, only=None):
     code = servers.run("server", directory, properties | {"world01.terrain": ",".join(wanted)}, 1200, "4G", light=False)
     if code != 0 or not (directory / "terrain.json").exists():
         sys.exit(f"{label}: the server exited with {code}: run/terrain/server.out")
+    after = need_power(f"{label}, run {run}: thrown away")
     # Read again just before writing: this is the only record of a long measurement.
     data = json.loads(OUT.read_text()) if OUT.exists() else {}
     data.setdefault(label, {})[str(run)] = json.loads((directory / "terrain.json").read_text())
     OUT.parent.mkdir(exist_ok=True)
     OUT.write_text(json.dumps(data, indent=1) + "\n")
-    print(f"{label}, run {run}: {len(wanted)} flights", flush=True)
+    print(f"{label}, run {run}: {len(wanted)} flights, {after}", flush=True)
 
 
 def cell(values, form="{:.0f}", scale=1.0):
@@ -73,14 +97,14 @@ def report():
 
     lines = ["# How far terrain keeps up (spec R8)", "",
              "Written by `tools/terrain.py`. One craft, one simulated rider, 10 s of level flight after the whole view had",
-             "been sent and nothing was left to do; one server at a time with nothing else running. Median of the runs,",
+             "been sent and nothing was left to do; one server at a time, on mains power. Median of the runs,",
              "with the range in brackets. *New* terrain has never been made; *made* terrain is on disk and not loaded.", "",
              "- *not running*: share of ticks in which the craft's own chunk ran no entities. Without a remedy, Minecraft",
              "  then takes the craft away from its riders' clients.",
              "- *not sent*: share of ticks in which the rider did not have the chunk they were in.",
              "- *ahead*: metres of terrain the rider had ahead of the craft at the end of the 10 s.",
              "- *craft lost*: share of ticks in which the rider's client had no craft.",
-             "- *stood waiting*: how long, of the 10 s of flight, the whole server stood still for a chunk.", ""]
+             "- *stood waiting*: how long in all the whole server stood still for a chunk during those 200 ticks.", ""]
     for label in data:
         runs = data[label]
         lines += [f"## {label[0].upper()}{label[1:]} ({len(runs)} runs)", "",
@@ -116,6 +140,8 @@ def main():
     parser.add_argument("--only", help="only this label")
     args = parser.parse_args()
     if args.what != "report":
+        if sys.platform == "darwin":
+            subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())])
         for run in args.run or [1, 2, 3]:
             for label in (BASE if args.what == "base" else REMEDIES):
                 if args.only in (None, label):

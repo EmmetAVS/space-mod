@@ -32,6 +32,12 @@ if ((headless)); then
     exec python3 "$prototype/tools/headless.py" run
 fi
 
+# On battery the computer is slower and may sleep: a session like that would have to be repeated.
+if command -v pmset > /dev/null; then
+    pmset -g batt | grep -q "'AC Power'" || { echo "Connect the computer to mains power first." >&2; exit 1; }
+    caffeinate -di -w $$ &
+fi
+
 python3 "$prototype/tools/headless.py" world "$session/server/world"
 # The Minecraft EULA (https://aka.ms/MinecraftEULA), as for this project's other development servers.
 echo "eula=true" > "$session/server/eula.txt"

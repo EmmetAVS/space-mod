@@ -7,7 +7,7 @@ when a step is over. Nothing is typed except notes.
 
 A Java 21 JDK and Python 3, and ports 25565, 25566 and 25567 free. The script accepts the Minecraft EULA
 (https://aka.ms/MinecraftEULA) for its own throw-away server, as this project's other development servers do.
-Close other heavy programs: how long the picture stands still is measured.
+Connect the computer to mains power (the script refuses to start on battery) and close other heavy programs: how long the picture stands still is measured.
 
 ## Start
 
