@@ -56,6 +56,9 @@ The result can be seen in tests. A craft in a 400 km orbit asks for a rendezvous
   Evidence: 1 of 600 random requests (craft period 20 times the target's) had a part 5.44 % dearer than the grid. With pieces of one orbit of the shorter period and at least 8 departures in each, the excess over the grid is 0.00 % in all 600.
 - Observation (implementation): a limit on the number of transfers evaluated does not bound a call far outside the range, because a whole grid is solved before the limit is looked at.
   Evidence: requests of 1,000 hours and of 2⁶² µs ran for more than 500 s. With the grids coarsened to a share of the budget, and fewer solutions tried for flights over 40 periods, they end in 91 s at most (Apple M5 Pro, load about 24).
+- Observation (2026-12-27, planner, before `approve`): CR-3 as written (a 1e-9 m/s cut-off) makes plans fail that succeed today, and must not be approved. A tiny burn after others has to remove an error larger than its own Δv, and the fitter sizes it from the node.
+  Evidence: chains from `BurnChainTest`'s generator with later nodes in [1e-9, 1e-7) m/s: 4,827 of 20,000 fail (44 in [1e-7, 1e-5)), none with today's 0.001. Sizing such burns from the velocity owed leaves 2,170 and 12. Skipping only the node without a burn still fails 104 of 20,000 mixed chains that succeed today. No single cut-off serves both this and R9, which by estimate needs about 1e-7 m/s or less in high orbits.
+  Candidate rule, not yet agreed: plan with every node of at least 1e-9 m/s; if that gives no `Success`, plan as today (leaving out all under 0.001 m/s). R4 then needs no change. Measured: 1 of 20,000 mixed chains fails (today 38, that one among them); Hohmann transfers with a tiny departure (10,736 flown) or arrival (13,960) are all within R9, where today 5,314 of the former miss it. Throwaway programs, not committed; search, cost and the test suite were not run with the rule.
 
 ## Decision Log
 
