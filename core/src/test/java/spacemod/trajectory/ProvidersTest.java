@@ -718,6 +718,33 @@ class ProvidersTest {
         assertEquals(0.0, b.otherAcceleration());
     }
 
+    /** BODY-03 R4: rails report the orbit parameter, and their bounds hold with it. */
+    @Test
+    void railsSegmentsAndBoundsUseTheOrbitParameter() {
+        Random random = new Random(3);
+        for (String id : new String[] {BodyCatalog.EARTH, BodyCatalog.MOON}) {
+            Trajectory rails = BodyTrajectories.of(CATALOG, id);
+            double mu = rails.segment(BodyCatalog.EPOCH_UT).mu();
+            assertEquals(CATALOG.orbitMu(id), mu);
+            Bound b = rails.bound(BodyCatalog.EPOCH_UT, Long.MAX_VALUE).orElseThrow();
+            double a = mu / (b.minDistance() * b.minDistance()) + b.otherAcceleration();
+            for (int i = 0; i < 20_000; i++) {
+                long t = 1 + random.nextLong(i % 2 == 0 ? 100 * YEAR : Long.MAX_VALUE / 2);
+                assertErrorCovers(rails, b, t);
+                // Up to a day either side, where B2's quadratic term dominates.
+                long tau = random.nextLong(-86_400 * S, 86_400 * S);
+                if (t + tau < BodyCatalog.EPOCH_UT) {
+                    continue;
+                }
+                double s = tau / 1e6;
+                StateVector p = position(rails.at(t));
+                double off = position(rails.at(t + tau)).position()
+                        .minus(p.position().plus(p.velocity().scale(s))).norm();
+                assertTrue(off <= a * s * s / 2 + b.error(), id + " at " + t + " + " + tau);
+            }
+        }
+    }
+
     @Test
     void aBodysCentreIsAZeroStateAboutItself() {
         Trajectory centre = BodyTrajectories.centreOf(CATALOG, BodyCatalog.MOON);

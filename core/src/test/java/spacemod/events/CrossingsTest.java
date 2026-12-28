@@ -449,6 +449,27 @@ class CrossingsTest {
                 r, 3000, S);
     }
 
+    /** BODY-03 R5: the Moon's rails against an Earth craft, at a distance only just reached. */
+    @Test
+    void theMoonsRailsAndCentreAreOnlyJustReached() {
+        long arrival = 432_000 * S;
+        long span = 864_000 * S;
+        Subject craft = Subject.object(Orbits.id(9), toTheMoon(5_000e3, arrival));
+        Subject rails = Subject.object(Orbits.id(8),
+                spacemod.trajectory.BodyTrajectories.of(CATALOG, BodyCatalog.MOON));
+        // The rails' state is about the Earth, as the craft's is; the centre's is about the Moon.
+        for (Subject moon : List.of(rails, Subject.body(CATALOG, BodyCatalog.MOON))) {
+            long closest = SEARCH.extremum(craft, moon, true, 0, span, 1e-3).event()
+                    .orElseThrow().instant();
+            double threshold = Reference.distance(
+                    CATALOG, craft.trajectory(), moon.trajectory(), closest) + 0.5;
+            EventSearch.Crossings r = cross(craft, moon, threshold, 0, span);
+            assertEquals(2, r.instants().size(), "instants " + r.instants());
+            Reference.checkAgainstEvaluation(CATALOG, craft.trajectory(), moon.trajectory(),
+                    threshold, 0, span, r, 3000, S);
+        }
+    }
+
     @Test
     void severalThreadsSearchingSharedTrajectoriesGetTheSameAnswer() throws Exception {
         Subject a = Subject.object(Orbits.id(1), Orbits.s1First());
