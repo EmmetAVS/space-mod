@@ -37,6 +37,8 @@ import spacemod.coast.CoastingOrbit;
 import spacemod.frames.AstroState;
 import spacemod.orbit.StateVector;
 import spacemod.orbit.Vector3;
+import spacemod.region.Region;
+import spacemod.region.RegionManager;
 import spacemod.space.SpaceDimension;
 import spacemod.universe.CraftRecord;
 import spacemod.universe.Universe;
@@ -199,8 +201,16 @@ public final class CraftCommands {
         }
         level.getChunkAt(block);
         CraftEntity craft = CraftEntity.create(level, new CraftPose(new Vec(at.x, at.y, at.z), Quat.ofYaw(yaw)));
+        RegionManager regions = RegionManager.of(source.getServer());
+        AstroState state = regions.stateAt(at);
+        if (state != null) {
+            craft.placeInOrbit(state);
+        }
         if (!level.addFreshEntity(craft)) {
             throw new Refused("the game did not accept the new craft");
+        }
+        if (state != null) {
+            regions.spawned(craft.craftId(), at);
         }
         return "Spawned craft " + craft.shortId();
     }
@@ -216,9 +226,11 @@ public final class CraftCommands {
                 out.append('\n');
             }
             CraftEntity craft = CraftPresence.loaded(record);
-            Vec p = record.position();
-            out.append(shortId(record)).append(craft == null ? " unloaded," : "").append(String.format(Locale.ROOT,
-                    " in %s at %.2f %.2f %.2f", SpaceDimension.KEY.location(), p.x(), p.y(), p.z()));
+            Vec p = RegionManager.of(context.getSource().getServer()).position(record);
+            out.append(shortId(record)).append(craft == null ? " unloaded," : "")
+                    .append(" in ").append(SpaceDimension.KEY.location())
+                    .append(p == null ? ", in no region"
+                            : String.format(Locale.ROOT, " at %.2f %.2f %.2f", p.x(), p.y(), p.z()));
             if (craft != null) {
                 CraftMotion motion = craft.motion();
                 Vec v = motion.velocity();
@@ -259,14 +271,17 @@ public final class CraftCommands {
         CraftRecord record = find(context);
         MinecraftServer server = context.getSource().getServer();
         long now = universe(context).micros();
-        Vec p = record.position();
+        RegionManager regions = RegionManager.of(server);
+        Vec p = regions.position(record);
+        Region region = regions.regionOf(record);
         Quat q = record.rotation();
         StringBuilder out = new StringBuilder();
         line(out, "id", record.id());
         line(out, "representation", "spacemod:placeholder");
         line(out, "dimension", SpaceDimension.KEY.location());
         line(out, "loaded", CraftPresence.loaded(record) != null);
-        line(out, "position", p.x() + " " + p.y() + " " + p.z());
+        line(out, "position", p == null ? "none" : p.x() + " " + p.y() + " " + p.z());
+        line(out, "region", region == null ? "none" : region.id());
         line(out, "rotation", q.x() + " " + q.y() + " " + q.z() + " " + q.w());
         line(out, "fuel_kg", record.fuelKg());
         line(out, "infinite_fuel", record.infiniteFuel());
@@ -283,7 +298,11 @@ public final class CraftCommands {
                 .collect(Collectors.joining(" "));
         line(out, "absent", absent.isEmpty() ? "none" : absent);
         line(out, "time", now);
-        CoastingOrbit orbit = record.orbit();
+        trajectory(out, record.orbit(), now);
+        return out.substring(0, out.length() - 1);
+    }
+
+    static void trajectory(StringBuilder out, CoastingOrbit orbit, long now) {
         line(out, "trajectory", orbit == null ? "none" : "spacemod:kepler-coast");
         if (orbit != null) {
             AstroState anchor = orbit.anchor();
@@ -301,14 +320,13 @@ public final class CraftCommands {
             }
             line(out, "state_guaranteed", guaranteed);
         }
-        return out.substring(0, out.length() - 1);
     }
 
-    private static void line(StringBuilder out, String name, Object value) {
+    static void line(StringBuilder out, String name, Object value) {
         out.append(name).append('=').append(value).append('\n');
     }
 
-    private static String numbers(StateVector state) {
+    static String numbers(StateVector state) {
         Vector3 r = state.position();
         Vector3 v = state.velocity();
         return r.x() + " " + r.y() + " " + r.z() + " " + v.x() + " " + v.y() + " " + v.z();
@@ -316,7 +334,7 @@ public final class CraftCommands {
 
     private static String remove(CommandContext<CommandSourceStack> context) throws Refused {
         CraftRecord record = find(context);
-        universe(context).destroy(record.id());
+        RegionManager.of(context.getSource().getServer()).destroy(record);
         if (record.entity() != null && !record.entity().isRemoved()) {
             record.entity().discard();
         }
@@ -326,13 +344,41 @@ public final class CraftCommands {
     private static String seat(CommandContext<CommandSourceStack> context)
             throws Refused, CommandSyntaxException {
         ServerPlayer player = EntityArgument.getPlayer(context, "player");
-        CraftEntity craft = findLoaded(context);
+        CraftRecord record = find(context);
+        CraftEntity craft = record.orbit() == null ? findLoaded(context) : CraftPresence.loaded(record);
         int seat = IntegerArgumentType.getInteger(context, "seat");
-        String refusal = craft.board(player, seat);
+        String refusal = craft != null ? craft.board(player, seat) : await(context, record, player, seat);
         if (refusal != null) {
             throw new Refused(refusal);
         }
-        return "Seated " + player.getScoreboardName() + " in seat " + seat + " of craft " + craft.shortId();
+        return "Seated " + player.getScoreboardName() + " in seat " + seat + " of craft " + shortId(record);
+    }
+
+    /**
+     * Puts a player aboard an orbiting craft that is not in the world, to be seated as one who
+     * returns is (REGION-04 R8). Refuses what {@link CraftEntity#board} refuses.
+     */
+    private static String await(CommandContext<CommandSourceStack> context, CraftRecord record, ServerPlayer player,
+            int seat) {
+        if (seat < 0 || seat >= CraftRecord.SEATS) {
+            return "there is no seat " + seat;
+        }
+        if (player.level().dimension() != SpaceDimension.KEY) {
+            return player.getScoreboardName() + " is not in the craft's dimension";
+        }
+        if (player.isRemoved() || !player.isAlive()) {
+            return player.getScoreboardName() + " is not alive";
+        }
+        ServerPlayer there = inSeat(context.getSource().getServer(), record, seat);
+        if (there != null && there != player) {
+            return "seat " + seat + " is occupied";
+        }
+        if (record.orbit().stateAt(universe(context).micros()) instanceof CoastingOrbit.Failed failed) {
+            return "the state of craft " + shortId(record) + " cannot be computed: " + failed.message();
+        }
+        CraftEvents.release(player);
+        record.aboard().put(player.getUUID(), seat);
+        return null;
     }
 
     private static String unseat(CommandContext<CommandSourceStack> context)

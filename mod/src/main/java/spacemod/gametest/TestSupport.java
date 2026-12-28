@@ -3,6 +3,8 @@ package spacemod.gametest;
 import com.mojang.authlib.GameProfile;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import io.netty.channel.embedded.EmbeddedChannel;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -15,6 +17,8 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.player.ChatVisiblity;
+import net.minecraft.world.entity.player.Player;
 import spacemod.craft.CraftEntity;
 import spacemod.space.SpaceDimension;
 
@@ -27,13 +31,23 @@ final class TestSupport {
                 UUID.randomUUID(), "test" + Integer.toHexString(++players));
     }
 
+    /** By player, for {@link TestClient}. */
+    static final Map<UUID, EmbeddedChannel> CHANNELS = new HashMap<>();
+
     /** Logs a player in as a connecting client would, loading any data saved for the profile. */
     static ServerPlayer join(GameTestHelper helper, GameProfile profile) {
-        MinecraftServer server = server(helper);
+        return join(server(helper), helper.getLevel(), profile);
+    }
+
+    /** Minecraft's own default asks for a view distance of 2, whatever the server's is. */
+    private static final ClientInformation SEES_AS_FAR_AS_THE_SERVER_SHOWS = new ClientInformation(
+            "en_us", 32, ChatVisiblity.FULL, true, 0, Player.DEFAULT_MAIN_HAND, false, false);
+
+    static ServerPlayer join(MinecraftServer server, ServerLevel level, GameProfile profile) {
         ServerPlayer player = new ServerPlayer(
-                server, helper.getLevel(), profile, ClientInformation.createDefault());
+                server, level, profile, SEES_AS_FAR_AS_THE_SERVER_SHOWS);
         Connection connection = new Connection(PacketFlow.SERVERBOUND);
-        new EmbeddedChannel(connection);
+        CHANNELS.put(profile.getId(), new EmbeddedChannel(connection));
         server.getPlayerList().placeNewPlayer(
                 connection, player, CommonListenerCookie.createInitial(profile, false));
         return player;

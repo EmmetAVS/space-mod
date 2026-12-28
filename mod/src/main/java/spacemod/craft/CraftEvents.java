@@ -29,7 +29,8 @@ public final class CraftEvents {
     /** The player the mod itself is moving to their craft, if any. */
     private static Entity moving;
 
-    static boolean isLeaving(ServerPlayer player) {
+    /** Whether a player is logging out, though Minecraft may still list them. */
+    public static boolean isLeaving(ServerPlayer player) {
         return player.hasDisconnected() || LEAVING.contains(player.getUUID());
     }
 
@@ -91,12 +92,14 @@ public final class CraftEvents {
     }
 
     /** Gets the player up, and ends their being aboard. @return whether they were aboard */
-    static boolean release(Entity entity) {
+    public static boolean release(Entity entity) {
         if (entity == moving || !(entity instanceof ServerPlayer player)) {
             return false;
         }
         boolean seated = unseat(player);
-        boolean aboard = Universe.of(player.server).release(player.getUUID());
+        Universe universe = Universe.of(player.server);
+        boolean aboard = universe.release(player.getUUID());
+        universe.players().remove(player.getUUID()); // Nor are they still to be brought anywhere.
         return seated || aboard;
     }
 

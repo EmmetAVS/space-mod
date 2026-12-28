@@ -1,12 +1,8 @@
 package spacemod.client;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.UUID;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.world.entity.Entity;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -17,17 +13,15 @@ import spacemod.clock.ClockSync;
 import spacemod.coast.Bodies;
 import spacemod.craft.CraftEntity;
 import spacemod.frames.AstroState;
-import spacemod.sky.CraftAssociation;
-import spacemod.sky.CraftAssociation.Seen;
 import spacemod.sky.CraftSky;
 import spacemod.sky.DisplayClock;
 import spacemod.sky.SkyScene;
 import spacemod.space.SpaceDimension;
 
 /**
- * Where the sky is drawn from on this client (FLY-01 R5 and R6): a viewer position chosen with
- * {@code /spacemodsky}, else the player's associated craft if it is orbiting, else REND-04's default
- * scene. Display only; nothing here is saved or sent.
+ * Where the sky is drawn from on this client (FLY-01 R5 and R6, REGION-04 R5): a viewer position
+ * chosen with {@code /spacemodsky}, else the orbiting craft the player sits in, else where they
+ * float, else REND-04's default scene. Display only; nothing here is saved or sent.
  */
 @EventBusSubscriber(modid = SpaceMod.MOD_ID, value = Dist.CLIENT)
 public final class SkyState {
@@ -35,12 +29,9 @@ public final class SkyState {
     public record Drawn(String source, SkyScene scene) {}
 
     private static final Drawn DEFAULT = new Drawn("default", SkyScene.defaultScene());
-    private static final CraftAssociation ASSOCIATION = new CraftAssociation();
     private static final DisplayClock CLOCK = new DisplayClock();
 
     private static Drawn manual;
-    /** The orbiting craft the sky is drawn from, chosen each tick; null for none. */
-    private static CraftEntity craft;
 
     /** Draws from {@code scene} until told otherwise; null returns to automatic selection. */
     public static void setManual(SkyScene scene) {
@@ -52,24 +43,45 @@ public final class SkyState {
         if (manual != null) {
             return manual;
         }
-        if (craft == null || craft.isRemoved() || !CLOCK.isRunning()) {
+        LocalPlayer player = Minecraft.getInstance().player;
+        if (player == null || !CLOCK.isRunning()) {
             return DEFAULT;
         }
         // Not the partial tick given to renderers, which stands at 1 while the game is frozen.
-        long t = CLOCK.at(Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(true));
-        AstroState state = craft.astroState(t).orElse(null);
+        float partial = Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(true);
+        long t = CLOCK.at(partial);
+        String source;
+        AstroState state;
+        if (player.getVehicle() instanceof CraftEntity craft) {
+            source = "craft " + craft.shortId();
+            state = craft.astroState(t).orElse(null);
+        } else {
+            source = "floating";
+            state = ClientRegion.state(player.getPosition(partial), t);
+        }
         if (state == null) {
             return DEFAULT;
         }
         try {
-            return new Drawn("craft " + craft.shortId(), CraftSky.scene(Bodies.CATALOG, state));
+            return new Drawn(source, CraftSky.scene(Bodies.CATALOG, state));
         } catch (IllegalStateException bodyCannotBePlaced) {
             return DEFAULT;
         }
     }
 
+    /** Whether the universe time is known here. */
+    static boolean hasTime() {
+        return CLOCK.isRunning();
+    }
+
+    /** The universe time at the end of this client tick. */
+    static long nextTime() {
+        return CLOCK.at(1.0f);
+    }
+
+    // Before the player moves, who keeps pace with what is drawn at the end of the tick.
     @SubscribeEvent
-    static void onTick(ClientTickEvent.Post event) {
+    static void onTick(ClientTickEvent.Pre event) {
         Minecraft minecraft = Minecraft.getInstance();
         ClientLevel level = minecraft.level;
         LocalPlayer player = minecraft.player;
@@ -77,36 +89,24 @@ public final class SkyState {
             leaveSpace();
             return;
         }
-        List<CraftEntity> loaded = new ArrayList<>();
-        List<Seen> seen = new ArrayList<>();
-        for (Entity entity : level.entitiesForRendering()) {
-            if (entity instanceof CraftEntity c && !c.isRemoved()) {
-                loaded.add(c);
-                seen.add(new Seen(c.craftId(), c.position().distanceTo(player.position()),
-                        c.orbit().isPresent()));
-            }
-        }
-        ASSOCIATION.update(player.getVehicle() instanceof CraftEntity c ? c.craftId() : null, seen);
-        UUID source = ASSOCIATION.source(seen);
-        craft = null;
-        for (CraftEntity c : loaded) {
-            if (c.craftId().equals(source)) {
-                craft = c;
-            }
-        }
         ClockSync received = ClockSync.received();
         if (received != null) {
             CLOCK.tick(received.micros());
-            // Sample the same display clock after ticking it, regardless of the sky's craft association.
-            NavigationHud.update(player.getVehicle(), CLOCK.at(1.0f));
+        }
+    }
+
+    @SubscribeEvent
+    static void onTicked(ClientTickEvent.Post event) {
+        LocalPlayer player = Minecraft.getInstance().player;
+        if (player != null && CLOCK.isRunning()) {
+            NavigationHud.update(player.getVehicle(), nextTime());
         }
     }
 
     private static void leaveSpace() {
-        ASSOCIATION.reset();
+        ClientRegion.reset();
         CLOCK.reset();
         ClockSync.forget();
-        craft = null;
         NavigationHud.clear();
     }
 

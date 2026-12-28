@@ -6,26 +6,36 @@
     "AbstractArrowMixin",
     "AbstractMinecartMixin",
     "BatMixin",
+    "BelowWorldMixin",
     "BlazeMixin",
     "BoatMixin",
     "ChickenMixin",
+    "ChunkMapMixin",
     "ContainersMixin",
     "EntityMixin",
+    "EntityStorageMixin",
     "ExperienceOrbMixin",
     "FallingBlockEntityMixin",
     "FishingHookMixin",
     "FlyingMobMixin",
     "ItemEntityAccessor",
     "ItemEntityMixin",
+    "LevelChunkMixin",
     "LivingEntityMixin",
     "LlamaSpitMixin",
     "MobMixin",
     "ParrotMixin",
+    "PersistentEntitySectionManagerMixin",
     "PlayerMixin",
     "PrimedTntMixin",
     "ScaffoldingBlockMixin",
+    "ServerEntityMixin",
     "SquidMixin",
-    "ThrowableProjectileMixin"
+    "ThrowableProjectileMixin",
+    "TrackedEntityMixin"
+  ],
+  "client": [
+    "LocalPlayerMixin"
   ],
   "injectors": {
     "defaultRequire": 1

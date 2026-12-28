@@ -7,6 +7,7 @@ import net.minecraft.world.entity.Entity;
 import spacemod.coast.CoastingOrbit;
 import spacemod.craft.math.Quat;
 import spacemod.craft.math.Vec;
+import spacemod.space.SpaceDimension;
 
 /**
  * Everything that is saved about one craft. The craft entity, when there is one, reads and writes
@@ -20,12 +21,11 @@ public final class CraftRecord {
     public static final int SEATS = 4;
 
     private final UUID id;
-    private Vec position = Vec.ZERO;
+    private Location location = new Location.InDimension(SpaceDimension.KEY, Vec.ZERO);
     private Quat rotation = Quat.IDENTITY;
     private double fuelKg = FULL_TANK_KG;
     /** While set, burns leave the fuel as it is (CTRL-02 R3). */
     private boolean infiniteFuel;
-    private CoastingOrbit orbit;
     private final Map<UUID, Integer> aboard = new LinkedHashMap<>();
     /** The entity standing for this record, or the last one that did. Not saved. */
     private Entity entity;
@@ -38,17 +38,30 @@ public final class CraftRecord {
         return id;
     }
 
+    public Location location() {
+        return location;
+    }
+
+    public void setLocation(Location newLocation) {
+        location = newLocation;
+    }
+
+    /** Null when orbiting. */
     public Vec position() {
-        return position;
+        return location instanceof Location.InDimension at ? at.position() : null;
+    }
+
+    /** Null when not orbiting. */
+    public CoastingOrbit orbit() {
+        return location instanceof Location.Orbiting orbiting ? orbiting.orbit() : null;
     }
 
     public Quat rotation() {
         return rotation;
     }
 
-    public void setPose(Vec newPosition, Quat newRotation) {
-        // NBT writes -0.0 as 0.0, and a restart must give the same doubles back. Adding 0.0 does that now.
-        position = new Vec(newPosition.x() + 0.0, newPosition.y() + 0.0, newPosition.z() + 0.0);
+    public void setRotation(Quat newRotation) {
+        // As for a position: the same doubles after a restart.
         rotation = new Quat(newRotation.x() + 0.0, newRotation.y() + 0.0,
                 newRotation.z() + 0.0, newRotation.w() + 0.0);
     }
@@ -58,7 +71,7 @@ public final class CraftRecord {
     }
 
     public void setFuelKg(double kg) {
-        fuelKg = kg + 0.0; // As for the pose.
+        fuelKg = kg + 0.0; // As for the rotation.
     }
 
     public boolean infiniteFuel() {
@@ -75,15 +88,6 @@ public final class CraftRecord {
         if (on && fuelKg == 0) {
             fuelKg = FULL_TANK_KG;
         }
-    }
-
-    /** Null when not orbiting. */
-    public CoastingOrbit orbit() {
-        return orbit;
-    }
-
-    public void setOrbit(CoastingOrbit newOrbit) {
-        orbit = newOrbit;
     }
 
     /** The players aboard, connected or not, and the seat number of each. */

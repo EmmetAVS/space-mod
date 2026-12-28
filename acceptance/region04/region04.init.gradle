@@ -1,0 +1,87 @@
+// REGION-04 acceptance suite wiring. Applied as an init script so that no shared build file
+// changes:
+//
+//   ./gradlew -I acceptance/region04/region04.init.gradle :acceptance:region04Test
+//
+// Options: -Pregion04.earlierJar=<mod.jar built from main at REGION-04's approval, 07acada>
+//          (required by the Format 1 cases; see README.md), --tests '<pattern>'.
+
+gradle.projectsEvaluated {
+    def p = gradle.rootProject.findProject(':acceptance')
+    if (p == null) return
+    def mod = gradle.rootProject.project(':mod')
+    def root = gradle.rootProject.projectDir
+    def base = new File(root, 'acceptance/region04')
+    def build = p.layout.buildDirectory.get().asFile
+    def out = new File(build, 'region04')
+    def classpathFile = new File(out, 'launch/classpath.txt')
+    def moddev = new File(mod.layout.buildDirectory.get().asFile, 'moddev')
+
+    // How the development dedicated server is launched, read from :mod:runServer.
+    def launch = mod.tasks.register('region04Launch') {
+        dependsOn('prepareServerRun', 'jar', 'classes')
+        outputs.upToDateWhen { false }
+        doLast {
+            classpathFile.parentFile.mkdirs()
+            def server = mod.tasks.getByName('runServer')
+            classpathFile.text = server.classpathProvider.files.join('\n') + '\n'
+        }
+    }
+
+    def modDir = mod.layout.buildDirectory.get().asFile.absolutePath
+    def harnessClasses = new File(out, 'harness/classes')
+    def compileHarness = p.tasks.register('region04HarnessCompile', JavaCompile) {
+        dependsOn(launch)
+        source = p.fileTree(new File(base, 'harness/src'))
+        destinationDirectory = harnessClasses
+        classpath = p.files({
+            // Also asked while the task graph is built, before region04Launch has written it.
+            classpathFile.isFile()
+                ? (classpathFile.readLines() + new File(moddev, 'serverLegacyClasspath.txt').readLines())
+                    .findAll { it && !it.endsWith('.txt') }
+                : []
+        })
+        outputs.upToDateWhen { false }
+    }
+    // The CORE-01 build script turns every warning into an error; the harness uses game code.
+    p.tasks.named('region04HarnessCompile') { options.compilerArgs = [] }
+    def harnessJar = p.tasks.register('region04HarnessJar', Jar) {
+        dependsOn(compileHarness)
+        archiveFileName = 'r04harness.jar'
+        destinationDirectory = new File(out, 'harness')
+        from(harnessClasses)
+        from(new File(base, 'harness/resources'))
+    }
+
+    def tests = p.sourceSets.create('region04')
+    tests.java.srcDirs = [new File(base, 'test')]
+    p.dependencies.add('region04Implementation', 'org.junit.jupiter:junit-jupiter:6.1.3')
+    // The game's own Gson, from the launch classpath.
+    p.dependencies.add('region04Implementation', p.files({
+        classpathFile.isFile()
+            ? classpathFile.readLines().findAll { it ==~ /.*\/gson-[0-9.]+\.jar/ }
+            : []
+    }).builtBy(launch))
+    p.dependencies.add('region04Implementation', p.dependencies.project(path: ':core'))
+    p.dependencies.add('region04RuntimeOnly', 'org.junit.platform:junit-platform-launcher:6.1.3')
+    p.tasks.named('compileRegion04Java') { options.compilerArgs = [] }
+
+    p.tasks.register('region04Test', org.gradle.api.tasks.testing.Test) {
+        dependsOn(launch, harnessJar)
+        testClassesDirs = tests.output.classesDirs
+        classpath = tests.runtimeClasspath
+        useJUnitPlatform()
+        outputs.upToDateWhen { false }
+        maxHeapSize = '1g'
+        systemProperty('r04.root', root.absolutePath)
+        systemProperty('r04.modDir', modDir)
+        systemProperty('r04.classpath', classpathFile.absolutePath)
+        systemProperty('r04.harnessJar', new File(out, 'harness/r04harness.jar').absolutePath)
+        systemProperty('r04.runs', new File(out, 'runs').absolutePath)
+        systemProperty('r04.earlierJar', p.findProperty('region04.earlierJar') ?: '')
+        testLogging {
+            events('passed', 'failed', 'skipped')
+            exceptionFormat = 'full'
+        }
+    }
+}
