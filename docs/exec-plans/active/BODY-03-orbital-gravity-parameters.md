@@ -15,6 +15,7 @@ The simulation has three bodies: the Sun, the Earth and the Moon. Each has a gra
 - [x] (2026-12-27) Milestone 1: the rule and its four uses in `core`, with development tests.
 - [x] (2026-12-27) Milestone 2: event tests, mod tests, game tests, documentation.
 - [x] (2026-12-27) Candidate commit `BODY-03: candidate C1`.
+- [x] (2026-12-28) Report R001 (C1 incomplete, no defect found). Merged `main` with REGION-04, rechecked R8 on what it added, reran the development tests; candidate C2.
 
 ## Surprises & Discoveries
 
