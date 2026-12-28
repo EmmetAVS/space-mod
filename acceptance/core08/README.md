@@ -46,3 +46,5 @@ Other values make it wrong on purpose:
 | `hohmann-floor` | the second node is rounded down |
 | `lambert-short`, `lambert-one`, `lambert-order`, `lambert-loose` | always the short way, one solution of two, the wrong order, six digits |
 | `no-offset`, `through-the-body`, `coarse`, `no-turns` | the offset or the lowest distance ignored, a coarse search, no whole turns |
+| `old-threshold` | nodes below 0.001 m/s are always left out, as before R2 was changed |
+| `one-attempt`, `first-failure`, `keeps-some` | no second attempt, the first attempt's failure returned, a second attempt that keeps some tiny nodes |
