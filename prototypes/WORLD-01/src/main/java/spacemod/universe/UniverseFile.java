@@ -39,6 +39,8 @@ public final class UniverseFile {
     public static final int FORMAT = 1;
     private static final String REPRESENTATION = "spacemod:placeholder";
     private static final String DIMENSION = "spacemod:space";
+    /** WORLD-01: the other side. */
+    private static final String SURFACE = "minecraft:overworld";
     private static final String MODEL = "spacemod:kepler-coast";
     private static final int TRAJECTORY_VERSION = 1;
     private static final String[] COMPONENTS = {"X", "Y", "Z", "VX", "VY", "VZ"};
@@ -86,7 +88,24 @@ public final class UniverseFile {
         CompoundTag tag = new CompoundTag();
         tag.putUUID("Id", craft.id());
         tag.putString("Representation", REPRESENTATION);
-        tag.putString("Dimension", DIMENSION);
+        // WORLD-01: either dimension, with what each side needs.
+        Place place = craft.place();
+        boolean surface = place.side() == world01.math.Rule.Side.SURFACE;
+        tag.putString("Dimension", surface ? SURFACE : DIMENSION);
+        if (surface) {
+            Vec v = place.velocity();
+            tag.put("Velocity", doubles(v.x(), v.y(), v.z()));
+        }
+        if (place.region() != null) {
+            CompoundTag region = new CompoundTag();
+            Vec a = place.region().anchor();
+            region.put("Anchor", doubles(a.x(), a.y(), a.z()));
+            region.put("Origin", trajectory(place.region().origin()));
+            tag.put("Region", region);
+        }
+        if (craft.link() != null) {
+            tag.putUUID("Link", craft.link());
+        }
         Vec p = craft.position();
         tag.put("Position", doubles(p.x(), p.y(), p.z()));
         Quat q = craft.rotation();
@@ -105,22 +124,27 @@ public final class UniverseFile {
         tag.put("Aboard", aboard);
         CoastingOrbit orbit = craft.orbit();
         if (orbit != null) {
-            CompoundTag trajectory = new CompoundTag();
-            trajectory.putInt("Version", TRAJECTORY_VERSION);
-            trajectory.putString("Model", MODEL);
-            AstroState anchor = orbit.anchor();
-            trajectory.putString("Body", anchor.body());
-            trajectory.putLong("Time", anchor.t());
-            Vector3 r = anchor.state().position();
-            Vector3 v = anchor.state().velocity();
-            double[] values = {r.x(), r.y(), r.z(), v.x(), v.y(), v.z()};
-            for (int i = 0; i < 6; i++) {
-                trajectory.putDouble(COMPONENTS[i], values[i]);
-            }
-            trajectory.putBoolean("AccuracyLost", orbit.accuracyLost());
-            tag.put("Trajectory", trajectory);
+            tag.put("Trajectory", trajectory(orbit));
         }
         return tag;
+    }
+
+    // WORLD-01: its own method, as a region's origin is written the same way.
+    private static CompoundTag trajectory(CoastingOrbit orbit) {
+        CompoundTag trajectory = new CompoundTag();
+        trajectory.putInt("Version", TRAJECTORY_VERSION);
+        trajectory.putString("Model", MODEL);
+        AstroState anchor = orbit.anchor();
+        trajectory.putString("Body", anchor.body());
+        trajectory.putLong("Time", anchor.t());
+        Vector3 r = anchor.state().position();
+        Vector3 v = anchor.state().velocity();
+        double[] values = {r.x(), r.y(), r.z(), v.x(), v.y(), v.z()};
+        for (int i = 0; i < 6; i++) {
+            trajectory.putDouble(COMPONENTS[i], values[i]);
+        }
+        trajectory.putBoolean("AccuracyLost", orbit.accuracyLost());
+        return trajectory;
     }
 
     private static ListTag doubles(double... values) {
@@ -228,12 +252,37 @@ public final class UniverseFile {
     private static CraftRecord readCraft(CompoundTag tag, long clock) {
         CraftRecord craft = new CraftRecord(uuid(tag, "Id"));
         value(tag, "Representation", REPRESENTATION);
-        value(tag, "Dimension", DIMENSION);
+        require(tag, "Dimension", Tag.TAG_STRING);
+        // WORLD-01: either dimension.
+        boolean surface = tag.getString("Dimension").equals(SURFACE);
+        if (!surface) {
+            value(tag, "Dimension", DIMENSION);
+        }
         double[] p = doubles(tag, "Position", 3);
         double[] q = doubles(tag, "Rotation", 4);
         double length = Math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
         check(Math.abs(length - 1) <= 1e-6, "Rotation is not of length 1");
-        craft.setPose(new Vec(p[0], p[1], p[2]), new Quat(q[0], q[1], q[2], q[3]).normalized());
+        Vec position = new Vec(p[0], p[1], p[2]);
+        Quat rotation = new Quat(q[0], q[1], q[2], q[3]).normalized();
+        if (surface) {
+            double[] v = doubles(tag, "Velocity", 3);
+            check(!tag.contains("Trajectory") && !tag.contains("Region"), "an orbit on the surface");
+            craft.setPlace(Place.surface(position, rotation, new Vec(v[0], v[1], v[2])));
+        } else {
+            Place.Region region = null;
+            if (tag.contains("Region")) {
+                require(tag, "Region", Tag.TAG_COMPOUND);
+                CompoundTag saved = tag.getCompound("Region");
+                double[] a = doubles(saved, "Anchor", 3);
+                require(saved, "Origin", Tag.TAG_COMPOUND);
+                region = new Place.Region(new Vec(a[0], a[1], a[2]),
+                        readTrajectory(saved.getCompound("Origin"), clock));
+            }
+            craft.setPlace(Place.space(position, rotation, null, region));
+        }
+        if (tag.contains("Link")) {
+            craft.setLink(uuid(tag, "Link"));
+        }
         require(tag, "Fuel", Tag.TAG_DOUBLE);
         double fuel = tag.getDouble("Fuel");
         check(fuel >= 0 && fuel <= CraftRecord.FULL_TANK_KG, "Fuel is " + fuel);

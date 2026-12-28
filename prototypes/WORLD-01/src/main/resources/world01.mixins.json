@@ -3,9 +3,22 @@
   "package": "world01.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
-    "GameTestServerMixin"
+    "ChunkMapInvoker",
+    "ChunkMapUnloadMixin",
+    "EntityMixin",
+    "GameTestServerMixin",
+    "ServerChunkCacheMixin",
+    "ServerCommonPacketListenerMixin",
+    "ServerPlayerMixin",
+    "TrackedEntityMixin"
   ],
-  "client": [],
+  "client": [
+    "client.ClientPacketListenerMixin",
+    "client.CraftDrawingMixin",
+    "client.LevelRendererMixin",
+    "client.MinecraftMixin",
+    "client.VertexBufferMixin"
+  ],
   "injectors": {
     "defaultRequire": 1
   }

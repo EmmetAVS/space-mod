@@ -62,22 +62,29 @@ public final class CraftPresence {
         universe.register(craft.adopt(event.loadedFromDisk(), universe.micros()));
     }
 
+    /** WORLD-01: the dimension of the side the record is on. */
+    static ServerLevel level(MinecraftServer server, CraftRecord record) {
+        return record.place().side() == world01.math.Rule.Side.SURFACE
+                ? server.overworld() : server.getLevel(SpaceDimension.KEY);
+    }
+
     /** The record's entity, if it is in the world. */
     public static CraftEntity loaded(CraftRecord record) {
         return record.entity() instanceof CraftEntity craft && !craft.isRemoved()
                 && craft.level() instanceof ServerLevel level && level.getEntity(craft.getId()) == craft
+                && level == level(level.getServer(), record)
                 ? craft : null;
     }
 
     /** Called once a server tick, after the clock. */
     public static void tick(MinecraftServer server) {
-        ServerLevel space = server.getLevel(SpaceDimension.KEY);
-        if (space == null) {
+        if (server.getLevel(SpaceDimension.KEY) == null) {
             return;
         }
         Universe universe = Universe.of(server);
         List<CraftEntity> unsaved = new ArrayList<>();
         for (CraftRecord record : List.copyOf(universe.crafts())) {
+            ServerLevel space = level(server, record); // WORLD-01: either dimension.
             Entity entity = record.entity();
             boolean keep = false;
             if (entity instanceof CraftEntity old && old.needsDiskCopy()) {
@@ -108,6 +115,10 @@ public final class CraftPresence {
     }
 
     private static boolean ready(ServerLevel space, Vec position) {
+        // WORLD-01: a craft in the air does not wait for the ground under it (see CraftEntity.isAlwaysTicking).
+        if (CraftEntity.KEEP_KNOWN && space.dimension() != SpaceDimension.KEY) {
+            return true;
+        }
         BlockPos block = BlockPos.containing(position.x(), position.y(), position.z());
         return space.areEntitiesLoaded(ChunkPos.asLong(block)) && space.isPositionEntityTicking(block);
     }

@@ -76,6 +76,11 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
     private static final long TICK_MICROS = UniverseClock.NORMAL_TICK_MICROS;
     private static final double TICK_SECONDS = TICK_MICROS / 1e6;
     private static final Vec NOSE = new Vec(0, 0, 1);
+    /**
+     * WORLD-01: on the surface a craft's entity stays known to its riders although the chunk under it is not
+     * ready. Off only to measure what happens without it.
+     */
+    public static final boolean KEEP_KNOWN = Boolean.parseBoolean(System.getProperty("world01.keepKnown", "true"));
 
     /**
      * The ID, orbit, fuel and who is aboard. Until the entity joins a world it is its own; then,
@@ -479,12 +484,54 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
             checkOrbit(now);
             publishOrbit();
         }
+        // WORLD-01: Flight has moved it already, before the levels tick.
+        if (flown()) {
+            return;
+        }
         motionTicks++;
         CraftPose pose = motion.poseAt(motionTicks);
         setPos(pose.position().x(), pose.position().y(), pose.position().z());
         rotation = pose.rotation();
         record.setPose(pose.position(), rotation);
         entityData.set(ROTATION, toJoml(rotation));
+    }
+
+    /** WORLD-01: puts the craft and its riders where the record's side says they are. Server only. */
+    public void placeAt(Vec position, Quat newRotation) {
+        setPos(position.x(), position.y(), position.z());
+        CraftPose pose = new CraftPose(position, newRotation);
+        if (!pose.equals(motion.start()) || motionTicks != 0) {
+            setMotion(CraftMotion.still(pose));
+        }
+        getPassengers().forEach(this::positionRider);
+    }
+
+    /** WORLD-01: whether world01.server.Flight moves it. */
+    public boolean flown() {
+        return managed && record.place().flown();
+    }
+
+    /** WORLD-01: a crossing has begun: riders who leave this entity stay aboard the craft. */
+    void handOver() {
+        removing = true;
+    }
+
+    /**
+     * WORLD-01: Minecraft hides an entity from every client while its chunk does not run entities, which is
+     * most of the time for a fast craft over new terrain. Players are exempt from that; so are craft here.
+     */
+    @Override
+    public boolean isAlwaysTicking() {
+        return KEEP_KNOWN && (managed || level().isClientSide) && level().dimension() != SpaceDimension.KEY;
+    }
+
+    /**
+     * WORLD-01: a craft that is flown is not kept in a chunk: with two players aboard Minecraft would, and take
+     * them all out of the world when that chunk unloads behind a fast craft.
+     */
+    @Override
+    public boolean shouldBeSaved() {
+        return !flown() && super.shouldBeSaved();
     }
 
     private void clientTick() {
@@ -574,6 +621,11 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
      * @return null on success, otherwise why not; a refusal changes nothing
      */
     public String board(ServerPlayer player, int seat) {
+        return board(player, seat, false);
+    }
+
+    /** WORLD-01: as above; {@code sameLook} for a player who already looks relative to the craft. */
+    String board(ServerPlayer player, int seat, boolean sameLook) {
         if (isRemoved()) {
             return "that craft no longer exists";
         }
@@ -608,9 +660,11 @@ public final class CraftEntity extends Entity implements IEntityWithComplexSpawn
         float yaw = player.getYRot();
         float pitch = player.getXRot();
         // A seated player's look is relative to the craft: start them facing the nose.
-        player.setYRot(0);
-        player.setXRot(0);
-        player.setYHeadRot(0);
+        if (!sameLook) {
+            player.setYRot(0);
+            player.setXRot(0);
+            player.setYHeadRot(0);
+        }
         pendingSeat = seat;
         // Forced, so that the cooldown after getting up does not block sitting down again.
         boolean riding = player.startRiding(this, true);

@@ -24,13 +24,15 @@ def main():
     parser.add_argument("--only", default="")
     parser.add_argument("--shards", default="", help="only these of the shares, such as 0,3")
     parser.add_argument("--timeout", type=int, default=400)
+    parser.add_argument("--set", action="append", default=[], help="a system property, name=value")
     args = parser.parse_args()
+    extra = dict(p.split("=", 1) for p in args.set)
 
     def one(i, shard=None, only=args.only):
         directory = servers.ROOT / f"run/gametest-{i}"
         shutil.rmtree(directory, ignore_errors=True)
         directory.mkdir(parents=True)
-        code = servers.run("gametest", directory, {"world01.shard": shard or f"{i}/{args.jobs}", "world01.only": only},
+        code = servers.run("gametest", directory, {"world01.shard": shard or f"{i}/{args.jobs}", "world01.only": only} | extra,
                            args.timeout)
         text = (directory / "server.out").read_text(errors="replace")
         done = DONE.search(text)

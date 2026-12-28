@@ -20,12 +20,16 @@ public final class CraftRecord {
     public static final int SEATS = 4;
 
     private final UUID id;
-    private Vec position = Vec.ZERO;
-    private Quat rotation = Quat.IDENTITY;
+    /**
+     * WORLD-01: which side the craft is on and everything that goes with it, in one object, so that a crossing
+     * is one assignment and the craft is never on both sides or neither.
+     */
+    private Place place = Place.NEW;
+    /** WORLD-01: craft with the same link cross together. Null for a craft by itself. */
+    private UUID link;
     private double fuelKg = FULL_TANK_KG;
     /** While set, burns leave the fuel as it is (CTRL-02 R3). */
     private boolean infiniteFuel;
-    private CoastingOrbit orbit;
     private final Map<UUID, Integer> aboard = new LinkedHashMap<>();
     /** The entity standing for this record, or the last one that did. Not saved. */
     private Entity entity;
@@ -38,19 +42,32 @@ public final class CraftRecord {
         return id;
     }
 
+    public Place place() {
+        return place;
+    }
+
+    public void setPlace(Place newPlace) {
+        place = newPlace.unsigned();
+    }
+
+    public UUID link() {
+        return link;
+    }
+
+    public void setLink(UUID newLink) {
+        link = newLink;
+    }
+
     public Vec position() {
-        return position;
+        return place.position();
     }
 
     public Quat rotation() {
-        return rotation;
+        return place.rotation();
     }
 
     public void setPose(Vec newPosition, Quat newRotation) {
-        // NBT writes -0.0 as 0.0, and a restart must give the same doubles back. Adding 0.0 does that now.
-        position = new Vec(newPosition.x() + 0.0, newPosition.y() + 0.0, newPosition.z() + 0.0);
-        rotation = new Quat(newRotation.x() + 0.0, newRotation.y() + 0.0,
-                newRotation.z() + 0.0, newRotation.w() + 0.0);
+        setPlace(place.withPose(newPosition, newRotation));
     }
 
     public double fuelKg() {
@@ -79,11 +96,11 @@ public final class CraftRecord {
 
     /** Null when not orbiting. */
     public CoastingOrbit orbit() {
-        return orbit;
+        return place.orbit();
     }
 
     public void setOrbit(CoastingOrbit newOrbit) {
-        orbit = newOrbit;
+        place = place.withOrbit(newOrbit);
     }
 
     /** The players aboard, connected or not, and the seat number of each. */
