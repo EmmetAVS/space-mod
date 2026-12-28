@@ -304,6 +304,7 @@ flowchart TD
 
     subgraph P7c_G["Phase 7 Solar system (coarse)"]
         RMAP_3[["RMAP-3 Detail solar system"]]
+        CORE_16["CORE-16 Wider powered-flight range"]
         DATA_01{{"DATA-01 Celestial data pipeline"}}
         SOL_01["SOL-01 Solar-system bodies"]
         SOL_02{{"SOL-02 Further planet surfaces"}}
@@ -338,6 +339,10 @@ flowchart TD
     CORE_02 --> BODY_01
     CORE_01 --> CORE_06
     CORE_02 --> CORE_06
+    CORE_06 --> CORE_16
+    CORE_08 --> CORE_16
+    CORE_14 --> CORE_16
+    CORE_16 --> SOL_01
     PLAT_03 --> FLY_01
     CORE_03 --> FLY_01
     BODY_01 --> FLY_01
@@ -792,8 +797,9 @@ Columns: **Type** and **Coarse** as above; **Depends on** lists every direct dep
 | ID | Node | Type | Coarse | Depends on | Status | Level | Tiers (plan / exec / verify) | Done when | Artifacts |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | RMAP-3 | Detail the solar-system phase | roadmap | no | DEMO-6, RMAP-1, RMAP-2 | not-started | — | — | Coarse SOL and DATA nodes replaced or confirmed; changelog updated. |  |
+| CORE-16 | Wider powered-flight range: powered flight reports `accuracyGuaranteed` for speeds and distances met across the solar system, so that burns there can be planned and warped ([CORE-08 CR-1](tasks/CORE-08-manoeuvre-planning.md#change-requests)) | impl | no | CORE-06, CORE-08, CORE-14 | not-started | V1 | advanced / advanced / advanced | The accuracy guarantee for powered flight holds up to 1.2e6 m/s and 1.5e13 m from the central body (today 100 km/s and 1e12 m, CORE-06 R7), backed by new measurements and independent verification; manoeuvre plans claim it over the same range (CORE-08 R4). The spec quotes and supersedes the approved statements it changes. |  |
 | DATA-01 | Celestial data pipeline: sources, provenance and licences, format, observed / modelled / generated labels | design | yes | RMAP-3 | not-started | — | provisional | To be defined by RMAP-3. |  |
-| SOL-01 | Solar-system ephemerides and body catalog | impl | yes | RMAP-3, DATA-01, CORE-05 | not-started | — | provisional | To be defined by RMAP-3. |  |
+| SOL-01 | Solar-system ephemerides and body catalog | impl | yes | RMAP-3, DATA-01, CORE-05, CORE-16 | not-started | — | provisional | To be defined by RMAP-3. |  |
 | SOL-02 | Surfaces for further planets and moons | design | yes | RMAP-3 | not-started | — | provisional | To be defined by RMAP-3. |  |
 | SOL-03 | Terrain dataset pipeline and generation | impl | yes | RMAP-3, SOL-02 | not-started | — | provisional | To be defined by RMAP-3. |  |
 | SOL-04 | Off-Earth resource extraction and in-situ propellant | impl | yes | RMAP-3, IND-02, SOL-03 | not-started | — | provisional | To be defined by RMAP-3. |  |
@@ -906,3 +912,4 @@ Generated from the tables by the launcher; `check-invariants roadmap` (R8) check
 - 2026-12-24: New: SPACE-06 (source velocity, phase 1, V0, after SPACE-02 and REGION-04) on the requester's report; SPACE-05 now depends on it, so that a body drifts by the same definition. REGION-04 makes craft move within their region, so SPACE-02's speeds (R6: the player's movement is not added; R7: at most 0.02) are now relative to the region, and what a moving craft's occupants throw or release is left behind. Minecraft adds a shooter's known movement to some shots only (not crossbows, fishing rods, fireworks or mobs' shots), drops its vertical part for a shooter counted as on the ground, gets nothing from a craft, and does not convert it at a transfer. Rejected: leaving it (a craft moving faster than 6 m/s in its region outruns its own thrown item); a patch per item type in SPACE-02 (misses other mods, and the node is done); guessing a source when an entity enters the world (block drops have none, and shots and reloaded things would be counted twice); adding it to REGION-04, whose acceptance must not wait and whose R4 already keeps the state of what is in flight through a transfer. One definition of source velocity, exposed where possible through Minecraft's own known movement, is the intended shape; the planner decides the hooks. V0 rather than V1: REGION-04 verifies transfers, and a wrong starting velocity is seen at once and loses no saved state. REGION-04 and the demonstrations do not wait for it.
 - 2026-12-25: REND-06 now depends on REGION-04, on the requester's request after its planning session found that the work needs it: drawing a craft outside the viewer's region, and handing over to its entity, only exists once regions do. REND-06 is `blocked` until REGION-04 is done and resumes at `planning`. No level or tier changed.
 - 2026-12-26: ASSY-02 now depends on REGION-04, on the requester's request after its planning session found that its draft is written against REGION-04's contract (universe file `Format` 2, regions, things saved in the universe file) and rewrites craft code that REGION-04 changes. ASSY-02 is `blocked` until REGION-04 is done and resumes at `planning`. No level or tier changed.
+- 2026-12-27: New: CORE-16 (wider powered-flight range, phase 7 solar system, V1, after CORE-06, CORE-08 and CORE-14) on the requester's request, for the fix CORE-08 CR-1 deferred. SOL-01 now depends on it, so it is done before solar-system bodies exist; RMAP-3 keeps that ordering if it replaces SOL-01. It waits for CORE-08 because it also lifts the limit CORE-08 R4 states. No existing level or tier changed.
