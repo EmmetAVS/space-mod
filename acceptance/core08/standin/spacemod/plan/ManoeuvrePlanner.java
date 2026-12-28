@@ -166,7 +166,8 @@ public final class ManoeuvrePlanner {
         Vector3 dir = d.plus(a.scale(x[2])).plus(b.scale(x[3]));
         dir = dir.scale(1 / dir.norm());
         Vector3 turn = b.scale(x[4] / seconds).plus(a.scale(x[5] / seconds));
-        if (core08.StandIn.is("no-turning")) {
+        // CORE-06 R7 keeps the flag only up to 10 rad/s, which the fit of a burn of microseconds would pass.
+        if (core08.StandIn.is("no-turning") || turn.norm() > 9) {
             turn = Vector3.ZERO;
         }
         return new Burn(start, start + length, Math.min(1, micros / length), dir, turn);
