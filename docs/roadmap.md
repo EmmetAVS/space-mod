@@ -630,9 +630,8 @@ flowchart TD
 
     class ORB_01,ORB_03,ORB_04,SAT_01,SYS_01,SYS_02,SYS_03,SYS_04,CRAFT_07,IND_01,IND_02,IND_03,IND_04,PLAT_04,INT_01,INT_02,INT_03,INT_04,INT_05,INT_06,API_01,PLAT_05,DATA_01,SOL_01,SOL_02,SOL_03,SOL_04,SOL_05,SOL_06,STAR_01,STAR_02,STAR_03 coarse
     class CORE_01,PLAT_01,PLAT_02,CORE_02,SPACE_01,SPACE_02,VEH_01,VEH_02,REND_04,DEMO_1,PLAT_03,CORE_03,BODY_01,BODY_02,CORE_06,FLY_01,CTRL_01,CTRL_02,UI_02,REND_07,REND_10,REND_12,DEMO_2,REGION_01,VEH_03,VEH_04,REGION_02,REND_05,REGION_03,PERSIST_01,CORE_04,CORE_11,CORE_12,CORE_13,CORE_07,PLAT_06,ASSY_01,CORE_14,RMAP_5 done
-    class REGION_04,CORE_08,WORLD_01 inprogress
+    class REGION_04,CORE_08,BODY_03,WORLD_01 inprogress
     class REND_06,ASSY_02 blocked
-    class BODY_03 planning
 ```
 
 ## Nodes
@@ -737,7 +736,7 @@ Columns: **Type** and **Coarse** as above; **Depends on** lists every direct dep
 | ID | Node | Type | Coarse | Depends on | Status | Level | Tiers (plan / exec / verify) | Done when | Artifacts |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | RMAP-5 | Detail the planetary-missions phase | roadmap | no | DEMO-2, REGION-03 | done | — | — | Coarse WORLD, CRAFT-05, CORE-05, CORE-09 and REND-09 nodes replaced or confirmed with detailed dependencies, levels and tiers; the Moon's gravity parameter and the owner of instruments on multi-body paths decided ([DR-003](decisions/DR-003-engineering-audit.md), findings 7 and 8); changelog updated. | [record](decisions/RMAP-5-planetary-missions.md) |
-| BODY-03 | Orbital gravity parameters: a body's orbit about its parent uses the sum of both gravity parameters (DR-003, finding 7) | impl | no | RMAP-5, BODY-02, CORE-07, CORE-11 | planned | V1 | standard / standard / standard | One rule gives every orbit's parameter, and `BodyCatalog`'s orbits, the Moon's spin, `BodyTrajectories` and the acceleration bound in `EventSearch` all take it. The Moon's period is 27.285 days and it still turns once per orbit. Event bounds hold against dense sampling. The spec quotes and supersedes the statements it changes in BODY-01, BODY-02, CORE-07 and CORE-11; the verifier updates the affected suites, as in CORE-12. | [task](tasks/BODY-03-orbital-gravity-parameters.md), [ExecPlan](exec-plans/active/BODY-03-orbital-gravity-parameters.md) |
+| BODY-03 | Orbital gravity parameters: a body's orbit about its parent uses the sum of both gravity parameters (DR-003, finding 7) | impl | no | RMAP-5, BODY-02, CORE-07, CORE-11 | in-progress | V1 | standard / standard / standard | One rule gives every orbit's parameter, and `BodyCatalog`'s orbits, the Moon's spin, `BodyTrajectories` and the acceleration bound in `EventSearch` all take it. The Moon's period is 27.285 days and it still turns once per orbit. Event bounds hold against dense sampling. The spec quotes and supersedes the statements it changes in BODY-01, BODY-02, CORE-07 and CORE-11; the verifier updates the affected suites, as in CORE-12. | [task](tasks/BODY-03-orbital-gravity-parameters.md), [ExecPlan](exec-plans/active/BODY-03-orbital-gravity-parameters.md) |
 | CORE-05 | Patched-conic trajectories: Kepler arcs joined at spheres of influence, for every body and its parent, as a CORE-04 provider | impl | no | RMAP-5, CORE-07, BODY-03 | not-started | V1 | advanced / advanced / advanced | Position and velocity are continuous at each hand-off within a stated tolerance; the path is the same however it is queried; no hand-off is missed or repeated, grazing passes included; apsis events work on every arc (today `EventSearch.apsides` accepts only a `KeplerCoast`); `predictableUntil` stays cheap; an orbit that cannot leave its body costs no more than today. No three-body model. |  |
 | CORE-09 | Simplified atmosphere and drag, for burns and coasts, as a trajectory provider joined to coasts at the top of the atmosphere (100 km) | impl | no | RMAP-5, CORE-06, CORE-05, BODY-02 | not-started | V1 | advanced / advanced / advanced | Density agrees with published standard-atmosphere values; drag in burns and coasts agrees with independent integration from launch to an 11 km/s entry, in air that turns with the body; without an atmosphere results are bit-identical to CORE-06; atmospheric segments are not warp eligible. Depends on CORE-05 for the one mechanism that joins segments of different models. |  |
 | CORE-15 | Lunar transfer planning: departures to the Moon and returns to Earth, over CORE-05's trajectories | impl | no | RMAP-5, CORE-05, CORE-08 | not-started | V1 | advanced / advanced / advanced | From a stated low orbit it finds a departure that passes the Moon at a chosen height, and a return with a chosen entry periapsis; flown with finite burns, both arrive within stated tolerances. |  |
@@ -855,8 +854,8 @@ Generated from the tables by the launcher; `check-invariants roadmap` (R8) check
 <!-- ready:start -->
 - Ready to plan: SPACE-04, REND-11, REND-14, WORLD-02.
 - Planning: none.
-- Planned (approved, awaiting execution): BODY-03.
-- In progress: REGION-04, CORE-08, WORLD-01.
+- Planned (approved, awaiting execution): none.
+- In progress: REGION-04, CORE-08, BODY-03, WORLD-01.
 - Blocked: REND-06, ASSY-02.
 - Gates ready to check: none.
 <!-- ready:end -->
