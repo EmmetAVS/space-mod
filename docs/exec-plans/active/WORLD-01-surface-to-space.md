@@ -66,6 +66,10 @@ Items marked *spike* were run; items marked *code* were read in Minecraft 1.21.1
 
 - Observation (*run*): a rider's client that is busy with its new world sends nothing, and Minecraft moves a seated player's chunk tickets only when it does. Without `ServerChunkCache.move` every tick on both sides, a craft was lost in space after `apart-up`.
 
+- Observation (*run*): the client's mixins can be applied without a window. NeoForge's data generation run loads the client's classes; `runAudit` makes Mixin apply everything there and fails if something does not fit. Nothing is drawn, so this says nothing about pictures.
+
+- Observation (*run*): the rehearsal found that the "view at 3 km" step crossed before anybody was seated: its second craft stood exactly at 3,000 m, and crossings were still on in the tick that set the scenario up. Both corrected.
+
 - Observation (*run*): 26 crossings compared with `analyze.py`'s own arithmetic differ by at most 2 nm; velocities and attitudes by less than rounding shows.
 
 

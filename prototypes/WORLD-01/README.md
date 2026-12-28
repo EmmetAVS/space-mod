@@ -42,6 +42,7 @@ From the repository's root. In an agent's sandbox, set the Gradle home as the Ex
 `--offline`. The tools start servers themselves, side by side, from what `writeServerLaunch` writes.
 
     ./gradlew -p prototypes/WORLD-01 test writeServerLaunch
+    ./gradlew -p prototypes/WORLD-01 runAudit            # applies the client's mixins, without a window
     python3 prototypes/WORLD-01/tools/gametests.py       # the product's GameTests and the prototype's, in parallel
     python3 prototypes/WORLD-01/tools/scenarios.py       # every scenario, checked every tick
     python3 prototypes/WORLD-01/tools/restarts.py        # riders who leave, servers that stop or are killed

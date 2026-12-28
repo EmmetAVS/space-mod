@@ -49,6 +49,7 @@ public final class ScenarioRun {
         this.holdTicks = holdTicks;
         flight = Flight.of(server);
         flight.clear();
+        flight.crossings = false; // From this tick on: the flight's turn comes before the first look at the hold.
         ground = groundHeight(server.overworld());
         plan = Scenarios.of(name, speed, ground);
         flight.targetX = 0;

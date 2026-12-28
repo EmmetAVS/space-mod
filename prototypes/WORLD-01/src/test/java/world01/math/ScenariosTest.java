@@ -4,12 +4,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import spacemod.orbit.Vector3;
 
 class ScenariosTest {
     private static List<Scenarios.Plan> plans(double ground) {
-        return Scenarios.checks().stream().map(c -> c.split(":"))
+        return Stream.concat(Scenarios.checks().stream(), Stream.of("still:5")).map(c -> c.split(":"))
                 .map(p -> Scenarios.of(p[0], Double.parseDouble(p[1]), ground)).toList();
     }
 

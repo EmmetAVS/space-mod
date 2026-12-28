@@ -2,7 +2,7 @@
 """The session's world, and the session without windows: every step with simulated players, as a check of the script.
 
     python3 prototypes/WORLD-01/tools/headless.py world <directory>   # copies the world into a new server directory
-    python3 prototypes/WORLD-01/tools/headless.py run [--jobs 7]      # what session.sh --headless does
+    python3 prototypes/WORLD-01/tools/headless.py run [--jobs 8]      # what session.sh --headless does
 
 The terrain under the session's flights is made once and kept in run/session-world. The steps are shared out among
 several servers, consecutive ones together. Exits 1 unless every step ran and every check in it held.
@@ -10,6 +10,7 @@ several servers, consecutive ones together. Exits 1 unless every step ran and ev
 import argparse
 import concurrent.futures
 import csv
+import fcntl
 import shutil
 import sys
 
@@ -18,7 +19,9 @@ import servers
 
 # The whole length of slanted flights at 10 chunks, and 32 chunks around the place where everything else happens.
 TERRAIN = "-2200:2800:-224:240,-544:560:-544:560"
-STEPS = 25
+# The first step of each server's share, and one past the last: about 200 s of flight each.
+SHARES = [1, 7, 10, 15, 17, 19, 21, 23, 26]
+STEPS = SHARES[-1] - 1
 
 
 def world():
@@ -47,9 +50,14 @@ def share(first, last, port):
 
 
 def run(jobs):
+    # Two at once would delete each other's worlds.
+    lock = open(servers.ROOT / "run/headless.lock", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        sys.exit("another rehearsal is running")
     world()
-    bounds = [round(i * STEPS / jobs) for i in range(jobs + 1)]
-    shares = [(a + 1, b, 25670 + i) for i, (a, b) in enumerate(zip(bounds, bounds[1:])) if b > a]
+    shares = [(a, b - 1, 25670 + i) for i, (a, b) in enumerate(zip(SHARES, SHARES[1:]))]
     bad = False
     seen = set()
     with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
@@ -73,7 +81,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("what", choices=["world", "run"])
     parser.add_argument("directory", nargs="?")
-    parser.add_argument("--jobs", type=int, default=7)
+    parser.add_argument("--jobs", type=int, default=8)
     args = parser.parse_args()
     if args.what == "world":
         shutil.copytree(world(), args.directory, ignore=shutil.ignore_patterns("session.lock"))
