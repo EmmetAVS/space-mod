@@ -1,0 +1,71 @@
+# WORLD-01 test session (spec R7)
+
+About half an hour, two game windows on one machine. The session runs by itself: it seats you, flies, and goes on
+when a step is over. Nothing is typed except notes.
+
+## Before
+
+A Java 21 JDK and Python 3, and ports 25565, 25566 and 25567 free. The script accepts the Minecraft EULA
+(https://aka.ms/MinecraftEULA) for its own throw-away server, as this project's other development servers do.
+Close other heavy programs: how long the picture stands still is measured.
+
+## Start
+
+From the repository worktree's root:
+
+    JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home prototypes/WORLD-01/tools/session.sh
+
+It builds, makes the terrain the session flies over (some minutes, only the first time), and starts a server, a delay
+proxy and two clients (PlayerA and PlayerB), which join by themselves. The first step starts a few seconds after both
+are in.
+
+One thing by hand, once: put the two windows side by side so that you can see both (press Cmd+Tab to free the mouse,
+then drag). Do not cover or minimise a window: macOS slows it down.
+
+## During
+
+A panel at the top right of each window says which step this is, what to watch and the time left. Keys work in the
+window that has the focus, and either window counts:
+
+| Key | What it does |
+| --- | --- |
+| M | "I noticed something": marks the moment. Use it freely. |
+| K | pause, and resume |
+| J | repeat this step |
+| N | skip to the next step |
+| 1–5 | rate the crossing when the panel asks (1 unusable … 5 could not be better) |
+| T | type a note in the chat ("the sky was black for a moment"), Enter. It is kept with the step and the time |
+
+The first six steps show one crossing in three ways, up and then down. Please rate each of them: the panel says after
+the sixth which way was which. In all other steps the rating is optional.
+
+What to look for, at the moment the world changes: a loading screen, a blank or wrong picture, the picture standing
+still, your craft or the other player missing, a jump in where you look, the sky or the Earth appearing late.
+
+Two steps ask for something:
+
+- **Watching from the ground** (twice, once in each window): follow the other craft with the mouse and press M when you
+  lose it and when it is back.
+- **Keys and mouse across the crossing**: going up, hold W and move the mouse in circles until after the crossing.
+  Before coming down, press T and leave the chat open.
+
+In the last two steps the game looks around and takes pictures by itself. Leave the mouse alone.
+
+Things that are as they are and not faults: the engine makes no flame or sound, nothing collides, and below 3 km the
+ground fades into the sky within the render distance.
+
+## After
+
+The panel says the session is complete, both games close, the server stops, and the recordings are analysed. Say that
+it is done, with anything you did not type as a note: everything else is in
+`prototypes/WORLD-01/run/session-<date-time>/` (`analysis.md` is the summary, `clientA/pictures/` the pictures).
+
+## If something goes wrong
+
+Ctrl+C in the terminal stops everything. To go on from step N:
+
+    JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home prototypes/WORLD-01/tools/session.sh --step N
+
+The parts of this prototype that draw have been compiled but never run in a game window, because the machine that
+built them cannot open one. If a game does not start, crashes, or the panel never appears, stop there and say so: the
+logs in the session directory (`runClient.log`, `runClient2.log`, `server-console.log`) say why.

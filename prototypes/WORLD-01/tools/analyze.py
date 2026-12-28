@@ -67,7 +67,7 @@ def directions(up):
     """East and south at a place, from its vertical and the pole. The craft's own place's, not the site's."""
     east = cross(POLE, up)
     east = times(east, 1 / norm(east))
-    return east, cross(up, east)
+    return east, cross(east, up)
 
 
 def site(t_us):

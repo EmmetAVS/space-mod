@@ -97,6 +97,13 @@ neoForge {
                 systemProperty("spacemod.smoke.autostop", "true")
             }
         }
+        // Applies the client's mixins without a window: world01.check.Audit.
+        create("audit") {
+            data()
+            gameDirectory = layout.projectDirectory.dir("run/audit")
+            programArguments.addAll("--mod", modId, "--all", "--output",
+                    layout.buildDirectory.dir("audit").get().asFile.absolutePath)
+        }
         create("gameTestServer") {
             type = "gameTestServer"
             gameDirectory = layout.projectDirectory.dir("run/gametest")
