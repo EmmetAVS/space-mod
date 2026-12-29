@@ -219,7 +219,8 @@ public final class SessionRunner {
         if (!run.flying()) {
             return looked < 140 ? "" : "surface-rd" + step().view();
         }
-        return run.elapsed() < 4 ? "" : "space-rd" + step().view();
+        // Space as the product draws it, then with the surface's sky over it.
+        return run.elapsed() < 4 ? "" : (run.elapsed() < 11 ? "space-rd" : "veiled-rd") + step().view();
     }
 
     private void rate() {
@@ -233,7 +234,8 @@ public final class SessionRunner {
     /** What must hold whatever the screen showed. */
     private String check() {
         List<String> wrong = new ArrayList<>();
-        if (!run.crossings().equals(run.plan().crossings())) {
+        // While the panel waits for a rating the craft fly on, and may come down again.
+        if (!run.crossings().startsWith(run.plan().crossings())) {
             wrong.add("crossings " + run.crossings() + " not " + run.plan().crossings());
         }
         if (!run.everyoneSeated()) {

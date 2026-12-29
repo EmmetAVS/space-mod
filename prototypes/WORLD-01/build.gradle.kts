@@ -16,6 +16,7 @@ val productCommit = providers.gradleProperty("product_commit").get()
 
 // Product files this prototype replaces with its own modified copies; README.md says why.
 val replaced = listOf(
+    "mod/src/main/java/spacemod/client/craft/CraftDrawing.java",
     "mod/src/main/java/spacemod/craft/CraftEntity.java",
     "mod/src/main/java/spacemod/craft/CraftPresence.java",
     "mod/src/main/java/spacemod/universe/CraftRecord.java",
@@ -33,6 +34,7 @@ val productArchive = tasks.register<Exec>("productArchive") {
             "core/src/main", "mod/src/main")
 }
 val productSources = tasks.register<Sync>("productSources") {
+    inputs.property("replaced", replaced)
     from(tarTree(productArchive.map { it.outputs.files.singleFile })) { exclude(replaced) }
     into(layout.buildDirectory.dir("product"))
 }

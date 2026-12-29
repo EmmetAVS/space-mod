@@ -23,8 +23,8 @@ After this work the requester can start one script, sit in a craft next to a sec
 - [x] (2026-12-27) Milestone 3: the crossing on the server, with simulated players. `tools/scenarios.py`: 15 of 15 as they must be, one of which has to fail. `tools/gametests.py`: 84 tests, none failed.
 - [x] (2026-12-27) Milestone 4: disconnects, stops and kills. `tools/restarts.py`: 18 of 18, and 4 of 4 servers stopped in flight over new terrain ended.
 - [x] (2026-12-28) Milestone 5: how fast terrain keeps up. `results/terrain.md`, three runs on mains power.
-- [ ] Milestone 6: the client: three ways of hiding the cut, and the recorder. (Written; its mixins apply; analysis tested on invented recordings. It has never drawn a frame: that is left to the session.)
-- [ ] Milestone 7: the session. (Script and all 25 steps rehearsed without windows by `tools/session.sh --headless`. The requester's session is left.)
+- [x] (2026-12-29) Milestone 6: the client: three ways of hiding the cut, and the recorder. Drawn in the requester's session.
+- [ ] Milestone 7: the session. (2026-12-29: steps 1 to 15 flown by the requester, 16 to 25 skipped. Changes on their feedback made: surface sky in space, riders always drawn, craft seen from afar. All 26 steps rehearsed without windows. Left: `session.sh --step 15`, which covers what was skipped and the changes; the changes have not been seen drawn.)
 - [ ] Milestone 8: analysis, report, candidate C1.
 
 
@@ -83,6 +83,18 @@ Items marked *spike* were run; items marked *code* were read in Minecraft 1.21.1
 
 - Observation (*run*): how far terrain keeps up on this machine, view distance 10. New terrain keeps up at 100 m/s (50 m ahead) and not at 150: the craft's own chunk ran nothing in 41 % (12–67) of ticks. Finished terrain keeps up at 200 m/s (65 m ahead) and not at 250 (25 %). View distances 5 and 20, measured at 50, 100 and 250 m/s, give the same picture, but for one run of three at view 5 over new terrain, which fell behind at 100 m/s (28 %). Without the remedy a rider at 150 m/s over new terrain has no craft in 65 % (55–74) of ticks, and at 250 the server stands still for 8 to 11 s in all. With it no rider lost the craft at any speed, and the only waits left are Minecraft's own blocks'. Asking for chunks 5 s ahead keeps terrain in front of the rider but makes the craft's own chunk no readier over new terrain. Coming down at 50 to 250 m/s the arrival's chunks were ready 0.7 to 1.2 s after asking, so no crossing was late, and the whole view 6 to 9 s after it.
 
+- Observation (*session*): the requester liked all three ways, `hold` best ("definitely smoother", "the fading in is very nice"). No ratings by number were given. With `hold` no crossing had a wrong frame, but the 100 ms target is missed: up, cut 125 to 222 ms and stall 92 to 146; down, cut 417 to 761 and stall 390 to 730, nearly all of it in `LevelRenderer.allChanged`. Client A also stood still for 1.3 s just before the session's first crossing; cause unknown.
+  Evidence: `analysis.md` of `session-20261229-134808`.
+
+- Observation (*session*, cause *code*): for a moment after a crossing the other player was missing while the craft was there. In no such frame was the player missing from the client's world, so they were there and not drawn. Minecraft draws an entity only once the 16-block cube around it has been built (`LevelRenderer.isSectionCompiled`), unless it is outside the build height; the craft is drawn by the product's own code, which does not ask. After a crossing up no cube is built yet. This explains crossings up. It does not explain the requester's notes that it also happens going down and shortly before a crossing: at 2.5 km the Overworld's check does not apply. The frame recorder now notes for each other player whether they were drawn and how far from their seat.
+  Consequence: the product has the same gap wherever a rider arrives in a new world (VEH-04 covers only the frustum).
+
+- Observation (*session*): in space at 3 km the upper half is a flat beige and the lower a flat orange. The site is in the Sahara and the Earth's map has one point for 20 km; the clouds are a shell at 8 km, seen from below. Below 1 km (`early` crosses at 450 m) the product draws no Earth at all, only black space.
+
+- Observation (*session*): the watcher on the ground had the craft in their client from 0 to 3,005 m and again from 2,498 m down; it was only not drawn, because of fog (160 m) and the far plane (640 m).
+
+- Observation (*session*): the first analysis called every crossing "never right": it took the outside camera, 19.5 m from the craft, for a craft in the wrong place. Corrected, with a test. It also looked into the setting up of the next step, and the check of a step did not allow for craft that come down again while the panel waits for a rating.
+
 
 ## Decision Log
 
@@ -137,6 +149,22 @@ Items marked *spike* were run; items marked *code* were read in Minecraft 1.21.1
 - Decision: the report will propose 100 m/s along the ground over terrain that has never been made and 200 m/s over finished terrain as the speeds terrain keeps up with, instead of RMAP-5's 150 m/s for both. Above them the craft must be kept known to its riders, and nothing may wait for its chunks.
   Rationale: the figures above, from one machine, so they are its limits and not everybody's.
   Date/Author: 2026-12-28, implementer.
+
+- Decision: near the ground the space dimension shows the Overworld's sky, as Minecraft last drew it there, and gives way to space between 3 and 12 km (`Veil`, `SurfaceSky`). The orbit's panel waits until half of it is gone.
+  Rationale: requested after the session: the picture should change with height, not where the dimension changes. Both crossings lie below 3 km; 12 km is above the drawn clouds. Its colours are those last seen, so somebody who comes from a long orbit has an old time of day: WORLD-04 must send the time. Stars and sunrise are not drawn. The pictures at 3 km are taken without and with it.
+  Date/Author: 2026-12-29, implementer.
+
+- Decision: riders are drawn whenever their craft is, within 0.8 of the render distance (`Riders`); and a crossing sends the chunks around the rider from the middle outwards.
+  Rationale: the cause above, and players are otherwise drawn only to 80 blocks.
+  Date/Author: 2026-12-29, implementer.
+
+- Decision: a craft beyond 0.8 of the render distance is drawn nearer and as much smaller (`Far`, `CraftDrawing`), so that from the ground it shrinks to a point and grows again.
+  Rationale: requested after the session. The spec puts craft beyond Minecraft's range out of scope, so nothing depends on it and it is not a finding of this node; it is a few lines, because the client already knows the craft up to 3 km. It works only within the 160 blocks horizontally in which entities are sent. REND-06 covers space alone ("Craft in other dimensions" is out of its scope), so the report must name a node for the surface.
+  Date/Author: 2026-12-29, implementer.
+
+- Decision: a step `climb`, 550 m/s to 18 km, after `ground`.
+  Rationale: no other scenario gets above 6.2 km, where the change to space can be seen. It is faster than R2 asks for and used for nothing else.
+  Date/Author: 2026-12-29, implementer.
 
 
 ## Outcomes & Retrospective
@@ -317,3 +345,5 @@ No new libraries. In `prototypes/WORLD-01/src/main/java/world01/`:
 Revision note (2026-12-27): first version, written at planning.
 
 Revision note (2026-12-27): Milestones 1 to 4 done; findings and decisions of the implementation added; names in Interfaces brought up to date.
+
+Revision note (2026-12-29): results of the first session, steps 1 to 15, and the changes made on the requester's feedback.

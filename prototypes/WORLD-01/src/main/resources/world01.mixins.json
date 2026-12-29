@@ -17,6 +17,7 @@
     "client.CraftDrawingMixin",
     "client.LevelRendererMixin",
     "client.MinecraftMixin",
+    "client.SpaceSkyEffectsMixin",
     "client.VertexBufferMixin"
   ],
   "injectors": {

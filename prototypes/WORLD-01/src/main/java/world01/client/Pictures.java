@@ -43,6 +43,11 @@ public final class Pictures {
         return round.isEmpty() || index >= SHOTS.size() ? null : SHOTS.get(index);
     }
 
+    /** Space as the product draws it, for the pictures of it: the round {@code space-...} until the next. */
+    static boolean plainSky() {
+        return round.startsWith("space-");
+    }
+
     public static boolean hidesCraft() {
         Shot shot = shot();
         return shot != null && !shot.craft;

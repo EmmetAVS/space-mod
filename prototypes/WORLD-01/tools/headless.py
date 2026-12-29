@@ -20,7 +20,7 @@ import servers
 # The whole length of slanted flights at 10 chunks, and 32 chunks around the place where everything else happens.
 TERRAIN = "-2200:2800:-224:240,-544:560:-544:560"
 # The first step of each server's share, and one past the last: about 200 s of flight each.
-SHARES = [1, 7, 10, 15, 17, 19, 21, 23, 26]
+SHARES = [1, 7, 10, 15, 17, 19, 21, 23, 25, 27]
 STEPS = SHARES[-1] - 1
 
 

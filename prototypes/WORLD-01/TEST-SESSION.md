@@ -49,9 +49,15 @@ Two steps ask for something:
 - **Keys and mouse across the crossing**: going up, hold W and move the mouse in circles until after the crossing.
   Before coming down, press T and leave the chat open.
 
+- **Up to 18 km** (step 16): the sky should not change at the crossing, 3 km. Between 3 and 12 km space and the planet
+  should come through gradually. Does it, and is the change in the right place?
+
+In every step: is the other player ever missing from a craft you can see? The recording now notes that for each frame.
+
 In the last two steps the game looks around and takes pictures by itself. Leave the mouse alone.
 
-Things that are as they are and not faults: the engine makes no flame or sound, nothing collides, and below 3 km the
+Things that are as they are and not faults: the planet is one flat colour from low down (the site is in the Sahara, and
+the map has one point for 20 km); the orbit's panel appears only once space is mostly seen; the engine makes no flame or sound, nothing collides, and below 3 km the
 ground fades into the sky within the render distance.
 
 ## After
@@ -62,7 +68,7 @@ it is done, with anything you did not type as a note: everything else is in
 
 ## If something goes wrong
 
-Ctrl+C in the terminal stops everything. To go on from step N:
+Ctrl+C in the terminal stops everything. To go on from step N (15 for all that the session of 2026-12-29 left out, and to see what was changed after it):
 
     JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home prototypes/WORLD-01/tools/session.sh --step N
 

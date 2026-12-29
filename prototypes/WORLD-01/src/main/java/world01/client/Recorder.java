@@ -19,6 +19,7 @@ import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import spacemod.SpaceMod;
 import spacemod.client.SkyState;
+import spacemod.craft.CraftDesign;
 import spacemod.craft.CraftEntity;
 import spacemod.space.SpaceDimension;
 import world01.Way;
@@ -48,27 +49,42 @@ public final class Recorder {
         CraftEntity own = player.getVehicle() instanceof CraftEntity c ? c : null;
         StringJoiner craft = new StringJoiner(" ");
         int players = 0;
+        StringJoiner others = new StringJoiner(" ");
         float partial = minecraft.getTimer().getGameTimeDeltaPartialTick(true);
         for (Entity entity : level.entitiesForRendering()) {
             if (entity instanceof CraftEntity c) {
                 var at = c.pose(partial).position();
                 craft.add(c.craftId() + ":" + round(at.x() - camera.x) + ":" + round(at.y() - camera.y) + ":"
                         + round(at.z() - camera.z));
-            } else if (entity instanceof Player && entity != player) {
+            } else if (entity instanceof Player other && entity != player) {
                 players++;
+                others.add(other(other, partial));
             }
         }
+        Riders.nextFrame();
         var target = minecraft.getMainRenderTarget();
         // "between": the frame Minecraft draws in the middle of changing worlds, without either of them.
         CSV.row("client-frames", "nanos,frame,step,running,dimension,screen,way,opacity,between,gave_up,own,seat,sky,"
-                        + "craft,players,keys_game,keys_hand,yaw,pitch,cam_x,cam_y,cam_z,ticks,width,height,chunks",
+                        + "craft,players,keys_game,keys_hand,yaw,pitch,cam_x,cam_y,cam_z,ticks,width,height,chunks,others",
                 System.nanoTime(), frame, SessionHud.stepNumber(), SessionHud.running() ? 1 : 0,
                 level.dimension().location(), minecraft.screen == null ? "" : minecraft.screen.getClass().getSimpleName(),
                 way, opacity, between ? 1 : 0, gaveUp ? 1 : 0, own == null ? "" : own.craftId(),
                 own == null ? -1 : own.seatOf(player),
                 level.dimension() == SpaceDimension.KEY ? SkyState.drawn().source() : "", craft, players,
                 keys(minecraft, true), keys(minecraft, false), player.getYRot(), player.getXRot(), camera.x, camera.y,
-                camera.z, ticks, target.width, target.height, level.getChunkSource().getLoadedChunksCount());
+                camera.z, ticks, target.width, target.height, level.getChunkSource().getLoadedChunksCount(),
+                others);
+    }
+
+    /** Another player: whether this frame drew them, the craft they ride, and how far from its seat they are. */
+    private static String other(Player other, float partial) {
+        String ride = "-:0";
+        if (other.getVehicle() instanceof CraftEntity c && c.seatOf(other) >= 0) {
+            var eye = c.pose(partial).toWorld(CraftDesign.eye(c.seatOf(other)));
+            ride = c.craftId() + ":" + round(other.getEyePosition(partial).distanceTo(
+                    new Vec3(eye.x(), eye.y(), eye.z())));
+        }
+        return other.getUUID() + ":" + (Riders.wasDrawn(other) ? 1 : 0) + ":" + ride;
     }
 
     private static double round(double value) {

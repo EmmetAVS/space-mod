@@ -31,6 +31,7 @@ public final class SessionSteps {
                 case "loop" -> 82;
                 case "ground" -> 86;
                 case "together" -> 66;
+                case "climb" -> 67;
                 case "down", "slanted-down" -> 36;
                 case "apart-down" -> 39;
                 case "apart-up" -> 25;
@@ -102,6 +103,8 @@ public final class SessionSteps {
         Step ground = step("ground", "Watching from the ground", "In B's window you stand on the ground: follow A's "
                 + "craft with the mouse, up and until it is back. When do you lose it?", "ground", 200);
         out.add(ground);
+        out.add(step("climb", "Up to 18 km", "You climb fast, cross at 3 km and coast on. The sky should stay as it was "
+                + "at the crossing, and space and the planet come through between 3 and 12 km.", "climb", 550));
         out.add(new Step("ground-swapped", "Watching from the ground, the other one", ground.watch()
                 .replace("B's window", "A's window").replace("follow A's", "follow B's"), "ground", 200, Way.HOLD,
                 false, true, false, 10, 0, 0, false));

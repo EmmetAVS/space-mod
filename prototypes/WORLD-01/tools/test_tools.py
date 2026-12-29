@@ -62,6 +62,12 @@ class CrossingTest(unittest.TestCase):
         r = look([frame(1035, SPACE, craft={OWN: (300.0, 0.0, 0.0)})])
         self.assertEqual((r["cut"], r["wrong"]), (50, {"craft in the wrong place": 1}))
 
+    def test_the_camera_outside_the_craft(self):
+        self.assertEqual(look([], [frame(t, SPACE, craft={OWN: (0, -11.7, 15.6)}) for t in range(1040, 4000, 10)])
+                         ["wrong"], {})
+        self.assertEqual(look([frame(1035, SPACE, craft={OWN: (0, 0, 12.0)})])["wrong"],
+                         {"craft in the wrong place": 1})
+
     def test_default_sky(self):
         self.assertEqual(look([frame(1035, SPACE, sky="default")])["wrong"], {"wrong sky": 1})
 
@@ -93,6 +99,15 @@ class OthersTest(unittest.TestCase):
     def test_gone_until_the_end(self):
         seen = [frame(t, craft={} if t >= 500 else {OWN: (0, 0, 0)}) for t in range(0, 1000, 10)]
         self.assertEqual(analyze.missing(seen, OWN, 1), [(0.5, 0.49)])
+
+    def test_a_rider_missing_from_a_craft(self):
+        def seen(t):
+            drawn, off = not 500 <= t < 700, 12.0 if t == 800 else 0.0
+            return frame(t, others=(("b", drawn, OTHER, off),))
+        self.assertEqual(analyze.undrawn([seen(t) for t in range(0, 1000, 10)], 1),
+                         [(0.5, 0.2, "not drawn"), (0.8, 0.01, "not in their seat")])
+        self.assertEqual(analyze.undrawn([frame(t) for t in range(0, 1000, 10)], 1), [])
+        self.assertEqual(analyze.others("b:1:-:0"), (("b", True, None, 0.0),))
 
     def test_keys_let_go_by_the_game(self):
         held = [frame(t, hand="F", game="F") for t in range(0, 1000, 10)]

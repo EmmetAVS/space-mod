@@ -26,7 +26,7 @@ public final class Scenarios {
     }
 
     public static final List<String> NAMES = List.of("up", "down", "loop", "slanted-up", "slanted-down", "early",
-            "apart-up", "apart-down", "ground", "together", "still");
+            "apart-up", "apart-down", "ground", "together", "climb", "still");
     /** Height above the ground in which craft hover after coming down. */
     public static final double HOVER = 100;
     private static final double GRAVITY = 9.8;
@@ -42,6 +42,7 @@ public final class Scenarios {
             case "loop", "ground" -> 200;
             case "together" -> 100;
             case "early" -> 200;
+            case "climb" -> 550;
             case "still" -> 5;
             default -> 250;
         };
@@ -78,6 +79,9 @@ public final class Scenarios {
                     new Vector3(0, ground + 40 + Site.SEA_LEVEL, 0), Vector3.ZERO, FIRST))), List.of(0, -1), "UD", 26);
             case "together" -> new Plan(name, speed, Side.SURFACE, Leg.RISE, List.of(List.of(
                     pair(low, 0, speed, 0).get(0))), List.of(0, 0), "UD", 26);
+            // Faster than spec R2 asks for: high enough to see the surface's sky give way to space, 18 km.
+            case "climb" -> new Plan(name, speed, Side.SURFACE, Leg.RISE, List.of(pair(ground + 60, 0, 0, 0)), each,
+                    "U", 55);
             // Held just under 3 km until it starts, then goes over the line; the session holds it there.
             case "still" -> new Plan(name, speed, Side.SURFACE, Leg.RISE, List.of(pair(2998, 0, 0, 0)), each, "U", 18);
             default -> throw new IllegalArgumentException("no scenario " + name);

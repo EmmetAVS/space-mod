@@ -301,18 +301,17 @@ public final class Crossing {
         ChunkMap map = level.getChunkSource().chunkMap;
         ((ChunkMapInvoker) map).world01$updateChunkTracking(player);
         ChunkPos centre = player.chunkPosition();
-        for (int dx = -AHEAD; dx <= AHEAD; dx++) {
-            for (int dz = -AHEAD; dz <= AHEAD; dz++) {
-                ChunkPos at = new ChunkPos(centre.x + dx, centre.z + dz);
-                LevelChunk chunk = map.getChunkToSend(at.toLong());
-                if (chunk == null || !player.connection.chunkSender.isPending(at.toLong())) {
-                    continue;
-                }
-                player.connection.chunkSender.dropChunk(player, at); // Takes it off the list of those to send.
-                player.connection.send(chunk.getAuxLightManager(at).sendLightDataTo(
-                        new ClientboundLevelChunkWithLightPacket(chunk, level.getLightEngine(), null, null)));
-                EventHooks.fireChunkSent(player, chunk, level);
+        // From the middle outwards: a client lights ten chunks a frame, in the order in which they came.
+        for (ChunkPos at : ChunkPos.rangeClosed(centre, AHEAD)
+                .sorted(Comparator.comparingInt(centre::distanceSquared)).toList()) {
+            LevelChunk chunk = map.getChunkToSend(at.toLong());
+            if (chunk == null || !player.connection.chunkSender.isPending(at.toLong())) {
+                continue;
             }
+            player.connection.chunkSender.dropChunk(player, at); // Takes it off the list of those to send.
+            player.connection.send(chunk.getAuxLightManager(at).sendLightDataTo(
+                    new ClientboundLevelChunkWithLightPacket(chunk, level.getLightEngine(), null, null)));
+            EventHooks.fireChunkSent(player, chunk, level);
         }
     }
 

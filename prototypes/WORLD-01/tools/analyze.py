@@ -17,6 +17,8 @@ import sys
 SPACE = "spacemod:space"
 SURFACE = "minecraft:overworld"
 LOADING = "ReceivingLevelScreen"
+# Riders are drawn where they are only this near, at the smallest render distance used: blocks.
+NEAR = 100
 SEA_LEVEL = 63
 # CORE-02 and BODY-01: the Earth's mean radius, the tilt of its pole and its turning; meridian on +x at t = 0.
 RADIUS = 6_371_008.8
@@ -145,7 +147,20 @@ def kept(rows):
 # What the frames showed.
 
 Frame = collections.namedtuple("Frame", "at step running dimension screen way opacity between gave_up own seat sky "
-                               "craft players game hand yaw pitch")
+                               "craft players game hand yaw pitch others", defaults=[()])
+
+
+# Where a rider's camera is from their craft's centre: in the seat, or 1.5 times the craft's 13 m behind it.
+SEAT, OUTSIDE = 5, 19.5
+
+
+def others(text):
+    """Other players in a frame: (player, whether drawn, their craft or None, metres from their seat)."""
+    out = []
+    for one in text.split():
+        name, drawn, craft, off = one.split(":")
+        out.append((name, drawn == "1", None if craft == "-" else craft, float(off)))
+    return tuple(out)
 
 
 def frames(path):
@@ -158,7 +173,7 @@ def frames(path):
         out.append(Frame(int(r["nanos"]), int(r["step"]), r["running"] == "1", r["dimension"], r["screen"], r["way"],
                          float(r["opacity"]), r["between"] == "1", r["gave_up"] == "1", r["own"], int(r["seat"]),
                          r["sky"], craft, int(r["players"]), r["keys_game"], r["keys_hand"], float(r["yaw"]),
-                         float(r["pitch"])))
+                         float(r["pitch"]), others(r.get("others") or "")))
     return out
 
 
@@ -178,7 +193,7 @@ def faults(frame, craft, side):
         out.append("other world")
     if craft not in frame.craft or frame.own != craft or frame.seat < 0:
         out.append("no craft")
-    elif norm(frame.craft[craft]) > 5:
+    elif norm(frame.craft[craft]) > SEAT and abs(norm(frame.craft[craft]) - OUTSIDE) > SEAT:
         out.append("craft in the wrong place")
     if frame.dimension == SPACE and frame.sky != "craft " + craft[:8]:
         out.append("wrong sky")
@@ -235,6 +250,26 @@ def missing(all_frames, craft, step):
         last = f.at
     if since is not None and last is not None:
         out.append(((since - start) / 1e9, (last - since) / 1e9))
+    return out
+
+
+def undrawn(all_frames, step):
+    """Stretches in s in which another rider's craft was in the picture and they were not, or not in their seat."""
+    out, start, open_ = [], None, {}
+    mine = [f for f in all_frames if f.step == step and f.running]
+    for i, f in enumerate(mine):
+        start = f.at if start is None else start
+        bad = {}
+        if not f.between and f.screen != LOADING and f.opacity < 1:
+            for name, drawn, craft, off in f.others:
+                if craft in f.craft and norm(f.craft[craft]) < NEAR and (not drawn or off > 1):
+                    bad[name] = "not drawn" if not drawn else "not in their seat"
+        for name in list(open_):
+            if name not in bad or bad[name] != open_[name][1] or i == len(mine) - 1:
+                since, what = open_.pop(name)
+                out.append(((since - start) / 1e9, (f.at - since) / 1e9, what))
+        for name, what in bad.items():
+            open_.setdefault(name, (f.at, what))
     return out
 
 
@@ -303,6 +338,7 @@ def analyse(session):
               "| step | name | client | way | to | cut | gone | stall | usual | look | wrong frames | work |",
               "|" + "---|" * 12]
     clients = {}
+    ends = [int(e["wall_us"]) for e in read(session / "server-events.csv") if e["event"] == "step-end"]
     for letter in "AB":
         directory = session / f"client{letter}"
         clients[letter] = frames(directory / "client-frames.csv")
@@ -316,7 +352,9 @@ def analyse(session):
                 continue
             step = names.get(int(m["step"]))
             a, b = int(begin["nanos"]), int(m["nanos"])
-            r = crossing(clients[letter], a, b, m["craft"], m["to_space"] == "1")
+            # Not into the setting up of the next step, which takes everyone away.
+            over = [(w - int(m["wall_us"])) / 1e6 for w in ends if w > int(m["wall_us"])]
+            r = crossing(clients[letter], a, b, m["craft"], m["to_space"] == "1", after=min([4.0, *over]))
             work = ", ".join(f"{what} {took:.0f}" for at, what, took in spent if a - 5e6 <= at <= b + 5e8 and took >= 1)
             slug = step["slug"] if step else "?"
             wrong = ", ".join(f"{n} × {k}" for k, n in r["wrong"].items()) or "none"
@@ -346,6 +384,16 @@ def analyse(session):
                 if gone:
                     lines.append(f"- step {s['step']} ({s['slug']}), client {letter}, craft {i + 1}: "
                                  + ", ".join(f"at {a:.1f} s for {d:.2f} s" for a, d in gone))
+
+    lines += ["", "## Riders missing from craft", "",
+              "While a step flew: another player's craft was in the picture, and they were not.", ""]
+    if not any(f.others for seen in clients.values() for f in seen):
+        lines.append("Not recorded.")
+    for s in steps:
+        for letter, seen in clients.items():
+            for a, d, what in undrawn(seen, int(s["step"])) if s["outcome"] == "done" else ():
+                lines.append(f"- step {s['step']} ({s['slug']}), client {letter}: {what} at {a:.2f} s for {d:.3f} s")
+                problems.append(f"step {s['step']} ({s['slug']}), client {letter}: a rider was {what} for {d:.3f} s")
 
     lines += ["", "## Notes, marks and events", ""]
     for e in read(session / "server-events.csv"):

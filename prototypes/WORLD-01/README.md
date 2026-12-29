@@ -14,7 +14,7 @@ Git (`gradle.properties`), so that work landing on `main` does not change what w
 | --- | --- |
 | `src/main/java/world01/math/` | Logic without Minecraft classes: the mapping between a place on the ground and an orbit, the rule for crossing, the scenarios and their pilots, when the held picture ends. |
 | `src/main/java/world01/server/` | `Flight` moves the craft, `Crossing` makes one crossing, `Bundles` sends it as one, `Regions` places craft in space, `Waits` keeps the server from waiting for terrain. |
-| `src/main/java/world01/client/` | The three ways of showing a crossing, the frame recorder, the panel and keys, the pictures at 3 km. |
+| `src/main/java/world01/client/` | The three ways of showing a crossing, the surface's sky in space near the ground (`SurfaceSky`), riders drawn whenever their craft is (`Riders`), the frame recorder, the panel and keys, the pictures at 3 km. |
 | `src/main/java/world01/session/` | The session's steps and runner. |
 | `src/main/java/world01/check/`, `FakeClient` | What the tools start on real servers with simulated players. |
 | `src/main/java/world01/mixin/` | Changes to Minecraft; each says why. |
@@ -31,6 +31,7 @@ Changes are marked `WORLD-01`.
 | --- | --- |
 | `spacemod/universe/CraftRecord.java` | Holds one `Place` (side, position, velocity, attitude, orbit, region) instead of single fields, so that a crossing is one assignment and no save can hold half of it; and the link between craft that cross together. |
 | `spacemod/universe/UniverseFile.java` | Writes and reads both sides. |
+| `spacemod/client/craft/CraftDrawing.java` | Draws a craft beyond the render distance nearer and as much smaller, so that it is seen from the ground as a point that grows. |
 | `spacemod/craft/CraftPresence.java` | Shows a craft in the dimension of its side. |
 | `spacemod/craft/CraftEntity.java` | On the surface it is moved by `Flight`, ticks where terrain is not ready, stays known to its riders there, is not saved with a chunk, and can hand its riders over without releasing their seats. |
 | `data/spacemod/dimension_type/space.json` | Blocks from y −384 to 639, as REGION-04 will have it. |
@@ -57,7 +58,7 @@ a busy machine.
 
 In a running game, operators have:
 
-    /world01 scenario up|down|loop|slanted-up|slanted-down|early|apart-up|apart-down|ground|together [speed]
+    /world01 scenario up|down|loop|slanted-up|slanted-down|early|apart-up|apart-down|ground|together|climb [speed]
     /world01 way vanilla|clear|hold
     /world01 lean true|false
     /world01 limits <up, m> <early up, m> <along the ground, m/s> <down, m>
