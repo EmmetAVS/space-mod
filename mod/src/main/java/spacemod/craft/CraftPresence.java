@@ -1,7 +1,6 @@
 package spacemod.craft;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -9,9 +8,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.server.level.TicketType;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -20,6 +17,8 @@ import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import spacemod.SpaceMod;
 import spacemod.craft.math.CraftPose;
 import spacemod.craft.math.Vec;
+import spacemod.region.RegionChunks;
+import spacemod.region.RegionManager;
 import spacemod.space.SpaceDimension;
 import spacemod.universe.CraftRecord;
 import spacemod.universe.Universe;
@@ -30,10 +29,6 @@ import spacemod.universe.Universe;
  */
 @EventBusSubscriber(modid = SpaceMod.MOD_ID)
 public final class CraftPresence {
-    /** Loads the chunk of a craft a returning player is being brought to. */
-    private static final TicketType<ChunkPos> RETURNING =
-            TicketType.create("spacemod_returning", Comparator.comparingLong(ChunkPos::toLong), 40);
-
     /**
      * The only way a craft entity becomes the representation of a record. Lowest priority, so that
      * nothing has been registered for an entity that another listener refuses.
@@ -69,12 +64,9 @@ public final class CraftPresence {
                 ? craft : null;
     }
 
-    /** Called once a server tick, after the clock. */
-    public static void tick(MinecraftServer server) {
+    /** Called once a server tick, after everything has its place for this tick. */
+    public static void tick(MinecraftServer server, RegionManager regions) {
         ServerLevel space = server.getLevel(SpaceDimension.KEY);
-        if (space == null) {
-            return;
-        }
         Universe universe = Universe.of(server);
         List<CraftEntity> unsaved = new ArrayList<>();
         for (CraftRecord record : List.copyOf(universe.crafts())) {
@@ -85,19 +77,23 @@ public final class CraftPresence {
                 // Left alone until the file holds it: discarding would take it out of its chunk.
                 keep = !old.isRemoved();
             }
-            if (!keep && loaded(record) == null) {
-                // One that has moved into a chunk that is not loaded stays in memory, hidden.
-                if (entity != null && !entity.isRemoved()) {
-                    entity.discard();
-                }
-                if (ready(space, record.position())) {
-                    space.addFreshEntity(CraftEntity.of(space, record));
+            if (!keep && !regions.isWaiting(record)) {
+                Vec position = regions.position(record);
+                if (position == null || loaded(record) == null) {
+                    // One that has moved into a chunk that is not loaded stays in memory, hidden.
+                    if (entity != null && !entity.isRemoved()) {
+                        entity.discard();
+                    }
+                    if (position != null && RegionChunks.runsEntities(
+                            space, BlockPos.containing(position.x(), position.y(), position.z()))) {
+                        space.addFreshEntity(CraftEntity.of(space, record, position));
+                    }
                 }
             }
             for (Map.Entry<UUID, Integer> entry : List.copyOf(record.aboard().entrySet())) {
                 ServerPlayer player = server.getPlayerList().getPlayer(entry.getKey());
                 if (player != null && !CraftEvents.isLeaving(player)) {
-                    bring(space, record, player, entry.getValue());
+                    bring(space, regions, record, player, entry.getValue());
                 }
             }
         }
@@ -107,25 +103,23 @@ public final class CraftPresence {
         }
     }
 
-    private static boolean ready(ServerLevel space, Vec position) {
-        BlockPos block = BlockPos.containing(position.x(), position.y(), position.z());
-        return space.areEntitiesLoaded(ChunkPos.asLong(block)) && space.isPositionEntityTicking(block);
-    }
-
     /** Moves a connected player aboard towards their craft and, once it is there, seats them. */
-    static void bring(ServerLevel space, CraftRecord record, ServerPlayer player, int seat) {
+    private static void bring(ServerLevel space, RegionManager regions, CraftRecord record, ServerPlayer player,
+            int seat) {
         if (!player.isAlive() || player.isRemoved()
                 || player.getVehicle() instanceof CraftEntity ridden && ridden.craftId().equals(record.id())) {
             return;
         }
-        Vec eye = new CraftPose(record.position(), record.rotation()).toWorld(CraftDesign.eye(seat));
-        Vec3 feet = new Vec3(eye.x(), eye.y() - player.getEyeHeight(), eye.z());
-        if (!ready(space, record.position())) {
-            ChunkPos centre = new ChunkPos(BlockPos.containing(
-                    record.position().x(), record.position().y(), record.position().z()));
-            space.getChunkSource().addRegionTicket(RETURNING, centre, 2, centre);
+        Vec position = regions.position(record);
+        if (position == null || regions.isWaiting(record)) {
+            return; // Orbiting, and in no region yet.
         }
+        Vec eye = new CraftPose(position, record.rotation()).toWorld(CraftDesign.eye(seat));
+        Vec3 feet = new Vec3(eye.x(), eye.y() - player.getEyeHeight(), eye.z());
         if (player.level() != space || player.position().distanceToSqr(feet) > 64) {
+            if (!regions.readyFor(player, position)) {
+                return;
+            }
             move(space, player, feet);
         }
         CraftEntity craft = loaded(record);
@@ -146,7 +140,8 @@ public final class CraftPresence {
         }
     }
 
-    private static void move(ServerLevel space, ServerPlayer player, Vec3 to) {
+    /** Puts a player at rest where the chunks are loaded already. */
+    public static void move(ServerLevel space, ServerPlayer player, Vec3 to) {
         CraftEvents.moving(player, () -> {
             player.stopRiding();
             if (player.level() == space) {

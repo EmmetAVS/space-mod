@@ -1,0 +1,15 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="All Rights Reserved"
+
+[[mods]]
+modId="region04session"
+version="1"
+displayName="REGION-04 test session"
+
+[[dependencies.region04session]]
+modId="spacemod"
+type="required"
+versionRange="[0,)"
+ordering="AFTER"
+side="BOTH"
