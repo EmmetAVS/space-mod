@@ -115,6 +115,12 @@ restart_check() {
     send "spacemod craft list"
     grep -E "$A|$B|$C" "$LOG" | tail -3
     [ "$(value "$WORK/$B.before" loaded)" = false ] || fail "craft B is still loaded"
+    # REGION-04: in orbit with no player near, a craft is nowhere in Minecraft.
+    for id in $A $B; do
+        [ "$(value "$WORK/$id.before" position) $(value "$WORK/$id.before" region)" = "none none" ] \
+            || fail "orbiting craft $id has a position or a region"
+    done
+    [ "$(value "$WORK/$C.before" position)" != none ] || fail "parked craft C has no position"
     [ "$(value "$WORK/$B.before" infinite_fuel) $(value "$WORK/$B.before" fuel_kg)" = "true 200.0" ] \
         || fail "craft B was not set while unloaded"
     stop
@@ -171,11 +177,25 @@ old_make() {
     A=$(spawn "8 100 8 33")
     send "spacemod craft orbit $A earth circular 400"
     send "spacemod craft set $A infinite-fuel on"
+    # This build saves them in the chunk.
+    send "execute in spacemod:space run summon minecraft:item 3 100 3 {Item:{id:\"minecraft:diamond\",count:5},Age:-32768s}"
+    send "execute in spacemod:space run summon minecraft:cow 5 100 5 {NoAI:1b,Passengers:[{id:\"minecraft:chicken\",NoAI:1b}]}"
     send "spacemod clock"
     CLOCK=$(grep -o 'Universe time: [0-9]*' "$LOG" | tail -1 | awk '{print $3}')
     stop
     echo "$A $CLOCK" > $STATE
     say "made craft $A at clock $CLOCK"
+}
+
+# Each thing of the old world exactly once, the chunk being kept loaded by the old world's forceload.
+things() {
+    local from type
+    for type in item cow chicken; do
+        from=$(wc -l < "$LOG")
+        send "execute in spacemod:space positioned 0 100 0 if entity @e[type=$type,distance=..50]"
+        tail -n +"$((from + 1))" "$LOG" | grep -q 'Test passed. Count: 1$\|Test passed, count: 1$' \
+            || fail "$1: not one $type: $(tail -n 1 "$LOG")"
+    done
 }
 
 old_open() {
@@ -189,13 +209,21 @@ old_open() {
     [ "$(value "$WORK/a" id | cut -c1-8)" = "$A" ] || fail "the craft was not adopted"
     [ "$(value "$WORK/a" time)" -ge "$CLOCK" ] || fail "the clock restarted"
     [ "$(value "$WORK/a" infinite_fuel)" = true ] || fail "infinite fuel was not carried over"
-    [ -f $data/spacemod_clock.dat.migrated ] && [ ! -f $data/spacemod_clock.dat ] || fail "old clock not renamed"
+    # Only a world from before PERSIST-01 has one.
+    [ ! -f $data/spacemod_clock.dat ] || fail "old clock not renamed"
+    things "opened"
     say "kill just after adoption"
     kill_server
     start || { fail "no start after a kill"; return; }
     sleep 3
     send "spacemod craft list"
-    [ "$(grep 'spacemod:space at' "$LOG" | grep -c "$A")" = 1 ] || fail "not exactly one craft $A"
+    [ "$(grep 'in spacemod:space' "$LOG" | grep -c "$A")" = 1 ] || fail "not exactly one craft $A"
+    things "killed and opened"
+    stop
+    say "stopped and opened again"
+    start || { fail "no start after a stop"; return; }
+    sleep 3
+    things "stopped and opened"
     stop
 }
 

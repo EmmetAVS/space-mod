@@ -12,8 +12,10 @@ import com.mojang.authlib.GameProfile;
 import io.netty.buffer.Unpooled;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import net.minecraft.commands.CommandSource;
@@ -25,6 +27,7 @@ import net.minecraft.gametest.framework.GameTestSequence;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.TicketType;
@@ -673,21 +676,38 @@ public final class CraftGameTests {
         private static final TicketType<ChunkPos> TICKET =
                 TicketType.create("spacemod_craft_test", Comparator.comparingLong(ChunkPos::toLong));
 
+        private static final int VIEW_DISTANCE = 5;
+
         final GameTestHelper helper;
         final ServerLevel level;
         final double x;
         final double z;
+        /** For circular orbits, in km: the scene's own, as craft of other scenes nearby would share its region. */
+        final int altitude;
+        /** The craft first found at each offset. An orbiting one is no longer there. */
+        private final Map<Double, UUID> found = new HashMap<>();
         final List<ServerPlayer> players = new ArrayList<>();
         ServerPlayer player;
 
         Scene(GameTestHelper helper, int number) {
             this.helper = helper;
             this.level = space(helper);
-            this.x = 4096.5 * number;
-            this.z = -8192.5;
+            // Inside the parking area, where a craft that is not orbiting belongs.
+            this.x = 2048.0 * (number % 100) - 29_999.5;
+            this.z = -8192.5 - 4096 * (number / 100);
+            this.altitude = 400 + 10 * (number / 100) + number % 100;
+        }
+
+        /** The test server has no view distance, so that a player would load only the chunk they are in. */
+        static void widenView(MinecraftServer server) {
+            if (server.getPlayerList().getViewDistance() < VIEW_DISTANCE) {
+                server.getPlayerList().setViewDistance(VIEW_DISTANCE);
+                server.getPlayerList().setSimulationDistance(VIEW_DISTANCE);
+            }
         }
 
         GameTestSequence start() {
+            widenView(server(helper));
             player = another();
             chunks().forEach(chunk -> level.getChunkSource().addRegionTicket(TICKET, chunk, 2, chunk));
             // Chunks load off the server thread, so how many ticks that takes is not fixed.
@@ -744,6 +764,14 @@ public final class CraftGameTests {
             return new Vec3(x + dx, 64 + dy, z + dz);
         }
 
+        /**
+         * A place of the scene's own that nobody in it loads. Halfway to the next row, as every scene
+         * counts all craft within 1000 blocks in x and z as its own and destroys them when it ends.
+         */
+        Vec3 elsewhere() {
+            return new Vec3(x, 70, z - 2048);
+        }
+
         String coords(double dx, double dy, double dz) {
             Vec3 p = at(dx, dy, dz);
             return p.x + " " + p.y + " " + p.z;
@@ -756,7 +784,7 @@ public final class CraftGameTests {
         List<CraftEntity> craft() {
             List<CraftEntity> mine = new ArrayList<>();
             for (CraftEntity c : level.getEntities(CraftEntities.CRAFT.get(), c -> !c.isRemoved())) {
-                if (Math.abs(c.getX() - x) < 1000 && Math.abs(c.getZ() - z) < 1000) {
+                if (Math.abs(c.getX() - x) < 1000 && Math.abs(c.getZ() - z) < 1000 || found.containsValue(c.craftId())) {
                     mine.add(c);
                 }
             }
@@ -766,6 +794,12 @@ public final class CraftGameTests {
         CraftEntity craftAt(double dz) {
             for (CraftEntity c : craft()) {
                 if (Math.abs(c.getX() - x) < 1 && Math.abs(c.getZ() - (z + dz)) < 1) {
+                    found.put(dz, c.craftId());
+                    return c;
+                }
+            }
+            for (CraftEntity c : craft()) {
+                if (c.craftId().equals(found.get(dz))) {
                     return c;
                 }
             }
@@ -778,6 +812,14 @@ public final class CraftGameTests {
                     BlockPos.containing(at(-8, -8, -8)), BlockPos.containing(at(8, 8, 88)))) {
                 check(helper, level.getBlockState(pos).isAir(), "block at " + pos);
             }
+        }
+
+        /** Runs one of the mod's commands that must succeed, and returns what it said. */
+        String say(String command) {
+            Said said = new Said();
+            int result = run(helper, operator().withSource(said), "spacemod " + command);
+            check(helper, result == 1, command + " was refused: " + said);
+            return said.toString();
         }
 
         /** Runs a craft command that must succeed, and returns what it said. */
@@ -814,6 +856,7 @@ public final class CraftGameTests {
                 universe.destroy(craft.craftId());
                 craft.discard();
             });
+            found.values().forEach(universe::destroy);
             List.copyOf(players).forEach(this::leave);
             chunks().forEach(chunk -> level.getChunkSource().removeRegionTicket(TICKET, chunk, 2, chunk));
         }

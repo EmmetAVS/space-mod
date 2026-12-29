@@ -104,7 +104,7 @@ public record DepartureWindows(String body, List<Part> parts) {
 
 `plan(craft, nodes)` returns a `Success` or the first `Failure` in node order.
 
-- `burns` has one entry for each node, in order, except that nodes with `|Δv| < 0.001 m/s` get no burn and are treated as absent throughout. An empty list, or one with only such nodes, succeeds with no burns.
+- `burns` has one entry for each node, in order, except that some nodes get no burn and are treated as absent throughout. A node with `|Δv| < 1e-9 m/s` never gets one. `plan` first seeks a `Success` with a burn for every other node. If it finds none, it also leaves out every node with `|Δv| < 0.001 m/s`, and its result, success or failure, is that of this second attempt. An empty list, or one with only nodes that are left out, succeeds with no burns.
 - `trajectory` is a `PoweredTrajectory` about the craft's body from the craft's state with exactly the burns in `burns`, `accuracyLost` false. It continues after the last burn as a coast.
 - For each burn `b`: `predicted` is the state of `trajectory` at `b.end`, bit for bit. `intended` is the state of the intended path at `b.end`. `propellantLeft` is `trajectory`'s at `b.end`, and `propellantUsed` the difference from that at `b.start`.
 - Burns do not overlap, and none starts before the craft's state.
@@ -143,7 +143,7 @@ Then also:
 
 - **Propellant.** The burn uses no more than the rocket equation gives for `1.03 |Δv| + 1e-4 m/s`.
 - **Timing.** The burn contains the node's instant, or ends or starts within 1 ms of it.
-- `accuracyGuaranteed` of `trajectory` is true at the end of the burn.
+- `accuracyGuaranteed` of `trajectory` is true at the end of the burn, unless the intended path up to there goes faster than 99 km/s or farther than 9.9e11 m from the body (CORE-06 R7's limits, with 1 % margin).
 
 Outside these ranges `plan` still returns a `Success` that meets R2 and R3, or a `Failure`.
 
@@ -247,6 +247,7 @@ Measurements are the prototype's; its README gives the ranges sampled.
 | Cheapness 5 % and 1 % (R8) | The largest excess over a grid three times as fine in 5,300 random parts was 1.6 %; the best of a request never measurably exceeded it. The 1 m/s keeps very cheap rendezvous from being judged on centimetres per second. |
 | A part at least 0.1 periods (R8), 1,000 parts (R11) | Finer parts show nothing more, since costs vary over about a period. 1,000 is a guard on memory, three times what the range can use. |
 | Lambert `1e-8` (R6) | Four times the largest miss measured, 2.3e-9. |
+| Smallest node `1e-9 m/s`, second attempt below `0.001 m/s` (R2) | Measured at implementation and planning. Single nodes from 1e-10 to 1e-3 m/s all planned (30,035); from 1e-12 to 1e-10, 590 of 9,965 did not. After other burns, nodes from 1e-9 to 1e-7 m/s often cannot be planned (4,827 of 20,000 chains), hence the second attempt, which leaves out what was always left out. A node under 1e-9 m/s moves the craft by centimetres at most, even over half a year about the Sun. |
 
 ## Reference cases
 
@@ -302,8 +303,28 @@ No case uses the Moon's orbit about the Earth: BODY-03 changes it.
 - Transfers with more than two nodes, flybys, interceptions without matching velocity, and transfers against the direction of motion.
 - Cheapest use of propellant beyond R8, and corrections while flying. Executing plans is TIME-04's, and showing them UI-03's.
 
+## Change requests
+
+### CR-1: powered flight claims accuracy only within CORE-06's range
+
+- Requirement: R4
+- Cause: CORE-06 R7 requires `accuracyGuaranteed` to be false faster than 100 km/s or beyond 1e12 m, and R4's ranges include both.
+- Where the cause is: CORE-06 R7 (node `done`), computed by `FlightPath`.
+- Fix at the source: widen CORE-06 R7 to 1.2e6 m/s and 1.5e13 m, with its own measurements and verification. Deferred, not rejected: to be done before the solar-system phase. The first release (Earth and Moon) stays inside CORE-06's range.
+- Inherited by: any node that plans or shows paths faster than 100 km/s or beyond 1e12 m, from the solar-system phase on.
+
+### CR-3: the smallest node that gets a burn
+
+- Requirement: R2
+- Cause: R7 fixes both nodes of a Hohmann transfer, so one can be under 0.001 m/s; leaving it out misses by 7.3 m, against R9's 0.38 m. A lower cut-off alone does not serve: after other burns a tiny burn must also remove an error larger than its own `Δv`, and often none is found.
+- Where the cause is: the cut-off chosen in CORE-08's own spec, and the burn fit of CORE-08's implementation, which sizes a burn from its node.
+- Fix at the source: a fit that always finds tiny burns after others. Sizing them from the velocity actually owed only halved the failures, so it is not proposed; the second attempt keeps every plan that succeeded before.
+- Inherited by: none.
+
 ## Change history
 
 | Date | Change | Reason |
 | --- | --- | --- |
 | 2026-12-26 | First version. | Planning. |
+| 2026-12-27 | CR-1: R4 no longer promises `accuracyGuaranteed` where the intended path goes faster than 99 km/s or farther than 9.9e11 m from the body. | CORE-06 R7 requires the flag to be false there. |
+| 2026-12-27 | CR-3: in R2 nodes from 1e-9 m/s get a burn; if no plan is found that way, those under 0.001 m/s are left out as before. | Leaving out a node under 0.001 m/s can break R9; a lower cut-off alone makes plans fail that succeeded before. |

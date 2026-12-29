@@ -47,6 +47,14 @@ public final class CraftDesign {
         return Kind.AIR;
     }
 
+    /** From a point in craft-local coordinates to the hull; 0 inside it. */
+    public static double distance(Vec local) {
+        double x = Math.max(0, Math.max(-local.x(), local.x() - WIDTH));
+        double y = Math.max(0, Math.max(-local.y(), local.y() - HEIGHT));
+        double z = Math.max(0, Math.max(-local.z(), local.z() - LENGTH));
+        return Math.sqrt(x * x + y * y + z * z);
+    }
+
     /** Where the eyes of the player in {@code seat} are. */
     public static Vec eye(int seat) {
         return SEATS.get(seat).add(new Vec(0.5, 1.5, 0.5));

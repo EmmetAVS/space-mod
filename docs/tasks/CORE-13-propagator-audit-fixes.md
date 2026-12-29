@@ -1,5 +1,7 @@
 # CORE-13: Propagator audit fixes
 
+> **Superseded in part by [BODY-03](BODY-03-orbital-gravity-parameters.md), in force once that node is `done`:** R3, `BodyCatalog`'s states bit-identical to those before CORE-13.
+
 Roadmap node: **CORE-13** in [the roadmap](../roadmap.md), which holds this node's status, dependencies and artifacts. Node type: `impl`. Background: findings 2, 4 and 5 of the [PLAT-06 audit](../decisions/PLAT-06-engineering-audit.md).
 
 Verification level: V1
