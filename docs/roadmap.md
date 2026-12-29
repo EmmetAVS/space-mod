@@ -265,6 +265,7 @@ flowchart TD
         FLY_02["FLY-02 Changing central body"]
         CRAFT_08["CRAFT-08 Stage separation"]
         WORLD_05["WORLD-05 Entry, descent & landing"]
+        WORLD_06["WORLD-06 Crossing without a craft"]
         UI_04["UI-04 Lunar transfers in the map"]
         REND_09["REND-09 Atmospheric entry effects"]
         DEMO_6(["DEMO-6 First lunar mission"])
@@ -504,6 +505,8 @@ flowchart TD
     WORLD_04 --> WORLD_05
     WORLD_02 --> WORLD_05
     ASSY_02 --> WORLD_05
+    WORLD_04 --> WORLD_06
+    SPACE_04 --> WORLD_06
     RMAP_5 --> UI_04
     UI_03 --> UI_04
     CORE_15 --> UI_04
@@ -752,6 +755,7 @@ Columns: **Type** and **Coarse** as above; **Depends on** lists every direct dep
 | FLY-02 | Craft change central body in the game, and instruments across bodies (DR-003, finding 8) | impl | no | RMAP-5, CORE-05, IMPACT-01, UI-02 | not-started | V1 | advanced / standard / advanced | A craft flies to the Moon and back with the clock running and across restarts; regions and the sky show no step at a hand-off. Instruments describe the current arc, show an apoapsis only if the craft reaches it before a hand-off, and show the next hand-off and the closest approach there. |  |
 | CRAFT-08 | Stage separation: a decoupler splits an assembled craft in flight into two | impl | no | RMAP-5, ASSY-02, CRAFT-02, CRAFT-03, IMPACT-01 | not-started | V1 | advanced / advanced / advanced | Separation loses and duplicates nothing; both parts continue from the same motion with their own mass and fuel; occupants stay with their part; the spec says which part keeps the ID; a restart at any step recovers; the parts' initial contact is not taken for a collision. |  |
 | WORLD-05 | Entry, descent and landing, with player-built craft | impl | no | RMAP-5, WORLD-04, WORLD-02, ASSY-02 | not-started | V1 | advanced / advanced / advanced | Entries land, skip out or break up by a load limit (§2 of the [RMAP-5 record](decisions/RMAP-5-planetary-missions.md)); the player picks the landing place, and a craft still too fast at the surface is destroyed; a player-built craft lands on Earth and on the Moon, becomes blocks, and part of it is reassembled and leaves; nothing is overwritten. Runs the same under `/tick rate` and `/tick sprint`, so that testing can be sped up. |  |
+| WORLD-06 | Optional crossing without a craft: a server setting, off by default, lets players reach space without a craft from this mod or an extension of it, for example on an elytra or in creative flight | impl | no | WORLD-04, SPACE-04 | not-started | V1 | advanced / advanced / advanced | The setting is in the server config and an operator can change it in game without a restart. Off: only craft from this mod or an extension cross into space. On: a player on an elytra or in creative flight crosses at the handover height and can get back to the surface, and one without orbital speed or creative flight falls back; creative flight holds them up in space; nobody is lost or doubled, also across a restart. Other mods' vehicles are promised only where tested, and the spec says which. Suffocation and life support are SYS-04's: until then an unsuited player is unharmed. |  |
 | UI-04 | Lunar transfers in the map view | impl | no | RMAP-5, UI-03, CORE-15, FLY-02 | not-started | V0 | standard / standard / — | A player plans a flight to the Moon and back in the map, and the flight matches the plan. |  |
 | REND-09 | Atmospheric entry and reentry visual effects, client-side, driven by the simulated flight state; heating and damage stay in SYS-03. Not required by DEMO-6 | impl | no | RMAP-5, WORLD-05, REND-07 | not-started | V0 | standard / standard / — | Effects appear only while drag is acting, strengthen with it and follow the direction of the airflow; pilot and observers see the same; a dedicated server loads no client classes; requester review in game. |  |
 | DEMO-6 | Demonstration: first lunar mission | gate | no | WORLD-05, FLY-02, UI-04, CRAFT-08, DEMO-4, DEMO-5 | not-started | — | — | Launch from Earth, transfer, land on the Moon, deploy, and return, with failure possible at each step. |  |
@@ -914,3 +918,4 @@ Generated from the tables by the launcher; `check-invariants roadmap` (R8) check
 - 2026-12-26: ASSY-02 now depends on REGION-04, on the requester's request after its planning session found that its draft is written against REGION-04's contract (universe file `Format` 2, regions, things saved in the universe file) and rewrites craft code that REGION-04 changes. ASSY-02 is `blocked` until REGION-04 is done and resumes at `planning`. No level or tier changed.
 - 2026-12-27: New: CORE-16 (wider powered-flight range, phase 7 solar system, V1, after CORE-06, CORE-08 and CORE-14) on the requester's request, for the fix CORE-08 CR-1 deferred. SOL-01 now depends on it, so it is done before solar-system bodies exist; RMAP-3 keeps that ordering if it replaces SOL-01. It waits for CORE-08 because it also lifts the limit CORE-08 R4 states. No existing level or tier changed.
 - 2026-12-27: REND-06 and ASSY-02 unblocked on the requester's request, now that REGION-04 is done: both return to `planning`. No dependency, level or tier changed.
+- 2026-12-29: New: WORLD-06 (optional crossing without a craft, phase 6, V1, after WORLD-04 and SPACE-04) on the requester's direction: a server setting, off by default, lets players reach space by elytra, creative flight or other means. No gate depends on it; WORLD-01 and WORLD-04 are unchanged.
