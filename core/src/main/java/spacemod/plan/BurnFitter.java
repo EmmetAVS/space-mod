@@ -20,6 +20,14 @@ import spacemod.orbit.Vector3;
  * Newton's method solves for them. Every evaluation is by {@link FlightPath}, the function that
  * also flies the plan, so prediction and flight cannot differ.
  *
+ * <p>Turning is the only hold a short burn has on where it ends across its thrust, and a weak one:
+ * the leverage grows with the square of the duration, so millimetres can cost tens of radians a
+ * second and more propellant than R4 allows. The burn is therefore not turned to remove what
+ * earlier burns left in position where R3 does not ask for it, and of two burns within R3 the one
+ * that keeps R4's propellant and timing rules is taken. Where neither does, the change is spread
+ * over a longer burn at less throttle, as far as there is room, which has the leverage to move the
+ * craft.
+ *
  * <p>One use per burn; not thread-safe.
  */
 final class BurnFitter {
@@ -51,6 +59,14 @@ final class BurnFitter {
     private static final double LEAST_THROTTLE = 0.998;
     /** Above this the last correction, which may need more thrust, has no room. */
     private static final double MOST_THROTTLE = 0.99995;
+    /**
+     * A spread burn lasts this many times the time the excess position error is in the change of
+     * velocity, so that removing it turns the thrust by half a radian at most: turning by
+     * {@code a} over {@code T} moves the craft by about {@code a T dv / 12}. It lasts at least
+     * {@link #LEAST_SPREAD} s beyond the full-throttle time.
+     */
+    private static final double SPREAD = 24;
+    private static final double LEAST_SPREAD = 1;
     /** Longer burns are not attempted; CORE-06 guarantees its accuracy no further. */
     private static final double LONGEST_BURN = 21_600;
     /**
@@ -77,6 +93,12 @@ final class BurnFitter {
     private final Vector3 u;
     private final Vector3 e1;
     private final Vector3 e2;
+    /** The longest the burn may be, round the node, without taking another's room, s. */
+    private final double room;
+    /** Where earlier burns left the craft off the intended path, m, as far as this one keeps it. */
+    private Vector3 kept = new Vector3(0, 0, 0);
+    /** And how much of that error is beyond what it keeps, m. */
+    private double excess;
     private int evaluations;
     /** About how many integration steps one evaluation takes. */
     private double steps;
@@ -87,7 +109,8 @@ final class BurnFitter {
     private double startFraction;
 
     private BurnFitter(double mu, Propulsion engine, FlightState before, Coast coming,
-            PreciseState wanted, long node, Vector3 deltaV, long next) {
+            PreciseState wanted, long node, Vector3 deltaV, long next, double room) {
+        this.room = room;
         this.mu = mu;
         this.engine = engine;
         this.before = before;
@@ -112,14 +135,18 @@ final class BurnFitter {
      *
      * @param before the craft at or before the burn, no later than the node
      * @param coming the intended path before the node
+     * @param arriving its state at the node, held precisely
      * @param deltaV the change of velocity at the node, in astronomical axes, not zero
      * @param next the time of the next node, or of this node if it is the last
+     * @param room the longest burn round the node that leaves the burns before and after it
+     *     their time, s
      */
     static Burn fit(double mu, Propulsion engine, FlightState before, Coast coming,
-            PreciseState wanted, long node, Vector3 deltaV, long next) {
+            PreciseState arriving, PreciseState wanted, long node, Vector3 deltaV, long next,
+            double room) {
         BurnFitter fitter =
-                new BurnFitter(mu, engine, before, coming, wanted, node, deltaV, next);
-        return fitter.fit();
+                new BurnFitter(mu, engine, before, coming, wanted, node, deltaV, next, room);
+        return fitter.fit(arriving);
     }
 
     /** Whether a burn's end is close enough to the intended state there. */
@@ -142,29 +169,86 @@ final class BurnFitter {
         return mass / (engine.maxThrust() / engine.exhaustVelocity());
     }
 
-    /** A burn and what it does. */
-    private record Trial(Burn burn, boolean meets, boolean asRequired) {}
+    /**
+     * A burn and what it does: whether it ends within the limits of R3, keeps R4's propellant and
+     * timing rules, has its accuracy guaranteed (which no burn can have if the path before it
+     * lost it) and ends with the velocity of the intended period.
+     */
+    private record Trial(Burn burn, boolean meets, boolean economical, boolean guaranteed,
+            boolean settled) {
+        boolean asRequired() {
+            return meets && economical && guaranteed && settled;
+        }
 
-    private Burn fit() {
+        /** R4's rules before the flag, and both before the period. */
+        private int rank() {
+            return (economical ? 4 : 0) + (guaranteed ? 2 : 0) + (settled ? 1 : 0);
+        }
+
+        /** The better of two burns that meet R3, the first if equal; null if neither does. */
+        static Trial better(Trial first, Trial second) {
+            if (first == null || !first.meets) {
+                return second != null && second.meets ? second : null;
+            }
+            return second != null && second.meets && second.rank() > first.rank() ? second : first;
+        }
+    }
+
+    private Burn fit(PreciseState arriving) {
         double mass = propellantFor(engine, before.propellant(), dv);
         double full = fullThrottleTime(engine, mass);
         if (larger == null || !(full > 0 && full <= LONGEST_BURN) || e1 == null
                 || !(engine.dryMass() + before.propellant() - mass > 0) || tooMuchWork(full)) {
             return null;
         }
-        Trial turning = turning(full);
+        kept = inherited(arriving, full);
+        Trial turning = turning(full, full);
         if (turning != null && turning.asRequired()) {
             return turning.burn();
         }
         evaluations = 0;
-        Trial brief = brief(full);
-        if (brief != null && brief.asRequired()) {
-            return brief.burn();
+        Trial best = Trial.better(turning, brief(full));
+        if (best == null || !best.economical()) {
+            double length = Math.min(Math.min(full + LEAST_SPREAD + SPREAD * excess / dv, room),
+                    LONGEST_BURN);
+            // Then half that: a very long burn pays for gravity acting all along it.
+            for (double share = 1; share >= 0.5 && length * share > full
+                    && (best == null || !best.economical()); share /= 2) {
+                if (tooMuchWork(length * share)) {
+                    continue;
+                }
+                evaluations = 0;
+                Trial spread = turning(full, length * share);
+                // A spread burn that breaks R4 too is taken only if there is no other.
+                if (best == null || spread != null && spread.economical()) {
+                    best = Trial.better(spread, best);
+                }
+            }
         }
-        if (turning != null && turning.meets()) {
-            return turning.burn();
+        return best == null ? null : best.burn();
+    }
+
+    /**
+     * What the earlier burns, and the rounding of the coast since, have left in position about
+     * where this burn will end, shortened to a quarter of the limit of R3 if it is longer. A burn
+     * that leaves this much needs no turn for it. Zero if a state cannot be had.
+     */
+    private Vector3 inherited(PreciseState arriving, double full) {
+        long after = Math.round(full * 1e6 + guess(full)[0]);
+        PreciseState intended = arriving.after(mu, after);
+        Coast actual = Coast.of(new AstroState("", before.time(), before.state()), mu);
+        if (intended == null
+                || !(actual.at(node + after) instanceof CoastResult.Success s)) {
+            return new Vector3(0, 0, 0);
         }
-        return brief != null && brief.meets() ? brief.burn() : null;
+        Vector3 off = intended.positionOff(s.state().state().position());
+        double most = (POSITION + RELATIVE * intended.rounded().position().norm()) / 4;
+        double size = off.norm();
+        if (!(size < Double.POSITIVE_INFINITY)) {
+            return new Vector3(0, 0, 0);
+        }
+        excess = Math.max(0, size - most);
+        return size > most ? off.scale(most / size) : off;
     }
 
     /**
@@ -268,22 +352,28 @@ final class BurnFitter {
         // Before the node the intended path has not had its change of velocity yet.
         boolean meets = end.burn().end() >= node && meetsLimits(end.actual(), end.precise());
         boolean settled = unsettled <= 1e-7 + 1e-11 * end.intended().velocity().norm();
-        boolean asRequired = meets && settled && end.guaranteed()
-                && end.burn().start() - node <= 1000
+        boolean economical = end.burn().start() - node <= 1000
                 && end.used() <= propellantFor(engine, before.propellant(), 1.03 * dv + 1e-4);
-        return new Trial(end.burn(), meets, asRequired);
+        return new Trial(end.burn(), meets, economical, end.guaranteed(), settled);
     }
 
-    /** All six unknowns, for burns long enough to move the craft. */
-    private Trial turning(double full) {
+    /**
+     * All six unknowns, for a burn of about {@code length} seconds: the full-throttle time
+     * {@code full}, or longer at a throttle smaller in proportion.
+     */
+    private Trial turning(double full, double length) {
         double[] x = guess(full);
-        long duration = duration(full * 1e6);
+        long duration = duration(length * 1e6);
+        x[0] *= length / full;
         x[1] = full * 1e6 / duration;
+        boolean spread = length > full;
         for (int round = 0; round < 8; round++) {
             if (!newton(x, duration)) {
                 return null;
             }
-            if (x[1] <= MOST_THROTTLE && (x[1] >= LEAST_THROTTLE || duration < 1000)) {
+            // A spread burn takes the throttle that comes out.
+            if (spread || x[1] <= MOST_THROTTLE
+                    && (x[1] >= LEAST_THROTTLE || duration < 1000)) {
                 break;
             }
             long next = duration(duration * x[1]);
@@ -292,7 +382,7 @@ final class BurnFitter {
             duration = next;
         }
         duration = wholeStart(x, duration, full);
-        if (duration != 0 && x[1] > MOST_THROTTLE) {
+        if (!spread && duration != 0 && x[1] > MOST_THROTTLE) {
             long longer = duration(duration * x[1]);
             x[0] += centre(full) * (duration - longer);
             x[1] *= duration / (double) longer;
@@ -392,13 +482,24 @@ final class BurnFitter {
         return trial(x, duration, unsettled);
     }
 
+    /** The residual from what Newton's method aims at: the intended path, with what is kept. */
+    private double[] aimed(End end) {
+        double[] f = end.residual().clone();
+        f[0] -= kept.x();
+        f[1] -= kept.y();
+        f[2] -= kept.z();
+        return f;
+    }
+
     /** Leaves in {@code x} the best point found; false if the method cannot go on. */
     private boolean newton(double[] x, long duration) {
         double seconds = duration / 1e6;
-        double[] step = {Math.max(1, Math.round(duration * 1e-3)), 1e-4, 1e-4, 1e-4,
+        // Near 1, or small for a spread burn.
+        double throttle = Math.min(1, x[1]);
+        double[] step = {Math.max(1, Math.round(duration * 1e-3)), 1e-4 * throttle, 1e-4, 1e-4,
                 1e-4 / seconds, 1e-4 / seconds};
         // Unknowns in units in which a change of 1 matters about as much for each.
-        double[] unit = {duration, 1, 1, 1, 1 / seconds, 1 / seconds};
+        double[] unit = {duration, throttle, 1, 1, 1 / seconds, 1 / seconds};
         double best = Double.POSITIVE_INFINITY;
         double[] at = x.clone();
         for (int i = 0; i < 25; i++) {
@@ -407,7 +508,7 @@ final class BurnFitter {
             if (end == null) {
                 return false;
             }
-            double[] f = end.residual();
+            double[] f = aimed(end);
             double size = norm(f, 0) / seconds + norm(f, 3);
             boolean better = size < best;
             if (better) {
@@ -427,7 +528,7 @@ final class BurnFitter {
                     return false;
                 }
                 for (int q = 0; q < UNKNOWNS; q++) {
-                    a[q][j] = (other.residual()[q] - f[q]) / step[j] * unit[j];
+                    a[q][j] = (aimed(other)[q] - f[q]) / step[j] * unit[j];
                 }
             }
             for (int q = 0; q < UNKNOWNS; q++) {
@@ -497,13 +598,14 @@ final class BurnFitter {
         double[][] slope = new double[3][3];
         for (int j = 0; j < 3; j++) {
             double[] moved = x.clone();
-            moved[j + 1] -= 1e-4; // downwards: the throttle may be at its limit
+            double step = j == 0 ? 1e-4 * x[1] : 1e-4;
+            moved[j + 1] -= step; // downwards: the throttle may be at its limit
             double[] g = offPeriod(moved, duration);
             if (g == null) {
                 return null;
             }
             for (int q = 0; q < 3; q++) {
-                slope[q][j] = (f[q] - g[q]) / 1e-4;
+                slope[q][j] = (f[q] - g[q]) / step;
             }
         }
         return slope;
@@ -648,7 +750,7 @@ final class BurnFitter {
     private double[] nudged(double[] x, Vector3 change) {
         double[] to = x.clone();
         // A tiny burn has less to give up than the change may ask: keep some throttle.
-        to[1] = Math.max(to[1] / 2, Math.min(1, to[1] + change.x() / dv));
+        to[1] = Math.max(to[1] / 2, Math.min(1, to[1] + change.x() / dv * x[1]));
         to[2] += change.y() / dv;
         to[3] += change.z() / dv;
         return to;
@@ -677,7 +779,8 @@ final class BurnFitter {
         Vector3[] response = new Vector3[3];
         for (int j = 0; j < 3; j++) {
             // A burn of less than the probe cannot be throttled or turned by that much.
-            double step = Math.min(AIM_PROBE / dv, j == 0 ? x[1] / 2 : 0.5);
+            double step = j == 0 ? Math.min(AIM_PROBE / dv, 0.5) * x[1]
+                    : Math.min(AIM_PROBE / dv, 0.5);
             double[] moved = x.clone();
             moved[j + 1] -= step; // downwards: the throttle may be at its limit
             End end = evaluate(moved, duration, 1);
@@ -685,7 +788,8 @@ final class BurnFitter {
             if (other == null) {
                 return null;
             }
-            response[j] = miss.minus(other).scale(1 / (step * dv));
+            // For a change of the final velocity by 1 m/s.
+            response[j] = miss.minus(other).scale(1 / (j == 0 ? step / x[1] * dv : step * dv));
         }
         return response;
     }

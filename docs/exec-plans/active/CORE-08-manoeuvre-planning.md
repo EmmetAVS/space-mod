@@ -8,6 +8,8 @@ Contract revision for candidate C1: `53acc16a3e88622236fa33da3efa37d7872a82f3`.
 
 Contract revision for candidate C3: `c6421e66c74fcfd2d2b654425d308590196caf9c`.
 
+Contract revision for candidate C4: `c6421e66c74fcfd2d2b654425d308590196caf9c`.
+
 No requirement change is open. CR-1 and CR-3 are approved and in the spec on `main`; CR-2 is withdrawn. Their history is at the end of this file.
 
 ## Purpose / Big Picture
@@ -30,7 +32,9 @@ The result can be seen in tests. A craft in a 400 km orbit asks for a rendezvous
 - [x] (2026-12-27) `approve` of CR-1 and CR-3.
 - [x] (2026-12-27) Report R002 on C2: fail (F5, `NO_STATE` on long escape paths). Fixed in C3, with R2's two attempts.
 - [x] (2026-12-28) C3 checks: `build` passes (751 core and 127 mod tests), as do the 21 slow tests; 40,000 random chains with tiny nodes without failure or breach of R3 or R4, worst 0.572 of R3's limits and 0.31 s a node; a tiny node beside one far outside the range, 0.04 s (R10).
-- [ ] Independent verification of C3, and `accept`.
+- [x] (2026-12-28) Report R003 on C3: fail (F6, R4's propellant rule). Everything else passed.
+- [x] (2026-12-29) F6 diagnosed and fixed in C4; R2 is again followed as written. Two older gaps found by the new chain checks are recorded under "Open defects".
+- [ ] Independent verification of C4, and `accept`.
 
 ## Surprises & Discoveries
 
@@ -71,6 +75,20 @@ The result can be seen in tests. A craft in a 400 km orbit asks for a rendezvous
   Evidence: of 20,000 chains with tiny nodes, 402 needed the second attempt and one burn used 1.5 % more than R4 allows; with the probe scaled to the burn, 279 and one at 0.2 %.
 - Observation (C3): even so, a tiny burn can cost a later burn too much. It can hardly change its velocity, so over coasts of centuries it cannot restore an arrival it disturbs.
   Evidence: `BurnChainTest.tinyNodesDoNotCostALaterBurnMorePropellantThanAllowed`.
+
+- Observation (C4): why the burn of R003 F6 turned at 39 rad/s. Two faults together. First, Newton's method solved for the intended position exactly. The first burn had left the craft 5.34 mm off, well inside R3, and the second burn lasts 34 ms, so turning is its only hold on position across the thrust, with a leverage of about `Δv T²/12` = 5e-5 m for 1 rad/s. Removing millimetres therefore took tens of radians a second, and the thrust swept 1.35 rad. Second, the burn without a turn, which the fitter also had and which kept R4 (0.971 of the allowance, 5.34 mm off), was passed over: one flag, "as required", bundled R3, settling, the accuracy flag, timing and propellant, and the flag cannot be had behind a path faster than CORE-06 guarantees. So neither burn had it, and the fallback took the turning one for meeting R3 alone.
+  Evidence: a copy of the fitter printing each Newton step and both candidates, on F6's inputs. The turn rate grows from 0 to 46 rad/s in the first three steps as the position residual falls from 5 mm.
+- Observation (C4): a short burn cannot make up more than the limit of R3 at full throttle, however it is steered. After long coasts on very elongated paths the earlier burn's rounding leaves 0.1 m to some metres, and C3 then failed or broke R4. Spread over longer at less throttle, the same change has the leverage.
+  Evidence: 4,000 chains about the Sun and the Earth with eccentricity within 0.04 of 1: C3 132 failing or breaking R4, the shortest coast before one half a year; with the two faults above fixed about 100; with the spread burn 15, the shortest coast 53 years.
+- Observation (C4): a very long spread burn pays for gravity acting along it, so half the length can keep R4 where the whole does not (3,042 s used 1.037 of the allowance, 1,521 s 0.981).
+- Observation (C4): tests on chains of eccentricity up to 0.3 could not see any of this.
+
+## Open defects
+
+Found while checking C4, present in C3 as well, and not fixed. Neither is a change request: neither is shown to be infeasible, and no change to the spec is proposed. The requester decides what to do with them; a change request on R4 would be its second (after CR-1) and would stop the node until a roadmap review.
+
+1. **R4 after long coasts on very elongated paths.** Inside R4's ranges a plan can fail with `NO_BURN_FOUND`, or a burn break the propellant rule. The earlier burn cannot put the craft on time at the next node: at periapsis the arrival time shifts by far more for one rounding of the state than the next burn can absorb. In 4,000 chains with eccentricity within 0.04 of 1 and no limit on the coasts, 15 fail (C3: 132), none after a coast under 53 years. In 20,000 with coasts of up to 10 years, one burn broke the propellant rule because the craft already owed more velocity at the node than R4 allows the burn (0.011402 against 0.011346 m/s), so no short burn could keep it; `BurnChainTest` therefore stops these chains at coasts of a year. Exact inputs (node 4 fails after 53 years): body `spacemod:sun`, `Propulsion(1000.0, 182000.0, 2050.6973765371117)`, state at time 0 `position (2.413566967771453E8, 9.633518015524912E8, -8613981.600566525)`, `velocity (-290038.38014761155, 68917.63410060923, -419176.4701734101)`, propellant 90000, nodes `(6040255845661, (2487.832388348601, -1101.2053419674335, 1834.0549913933155))`, `(827731919039990, (-0.05435856767724828, 0.04014573822521916, 0.02257486937888571))`, `(1648738221239365, (-0.0173263184483182, 0.7656140626242469, -0.1405956598551553))`, `(2469526278214933, (0.916657218166047, -0.3400144841891841, 0.12840208593495844))`, `(4134464421594328, (0.027287747020033493, 0.03293363144917365, -0.0706886375261485))`.
+2. **R3: a `Success` off the intended path.** The 31 digits of `PreciseState` are not enough where several nodes are each many revolutions apart on a path of eccentricity near 1: each leg multiplies the error by about 1e4. The planner checks against its own path and returns a `Success`; against a path computed in 50 digits the last burn is 11 times over R3's limit (C3: 10.9 times), and one case seen was over 2,000 times. Exact inputs: body `spacemod:earth`, `Propulsion(1000.0, 273000.0, 14034.702598285765)`, state at time 0 `position (-4219620.346868936, -1.0378330363830626E7, 6124350.814938041)`, `velocity (-5948.715905287574, -609.2917181271064, -5131.115829242598)`, propellant 90000, nodes `(100000000, (18.21355011613357, -29.7958563255969, -70.59215493711903))`, `(2005391473248403, (0.4638478694639815, 0.3066144743477557, -0.7944792524548547))`, `(8940539501379585, (-23.38685954735689, 262.81741061796777, -86.41167042174574))`, `(9280068227407775, (3.0152777414532577, 1.4879103912218545, 2.5478954078234572))`, `(9736142831265608, (0.33483255457058536, -0.12335427461783238, -0.0011379409813082391))`. The whole flight is 300 years, on orbits reaching far beyond the Moon.
 
 ## Decision Log
 
@@ -129,6 +147,8 @@ The result can be seen in tests. A craft in a 400 km orbit asks for a rendezvous
 - Decision: the second attempt of R2 is also made where the first succeeds but a burn breaks R4's propellant or timing rule, and its result is taken if it succeeds within them. Otherwise the first stands.
   Rationale: R4 binds every `Success` in its range, so such a first attempt is not one; where neither is within the rules (outside R4's range) R2 prefers a burn for every node.
   Date/Author: 2026-12-27, implementer.
+  Superseded in C4: every plan that succeeds with a burn for each node is returned, as R2 says.
+  Date/Author: 2026-12-29, implementer.
 - Decision: a burn keeps time for the next node of at least 0.001 m/s, and only if there is none for the next tiny one.
   Rationale: a tiny node must not displace the ordinary one after it (chain 11710 of the planning sweep). A Hohmann transfer with a tiny arrival still needs the departure to be on time.
   Date/Author: 2026-12-27, implementer.
@@ -138,10 +158,23 @@ The result can be seen in tests. A craft in a 400 km orbit asks for a rendezvous
 - Decision: where `Coast` has a state at a node but the precise path cannot be followed, the failure is `NO_BURN_FOUND`, not `NO_STATE`. No such case is known.
   Rationale: R5 reserves `NO_STATE` for a path without a state.
   Date/Author: 2026-12-27, implementer.
+- Decision: a burn keeps the position error it inherits, shortened to a quarter of the limit of R3, and turns only for the rest. The inherited error is measured by the coast that flies, at about the burn's end.
+  Rationale: turning costs propellant and R3 does not ask for it. A quarter is what `keepTime` already counts as on time, and leaves room for what a later coast adds. A first burn inherits nothing and is unchanged.
+  Date/Author: 2026-12-29, implementer.
+- Decision: of the burns that meet R3, one that keeps R4's propellant and timing rules comes before one that does not; then the accuracy flag, then the period. These rules apply to every plan, not only inside R4's ranges.
+  Rationale: R4 binds; a flag that the earlier path has already lost must not decide.
+  Date/Author: 2026-12-29, implementer.
+- Decision: where neither usual burn keeps those rules, a third is tried, spread over `full + 1 s + 24 × excess/Δv`, no longer than the room before the node and before the next node's burn, nor 6 h, and if that breaks the rules too, over half as long. It is taken if it keeps the rules, or if it is the only one within R3.
+  Rationale: removing an excess `e` by a turn of `a` over `T` moves the craft by about `a T Δv / 12`, so this `T` keeps the turn near half a radian. The burn still contains its node, and R4 leaves at least a second beside the full-throttle times.
+  Date/Author: 2026-12-29, implementer.
 
 ## Outcomes & Retrospective
 
+C4 sweeps, 10,000 chains a group with two to five nodes (throwaway harness, seed 1), C3 then C4, inside R4's ranges only. Burns breaking R4's propellant rule: near F6 127 then 0; eccentricity near 1, 1 then 0; fast about the Sun, mixed, short corrections and tiny-heavy 0 then 0. No plan failed. Largest part of the propellant allowance: 1.074 then 0.992. Largest parts of R3's limits over all groups: position 0.79 then 0.75, velocity 0.51 then 0.44, though some groups rose (mixed: position 0.16 then 0.68). Turn rates over 10 rad/s: 265 burns then none. More tiny nodes are left out (tiny-heavy 227 then 295, mixed 33 then 53), because a burn may now keep up to 2 cm that a later tiny burn has to cope with.
+
 Candidate C1 (2026-12-26): every requirement is implemented and the development tests pass, except where CR-1 to CR-3 say a requirement cannot be met. Tier: advanced. Requester's interventions so far: none. Report R001 failed C1 on R3 over long chains, R6 near a whole turn, and two cases of extreme numbers. C2 fixes all four. The requester rejected CR-1 to CR-3 as written ("you should be able to justify all of these"): on a second look CR-2 was not a real limit, and CR-1 and CR-3 have better remedies than the exceptions first proposed. Lesson: before proposing to weaken a requirement, check that the evidence for infeasibility does what it says. To be completed after verification.
+
+C4 (2026-12-29) fixes R003's F6 and drops the deviation from R2 that C3 had. Lesson: the chain tests used nearly circular orbits, and both F6 and two older gaps live on very elongated ones.
 
 C3 (2026-12-27) fixes R002's F5 and implements CR-3. Lesson: C2 added a second solver for coasts and tested it only where the first test's cases went; a sweep against `Coast` now covers it.
 

@@ -25,17 +25,29 @@ class BurnChainTest {
     /**
      * Nodes on the intended path of a craft, each at most 40 periods after the one before, the
      * first large and the rest of any size. With {@code small}, about half of the rest are under
-     * 0.001 m/s and some follow the one before within seconds.
+     * 0.001 m/s and some follow the one before within seconds. With {@code elongated} the
+     * eccentricity is within 0.04 of 1 and the periapsis low, about the Sun faster than 99 km/s
+     * there, and the nodes are near periapsis, a few whole periods apart. Coasts over a year
+     * are left out: on such orbits, after years, an earlier burn may no longer put the craft on
+     * time at the next node, and a few plans in R4's range fail (ExecPlan, open defects).
      */
     private static void chain(Random random, boolean sun, int count, boolean small,
-            DoubleAccumulator worst, List<String> problems) {
+            boolean elongated, DoubleAccumulator worst, List<String> problems) {
         String body = sun ? BodyCatalog.SUN : BodyCatalog.EARTH;
         double mu = Fixtures.mu(body);
         double a = sun ? Fixtures.logUniform(random, 5e10, 5e12)
                 : Fixtures.logUniform(random, 6.8e6, 1e9);
-        StateVector state = Fixtures.orbit(mu, a, 0.3 * random.nextDouble(),
-                180 * random.nextDouble(), 360 * random.nextDouble(),
-                360 * random.nextDouble(), 360 * random.nextDouble());
+        double e = 0.3 * random.nextDouble();
+        double low = a;
+        if (elongated) {
+            e = 1 - Fixtures.logUniform(random, 3e-3, 0.04);
+            low = sun ? Fixtures.logUniform(random, 1.5e8, 3e9)
+                    : Fixtures.logUniform(random, 7e6, 3e7);
+            a = low / (1 - e);
+        }
+        StateVector state = Fixtures.orbit(mu, a, e, 180 * random.nextDouble(),
+                360 * random.nextDouble(), 360 * random.nextDouble(),
+                elongated ? 0 : 360 * random.nextDouble());
         double ve = Fixtures.logUniform(random, 1_000, 60_000);
         double dry = 1_000;
         double propellant = 90_000;
@@ -56,24 +68,37 @@ class BurnChainTest {
             double axis = ellipse ? -mu / (2 * energy) : r;
             double period = 2 * Math.PI * Math.sqrt(axis / mu) * axis;
             double periods = i == 0 ? 0.3 : (ellipse ? 40 : 1) * random.nextDouble();
+            if (elongated) {
+                periods = Math.ceil(5 * random.nextDouble());
+            }
             long time = since + (long) (period * 1e6 * periods)
-                    + 100_000_000_000L / (sun ? 1 : 1000);
+                    + (elongated ? 0 : 100_000_000_000L / (sun ? 1 : 1000));
             boolean tiny = small && i > 0 && random.nextBoolean();
             if (small && i > 0 && random.nextInt(4) == 0) {
                 time = since + (long) (1e6 * (previous + Fixtures.logUniform(random, 1e-6, 100)
                         + (tiny ? 0 : 2)));
             }
-            if (i > 0 && !ellipse && time - since > period * 1e6 || time <= since) {
+            if (i > 0 && !ellipse && time - since > period * 1e6 || time <= since
+                    || elongated && time - since > 31_560_000_000_000L) {
                 break;
             }
             HighPrecision there = path.after(mu, time - since);
             StateVector at = there.rounded();
             double speed = at.velocity().norm();
+            // R4: the speed is 0.2 to 2.5 times that of a circle there.
+            double circular = Math.sqrt(mu / at.position().norm());
+            if (elongated && !(speed >= 0.25 * circular && speed <= 2 * circular)) {
+                break;
+            }
             // Up to 1.6 ve, the largest of R4, or a good part of the orbital speed.
             double dv = i == 0 ? Math.min(1.6 * ve, (random.nextBoolean() ? 0.1 : 0.5) * speed)
                     : tiny ? Fixtures.logUniform(random, 1e-9, 0.001)
                     : Fixtures.logUniform(random, 0.01,
                             random.nextBoolean() ? 1 : Math.min(1.6 * ve, 0.05 * speed));
+            if (elongated && i == 0) {
+                // Small enough that the orbit after it is still about as elongated.
+                dv = Math.min(dv, 0.01 * speed);
+            }
             Vector3 change = Fixtures.direction(random).scale(dv);
             double needed = BurnFitter.propellantFor(engine, left, dv);
             double seconds = BurnFitter.fullThrottleTime(engine, needed);
@@ -93,7 +118,7 @@ class BurnChainTest {
             path = there.turned(node.deltaV());
             from = path.rounded();
             since = time;
-            if (from.position().norm() < 0.2 * a) {
+            if (from.position().norm() < 0.2 * low) {
                 break;
             }
             nodes.add(node);
@@ -159,10 +184,14 @@ class BurnChainTest {
     }
 
     private static void sweep(int cases, long seed, boolean small) {
+        sweep(cases, seed, small, false);
+    }
+
+    private static void sweep(int cases, long seed, boolean small, boolean elongated) {
         DoubleAccumulator worst = new DoubleAccumulator(Math::max, 0);
         List<String> problems = new java.util.concurrent.CopyOnWriteArrayList<>();
         IntStream.range(0, cases).parallel().forEach(i -> chain(new Random(seed * 1_000_003 + i),
-                i % 2 == 0, i % 4 < 2 ? 2 : 5, small, worst, problems));
+                i % 2 == 0, i % 4 < 2 ? 2 : 5, small, elongated, worst, problems));
         System.out.printf("chains: %d plans, %d problems, worst %.3g of a limit%n", cases,
                 problems.size(), worst.get());
         assertTrue(problems.isEmpty(), () -> problems.size() + " problems, first: "
@@ -230,6 +259,11 @@ class BurnChainTest {
         sweep(600, 3, true);
     }
 
+    @Test
+    void fastAndElongatedChainsKeepTheRules() {
+        sweep(600, 5, false, true);
+    }
+
     /**
      * A tiny burn did not correct the arrival at the next ordinary node, because the change it was
      * probed with was more than it had to give. It undid what the burn before had arranged, and
@@ -282,6 +316,62 @@ class BurnChainTest {
                                 6.10275171761201, -8.949312097292118))));
     }
 
+    /**
+     * The case of verification report R003, F6: a correction of 0.54 m/s, 34 ms long, on an orbit
+     * of eccentricity 0.996 about the Sun. The first burn leaves the craft 5 mm off, well within
+     * R3. The second turned at 39 rad/s to remove that, and used 4.8 % more propellant than R4
+     * allows: the burn without the turn was passed over because neither could have the accuracy
+     * flag, the path before it being faster than CORE-06 guarantees.
+     */
+    @Test
+    void aShortBurnDoesNotTurnForWhatIsAlreadyWithinTheLimits() {
+        Craft craft = correctingCraft(1);
+        List<ManoeuvreNode> nodes = correctingNodes(1, 1647077007520L,
+                new Vector3(0.49685528597592843, -0.15251314894971257, -0.14902720318255083));
+        keepsTheRules(craft, nodes);
+        PlannedBurn burn = ((PlanResult.Success) PLANNER.plan(craft, nodes)).plan().burns().get(1);
+        // Turning by 0.1 rad over a burn costs 0.04 % of its propellant.
+        double angle = burn.burn().angularVelocity().norm()
+                * (burn.burn().end() - burn.burn().start()) / 1e6;
+        assertTrue(angle < 0.1, "turns by " + angle + " rad");
+    }
+
+    /** F6 with its numbers moved a little and the correction of other sizes and times. */
+    @Test
+    void shortCorrectionsNearTheCaseOfF6KeepTheRules() {
+        List<String> problems = new java.util.concurrent.CopyOnWriteArrayList<>();
+        IntStream.range(0, 600).parallel().forEach(i -> {
+            Random random = new Random(i);
+            double spread = Fixtures.logUniform(random, 1e-9, 0.1);
+            double factor = 1 + spread * (2 * random.nextDouble() - 1);
+            long time = 388381062334L + (long) (1258695945186L * (0.2 + 2 * random.nextDouble()));
+            Vector3 change = Fixtures.direction(random)
+                    .scale(Fixtures.logUniform(random, 0.05, 20));
+            check(correctingCraft(factor), correctingNodes(factor, time, change),
+                    new DoubleAccumulator(Math::max, 0), problems);
+        });
+        assertTrue(problems.isEmpty(), () -> problems.size() + " problems, first: "
+                + problems.subList(0, Math.min(3, problems.size())));
+    }
+
+    private static Craft correctingCraft(double factor) {
+        return new Craft(BodyCatalog.SUN,
+                new Propulsion(4090.633019720659, 169074.51858189693 * factor, 85588.5167911836),
+                new FlightState(212840551958L, new StateVector(
+                        new Vector3(6.936713744417192E9, 3.4154794964908606E8,
+                                5.588195085924497E9),
+                        new Vector3(57836.998585869995, -123305.64030452991, -46906.6747499076)
+                                .scale(factor)),
+                        26352.646123400144));
+    }
+
+    private static List<ManoeuvreNode> correctingNodes(double factor, long time, Vector3 change) {
+        return List.of(
+                new ManoeuvreNode(388381062334L, new Vector3(-94300.06940810976,
+                        2303.090369097562, -18581.149833665982).scale(factor)),
+                new ManoeuvreNode(time, change));
+    }
+
     private static void keepsTheRules(Craft craft, List<ManoeuvreNode> nodes) {
         List<String> problems = new ArrayList<>();
         check(craft, nodes, new DoubleAccumulator(Math::max, 0), problems);
@@ -293,5 +383,6 @@ class BurnChainTest {
     void errorsDoNotAddUpInALongSweep() {
         sweep(20_000, 2, false);
         sweep(20_000, 4, true);
+        sweep(20_000, 6, false, true);
     }
 }

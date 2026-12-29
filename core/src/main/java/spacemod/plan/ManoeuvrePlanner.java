@@ -27,8 +27,7 @@ import spacemod.trajectory.TrajectoryResult;
  *
  * <p>A plan is first sought with a burn for every node of at least 1e-9 m/s. Where there is none,
  * nodes under 0.001 m/s are left out as well: a tiny burn after others has to remove what they
- * left over, which can be more than its own change, and then often none is found (R2). The same is
- * done where a tiny burn costs a later one more propellant than R4 allows.
+ * left over, which can be more than its own change, and then often none is found (R2).
  *
  * <p>Stateless and thread-safe: a plan is a pure function of the arguments.
  */
@@ -69,30 +68,8 @@ public final class ManoeuvrePlanner {
         boolean small = all.stream().map(n -> n.deltaV().norm())
                 .anyMatch(size -> size >= SMALLEST_NODE && size < SMALL_NODE);
         // Without a small node the second attempt would be the first again.
-        if (!small || economical(every)) {
-            return every;
-        }
-        PlanResult ordinary = attempt(craft, mu, all, SMALL_NODE);
-        // Where neither keeps to R4's allowance, a burn for every node is still the better.
-        return every instanceof PlanResult.Success && !economical(ordinary) ? every : ordinary;
-    }
-
-    /** Whether it is a plan whose every burn keeps to the propellant and timing rules of R4. */
-    private static boolean economical(PlanResult result) {
-        if (!(result instanceof PlanResult.Success success)) {
-            return false;
-        }
-        Propulsion engine = success.plan().craft().propulsion();
-        for (PlannedBurn b : success.plan().burns()) {
-            double dv = b.node().deltaV().norm();
-            double before = b.propellantLeft() + b.propellantUsed();
-            if (b.propellantUsed() > BurnFitter.propellantFor(engine, before, 1.03 * dv + 1e-4)
-                    || b.burn().start() - b.node().time() > 1000
-                    || b.node().time() - b.burn().end() > 1000) {
-                return false;
-            }
-        }
-        return true;
+        return every instanceof PlanResult.Success || !small
+                ? every : attempt(craft, mu, all, SMALL_NODE);
     }
 
     /** The plan with a burn for every node of at least {@code least} m/s, the others absent. */
@@ -145,8 +122,9 @@ public final class ManoeuvrePlanner {
             if (!turned.rounded().velocity().isFinite()) {
                 return failure(body, PlanFailure.NO_BURN_FOUND, i, "the change is not finite");
             }
-            Burn burn = BurnFitter.fit(mu, engine, actual, coming.coast(), turned, node.time(),
-                    change, nextToKeepTimeFor(all, i, least));
+            Burn burn = BurnFitter.fit(mu, engine, actual, coming.coast(), there, turned,
+                    node.time(), change, nextToKeepTimeFor(all, i, least),
+                    roomFor(engine, actual, all, i, least, needed));
             if (burn == null || !(new FlightPath(mu, engine, actual, List.of(burn))
                     .at(burn.end()) instanceof FlightResult.Success end)) {
                 return failure(body, PlanFailure.NO_BURN_FOUND, i,
@@ -183,6 +161,26 @@ public final class ManoeuvrePlanner {
                     from.propellant().orElseThrow() - left, left));
         }
         return new PlanResult.Success(new ManoeuvrePlan(craft, results, trajectory));
+    }
+
+    /**
+     * The longest burn round node {@code i}, in seconds, that starts no earlier than the burn
+     * before it ended and leaves the next node its full-throttle time.
+     */
+    private static double roomFor(Propulsion engine, FlightState actual, List<ManoeuvreNode> all,
+            int i, double least, double needed) {
+        long time = all.get(i).time();
+        double half = (time - actual.time()) / 1e6;
+        for (ManoeuvreNode later : all.subList(i + 1, all.size())) {
+            double size = later.deltaV().norm();
+            if (size >= least) {
+                double next = BurnFitter.fullThrottleTime(engine,
+                        BurnFitter.propellantFor(engine, actual.propellant() - needed, size));
+                half = Math.min(half, (later.time() - time) / 1e6 - next);
+                break;
+            }
+        }
+        return 2 * half;
     }
 
     /**
