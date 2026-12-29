@@ -23,6 +23,7 @@ import spacemod.craft.CraftCommands.Refused;
 import spacemod.frames.AstroState;
 import spacemod.orbit.StateVector;
 import spacemod.orbit.Vector3;
+import spacemod.region.RegionManager;
 import spacemod.universe.CraftRecord;
 
 /** The {@code /spacemod craft orbit} commands (FLY-01 R1). */
@@ -89,12 +90,7 @@ final class OrbitCommands {
             throw new Refused(refusal);
         }
         AstroState anchor = new AstroState(body.id(), now(context), state);
-        CraftEntity loaded = CraftPresence.loaded(craft);
-        if (loaded != null) {
-            loaded.placeInOrbit(anchor);
-        } else {
-            craft.setOrbit(new CoastingOrbit(anchor, Bodies.CATALOG));
-        }
+        RegionManager.of(context.getSource().getServer()).placeInOrbit(craft, anchor);
         return "Craft " + shortId(craft) + " orbits " + name(body.id());
     }
 
@@ -103,12 +99,7 @@ final class OrbitCommands {
         if (craft.orbit() == null) {
             throw new Refused(notOrbiting(craft));
         }
-        CraftEntity loaded = CraftPresence.loaded(craft);
-        if (loaded != null) {
-            loaded.clearOrbit();
-        } else {
-            craft.setOrbit(null);
-        }
+        RegionManager.of(context.getSource().getServer()).clearOrbit(craft);
         return "Craft " + shortId(craft) + " is no longer orbiting";
     }
 

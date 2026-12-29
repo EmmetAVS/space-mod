@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -44,7 +45,11 @@ import spacemod.frames.AstroState;
 import spacemod.gametest.CraftGameTests.Scene;
 import spacemod.orbit.StateVector;
 import spacemod.orbit.Vector3;
+import spacemod.space.SpaceDimension;
 import spacemod.universe.CraftRecord;
+import spacemod.universe.LeftGroup;
+import spacemod.universe.Location;
+import spacemod.universe.Place;
 import spacemod.universe.Universe;
 import spacemod.universe.UniverseFile;
 import spacemod.universe.UniverseStartup;
@@ -65,11 +70,52 @@ public final class PersistGameTests {
 
         List<Consumer<CompoundTag>> damages = List.of(
                 t -> t.remove("Format"), t -> t.putLong("Format", 1), t -> t.putInt("Format", 0),
+                t -> t.remove("Structures"), t -> t.remove("Players"), t -> t.remove("Left"), t -> t.remove("Taken"),
                 t -> t.remove("Clock"), t -> t.putInt("Clock", 5), t -> t.putLong("Clock", -1),
                 t -> t.remove("Craft"), t -> t.put("Craft", doubles(1)), t -> t.remove("Retired"),
                 t -> craft(t).remove("Id"), t -> craft(t).putString("Representation", "spacemod:other"),
-                t -> craft(t).putString("Dimension", "minecraft:overworld"),
-                t -> craft(t).put("Position", doubles(1, 2)), t -> craft(t).put("Position", doubles(1, 2, Double.NaN)),
+                // Where a craft is: exactly one of the two ways.
+                t -> parked(t).putString("Dimension", "Not an ID"), t -> parked(t).putString("Dimension", "space"),
+                t -> parked(t).putInt("Dimension", 1), t -> parked(t).remove("Dimension"),
+                t -> parked(t).remove("Position"), t -> parked(t).put("Position", doubles(1, 2)),
+                t -> parked(t).put("Position", doubles(1, 2, Double.NaN)),
+                t -> parked(t).put("Trajectory", trajectory(t).copy()), t -> craft(t).remove("Trajectory"),
+                t -> craft(t).putString("Dimension", "spacemod:space"), t -> craft(t).put("Position", doubles(1, 2, 3)),
+                // Structures.
+                t -> structure(t).remove("Id"), t -> structure(t).putUUID("Id", craft(t).getUUID("Id")),
+                t -> structure(t).put("Id", t.getList("Retired", 11).get(0).copy()),
+                t -> t.getList("Structures", 10).add(structure(t).copy()),
+                t -> {
+                    CompoundTag second = structure(t).copy();
+                    second.putUUID("Id", UUID.randomUUID());
+                    t.getList("Structures", 10).add(second); // In the same cell.
+                },
+                t -> structure(t).remove("Trajectory"), t -> structure(t).put("Anchor", doubles(1, 2)),
+                t -> structure(t).put("Anchor", doubles(0.5, 128.5, 0.5)),
+                t -> structure(t).put("Anchor", doubles(100_000.5, Double.POSITIVE_INFINITY, 0.5)),
+                t -> structure(t).put("Blocks", new ListTag()), t -> structure(t).remove("Blocks"),
+                t -> block(t).remove("Min"), t -> block(t).putIntArray("Max", new int[] {100_002, 129}),
+                t -> block(t).putIntArray("Max", new int[] {99_999, 129, 3}),
+                t -> block(t).putIntArray("Max", new int[] {100_020, 129, 3}),
+                t -> structure(t).getList("Blocks", 10).add(block(t).copy()),
+                // Players and places.
+                t -> player(t, 0).remove("Player"), t -> player(t, 0).putUUID("Player", aboard(t).getUUID("Player")),
+                t -> player(t, 0).putUUID("Player", player(t, 1).getUUID("Player")),
+                t -> player(t, 0).remove("Trajectory"), t -> player(t, 0).put("Position", doubles(1, 2, 3)),
+                t -> {
+                    player(t, 0).remove("Trajectory");
+                    player(t, 0).put("Position", doubles(1, 2, 3)); // Only left things can be at one.
+                },
+                t -> player(t, 0).putUUID("With", craft(t).getUUID("Id")), t -> player(t, 1).remove("Offset"),
+                t -> player(t, 1).putUUID("With", UUID.randomUUID()),
+                t -> player(t, 1).put("Offset", doubles(0, Double.NaN, 0)),
+                // Things.
+                t -> left(t, 0).remove("Position"), t -> left(t, 0).put("Trajectory", trajectory(t).copy()),
+                t -> left(t, 0).put("Things", new ListTag()), t -> left(t, 0).remove("Things"),
+                t -> left(t, 1).putUUID("With", UUID.randomUUID()), t -> thing(t).remove("Offset"),
+                t -> thing(t).put("Offset", doubles(0, 0, Double.NEGATIVE_INFINITY)), t -> thing(t).remove("Entity"),
+                t -> thing(t).getCompound("Entity").remove("id"), t -> thing(t).getCompound("Entity").putInt("id", 3),
+                t -> t.put("Taken", doubles(1)),
                 t -> craft(t).put("Rotation", doubles(0, 0, 0, 1.00001)), t -> craft(t).putDouble("Fuel", 200.5),
                 t -> craft(t).putFloat("Fuel", 1), t -> craft(t).remove("Aboard"),
                 t -> craft(t).putByte("InfiniteFuel", (byte) 2), t -> craft(t).putInt("InfiniteFuel", 1),
@@ -93,13 +139,50 @@ public final class PersistGameTests {
                 check(helper, !expected.laterFormat, "damage " + i + " was taken for a later format");
             }
         }
-        CompoundTag later = data.copy();
-        later.putInt("Format", 2);
-        try {
-            UniverseFile.read(later);
-            helper.fail("a later format was accepted");
-        } catch (UniverseFile.Invalid expected) {
-            check(helper, expected.laterFormat, "a later format was taken for damage");
+        // Of a later build: another Format, or a craft where this one knows of none (REGION-04 R10).
+        List<Consumer<CompoundTag>> laters = List.of(t -> t.putInt("Format", 3),
+                t -> parked(t).putString("Dimension", "minecraft:overworld"),
+                t -> {
+                    parked(t).putString("Dimension", "spacemod:moon/surface");
+                    t.remove("Taken"); // What else a later build changed is not judged.
+                });
+        for (int i = 0; i < laters.size(); i++) {
+            CompoundTag later = data.copy();
+            laters.get(i).accept(later);
+            try {
+                UniverseFile.read(later);
+                helper.fail("later file " + i + " was accepted");
+            } catch (UniverseFile.Invalid expected) {
+                check(helper, expected.laterFormat, "later file " + i + " was taken for damage: " + expected);
+            }
+        }
+        helper.succeed();
+    }
+
+    // REGION-04 R10: what the build before wrote.
+    @GameTest(template = "empty")
+    public static void theFormerFormatIsStillRead(GameTestHelper helper) {
+        CompoundTag old = formerSample(1_000_000);
+        Universe universe = UniverseFile.read(old);
+        check(helper, universe.structures().isEmpty() && universe.players().isEmpty() && universe.left().isEmpty()
+                && universe.taken().isEmpty(), "something came from nowhere");
+        CraftRecord orbiting = universe.craft(craft(old).getUUID("Id")).orElseThrow();
+        check(helper, orbiting.position() == null && orbiting.orbit().anchor().t() == 100
+                && orbiting.orbit().accuracyLost() && orbiting.fuelKg() == 150, "the orbiting craft changed");
+        CraftRecord parked = universe.craft(parked(old).getUUID("Id")).orElseThrow();
+        check(helper, parked.orbit() == null && parked.position().equals(new Vec(1.25, 64, -3)), "the other changed");
+        CompoundTag now = UniverseFile.write(universe, new CompoundTag());
+        check(helper, now.getInt("Format") == 2 && !craft(now).contains("Dimension")
+                && !craft(now).contains("Position") && parked(now).getString("Dimension").equals("spacemod:space"),
+                "not written in the new format: " + now);
+        check(helper, craft(now).getCompound("Trajectory").equals(craft(old).getCompound("Trajectory")),
+                "the trajectory changed");
+        for (Consumer<CompoundTag> damage : List.<Consumer<CompoundTag>>of(
+                t -> craft(t).putString("Dimension", "minecraft:overworld"), t -> craft(t).remove("Position"),
+                t -> parked(t).remove("Dimension"))) {
+            CompoundTag damaged = old.copy();
+            damage.accept(damaged);
+            invalid(helper, damaged, "a damaged former file");
         }
         helper.succeed();
     }
@@ -135,8 +218,12 @@ public final class PersistGameTests {
             refuses(helper, dir, bytes("junk"), null);
             refuses(helper, dir, null, bytes("junk"));
             CompoundTag later = sample(5);
-            later.putInt("Format", 2);
+            later.putInt("Format", 3);
             write(file, later);
+            refuses(helper, dir, Files.readAllBytes(file), Files.readAllBytes(previousWith(previous, 9)));
+            CompoundTag landed = sample(5);
+            parked(landed).putString("Dimension", "minecraft:overworld");
+            write(file, landed);
             refuses(helper, dir, Files.readAllBytes(file), Files.readAllBytes(previousWith(previous, 9)));
             byte[] truncated = Arrays.copyOf(Files.readAllBytes(previous), (int) Files.size(previous) - 4);
             refuses(helper, dir, truncated, null);
@@ -180,7 +267,7 @@ public final class PersistGameTests {
         });
     }
 
-    // R1, R2, R3, R6.
+    // R1, R2, R3, R6, and REGION-04 R1 and R9: an orbiting craft without a region has no place.
     @GameTest(template = "empty", timeoutTicks = 20000)
     public static void anUnloadedCraftKeepsItsRecordAndComesBack(GameTestHelper helper) {
         Scene s = new Scene(helper, 401);
@@ -191,15 +278,18 @@ public final class PersistGameTests {
                 .thenIdle(2)
                 .thenExecute(s.step(() -> {
                     id[0] = s.craftAt(0).craftId();
-                    s.ok(s.operator(), "orbit " + id[0] + " earth circular 400");
+                    check(helper, record(s, id[0]).get("position").equals(s.x + " 64.0 " + s.z), "not where it spawned");
+                    s.ok(s.operator(), "orbit " + id[0] + " earth circular " + s.altitude);
                     before[0] = record(s, id[0]);
-                    check(helper, before[0].get("loaded").equals("true"), "not loaded");
+                    check(helper, before[0].get("loaded").equals("true"), "gone before its region was ready");
+                    check(helper, before[0].get("region").equals("none") && before[0].get("position").equals("none"),
+                            "in a region at once");
                     s.unload();
                 }))
                 .thenWaitUntil(() -> check(helper, record(s, id[0]).get("loaded").equals("false"), "still loaded"))
                 .thenExecute(s.step(() -> {
                     Map<String, String> unloaded = record(s, id[0]);
-                    for (String key : new String[] {"position", "rotation", "fuel_kg", "anchor_state"}) {
+                    for (String key : new String[] {"position", "region", "rotation", "fuel_kg", "anchor_state"}) {
                         check(helper, unloaded.get(key).equals(before[0].get(key)), key + " changed on unloading");
                     }
                     check(helper, !unloaded.get("state").equals(before[0].get("state")), "it stopped moving");
@@ -222,17 +312,23 @@ public final class PersistGameTests {
                     before[0] = record(s, id[0]);
                     check(helper, before[0].get("body").equals("spacemod:moon"), "not placed while unloaded");
                     check(helper, before[0].get("loaded").equals("false"), "a command loaded it");
-                    s.reload();
+                    s.ok(s.operator(), "orbit " + id[0] + " clear");
+                    s.another();
+                    Vec at = universe(s).craft(id[0]).orElseThrow().position();
+                    s.players.get(0).teleportTo(s.level, at.x(), at.y(), at.z(), 0, 0);
                 }))
                 .thenWaitUntil(() -> check(helper, record(s, id[0]).get("loaded").equals("true"), "not back"))
                 .thenExecute(s.step(() -> {
                     Map<String, String> back = record(s, id[0]);
-                    for (String key : new String[] {"position", "rotation", "fuel_kg", "infinite_fuel",
-                            "anchor_state", "body"}) {
+                    check(helper, back.get("trajectory").equals("none") && back.get("region").equals("none"),
+                            "still orbiting: " + back);
+                    for (String key : new String[] {"rotation", "fuel_kg", "infinite_fuel"}) {
                         check(helper, back.get(key).equals(before[0].get(key)), key + " changed on reloading");
                     }
-                    check(helper, s.craft().size() == 1 && s.craftAt(0).craftId().equals(id[0]),
-                            "expected one entity for one record");
+                    Vec at = universe(s).craft(id[0]).orElseThrow().position();
+                    check(helper, at.y() == 64 && Math.hypot(at.x() - 0.5, at.z() - 0.5) >= 16 + 13 / 2.0
+                            && Math.hypot(at.x(), at.z()) < 40_000, "parked at " + at);
+                    check(helper, s.craft().size() == 1, "expected one entity for one record");
                     s.ok(s.operator(), "remove " + id[0]);
                 }))
                 .thenExecute(s::close)
@@ -407,7 +503,8 @@ public final class PersistGameTests {
         ServerPlayer[] away = new ServerPlayer[1];
         UUID[] id = new UUID[1];
         long[] joined = new long[1];
-        Vec far = new Vec(s.x + 3000, 70, s.z);
+        Vec3 elsewhere = s.elsewhere();
+        Vec far = new Vec(elsewhere.x, elsewhere.y, elsewhere.z);
         s.start()
                 .thenExecute(s.step(() -> s.ok(s.operator(), "spawn " + s.coords(0, 0, 0))))
                 .thenIdle(2)
@@ -419,7 +516,8 @@ public final class PersistGameTests {
                     check(helper, craft.board(away[0], 3) == null, "could not sit");
                     s.leave(away[0]);
                     craft.discard();
-                    universe(s).craft(id[0]).orElseThrow().setPose(far, Quat.IDENTITY);
+                    universe(s).craft(id[0]).orElseThrow().setLocation(
+                            new Location.InDimension(SpaceDimension.KEY, far));
                 }))
                 .thenIdle(5)
                 .thenExecute(s.step(() -> {
@@ -428,12 +526,16 @@ public final class PersistGameTests {
                     away[0] = s.join(profile);
                 }))
                 .thenWaitUntil(() -> {
-                    awaitRealTick(helper);
-                    check(helper, away[0].getVehicle() instanceof CraftEntity c
-                            && c.craftId().equals(id[0]) && c.seatOf(away[0]) == 3, "not yet seated");
+                    TestClient.awaitRealTick(helper);
+                    // No longer than it may take: a test that waits for its own time limit waits for 17 minutes.
+                    check(helper, away[0].getVehicle() instanceof CraftEntity
+                            || universe(s).micros() - joined[0] > 100 * 50_000, "not yet seated");
                 })
                 .thenExecute(s.step(() -> {
-                    check(helper, universe(s).micros() - joined[0] <= 100 * 50_000, "took over 100 ticks");
+                    check(helper, universe(s).craft(id[0]).isPresent(), "the craft is gone");
+                    check(helper, universe(s).micros() - joined[0] <= 100 * 50_000, "not seated in 100 ticks");
+                    check(helper, away[0].getVehicle() instanceof CraftEntity c
+                            && c.craftId().equals(id[0]) && c.seatOf(away[0]) == 3, "in another seat");
                     check(helper, away[0].position().distanceTo(new Vec3(far.x(), far.y(), far.z())) < 8, "not there");
                     s.ok(s.operator(), "remove " + id[0]);
                 }))
@@ -480,6 +582,12 @@ public final class PersistGameTests {
             CompoundTag data = sample(clock);
             trajectory(data).putLong("Time", 0);
             trajectory(data).putBoolean("AccuracyLost", false);
+            // REGION-04: a structure, a player who is away and a left group are on orbits too.
+            for (CompoundTag holder : List.of(data.getList("Structures", 10).getCompound(0),
+                    data.getList("Players", 10).getCompound(0), data.getList("Left", 10).getCompound(2))) {
+                holder.getCompound("Trajectory").putLong("Time", 0);
+                holder.getCompound("Trajectory").putBoolean("AccuracyLost", false);
+            }
             ListTag crafts = data.getList("Craft", 10);
             for (int i = 1; i < 100; i++) {
                 CompoundTag another = craft(data).copy();
@@ -491,13 +599,23 @@ public final class PersistGameTests {
             Universe universe = UniverseFile.read(data);
             for (int tick = 0; tick < 5; tick++) {
                 universe.advanceClock();
-                for (CraftRecord record : universe.crafts()) {
-                    check(helper, record.orbit().stateAt(universe.micros()) instanceof CoastingOrbit.At at
+                List<CoastingOrbit> orbits = new ArrayList<>();
+                universe.crafts().stream().map(CraftRecord::orbit).filter(orbit -> orbit != null).forEach(orbits::add);
+                universe.structures().values().forEach(structure -> orbits.add(structure.orbit()));
+                Stream.concat(universe.players().values().stream(), universe.left().stream().map(LeftGroup::place))
+                        .forEach(place -> {
+                            if (place instanceof Place.Coasting coasting) {
+                                orbits.add(coasting.orbit());
+                            }
+                        });
+                check(helper, orbits.size() == 103, orbits.size() + " orbits");
+                for (CoastingOrbit orbit : orbits) {
+                    check(helper, orbit.stateAt(universe.micros()) instanceof CoastingOrbit.At at
                             && at.accuracyGuaranteed(), "no guaranteed state at " + universe.micros());
                 }
             }
             long millis = (System.nanoTime() - started) / 1_000_000;
-            check(helper, millis < 1000, "100 craft took " + millis + " ms at " + clock);
+            check(helper, millis < 1000, "103 orbits took " + millis + " ms at " + clock);
             data.putLong("Clock", clock + 5 * 50_000);
             check(helper, UniverseFile.write(universe, new CompoundTag()).equals(data), "a saved number changed");
         }
@@ -599,16 +717,6 @@ public final class PersistGameTests {
                 .thenSucceed();
     }
 
-    /**
-     * Waits out the 50 ms a real server's tick takes, running queued tasks as an idle server does.
-     * The test server runs ticks back to back, but chunks load in real time: a test that counts the
-     * ticks a load takes needs this.
-     */
-    private static void awaitRealTick(GameTestHelper helper) {
-        long until = System.nanoTime() + 50_000_000;
-        server(helper).managedBlock(() -> System.nanoTime() >= until);
-    }
-
     private static Universe universe(Scene s) {
         return Universe.of(server(s.helper));
     }
@@ -672,7 +780,66 @@ public final class PersistGameTests {
         NbtIo.writeCompressed(root, file);
     }
 
+    /** One of everything: craft 0 orbits, craft 1 is parked. */
     private static CompoundTag sample(long clock) {
+        CompoundTag data = formerSample(clock);
+        data.putInt("Format", 2);
+        craft(data).remove("Dimension");
+        craft(data).remove("Position");
+
+        CompoundTag structure = new CompoundTag();
+        structure.putUUID("Id", UUID.randomUUID());
+        structure.put("Trajectory", trajectory(data).copy());
+        structure.put("Anchor", doubles(100_000.5, 128.5, 0.5));
+        CompoundTag block = new CompoundTag();
+        block.putIntArray("Min", new int[] {100_000, 128, 0});
+        block.putIntArray("Max", new int[] {100_002, 129, 3});
+        structure.put("Blocks", list(block));
+        data.put("Structures", list(structure));
+
+        CompoundTag coasting = new CompoundTag();
+        coasting.putUUID("Player", UUID.randomUUID());
+        coasting.put("Trajectory", trajectory(data).copy());
+        CompoundTag inside = new CompoundTag();
+        inside.putUUID("Player", UUID.randomUUID());
+        inside.putUUID("With", craft(data).getUUID("Id"));
+        inside.put("Offset", doubles(1, -0.5, 2));
+        data.put("Players", list(coasting, inside));
+
+        CompoundTag parked = new CompoundTag();
+        parked.put("Position", doubles(10, 64, 10));
+        parked.put("Things", list(thing("minecraft:cow", 0), thing("othermod:gone", 3)));
+        CompoundTag docked = new CompoundTag();
+        docked.putUUID("With", structure.getUUID("Id"));
+        docked.put("Things", list(thing("minecraft:item", 1)));
+        CompoundTag adrift = new CompoundTag();
+        adrift.put("Trajectory", trajectory(data).copy());
+        adrift.put("Things", list(thing("minecraft:item", 0)));
+        data.put("Left", list(parked, docked, adrift));
+        ListTag taken = new ListTag();
+        taken.add(NbtUtils.createUUID(UUID.randomUUID()));
+        data.put("Taken", taken);
+        return data;
+    }
+
+    private static CompoundTag thing(String type, double x) {
+        CompoundTag entity = new CompoundTag();
+        entity.putString("id", type);
+        entity.putUUID("UUID", UUID.randomUUID());
+        CompoundTag thing = new CompoundTag();
+        thing.put("Offset", doubles(x, 0, 0));
+        thing.put("Entity", entity);
+        return thing;
+    }
+
+    private static ListTag list(CompoundTag... tags) {
+        ListTag list = new ListTag();
+        list.addAll(List.of(tags));
+        return list;
+    }
+
+    /** As PERSIST-01 laid the file down, with the same two craft. */
+    private static CompoundTag formerSample(long clock) {
         CompoundTag data = new CompoundTag();
         data.putInt("Format", 1);
         data.putLong("Clock", clock);
@@ -703,6 +870,11 @@ public final class PersistGameTests {
         craft.put("Trajectory", trajectory);
         ListTag crafts = new ListTag();
         crafts.add(craft);
+        CompoundTag parked = craft.copy();
+        parked.putUUID("Id", UUID.randomUUID());
+        parked.remove("Trajectory");
+        parked.put("Aboard", new ListTag());
+        crafts.add(parked);
         data.put("Craft", crafts);
         ListTag retired = new ListTag();
         retired.add(NbtUtils.createUUID(UUID.randomUUID()));
@@ -743,6 +915,30 @@ public final class PersistGameTests {
 
     private static CompoundTag craft(CompoundTag data) {
         return data.getList("Craft", 10).getCompound(0);
+    }
+
+    private static CompoundTag parked(CompoundTag data) {
+        return data.getList("Craft", 10).getCompound(1);
+    }
+
+    private static CompoundTag structure(CompoundTag data) {
+        return data.getList("Structures", 10).getCompound(0);
+    }
+
+    private static CompoundTag block(CompoundTag data) {
+        return structure(data).getList("Blocks", 10).getCompound(0);
+    }
+
+    private static CompoundTag player(CompoundTag data, int i) {
+        return data.getList("Players", 10).getCompound(i);
+    }
+
+    private static CompoundTag left(CompoundTag data, int i) {
+        return data.getList("Left", 10).getCompound(i);
+    }
+
+    private static CompoundTag thing(CompoundTag data) {
+        return left(data, 0).getList("Things", 10).getCompound(0);
     }
 
     private static CompoundTag aboard(CompoundTag data) {
