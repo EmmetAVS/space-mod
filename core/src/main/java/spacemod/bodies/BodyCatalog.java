@@ -42,6 +42,7 @@ public final class BodyCatalog {
     private static final String JPL_GM =
             "JPL Astrodynamic Parameters, table Planetary Masses (DE440, Park et al. 2021), ";
     private static final double EARTH_MU = 3.98600435507e14;
+    private static final double MOON_MU = 4.902800118e12;
     private static final OrbitalElements MOON_ORBIT =
             new OrbitalElements(384_400_000.0, 0.0549, Math.toRadians(5.145),
                     Math.toRadians(125.08), Math.toRadians(318.15), Math.toRadians(135.27),
@@ -62,7 +63,7 @@ public final class BodyCatalog {
                     100_000.0, "Karman line, 100 km: conventional definition (FAI)",
                     earthOrbit()),
             new Body(MOON, EARTH,
-                    4.902800118e12, JPL_GM + "Moon, 4902.800118 km^3/s^2",
+                    MOON_MU, JPL_GM + "Moon, 4902.800118 km^3/s^2",
                     1_737_400.0, "IAU mean radius (Archinal et al. 2018, WGCCRE 2015), 1737.4 km",
                     null, null, MOON_ORBIT));
 
@@ -78,13 +79,13 @@ public final class BodyCatalog {
         double earthRate = 2 * Math.PI * 1.00273781191135448 / 86_400;
 
         // Model pole: ecliptic north. Use the direction opposite the BODY-01 mean longitude at
-        // t = 0, and mean motion from the same semimajor axis and Earth GM as propagation.
+        // t = 0, and mean motion from the same semimajor axis and orbit parameter as propagation.
         double lunarMeridian = MOON_ORBIT.ascendingNode() + MOON_ORBIT.argumentOfPeriapsis()
                 + MOON_ORBIT.meanAnomaly() + Math.PI;
         Vector3 moonReference =
                 new Vector3(StrictMath.cos(lunarMeridian), StrictMath.sin(lunarMeridian), 0);
         double a = MOON_ORBIT.semiMajorAxis();
-        double moonRate = Math.sqrt(EARTH_MU / (a * a * a));
+        double moonRate = Math.sqrt(orbitMu(EARTH_MU, MOON_MU) / (a * a * a));
 
         // Model pole: ecliptic north. SunPy solar constants: rounded Carrington sidereal period.
         double sunRate = 2 * Math.PI / (25.38 * 86_400);
@@ -115,7 +116,7 @@ public final class BodyCatalog {
         }
         for (Body body : BODIES) {
             if (body.orbit() != null) {
-                anchors.put(body.id(), body.orbit().toState(body(body.parentId()).mu()));
+                anchors.put(body.id(), body.orbit().toState(orbitMu(body.id())));
             }
         }
     }
@@ -136,6 +137,24 @@ public final class BodyCatalog {
         return body;
     }
 
+    /**
+     * The gravity parameter of the orbit of {@code id} about its parent, m^3/s^2: the sum of the
+     * parent's and the body's own, since each attracts the other (BODY-03 R1).
+     *
+     * @throws IllegalArgumentException for the root, which has no orbit, or an unknown id
+     */
+    public double orbitMu(String id) {
+        Body body = body(id);
+        if (body.parentId() == null) {
+            throw new IllegalArgumentException(id + " has no parent and so no orbit");
+        }
+        return orbitMu(body(body.parentId()).mu(), body.mu());
+    }
+
+    private static double orbitMu(double parentMu, double bodyMu) {
+        return parentMu + bodyMu;
+    }
+
     /** The body's orientation in astronomical axes at universe time {@code t} in microseconds. */
     public BodyAxes axes(String id, long t) {
         return ROTATIONS.get(body(id).id()).axes(t);
@@ -151,7 +170,7 @@ public final class BodyCatalog {
             return new StateVector(Vector3.ZERO, Vector3.ZERO);
         }
         PropagationResult result = MicrosecondPropagation.propagate(anchors.get(id),
-                body(body.parentId()).mu(), Math.subtractExact(t, EPOCH_UT));
+                orbitMu(id), Math.subtractExact(t, EPOCH_UT));
         if (result instanceof PropagationResult.Failure failure) {
             throw new IllegalStateException("cannot propagate " + id + " to t = " + t + ": "
                     + failure.reason() + ", " + failure.message());

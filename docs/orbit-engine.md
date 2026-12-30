@@ -124,7 +124,7 @@ CORE-13 tested the whole range, and separately μ ≥ 1e18 with |r₀| ≤ 1 km,
 - Targeted searches, each starting from the worst of 1000 random spans and keeping every small change that made it worse: 1260 searches, then 16,800, then 4,000 longer ones on the worst population: at most 0.57 of the limit. Random sampling alone misses such peaks, and a small search understates them: before restarted legs got the D20 correction, these sizes reached 0.63, 0.82 and 0.93.
 - The same kind of search on the drifts: at most 0.36 of the energy limit and 0.03 of the angular-momentum limit.
 
-Ellipses of eccentricity at most 0.59 about the Sun, the Earth and the Moon that start and end at least half a mean radius from the centre, for up to 30 days, have the bits they had before CORE-13, and so do the Earth's and the Moon's catalog states at every instant. `UnchangedSpansTest` repeats a sample of each. More eccentric ellipses can differ by the rounding of their timing (by less than the accuracy limits), and `apse_arrivals.csv` checks the accuracy of those that run from apoapsis to periapsis.
+Ellipses of eccentricity at most 0.59 about the Sun, the Earth and the Moon that start and end at least half a mean radius from the centre, for up to 30 days, have the bits they had before CORE-13. `UnchangedSpansTest` repeats a sample of each. More eccentric ellipses can differ by the rounding of their timing (by less than the accuracy limits), and `apse_arrivals.csv` checks the accuracy of those that run from apoapsis to periapsis.
 
 Inputs outside the range are still propagated when they are mathematically valid, with `accuracyGuaranteed` false. Durations longer than 30 days are never rejected; errors at ±1 year are reported by `./gradlew :core:slowTest`.
 
@@ -192,7 +192,7 @@ They contain neither the elapsed time nor the number of revolutions. That is abo
 **Limitations.**
 
 - An orbit placed by command as circular is not exactly circular, because its speed is rounded to a `double`. By estimate a low orbit drifts from the ideal circle by up to about 10 m in 146,000 years. This belongs to the saved state and is not an error of the coast.
-- The Earth and the Moon still follow one propagation from their epoch. They are by definition where the catalog puts them, so craft about them are unaffected. After 146,000 years they are 82 m and 0.6 m from the exact motion of their elements.
+- The Earth and the Moon still follow one propagation from their epoch. They are by definition where the catalog puts them, so craft about them are unaffected.
 - Rotation angles come from seconds in a `double`: by estimate, a point on the Earth's equator is placed to about 1 mm at 285 years and about half a metre at the clock limit.
 - Error that 30-day replacement had already put into a saved state stays there (at most 3 cm after ten years in the low orbits sampled). Nothing is added to it.
 - Builds before CORE-14 refuse a universe file whose clock is above 2^53 µs, and change nothing.

@@ -9,20 +9,17 @@ import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.Random;
 import org.junit.jupiter.api.Test;
-import spacemod.bodies.BodyCatalog;
 
 /**
  * CORE-13 R3: about a catalog body, an ellipse of eccentricity at most 0.59 whose span starts and
  * ends at least half a radius from the centre gives the bits the propagator gave before CORE-13,
- * so do the Earth's and the Moon's states at every instant, and every span that failed still fails
- * for the same reason. The fingerprints come from the engine at {@code f8611f6} and must not be
- * regenerated from a later one.
+ * and every span that failed still fails for the same reason. The fingerprints come from the
+ * engine at {@code f8611f6} and must not be regenerated from a later one. BODY-03 replaced the
+ * statement about the Earth's and the Moon's states.
  */
 class UnchangedSpansTest {
     private static final String ELLIPSES =
             "8a8e83d455216c7d8e2a1e16e0bbab71d853136efe6a9067942e97e400904355";
-    private static final String BODY_STATES =
-            "4a63e2c19d99d4e99b90eef86299586075c302f3894312c20b744091ef637acb";
     private static final String FAILURES =
             "e80feccde992f67d553addea5fb30f5f6ec86b8acfa815674213dfe9998a6a8c";
 
@@ -88,28 +85,6 @@ class UnchangedSpansTest {
                 + fromApoapsisToPeriapsis + " from apoapsis to periapsis";
         assertTrue(kept > 40_000 && atTheBound > 10_000 && fromApoapsisToPeriapsis > 5000, sampled);
         assertEquals(ELLIPSES, HexFormat.of().formatHex(ellipses.digest()), sampled);
-    }
-
-    /** At instants over the whole clock, within 30 days of the epoch and a minute apart. */
-    @Test
-    void earthAndMoonStatesAreUnchanged() throws NoSuchAlgorithmException {
-        BodyCatalog catalog = new BodyCatalog();
-        MessageDigest states = MessageDigest.getInstance("SHA-256");
-        Random random = new Random(1359);
-        long month = 30 * 86_400_000_000L;
-        for (String id : new String[] {BodyCatalog.EARTH, BodyCatalog.MOON}) {
-            for (int i = 0; i < 100_000; i++) {
-                long t = switch (i % 4) {
-                    case 0 -> random.nextLong();
-                    case 1 -> random.nextLong(-month, month);
-                    case 2 -> (long) (i / 4 - 12_500) * 60_000_000L;
-                    default -> (random.nextBoolean() ? 1 : -1)
-                            * (long) logUniform(random, 1, 9.2e18);
-                };
-                states.update((catalog.state(id, t) + "\n").getBytes(StandardCharsets.UTF_8));
-            }
-        }
-        assertEquals(BODY_STATES, HexFormat.of().formatHex(states.digest()));
     }
 
     @Test

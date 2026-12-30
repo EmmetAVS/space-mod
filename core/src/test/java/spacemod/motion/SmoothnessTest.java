@@ -461,7 +461,7 @@ class SmoothnessTest {
     private void bodies(int instants) {
         String[][] pairs = {{BodyCatalog.EARTH, BodyCatalog.SUN}, {BodyCatalog.MOON, BodyCatalog.EARTH}};
         for (String[] pair : pairs) {
-            double mu = catalog.body(pair[1]).mu();
+            double mu = catalog.orbitMu(pair[0]);
             LongFunction<Point> path = t -> new Point(catalog.state(pair[0], t), 0, true);
             for (int i = 0; i < instants; i++) {
                 sample(pair[0] + " body", path, mu, catalog.body(pair[1]).radius(),
