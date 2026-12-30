@@ -1,6 +1,6 @@
 # CORE-17 acceptance suite — freeze record
 
-Suite revision: acceptance/CORE-17/v1
+Suite revision: acceptance/CORE-17/v2
 Contract revision: caaac3238a5d1b4230dd616819a9efb0e29a0dde
 
 - Node: CORE-17. Spec: `docs/tasks/CORE-17-repair-server-suites.md`. Contract documents:
@@ -12,7 +12,13 @@ Contract revision: caaac3238a5d1b4230dd616819a9efb0e29a0dde
 - Frozen 2026-12-29 by the verification agent (session verify-CORE-17), before the changed suites
   were run against anything. They had only been compiled.
 
+The current revision is commit `359c7a600f0424ad7f2bc5c563dc6430b1a574de`, tagged `acceptance/CORE-17/v2` and
+`acceptance/PERSIST-01/v6`; CORE-14 stays at `acceptance/CORE-14/v9`. The PERSIST-01 manifest hash at
+it is `5246895d1feabcf8baa4d3f9d846484b468e39994a708519e714963d429afe39`. See the change log.
+
 ## Manifests
+
+At v1:
 
 | Manifest | Suite | SHA-256 | Change |
 | --- | --- | --- | --- |
@@ -69,3 +75,17 @@ Not read: any ExecPlan, implementation source, development test or node worktree
 ## Change log
 
 - v1: first frozen revision (PERSIST-01 v5, CORE-14 v9).
+- v2 (2026-12-29, PERSIST-01 v6): four errors of v1, found by running it (R001). Each is checked
+  against the contract, not against what the candidate does.
+  1. `Game.seatUnloaded` seated players who were still in the overworld. VEH-02 R2 refuses that, and
+     it stays in force. They are now put into the dimension first, far from every craft.
+  2. `Game.region` required `craft record` to succeed. The build of `main` at `1970011`, which
+     `EarlierWorldTest` runs, has no such command.
+  3. `RestartTest.statesAtAnyTimeAndAnchorsThatStay` wrote clock values older than the saved states
+     of players who had left while floating (REGION-04 R5, R10), so its own input file was invalid.
+     Those players now leave the dimension before disconnecting.
+  4. `UnloadTest.commandsOnUnloadedCraftLoadNothing` asserted that `orbit <craft> clear` loads nothing.
+     REGION-04 supersedes "load no chunk" for `orbit` where a transfer needs chunks, and R8 requires
+     the cleared craft to have no block inside its hull, which needs those at its destination. `clear`
+     now comes after the unchanged check of every other command; after it, nothing may be loaded at
+     the other craft's old places.
