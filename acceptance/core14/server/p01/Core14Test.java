@@ -43,6 +43,11 @@ class Core14Test {
         Compound root = Universe.read(dir);
         Compound data = Universe.dataOf(root);
         data.put("Clock", clock);
+        // REGION-04 R10: a craft on an orbit has neither Dimension nor Position.
+        craft.stream().filter(x -> x.containsKey("Trajectory")).forEach(x -> {
+            x.remove("Dimension");
+            x.remove("Position");
+        });
         data.put("Craft", Nbt.compounds(craft.toArray(Compound[]::new)));
         data.put("Retired", new ListTag(11));
         Nbt.write(Universe.file(dir), root);
@@ -140,6 +145,7 @@ class Core14Test {
                     AstroState origin = Coast.state((String) e.getValue().compound("Trajectory").get("Body"), time,
                             stored(e.getValue()));
                     Rec r = g.record(e.getKey());
+                    r.assertNowhere();
                     assertEquals(time, r.anchorTime(), "Time of " + e.getKey());
                     assertArrayEquals(stored(e.getValue()), r.anchorState(), 0.0);
                     assertFalse(r.accuracyLost());
@@ -204,17 +210,24 @@ class Core14Test {
                 try (Server s = Server.start(dir)) {
                     Game g = new Game(s);
                     s.ticks(20);
-                    g.forceload(8, 8);
-                    g.forceload(40, 8);
-                    g.forceload(72, 8);
+                    // REGION-04 R1: an orbiting craft is loaded with a player and unloaded without one.
+                    List<String> crafts = List.copyOf(origin.keySet());
+                    for (int i = 0; i < crafts.size(); i++) {
+                        g.join("Visitor" + i);
+                        g.seatUnloaded("Visitor" + i, crafts.get(i), 1);
+                    }
                     s.ticks(20);
                     g.entity(first);
                     origin.forEach((c, a) -> Coast.assertCoasting(a, g.record(c)));
                     s.ok("save-all flush");
+                    for (int i = 0; i < crafts.size(); i++) {
+                        g.leave("Visitor" + i);
+                    }
                     g.unforceAll();
                     g.awaitUnloaded(first);
                     origin.forEach((c, a) -> {
                         Rec r = g.record(c);
+                        r.assertNowhere();
                         Coast.assertCoasting(a, r);
                         assertTrue(r.stateGuaranteed(), "R3 after " + years + " years: " + r.values());
                     });
@@ -258,20 +271,22 @@ class Core14Test {
             s.stop();
         }
         // The earlier build moves its anchors in 30-day hops: let it do so once, two years in.
-        Compound root = Universe.read(dir);
+        Compound root = Universe.readAny(dir);
         Universe.dataOf(root).put("Clock", 2 * YEAR);
         Nbt.write(Universe.file(dir), root);
         try (Server s = Server.start(dir, Server.options().mod(jar))) {
             s.ticks(30);
             s.stop();
         }
-        Compound before = Universe.read(dir);
+        Compound before = Universe.readAny(dir);
+        assertEquals(1, Universe.format(before), "suite case: the earlier build writes Format 1");
         long clock = Universe.clock(before);
         assertTrue(Universe.craft(before).values().stream().filter(c -> c.containsKey("Trajectory"))
                 .allMatch(c -> c.compound("Trajectory").longValue("Time") > YEAR), "suite case: the earlier build hopped");
 
         for (long later : new long[] {0, 40 * 86_400 * Coast.SECOND, 1000 * YEAR}) {
-            root = Universe.read(dir);
+            // The first time round this is still the earlier build's file.
+            root = Universe.readAny(dir);
             Universe.dataOf(root).put("Clock", clock + later);
             Nbt.write(Universe.file(dir), root);
             try (Server s = Server.start(dir, Server.options().freeze())) {
@@ -287,6 +302,10 @@ class Core14Test {
                         AstroState saved = Coast.state((String) t.get("Body"), t.longValue("Time"), stored(c));
                         assertFalse(r.accuracyLost());
                         Coast.assertCoasting(saved, r);
+                        r.assertNowhere();
+                    } else {
+                        assertArrayEquals(c.list("Position").stream().mapToDouble(v -> (Double) v).toArray(),
+                                r.position(), 0.0);
                     }
                 }
                 s.ok("save-all flush");
@@ -300,7 +319,13 @@ class Core14Test {
                 Game.assertSameAttitude(rotation(c), rotation(now.get(id)), 1e-12);
                 Compound same = Nbt.copy(now.get(id));
                 same.put("Rotation", c.get("Rotation"));
-                assertEquals(text(c), text(same), "record of " + id);
+                // REGION-04 R10: the next write is Format 2, in which a craft on an orbit has neither key.
+                Compound expected = Nbt.copy(c);
+                if (c.containsKey("Trajectory")) {
+                    expected.remove("Dimension");
+                    expected.remove("Position");
+                }
+                assertEquals(text(expected), text(same), "record of " + id);
             });
             assertEquals(Universe.retired(before), Universe.retired(after));
         }
