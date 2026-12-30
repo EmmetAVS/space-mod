@@ -35,6 +35,7 @@ Changes are marked `WORLD-01`.
 | `spacemod/craft/CraftPresence.java` | Shows a craft in the dimension of its side. |
 | `spacemod/craft/CraftEntity.java` | On the surface it is moved by `Flight`, ticks where terrain is not ready, stays known to its riders there, is not saved with a chunk, and can hand its riders over without releasing their seats. |
 | `data/spacemod/dimension_type/space.json` | Blocks from y −384 to 639, as REGION-04 will have it. |
+| `assets/spacemod/shaders/core/celestial_earth.fsh` | The clouds, a shell without thickness 8 km up, fade out near the viewer's own height, or they would jump from above to below in one frame. |
 | `META-INF/neoforge.mods.toml` | Names the prototype's mixins. |
 
 ## Commands
@@ -49,6 +50,7 @@ From the repository's root. In an agent's sandbox, set the Gradle home as the Ex
     python3 prototypes/WORLD-01/tools/restarts.py        # riders who leave, servers that stop or are killed
     python3 prototypes/WORLD-01/tools/terrain.py base    # how fast terrain keeps up; alone on the machine, half an hour
     python3 -m unittest discover -s prototypes/WORLD-01/tools
+    python3 prototypes/WORLD-01/tools/clouds.py          # the picture around the drawn clouds, 8 km up; needs clang++
     prototypes/WORLD-01/tools/session.sh --headless      # every step of the session, no window
     prototypes/WORLD-01/tools/session.sh                 # the session: see TEST-SESSION.md
     python3 prototypes/WORLD-01/tools/analyze.py <session directory>

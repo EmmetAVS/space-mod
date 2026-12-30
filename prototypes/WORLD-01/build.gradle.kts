@@ -22,6 +22,7 @@ val replaced = listOf(
     "mod/src/main/java/spacemod/universe/CraftRecord.java",
     "mod/src/main/java/spacemod/universe/UniverseFile.java",
     "mod/src/main/resources/META-INF/neoforge.mods.toml",
+    "mod/src/main/resources/assets/spacemod/shaders/core/celestial_earth.fsh",
     "mod/src/main/resources/data/spacemod/dimension_type/space.json",
 )
 

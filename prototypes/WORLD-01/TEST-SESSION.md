@@ -58,6 +58,8 @@ In every step: is the other player ever missing from a craft you can see? The re
 - **All the way to a high orbit** (steps 27 to 30, about three minutes each): the Sahara with two craft, the Sahara
   with both of you in one, then the same two from Cape Canaveral. You end on a circular orbit at 20,000 km. F5 shows
   the craft from outside, K stops the flight so that you can look around, N goes to the next step.
+  Over the Sahara, about 19 s after the start (8 km up), the ground used to turn from sand to white in one frame. Now
+  clouds should gather slowly below you until about 16 km, and nothing should jump.
 
 In steps 25 and 26 the game looks around and takes pictures by itself. Leave the mouse alone.
 
