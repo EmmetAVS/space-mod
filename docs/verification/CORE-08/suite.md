@@ -1,15 +1,17 @@
 # CORE-08 acceptance suite — freeze record
 
-Suite revision: acceptance/CORE-08/v4
+Suite revision: acceptance/CORE-08/v5
 Contract revision: 42a5fa64eb6125ad65d27f5a6d6bcde1073724ae
 
 - Node: CORE-08 (manoeuvre planning). Spec: `docs/tasks/CORE-08-manoeuvre-planning.md`, with the contract documents it
   lists. Verification level V1.
-- Tag `acceptance/CORE-08/v4` on commit `436125613281efa87675090e2effd3c6f200f651`. Earlier versions: v1 on `147c53dfddce77aa34affbb8e6b5d96b228b5d0a`,
+- Tag `acceptance/CORE-08/v5` on commit `da0b5034af431a410fef0857f46ff5c90d495451`. Earlier versions: v4 on
+  `436125613281efa87675090e2effd3c6f200f651`, v1 on `147c53dfddce77aa34affbb8e6b5d96b228b5d0a`,
   v2 on `c9dfc8e28bd893e6d7d0677de1c03d1d1525109c`, v3 on `a27eede1b5aca62c6816f329e2261050985cdc20`; see "Versions".
 - Sources: `acceptance/src/test/java/core08/` and `acceptance/core08/`. No existing file is changed; the tasks beyond
   the build are wired by an init script.
-- Manifest: `acceptance/CORE-08.MANIFEST.sha256`, SHA-256 of the manifest file `64ea68d75173afe399f02adb242aeef995f7748b1e3e14b53c7e209f12c3c0bc`.
+- Manifest: `acceptance/CORE-08.MANIFEST.sha256`, SHA-256 of the manifest file `5b2ee0b183bcb488877f682eeb565fd0638016709016f6fe9706144f021b8379`.
+- v5 frozen 2026-12-30, after v4's first run against C8 (`b257c3cb0276`); see "Versions".
 - v4 frozen 2026-12-30 by the verification agent (session verify-CORE-08). No candidate had been evaluated against this
   contract revision. C5 to C8 existed; of C8 (`b257c3cb0276`, committed 01:30, while v4 was being validated) only the hash
   and subject had been read, and nothing of C5 to C8 had been built or run.
@@ -19,6 +21,14 @@ Contract revision: 42a5fa64eb6125ad65d27f5a6d6bcde1073724ae
 How to run it: `acceptance/core08/README.md`. Restore all of `acceptance/` from the tag.
 
 ## Versions
+
+**v5 (2026-12-30)** corrects an error of the suite's own in v4 (policy §2, item 6). `chainsOnVeryElongatedPaths` ended by
+requiring, as a check that it is not vacuous, that a tenth of the chains about each body have an arrival sensitivity above
+50 m. About the Moon the generator puts only 2 of 100 there. The count is made from the drawn cases before any plan is
+looked at, so no planner changes it: the v4 validation with the stand-in reported the same 2 of 100. It was not seen then
+because the stand-in failed an earlier assertion of the same case. The share is now required about the Sun and the Earth,
+which acceptance item 2 names; about the Moon only the share of chains longer than ten years is. Success, R2 and R3 are
+checked as in v4, about all three bodies.
 
 **v4 (2026-12-30)** follows the approved requirement change CR-4 (contract revision `42a5fa6`) and closes the gap that
 report R004 found in v3.
