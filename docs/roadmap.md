@@ -391,6 +391,7 @@ flowchart TD
     PERSIST_01 --> REGION_04
     CORE_14 --> CORE_17
     REGION_04 --> CORE_17
+    CORE_17 --> BODY_03
     REGION_03 --> REND_06
     REGION_04 --> REND_06
     FLY_01 --> REND_06
@@ -752,7 +753,7 @@ Columns: **Type** and **Coarse** as above; **Depends on** lists every direct dep
 | ID | Node | Type | Coarse | Depends on | Status | Level | Tiers (plan / exec / verify) | Done when | Artifacts |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | RMAP-5 | Detail the planetary-missions phase | roadmap | no | DEMO-2, REGION-03 | done | — | — | Coarse WORLD, CRAFT-05, CORE-05, CORE-09 and REND-09 nodes replaced or confirmed with detailed dependencies, levels and tiers; the Moon's gravity parameter and the owner of instruments on multi-body paths decided ([DR-003](decisions/DR-003-engineering-audit.md), findings 7 and 8); changelog updated. | [record](decisions/RMAP-5-planetary-missions.md) |
-| BODY-03 | Orbital gravity parameters: a body's orbit about its parent uses the sum of both gravity parameters (DR-003, finding 7) | impl | no | RMAP-5, BODY-02, CORE-07, CORE-11 | in-progress | V1 | standard / standard / standard | One rule gives every orbit's parameter, and `BodyCatalog`'s orbits, the Moon's spin, `BodyTrajectories` and the acceleration bound in `EventSearch` all take it. The Moon's period is 27.285 days and it still turns once per orbit. Event bounds hold against dense sampling. The spec quotes and supersedes the statements it changes in BODY-01, BODY-02, CORE-07 and CORE-11; the verifier updates the affected suites, as in CORE-12. | [task](tasks/BODY-03-orbital-gravity-parameters.md), [ExecPlan](exec-plans/active/BODY-03-orbital-gravity-parameters.md) |
+| BODY-03 | Orbital gravity parameters: a body's orbit about its parent uses the sum of both gravity parameters (DR-003, finding 7) | impl | no | RMAP-5, BODY-02, CORE-07, CORE-11, CORE-17 | blocked (criterion 7 needs the server suites CORE-17 repairs; requester kept the criterion, BODY-03 CR-1) | V1 | standard / standard / standard | One rule gives every orbit's parameter, and `BodyCatalog`'s orbits, the Moon's spin, `BodyTrajectories` and the acceleration bound in `EventSearch` all take it. The Moon's period is 27.285 days and it still turns once per orbit. Event bounds hold against dense sampling. The spec quotes and supersedes the statements it changes in BODY-01, BODY-02, CORE-07 and CORE-11; the verifier updates the affected suites, as in CORE-12. | [task](tasks/BODY-03-orbital-gravity-parameters.md), [ExecPlan](exec-plans/active/BODY-03-orbital-gravity-parameters.md) |
 | CORE-05 | Patched-conic trajectories: Kepler arcs joined at spheres of influence, for every body and its parent, as a CORE-04 provider | impl | no | RMAP-5, CORE-07, BODY-03 | not-started | V1 | advanced / advanced / advanced | Position and velocity are continuous at each hand-off within a stated tolerance; the path is the same however it is queried; no hand-off is missed or repeated, grazing passes included; apsis events work on every arc (today `EventSearch.apsides` accepts only a `KeplerCoast`); `predictableUntil` stays cheap; an orbit that cannot leave its body costs no more than today. No three-body model. |  |
 | CORE-09 | Simplified atmosphere and drag, for burns and coasts, as a trajectory provider joined to coasts at the top of the atmosphere (100 km) | impl | no | RMAP-5, CORE-06, CORE-05, BODY-02 | not-started | V1 | advanced / advanced / advanced | Density agrees with published standard-atmosphere values; drag in burns and coasts agrees with independent integration from launch to an 11 km/s entry, in air that turns with the body; without an atmosphere results are bit-identical to CORE-06; atmospheric segments are not warp eligible. Depends on CORE-05 for the one mechanism that joins segments of different models. |  |
 | CORE-15 | Lunar transfer planning: departures to the Moon and returns to Earth, over CORE-05's trajectories | impl | no | RMAP-5, CORE-05, CORE-08 | not-started | V1 | advanced / advanced / advanced | From a stated low orbit it finds a departure that passes the Moon at a chosen height, and a return with a chosen entry periapsis; flown with finite burns, both arrive within stated tolerances. |  |
@@ -873,8 +874,8 @@ Generated from the tables by the launcher; `check-invariants roadmap` (R8) check
 - Ready to plan: SPACE-04, SPACE-06, REND-11, REND-14, CORE-17, PLAT-07, IMPACT-01, DEPLOY-01, WORLD-02.
 - Planning: ASSY-02.
 - Planned (approved, awaiting execution): none.
-- In progress: REND-06, CORE-08, BODY-03, WORLD-01.
-- Blocked: none.
+- In progress: REND-06, CORE-08, WORLD-01.
+- Blocked: BODY-03.
 - Gates ready to check: none.
 <!-- ready:end -->
 
@@ -929,3 +930,4 @@ Generated from the tables by the launcher; `check-invariants roadmap` (R8) check
 - 2026-12-29: New: WORLD-06 (optional crossing without a craft, phase 6, V1, after WORLD-04 and SPACE-04) on the requester's direction: a server setting, off by default, lets players reach space by elytra, creative flight or other means. No gate depends on it; WORLD-01 and WORLD-04 are unchanged.
 - 2026-12-29: New: PLAT-07 (reusable in-game test sessions, phase 3, V0, after PLAT-02 and REGION-04) on the requester's request: seven nodes each carry their own copy or rewrite of the scripted server, clients, simulated players, overlay and recorder. No node depends on it, so nothing waits; REND-06 and WORLD-01 finish with the sessions they have.
 - 2026-12-29: New: CORE-17 (repair of stale server suites, phase 3, V1, after CORE-14 and REGION-04) on the requester's request. REGION-04 superseded PERSIST-01 statements without updating the suites that assert them, so `persist01Test` and `core14ServerTest` fail on `main` (found by BODY-03's verification, R002). No existing node, dependency, level or tier changed.
+- 2026-12-29: BODY-03 now depends on CORE-17 and is blocked until it is done: the requester rejected the exception proposed in BODY-03 CR-1, so its criterion 7 stands. No other node, dependency, level or tier changed.
