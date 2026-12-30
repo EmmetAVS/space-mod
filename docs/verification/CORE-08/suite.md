@@ -1,25 +1,38 @@
 # CORE-08 acceptance suite — freeze record
 
-Suite revision: acceptance/CORE-08/v3
-Contract revision: c6421e66c74fcfd2d2b654425d308590196caf9c
+Suite revision: acceptance/CORE-08/v4
+Contract revision: 42a5fa61e50b6b5b9dcd33a45a7ba88f9aef5b08
 
 - Node: CORE-08 (manoeuvre planning). Spec: `docs/tasks/CORE-08-manoeuvre-planning.md`, with the contract documents it
   lists. Verification level V1.
-- Tag `acceptance/CORE-08/v3` on commit `a27eede1b5aca62c6816f329e2261050985cdc20`. Earlier versions: v1 on `147c53dfddce77aa34affbb8e6b5d96b228b5d0a`,
-  v2 on `c9dfc8e28bd893e6d7d0677de1c03d1d1525109c`; see "Versions".
+- Tag `acceptance/CORE-08/v4` on commit `436125613281efa87675090e2effd3c6f200f651`. Earlier versions: v1 on `147c53dfddce77aa34affbb8e6b5d96b228b5d0a`,
+  v2 on `c9dfc8e28bd893e6d7d0677de1c03d1d1525109c`, v3 on `a27eede1b5aca62c6816f329e2261050985cdc20`; see "Versions".
 - Sources: `acceptance/src/test/java/core08/` and `acceptance/core08/`. No existing file is changed; the tasks beyond
   the build are wired by an init script.
-- Manifest: `acceptance/CORE-08.MANIFEST.sha256`, SHA-256 of the manifest file `51678d1e23e0af1be1dccc939e730e697bb5778360cc230b5ec88589acf3bfc7`.
-- v3 frozen 2026-12-27 by the verification agent (session verify-CORE-08), before any evaluation against this contract
-  revision. No candidate of it existed: the latest was C2.
-- v1 was frozen 2026-12-26 before any evaluation. Candidate C1 (`8aca365`) had been committed shortly before that tag. It
-  had not been built or run, and neither its diff nor its message had been read.
+- Manifest: `acceptance/CORE-08.MANIFEST.sha256`, SHA-256 of the manifest file `64ea68d75173afe399f02adb242aeef995f7748b1e3e14b53c7e209f12c3c0bc`.
+- v4 frozen 2026-12-30 by the verification agent (session verify-CORE-08). No candidate had been evaluated against this
+  contract revision. C5 to C8 existed; of C8 (`b257c3cb0276`, committed 01:30, while v4 was being validated) only the hash
+  and subject had been read, and nothing of C5 to C8 had been built or run.
+- v3 was frozen 2026-12-27, before any evaluation against its contract revision. v1 was frozen 2026-12-26 before any
+  evaluation; candidate C1 (`8aca365`) had been committed shortly before that tag.
 
 How to run it: `acceptance/core08/README.md`. Restore all of `acceptance/` from the tag.
 
 ## Versions
 
-**v3 (2026-12-27)** follows the approved requirement change (contract revision `c6421e66`, CR-1 and CR-3).
+**v4 (2026-12-30)** follows the approved requirement change CR-4 (contract revision `42a5fa6`) and closes the gap that
+report R004 found in v3.
+
+- **R4, arrival sensitivity (CR-4).** `Range` now computes each node's arrival sensitivity, both coasts exact, and a case
+  is in R4's table only if every node is at most 100 m.
+- **Chains on very elongated paths** (acceptance item 2): two to eight nodes about the Sun, the Earth and the Moon, up to
+  39 periods and 400 years apart, many with turns chosen to bring the sensitivity close under 100 m. Success is required.
+  Chains above 100 m may fail, but a `Success` must meet R2 and R3. The inputs of findings F7 to F9 are cases.
+- **The exemption for rounding is removed.** v3 accepted `NO_BURN_FOUND`, and skipped R4's other promises, where rounding
+  the state after a burn to `double` alone cost more than a tenth of R3's limits. Every case in R4's table must now succeed.
+- **R10** also times the elongated chains, inside the table and above it.
+
+**v3 (2026-12-27)** followed the approved requirement change (contract revision `c6421e66`, CR-1 and CR-3).
 
 - **R2, small nodes (CR-3).** v2 required that nodes below 0.001 m/s get no burn. Now a plan with nodes of 1e-9 to 0.001
   m/s must have a burn for every node from 1e-9 m/s, or else be bit for bit the plan, or the failure, of the list without
@@ -53,7 +66,7 @@ On v2 the right planner passes `PlanTest`, `FailureTest` and the two changed ren
 | R1 nothing else changes | — | the build's other suites, and the diff of `core` at evaluation |
 | R2 | 1, 2 | `Plans.check` on every `Success`; `Plans.plan` for the two attempts; `PlanTest` for empty lists, tiny nodes and node axes |
 | R3 | 1, 2 | `Plans.check` against `Ideal` (exact); one burn in 20 integrated by `Hp` (40 digits) |
-| R4 | 1, 2 | `PlanTest` (the `FastOrFar` cases for beyond CORE-06's range), `FailureTest.nearTheLimits` |
+| R4 | 1, 2 | `PlanTest` (the `FastOrFar` cases for beyond CORE-06's range, `chainsOnVeryElongatedPaths`, `chainsBeyondTheSensitivityLimit`, `reportedLongChains`), `FailureTest.nearTheLimits` |
 | R5 | 3 | `FailureTest` |
 | R6 | 4 | `LambertTest`: L1 to L6, and eight families of random problems |
 | R7 | 5 | `HohmannTest` |
@@ -68,7 +81,7 @@ On v2 the right planner passes `PlanTest`, `FailureTest` and the two changed ren
 | Class | Cases | What the random ones cover in `core08Test` |
 | --- | --- | --- |
 | `ApiTest` | 6 | |
-| `PlanTest` | 22 | about each of three bodies, 4,000 single burns, 1,000 plans of two to five nodes and 1,000 with tiny nodes among them; 2,000 tiny nodes alone; 3,500 single burns and 900 plans of several beyond CORE-06's range |
+| `PlanTest` | 28 | about each of three bodies, 4,000 single burns, 1,000 plans of two to five nodes and 1,000 with tiny nodes among them; 2,000 tiny nodes alone; 3,500 single burns and 900 plans of several beyond CORE-06's range; 4,000 elongated chains about the Sun, 1,000 each about the Earth and the Moon, 600 above the sensitivity limit |
 | `FailureTest` | 9 | 300 burns far too long, 3,000 near the limits of R5, 1,000 failures with tiny nodes, 2,000 with wild numbers |
 | `LambertTest` | 10 | 4,000 problems in each family, about 146,000 arcs in all |
 | `HohmannTest` | 4 | 6,000 transfers |
@@ -77,9 +90,9 @@ On v2 the right planner passes `PlanTest`, `FailureTest` and the two changed ren
 | `PurityTest` | 2 | |
 | `ErrorsTest` | 136 | |
 | `ReferenceTest` | 4 | the suite's own references |
-| `CostTest` | 6 | 1,000 plans in range, 600 with tiny nodes or beyond CORE-06's range, 480 of any kind, 6 of the largest searches, 60 other requests |
+| `CostTest` | 6 | 1,000 plans in range and 300 elongated chains, 600 with tiny nodes or beyond CORE-06's range, 480 of any kind and 100 chains above the sensitivity limit, 6 of the largest searches, 60 other requests |
 
-206 cases in `core08Test` and 6 in `core08Performance`. The build runs the 206 with a tenth of the samples.
+212 cases in `core08Test` and 6 in `core08Performance`. The build runs the 212 with a tenth of the samples.
 
 ## References
 
@@ -94,11 +107,6 @@ On v2 the right planner passes `PlanTest`, `FailureTest` and the two changed ren
 
 ## Interpretations
 
-- **Near-limit rounding in R4.** Over 40 periods after a burn that almost escapes, rounding the state after the burn to
-  `double` can alone cost far more than R3 allows at the next burn: 15 to 127 times the limit was seen about the Sun. R4
-  still says such a plan must succeed. Where that effect, computed exactly, is above a tenth of a limit, the suite accepts
-  `NO_BURN_FOUND` too; a `Success` must always meet R3. With the frozen seed that is 3 of 3,000 plans. This is more
-  lenient than the text; the report may propose a CR.
 - **Edges of R4.** It promises `accuracyGuaranteed`, which CORE-06 R7 only settles with a margin of 1 %. The suite demands success
   from a time scale of 101.05 s on the burn's own path, which may pass inside both coasts by about `|Δv| T / 8`; R4's 630 s are
   100.27 s. There is no upper bound on distance or speed: R4's table has none.
@@ -123,7 +131,26 @@ On v2 the right planner passes `PlanTest`, `FailureTest` and the two changed ren
 
 ## Validation
 
-No candidate was used. The suite was tried on `main` at `eb3a20c` with a planner written by the verifier
+**v4.** No candidate was used. Run on `42a5fa6` in the evaluation worktree with the verifier's stand-in planner, at a tenth
+of the samples.
+
+- **Right planner, `PlanTest`:** 25 of 28 cases pass, the several-burn and tiny-node cases without the rounding exemption
+  and `reportedLongChains` among them. The other 3, `chainsOnVeryElongatedPaths`, fail: the stand-in returns
+  `NO_BURN_FOUND` for 44 of 400 chains about the Sun, 26 of 100 about the Earth and 11 of 100 about the Moon. Its
+  `Success` results pass every check.
+- **So the suite has not been shown satisfiable on every elongated chain.** The stand-in is too weak to find these burns.
+  Each `Success` is checked against the exact references, so a case that a candidate meets is proven possible. A case a
+  candidate fails is to be checked for being inside R4's table before it is reported.
+- **The measure of arrival sensitivity** agrees with the values of the cause review's independent 50-digit propagator for
+  F8 (175 m) and F9 (677 m).
+- **Wrong planner `no-look-ahead`** (each burn fitted to its own end only) is rejected: it fails 364 of 400, 97 of 100
+  and 97 of 100 elongated chains, `reportedLongChains` (on F7) and `severalBurnsUpToFortyOrbitsApart` about all three
+  bodies.
+- **Not re-run:** the other classes, which v4 does not change.
+
+The rest of this section is of earlier versions.
+
+**v3.** No candidate was used. The suite was tried on `main` at `eb3a20c` with a planner written by the verifier
 (`acceptance/core08/standin/`), which shares the suite's Lambert solver and search.
 
 - **Right planner.** Through Gradle in the evaluation worktree, at full effort: all 206 cases of `core08Test` pass, over two runs. The
@@ -157,4 +184,7 @@ candidate.
 - For v1, the subject line of C1. For v2, also its message.
 - For v3, also reports R001 and R002 (the verifier's own), C2's message and the change history and change requests of the spec. No
   source of C1 or C2, and no ExecPlan.
-- Not read: `prototypes/CORE-08/`, any ExecPlan or development test, the node's worktree, C1's sources.
+- For v4, the spec's diff to `42a5fa6`, the cause review that CR-4 cites (`docs/decisions/CORE-08-cause-review.md`), report
+  R004 and the subjects of the candidates' commits. No source or message
+  of C5 to C8.
+- Not read: `prototypes/CORE-08/`, any ExecPlan or development test, the node's worktree, any candidate's sources.
