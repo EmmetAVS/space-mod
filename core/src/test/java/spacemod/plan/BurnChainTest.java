@@ -464,6 +464,42 @@ class BurnChainTest {
                 + problems.subList(0, Math.min(3, problems.size())));
     }
 
+    /**
+     * Coasts of 3 to 9 years that had no burn found. The change that aiming asked for was too fine
+     * for the state to show, and the burns tried after it were nudged only across the direction
+     * that moves the arrival, so the craft stayed metres off.
+     */
+    @Test
+    void whatAimingCannotTakeAwayTheNudgesDo() {
+        for (int i : new int[] {2706, 3385, 10968}) {
+            aCorrectionAfterOneElongatedOrbit(i);
+        }
+    }
+
+    /** One orbit about the Sun of periapsis near the lowest R4 allows, then 0.01 m/s. */
+    private static void aCorrectionAfterOneElongatedOrbit(int i) {
+        double mu = Fixtures.mu(BodyCatalog.SUN);
+        Random random = new Random(i);
+        int orbits = random.nextInt(3) == 0 ? 2 + random.nextInt(39) : 1;
+        double period = Fixtures.logUniform(random, 1, 1000) * 3.15576e7 / orbits;
+        double low = Fixtures.logUniform(random, 3.8e8, 3e9);
+        double a = Math.cbrt(mu * Math.pow(period / (2 * Math.PI), 2));
+        StateVector state = Fixtures.orbit(mu, a, 1 - low / a, 180 * random.nextDouble(),
+                360 * random.nextDouble(), 360 * random.nextDouble(), 0);
+        double seconds = Fixtures.logUniform(random, 0.01, 300);
+        Craft craft = new Craft(BodyCatalog.SUN, new Propulsion(5000, 20000 / seconds, 30000),
+                new FlightState(0, state, 15000));
+        ManoeuvreNode first = new ManoeuvreNode(1_000_000_000L,
+                Fixtures.direction(random).scale(1));
+        StateVector after = HighPrecision.of(state).after(mu, first.time())
+                .turned(first.deltaV()).rounded();
+        double axis = 1 / (2 / after.position().norm()
+                - after.velocity().dot(after.velocity()) / mu);
+        long next = (long) (2e6 * Math.PI * Math.sqrt(axis / mu) * axis) * orbits;
+        keepsTheRules(craft, List.of(first,
+                new ManoeuvreNode(next, Fixtures.direction(random).scale(0.01))));
+    }
+
     /** Two plans that C4 recorded as open defects: after 53 years, and over 300 years. */
     @Test
     void theOpenDefectsOfC4AreGone() {

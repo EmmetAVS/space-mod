@@ -80,7 +80,7 @@ When a long coast follows, throttle and direction are corrected once more, so th
 - Nodes leave each other room: at least both full-throttle times plus a second apart, and at most 40 periods of coasting between them.
 - Where the path has gone faster than 100 km/s, or farther than 1e12 m from the body (6.7 au, inside Saturn's orbit), `trajectory` does not claim `accuracyGuaranteed`, because powered flight guarantees it no further (CORE-06 R7); R4 promises the flag up to 99 km/s and 9.9e11 m. The plan still meets the limits above.
 
-**Known gap.** The state after a burn is held in `double`, and on a very elongated path one step of a `double` there moves the arrival at the next node by a long way: metres after years, thousands of kilometres after ten thousand years. Coasts of up to 100 years succeeded in every case tried, down to the lowest periapsis R4 allows. From about 300 years on, a plan inside R4's ranges can fail with `NO_BURN_FOUND`, and by 10,000 years most do, so R4 cannot be met there; a change to it is proposed (CR-4 in the ExecPlan).
+**Known gap.** The state after a burn is held in `double`, and on a very elongated path one step of a `double` there moves the arrival at the next node a long way. What matters is that distance, the *arrival sensitivity*, not the length of the coast: under a millimetre for flights to Mars, centimetres to Neptune or Pluto, metres once round a comet's orbit, kilometres once round an orbit of a century that dives close to the Sun. No plan in R4's ranges failed below 100 m in the sweeps; above it some fail, with `NO_BURN_FOUND` or with a burn that leaves its node or uses more propellant than R4 allows, and above 100 km many do. A change to R4 that states this limit is proposed (CR-4 in the ExecPlan).
 
 ## Cost
 

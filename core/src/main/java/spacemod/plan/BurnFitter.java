@@ -687,9 +687,11 @@ final class BurnFitter {
      * direction, well within the limit on velocity, by what brings it closest there.
      *
      * <p>Over coasts of years that change is finer than the state at the burn's end can show, and
-     * what decides is how that state happens to round. Then nudge the burn in the directions that
-     * hardly move the craft at the next node: each nudge rounds differently, and one of them
-     * rounds well.
+     * what decides is how that state happens to round. Then try burns near the best so far, so
+     * that each rounds differently and one of them rounds well. Nudge them in the directions that
+     * hardly move the craft at the next node, and also along the one that does, by about what is
+     * still missing: aiming leaves that much where the change it asks for is too fine to show, and
+     * nudging across it alone would never take it away.
      *
      * <p>Leaves the best in {@code x}. An economical burn stays one.
      */
@@ -751,7 +753,6 @@ final class BurnFitter {
                 ? new Vector3(1, 0, 0) : new Vector3(0, 1, 0)));
         Vector3 third = gradient.cross(across);
         double size = Math.max(LEAST_NUDGE, Math.min(NUDGE, dv / 10));
-        double[] best = x.clone();
         int most = supported()
                 ? (int) Math.min(MOST_NUDGES, NUDGE_STEPS / (LEAST_STEPS + steps))
                 : (int) Math.min(MOST_NUDGES_UNSUPPORTED,
@@ -760,10 +761,14 @@ final class BurnFitter {
                 && !(k > ENOUGH_NUDGES && closest < 0.75 * limit); k++) {
             // The search has its own budget: each nudge is one evaluation.
             evaluations = 0;
-            // Spread evenly over the square, and the same every time.
-            double first = k * 0.7548776662466927 % 1 - 0.5;
-            double second = k * 0.5698402909980532 % 1 - 0.5;
-            tried = nudged(best, across.scale(first * size).plus(third.scale(second * size)));
+            // Spread evenly over the cube, and the same every time.
+            double first = k * 0.8191725133961645 % 1 - 0.5;
+            double second = k * 0.6710436067037893 % 1 - 0.5;
+            double towards = k * 0.5497004779019703 % 1 - 0.5;
+            // Up to twice the miss and the limit, either way.
+            double along = towards * 4 * (closest + limit) / strongest;
+            tried = nudged(x, across.scale(first * size).plus(third.scale(second * size))
+                    .plus(gradient.scale(along)));
             End candidate = evaluate(tried, duration, 1);
             miss = candidate == null ? null : missAtNext(candidate, there);
             if (miss != null && miss.norm() < closest && acceptable(candidate, economical)) {
