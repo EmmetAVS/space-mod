@@ -17,7 +17,7 @@ Two sets of independent tests that start a real Minecraft server, `persist01Test
 
 - [x] (2026-12-29) Planning: spec and this plan drafted.
 - [ ] Requester approves (`space-agent CORE-17 approve`).
-- [ ] Implementation session: confirm the branch changes no code, run `./gradlew build`, commit `CORE-17: candidate C1`.
+- [x] (2026-12-29) Implementation session: confirmed the branch changes no code (only this plan under `docs/`), ran `./gradlew build` successfully, committed `CORE-17: candidate C1`.
 - [ ] Verification session: update the suites, freeze, evaluate and report (the verifier works from the spec only and does not read this plan).
 - [ ] Requester accepts (`space-agent CORE-17 accept`).
 
@@ -29,6 +29,9 @@ Two sets of independent tests that start a real Minecraft server, `persist01Test
   Evidence: REGION-04 R1; BODY-03 report R002, "for example none found (`expected 1, was 0`)".
 - Observation: 114 of PERSIST-01's 240 cases have not run since REGION-04, because the setup of their class fails. Their results are unknown, and a product defect could be among them.
   Evidence: BODY-03 report R002, read with `git show verify/BODY-03:docs/verification/BODY-03/R002.md`.
+- Observation: in the implementation session, `./gradlew build` could not start in the sandbox. The wrapper cannot write `~/.gradle`, and `:mod:createMinecraftArtifacts` (NeoForm's source transform, JST) writes to the system temp directory, which the sandbox denies. `core` built and tested before the mod step failed.
+  Evidence: the first run's log, "Operation not permitted" on `~/.gradle/wrapper/dists/.../gradle-9.9.4-bin.zip.lck` and on `/var/folders/.../T/jst...`.
+  Resolution, which changes no project file: JDK 21 from `/Library/Java/JavaVirtualMachines/temurin-21.jdk`, the already-unpacked Gradle 9.9.4 binary from `~/.gradle/wrapper/dists`, `GRADLE_USER_HOME` and `java.io.tmpdir` in the sandbox temp directory, and `GRADLE_RO_DEP_CACHE` pointing at `~/.gradle/caches`.
 
 ## Decision Log
 
