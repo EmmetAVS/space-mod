@@ -200,12 +200,37 @@ public final class ManoeuvrePlanner {
         Function<double[], double[]> both = there == null ? alone
             : y -> residual(mu, e, base, made.apply(y), next, ahead, there, y, seconds, weight);
         x = descend(alone, x, scale, false);
-        x = x == null || there == null ? x : descend(both, x, scale, false);
+        // The next node is periods away: the end state moves the arrival so far that the fit above is linear only
+        // for steps of a few thousand steps of a double. The orbit's energy, which fixes the period, is linear
+        // over any step, so it is fitted first.
+        double step = Math.ulp(next.anchor().state().velocity().norm()) / dv;
+        double[] fine = scale.clone();
+        for (int k = 1; k < 6; k++) {
+            fine[k] = Math.min(scale[k], 1000 * step);
+        }
+        if (x != null && there != null && !core08.StandIn.is("no-look-ahead")) {
+            double arrival = Math.abs(energy(mu, there)) + 1e-6 * mu / there.position().norm();
+            double per = (ahead - node) / 1e6 * 1.5 * there.velocity().norm() / arrival
+                / (0.1 + 4e-12 * there.position().norm());
+            Function<double[], double[]> period = y -> {
+                double[] f = alone.apply(y);
+                Burn m = made.apply(y);
+                if (f == null || m == null) {
+                    return null;
+                }
+                FlightState end = state(new FlightPath(mu, e, base, List.of(m)), m.end());
+                double[] g = java.util.Arrays.copyOf(f, f.length + 1);
+                g[f.length] = (energy(mu, end.state()) - energy(mu, at(next, m.end()))) * per;
+                return g;
+            };
+            x = descend(period, x, scale, false);
+            x = x == null ? null : descend(both, x, fine, false);
+        }
         if (x == null) {
             return null;
         }
         x[0] = (made.apply(x).start() - node) / 1e6 + lead;
-        x = descend(both, x, scale, true);
+        x = descend(both, x, there == null || core08.StandIn.is("no-look-ahead") ? scale : fine, true);
         double[] f = x == null ? null : both.apply(x);
         if (f == null) {
             return null;
@@ -215,7 +240,7 @@ public final class ManoeuvrePlanner {
             // the burn by m (2 lead / seconds - 1), a small part of a microsecond.
             double[] later = x.clone();
             later[6]++;
-            later = descend(both, later, scale, true);
+            later = descend(both, later, fine, true);
             double[] g = later == null ? null : both.apply(later);
             if (g != null && g.length == f.length) {
                 double up = 0;
@@ -232,7 +257,7 @@ public final class ManoeuvrePlanner {
                     double[] y = x.clone();
                     y[6] += whole - m;
                     y[7] += 2 * m;
-                    y = descend(both, y, scale, true);
+                    y = descend(both, y, fine, true);
                     double[] h = y == null ? null : both.apply(y);
                     if (h != null && size(h) < size(f)) {
                         x = y;
@@ -242,24 +267,41 @@ public final class ManoeuvrePlanner {
             }
         }
         Burn burn = made.apply(x);
-        // The end of the burn is rounded to doubles, which 40 orbits can magnify beyond the limits: try others.
+        // The end of the burn is rounded to doubles, which many periods can magnify beyond the limits: which way a
+        // burn rounds can only be tried. Perturb the burn by about as much as moves its end by a step or so of a
+        // double, and by whole microseconds.
         java.util.Random g = new java.util.Random(1);
-        for (int i = 0; there != null && i < 2000 && far(f) > 0.02 * weight; i++) {
-            double[] y = x.clone();
-            double fine = Math.pow(10, -7 - 4 * g.nextDouble());
-            for (int k = 1; k < 6; k++) {
-                y[k] += scale[k] * fine * g.nextGaussian();
+        double best = far(f) / weight;
+        double[] centre = x;
+        for (int i = 0; there != null && !core08.StandIn.is("no-look-ahead") && i < 20_000 && best > 0.3; i++) {
+            double[] y = centre.clone();
+            double size = step * Math.pow(10, 2 * g.nextDouble() - 0.5);
+            for (int k = 1; k < 4; k++) {
+                y[k] += size * g.nextGaussian();
+            }
+            if (g.nextInt(8) == 0) {
+                y[6] += g.nextInt(21) - 10;
+                y[7] += g.nextInt(3) - 1;
             }
             double[] h = both.apply(y);
-            if (h != null && size(h) < size(f)) {
+            if (h != null && far(h) / weight < best && ends(h) <= 0.95) {
+                best = far(h) / weight;
                 f = h;
                 x = y;
                 burn = made.apply(y);
             }
         }
-        double loose = core08.StandIn.is("loose") ? 1e6 : 0.98;
-        return Math.sqrt(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]) <= loose
-            && Math.sqrt(f[3] * f[3] + f[4] * f[4] + f[5] * f[5]) <= loose ? burn : null;
+        return ends(f) <= (core08.StandIn.is("loose") ? 1e6 : 0.98) ? burn : null;
+    }
+
+    private static double energy(double mu, StateVector s) {
+        double v = s.velocity().norm();
+        return v * v / 2 - mu / s.position().norm();
+    }
+
+    /** The miss at the burn's end, in that part of R3's limits. */
+    private static double ends(double[] f) {
+        return Math.sqrt(Math.max(f[0] * f[0] + f[1] * f[1] + f[2] * f[2], f[3] * f[3] + f[4] * f[4] + f[5] * f[5]));
     }
 
     /** The miss of the position at the next node, in that part of the limit. */
@@ -271,7 +313,7 @@ public final class ManoeuvrePlanner {
     private static double[] descend(Function<double[], double[]> miss, double[] from, double[] scale, boolean fixed) {
         double[] x = from;
         double[] f = miss.apply(x);
-        double damping = 1e-9;
+        double damping = 1e-18;
         boolean better = true;
         for (int round = 0; f != null && better && round < 100; round++) {
             double[][] jac = new double[6][f.length];
@@ -288,7 +330,7 @@ public final class ManoeuvrePlanner {
             }
             double now = size(f);
             better = false;
-            for (int tries = 0; tries < 16; tries++) {
+            for (int tries = 0; tries < 24; tries++) {
                 double[] step = solve(jac, f, damping);
                 double[] y = x.clone();
                 for (int k = 0; k < 6; k++) {
@@ -299,10 +341,10 @@ public final class ManoeuvrePlanner {
                     better = size(g) < 0.995 * now;
                     x = y;
                     f = g;
-                    damping /= 10;
+                    damping = Math.max(damping / 10, 1e-18);
                     break;
                 }
-                damping = Math.max(damping * 10, 1e-12);
+                damping = Math.max(damping * 10, 1e-18);
             }
         }
         return f == null ? null : x;

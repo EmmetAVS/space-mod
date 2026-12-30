@@ -168,7 +168,8 @@ final class Draw {
         double mu = T.mu(body);
         double q = body.equals(T.SUN) ? g.nextBoolean() ? T.log(g, 4e8, 5e9) : T.log(g, 5e9, 3e11)
             : body.equals(T.EARTH) ? T.log(g, 6.6e6, 3e7) : T.log(g, 1.8e6, 1e7);
-        double open = T.log(g, 3e-4, g.nextBoolean() ? 1e-2 : 0.2);        // 1 - e
+        // 1 - e. About the Earth and the Moon only very elongated paths come near the limit on sensitivity.
+        double open = body.equals(T.SUN) ? T.log(g, 3e-4, g.nextBoolean() ? 1e-2 : 0.2) : T.log(g, 1e-4, 1e-2);
         double scale = Orbit.timeScale(q, mu);
         double period = 2 * Math.PI * Orbit.timeScale(q / open, mu);
         Vector3 up = T.randomUnit(g);
