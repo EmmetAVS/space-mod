@@ -1,7 +1,7 @@
 # CORE-08 acceptance suite — freeze record
 
 Suite revision: acceptance/CORE-08/v4
-Contract revision: 42a5fa61e50b6b5b9dcd33a45a7ba88f9aef5b08
+Contract revision: 42a5fa64eb6125ad65d27f5a6d6bcde1073724ae
 
 - Node: CORE-08 (manoeuvre planning). Spec: `docs/tasks/CORE-08-manoeuvre-planning.md`, with the contract documents it
   lists. Verification level V1.
