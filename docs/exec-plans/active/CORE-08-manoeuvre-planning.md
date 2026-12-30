@@ -48,7 +48,8 @@ The result can be seen in tests. A craft in a 400 km orbit asks for a rendezvous
 - [x] (2026-12-29) Planning: CR-4 written into the spec.
 - [x] (2026-12-29) `approve` of CR-4.
 - [x] (2026-12-29) Milestone 5: tests of the limit on arrival sensitivity (`ArrivalSensitivityTest`). They found three defects of C6 inside R4's new range, all fixed.
-- [ ] Candidate C7: full build and slow tests.
+- [x] (2026-12-29) C7 checks: `./gradlew build :core:slowTest --rerun-tasks` passes (764 core, 22 slow and 154 mod tests).
+- [ ] Merge `main`, which gained WORLD-01 (prototypes and documents) during the C7 checks; the launcher does it at the next start. The candidate accepted must contain it.
 - [ ] Independent verification of C7, and `accept`.
 
 ## Surprises & Discoveries
