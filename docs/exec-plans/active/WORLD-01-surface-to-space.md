@@ -24,7 +24,8 @@ After this work the requester can start one script, sit in a craft next to a sec
 - [x] (2026-12-27) Milestone 4: disconnects, stops and kills. `tools/restarts.py`: 18 of 18, and 4 of 4 servers stopped in flight over new terrain ended.
 - [x] (2026-12-28) Milestone 5: how fast terrain keeps up. `results/terrain.md`, three runs on mains power.
 - [x] (2026-12-29) Milestone 6: the client: three ways of hiding the cut, and the recorder. Drawn in the requester's session.
-- [x] (2026-12-29) Milestone 7: the session. (2026-12-29: first session, steps 1 to 15 flown by the requester; second, 15 to 22 and 26. The surface's sky in space, riders always drawn and craft seen from afar have been seen and liked. Third, 23 to 26: every step of the spec has now run. Steps 27 to 30, to a high orbit, were asked for afterwards and rest on nothing in the spec.)
+- [x] (2026-12-29) Milestone 7: the session. (2026-12-29: first session, steps 1 to 15 flown by the requester; second, 15 to 22 and 26. The surface's sky in space, riders always drawn and craft seen from afar have been seen and liked. Third, 23 to 26: every step of the spec has now run. Steps 27 to 30, to a high orbit, were asked for afterwards and rest on nothing in the spec. Fourth, 27 to 30: all four flown to 20,000 km and their checks passed.)
+- [ ] The sharp change at about 8 km on the way up (fourth session): raise the veil above the drawn clouds, run the automated checks again, and have the requester fly step 27 once more. See the decision "the veil will open above the drawn clouds".
 - [ ] Milestone 8: analysis, report, candidate C1.
 
 
@@ -120,6 +121,16 @@ Items marked *spike* were run; items marked *code* were read in Minecraft 1.21.1
 
 - Observation (*session*): the pictures at 3 km are upright, and riders are lit on both sides. The craft is left out of four of the five on purpose, since it would hide the view; the requester wondered about it.
 
+- Observation (*session*): the four flights to a 20,000 km orbit, both craft and both riders in one, from the Sahara and from Cape Canaveral, ran to the end and passed their checks. Kept at the six crossings: within 7.5e-6 mm and 3.5e-14 degrees. No wrong frame, no frame without a rider. All but each client's first crossing: cut 39 to 99 ms, stall 20 to 53. First crossings: cut 358 and 369, stall 307 and 315, of which space's sky took 256 and 257, more than in the session before. Steps 27 and 30 were flown twice; nothing was rated. The game stood paused for 82 minutes in step 28, 133 s into the flight, and went on without a fault.
+  Evidence: `results/session-20261229-210026.md`.
+
+- Observation (*session*, cause *code*, not confirmed by eye): over the Sahara the requester saw "kind of a sharp transition", "at the point where the gui with earth orbit comes up", and marked it in step 28 at 19.9 s, 8.6 km up. It is not the crossing, which was 9 s earlier at 3.1 km, and no long frame lies there. Two things happen just before the mark: the orbit's panel appears at 7.5 km (18.5 s), and the craft passes the drawn clouds at 8.0 km (19.1 s). The product's shader (`celestial_earth.fsh`, `CLOUD_HEIGHT`) draws them as a shell without thickness, so in one frame they go from above the viewer to below and cover the ground. By then the veil lets 58 % of space through. The likely cause is the clouds: around the Sahara site the cloud map's opacity is 0.85 on average, at the Cape 0.00, and at the Cape, with the same panel at the same height, the requester wrote "this fading in looks fucking amazing wow".
+  Consequence: `Veil.TO` was put above the clouds, but what matters is that the veil is still closed when they are passed. Around the proposed site on Yucatán the map gives 0.21, so the jump would be weaker there and not gone.
+
+- Observation (*session*): the requester would like a more detailed Earth, "specifically when you are lower", "since i can see the pixels" (step 29, noted from 166 km up onwards). The ground's map is 2048 × 1024, about 20 km a pixel at the equator; the clouds' is 4096 × 2048. REND-14 (sharper maps, not started) covers this, but its "Done when" speaks of low orbit and not of the climb from 8 to 100 km, where one pixel fills much more of the view.
+
+- Observation (*session*): the requester noted no jumping, flickering or shaking of the Earth on the way to the high orbit, which they had been asked to watch for. The recorder does not measure it. Single frames of 40 to 125 ms occur after the crossings, the longest on both clients at once, 82 s into step 28; not explained, and not noted by the requester.
+
 
 ## Decision Log
 
@@ -209,8 +220,16 @@ Items marked *spike* were run; items marked *code* were read in Minecraft 1.21.1
 
 - Decision: the report will propose to replace RMAP-5 §1's "Landing place" ("Where it came down on the globe is not kept"). Every place in a surface dimension has one place on the globe, on the way down as on the way up. Coming down near the home site, a craft arrives over the point its player picked; coming down far from it, at the coordinates that lie under it.
   Rationale: the requester's wish: landing at given Minecraft coordinates must show the same as taking off from them, while the same view may lead to different landing points. The rule as it stands lets a craft enter over the Pacific and land at a base that launches from the home site. Half the Earth's circumference, 20,000 km, is inside Minecraft's world border of 30,000 km.
-  What it costs: a player must aim, so WORLD-05 has to show where a descent will end, and a bad miss ends far from home. What counts as near is WORLD-05's to decide; a pixel of the Earth's map is 20 km. The prototype follows RMAP-5's rule; in its scenarios craft come down over the site they left, so nothing seen in the sessions contradicts the new one, and nothing tested it away from the site.
+  What it costs: a player must aim, so WORLD-05 has to show where a descent will end, and a bad miss ends far from home. What counts as near is WORLD-05's to decide; a pixel of the Earth's map is 20 km. The implementer suggests about 100 km as a first value. The prototype follows RMAP-5's rule; in its scenarios craft come down over the site they left, so nothing seen in the sessions contradicts the new one, and nothing tested it away from the site.
   Also open for WORLD-04: RMAP-5 lets the Overworld's sun keep its own time, so a launch by day may come out over the Earth's night side, and a landing the reverse.
+  Date/Author: 2026-12-29, implementer.
+
+- Decision: the veil will open above the drawn clouds: `Veil.FROM` from 3 km to about 8.5 km and `Veil.TO` from 12 km to about 18 km, with the orbit's panel still at the half. Planned, not built.
+  Rationale: the sharp change above. While the veil is closed neither the clouds' jump nor the panel is seen, on the way down as on the way up, and the slow fade the requester praised at the Cape stays. The cost is that the ground stays hidden for some 5 km longer. It is the prototype's remedy, since the prototype changes no product shader. The report will offer WORLD-04 both this and the cure at the root: let the clouds fade out near the viewer's own height in the product's shader. If the change is still seen in step 27, the clouds were not the cause, or not the only one, and the panel is next.
+  Date/Author: 2026-12-29, implementer.
+
+- Decision: no better Earth map in this node. The report will ask that REND-14 also cover the view on the climb and the descent, from the top of the veil to low orbit, and name a finer map around the home site as one option.
+  Rationale: maps are product assets with licences, download size and graphics memory to weigh, which is REND-14's task. One fixed home site makes a local map possible. The node's questions do not depend on it.
   Date/Author: 2026-12-29, implementer.
 
 - Decision: a step `climb`, 550 m/s to 18 km, after `ground`.
@@ -316,6 +335,28 @@ Write `TEST-SESSION.md`. Commit, and stop. Give the requester the exact command.
 
 Read `analysis.md`, the marks and the notes. Explain every wrong frame or list it as unexplained. Fix faults of the prototype and ask for only the affected steps again. Write the report (R9), then commit `WORLD-01: candidate C1` with the contract revision, commands, results, decisions and limitations.
 
+First the sharp change at 8 km: the decision "the veil will open above the drawn clouds". Fly the affected step again with `session.sh --step 27`.
+
+Besides what R9 asks for, the findings and the requester's wishes call for these points in the report. Reasons and figures are in the two sections above.
+
+For WORLD-04:
+
+- Hiding the cut: `hold` with buffers made only when used; the sky's maps loaded before the first crossing; the cut and stall at render distances 10 and 32.
+- What the player sees changes with height and not where the dimension changes. The surface's sky must come from the body being left or approached, so that the Moon or a planet looks like itself (also WORLD-02), and the time of day must be sent to somebody who comes from a long orbit.
+- The clouds' shell at 8 km: hide it or fade it.
+- One fixed site per world, by default Yucatán, 20.9° north and about 90.4° west.
+- The Overworld's sun keeps its own time, so day and night may disagree at the crossing: to be decided.
+- Speeds along the ground: 100 m/s over new terrain and 200 over finished, instead of RMAP-5's 150 for both. A wait for arrival chunks needs an end.
+- Nothing above y 2047 may rely on a packed `BlockPos` (also CORE-09 and CRAFT-05).
+
+For WORLD-05:
+
+- The same surface coordinates show the same place on the globe, landing as taking off. It has to show where a descent will end and to decide what counts as near the home site.
+
+For others: REND-14, the Earth's detail during the climb and descent; a node still to be named, craft seen from the ground beyond Minecraft's range.
+
+Not tested, to be said plainly: launching from or landing on Yucatán, landing away from the site, a body other than the Earth, and whatever else the sessions did not run.
+
 
 ## Concrete Steps
 
@@ -398,3 +439,5 @@ Revision note (2026-12-27): first version, written at planning.
 Revision note (2026-12-27): Milestones 1 to 4 done; findings and decisions of the implementation added; names in Interfaces brought up to date.
 
 Revision note (2026-12-29): results of the first session, steps 1 to 15, and the changes made on the requester's feedback.
+
+Revision note (2026-12-29): results of the fourth session (steps 27 to 30, to a high orbit) and the requester's notes on it; the change at 8 km as open work; the list of points the report must cover, from the sessions and from the requester's questions on launch site, consistency and other bodies.
