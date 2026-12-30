@@ -350,6 +350,9 @@ def analyse(session):
                 begin = m
             if m["phase"] != "end" or begin is None:
                 continue
+            if ends and int(m["wall_us"]) > max(ends):
+                begin = None
+                continue  # Craft that were let go when the session was over.
             step = names.get(int(m["step"]))
             a, b = int(begin["nanos"]), int(m["nanos"])
             # Not into the setting up of the next step, which takes everyone away.

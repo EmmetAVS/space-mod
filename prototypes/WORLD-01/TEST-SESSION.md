@@ -49,6 +49,7 @@ Two steps ask for something:
 - **Keys and mouse across the crossing**: going up, hold W and move the mouse in circles until after the crossing.
   Before coming down, press T and leave the chat open.
 
+- **Your own arm and the other player** must stay lit all the way up and down. They used to turn black above 2 km.
 - **Up to 18 km** (step 16): the sky should not change at the crossing, 3 km. Between 3 and 12 km space and the planet
   should come through gradually. Does it, and is the change in the right place?
 
@@ -68,10 +69,10 @@ it is done, with anything you did not type as a note: everything else is in
 
 ## If something goes wrong
 
-Ctrl+C in the terminal stops everything. To go on from step N (15 for all that the session of 2026-12-29 left out, and to see what was changed after it):
+Ctrl+C in the terminal stops everything. To go on from step N (**23 for what the two sessions of 2026-12-29 left out**, four steps, and to see what was changed after them):
 
     JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home prototypes/WORLD-01/tools/session.sh --step N
 
-The parts of this prototype that draw have been compiled but never run in a game window, because the machine that
-built them cannot open one. If a game does not start, crashes, or the panel never appears, stop there and say so: the
+What was changed after the last session has been compiled but not yet drawn in a game window, because the agent that
+builds it cannot open one. If a game does not start, crashes, or the panel never appears, stop there and say so: the
 logs in the session directory (`runClient.log`, `runClient2.log`, `server-console.log`) say why.

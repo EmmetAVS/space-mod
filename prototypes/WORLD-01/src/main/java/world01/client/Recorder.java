@@ -122,6 +122,16 @@ public final class Recorder {
         }
     }
 
+    /** Only if it took long: for what is done in every frame. */
+    public static void timeLong(String what, Runnable work) {
+        long from = System.nanoTime();
+        work.run();
+        double ms = (System.nanoTime() - from) / 1e6;
+        if (CSV != null && ms >= 5) {
+            CSV.row("client-times", "nanos,what,ms", from, what, ms);
+        }
+    }
+
     public static void sum(String what, Runnable work) {
         long from = System.nanoTime();
         work.run();

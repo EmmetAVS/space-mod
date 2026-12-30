@@ -117,12 +117,13 @@ public final class SessionSteps {
         out.add(loop.at(32));
         out.add(loop.at(32).leaner());
         out.add(loop.at(32).made(Way.CLEAR));
+        // From here on with graphics buffers made only when needed, which the steps before showed to matter most.
         out.add(loop.leaner());
-        out.add(loop.delayed());
+        out.add(loop.leaner().delayed());
         for (int view : new int[] {10, 32}) {
             out.add(new Step("view-rd" + view, "The view at 3 km, render distance " + view, "The game turns the view "
                     + "and takes pictures by itself, on both sides: leave the mouse alone. The panel is hidden "
-                    + "meanwhile.", "still", 5, Way.HOLD, false, false, false, view, 0, 0, true));
+                    + "meanwhile.", "still", 5, Way.HOLD, true, false, false, view, 0, 0, true));
         }
         return List.copyOf(out);
     }

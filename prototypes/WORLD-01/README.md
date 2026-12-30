@@ -14,13 +14,13 @@ Git (`gradle.properties`), so that work landing on `main` does not change what w
 | --- | --- |
 | `src/main/java/world01/math/` | Logic without Minecraft classes: the mapping between a place on the ground and an orbit, the rule for crossing, the scenarios and their pilots, when the held picture ends. |
 | `src/main/java/world01/server/` | `Flight` moves the craft, `Crossing` makes one crossing, `Bundles` sends it as one, `Regions` places craft in space, `Waits` keeps the server from waiting for terrain. |
-| `src/main/java/world01/client/` | The three ways of showing a crossing, the surface's sky in space near the ground (`SurfaceSky`), riders drawn whenever their craft is (`Riders`), the frame recorder, the panel and keys, the pictures at 3 km. |
+| `src/main/java/world01/client/` | The three ways of showing a crossing, the surface's sky in space near the ground (`SurfaceSky`), riders drawn whenever their craft is (`Riders`), graphics buffers made only when used (`LeanBuffers`), the frame recorder, the panel and keys, the pictures at 3 km. |
 | `src/main/java/world01/session/` | The session's steps and runner. |
 | `src/main/java/world01/check/`, `FakeClient` | What the tools start on real servers with simulated players. |
 | `src/main/java/world01/mixin/` | Changes to Minecraft; each says why. |
 | `src/main/java/spacemod/` | Replaced product files, see below, and `Place`, `CrossingAccess` and `PlaceGameTests`, which are new. |
 | `tools/` | Everything that is run, see below. `delayproxy.py` is REGION-02's. |
-| `results/` | What the tools found: restarts, terrain. |
+| `results/` | What the tools found: restarts, terrain, the analyses of the sessions. |
 | `planning/` | The planner's spike. |
 
 ## Replaced product files

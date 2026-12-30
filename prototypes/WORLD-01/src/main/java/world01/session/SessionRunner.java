@@ -20,6 +20,7 @@ import org.slf4j.Logger;
 import spacemod.SpaceMod;
 import spacemod.bodies.BodyCatalog;
 import spacemod.coast.Bodies;
+import spacemod.craft.math.Quat;
 import spacemod.orbit.Vector3;
 import spacemod.universe.CraftRecord;
 import world01.FakeClient;
@@ -202,8 +203,11 @@ public final class SessionRunner {
                         .minus(flight.results().getFirst().surface().getFirst().position());
                 Vector3 at = new Vector3(0, 3000 + Site.SEA_LEVEL, 0);
                 List<CraftRecord> craft = run.craft();
-                flight.put(craft, List.of(new SurfaceState(at, Vector3.ZERO, craft.get(0).rotation()),
-                        new SurfaceState(at.plus(beside), Vector3.ZERO, craft.get(1).rotation())), Side.SPACE);
+                // As they were on the ground's side: a craft's own attitude is by now the one in space.
+                flight.put(craft, List.of(
+                        new SurfaceState(at, Vector3.ZERO, flight.results().getFirst().surface().get(0).rotation()),
+                        new SurfaceState(at.plus(beside), Vector3.ZERO,
+                                flight.results().getFirst().surface().get(1).rotation())), Side.SPACE);
             }
         }
         if (run.done()) {
@@ -244,6 +248,17 @@ public final class SessionRunner {
         for (Crossing.Result r : flight.results()) {
             if (!r.refused().isEmpty()) {
                 wrong.add("a rider stayed behind");
+            }
+        }
+        if (step().pictures()) {
+            for (int i = 0; i < run.craft().size(); i++) {
+                Quat before = flight.results().getFirst().surface().get(i).rotation();
+                Quat now = flight.relative(run.craft().get(i), flight.lastTick()).rotation();
+                double same = Math.abs(before.x() * now.x() + before.y() * now.y() + before.z() * now.z()
+                        + before.w() * now.w());
+                if (same < 1 - 1e-6) { // 0.2 degrees.
+                    wrong.add("a craft was turned while its pictures were taken");
+                }
             }
         }
         for (FakeClient client : fakes) {

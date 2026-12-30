@@ -190,10 +190,13 @@ class ReportTest(unittest.TestCase):
                 f'1,50000000,1,up-250,1,up,250,HOLD,0,0,10,0,0,30000000,done,5,,1,{OWN} {OTHER},"ok"\n'
                 '1,60000000,2,down-250,1,down,250,HOLD,0,0,10,0,0,51000000,skipped,,,0,,""\n')
             (session / "server-events.csv").write_text(
-                'wall_us,t_us,event,step,attempt,detail\n1,42500000,note,1,1,"PlayerA: blinked, once"\n')
+                'wall_us,t_us,event,step,attempt,detail\n1,42500000,note,1,1,"PlayerA: blinked, once"\n'
+                '10000000,60000000,step-end,2,1,"skipped"\n')
             (session / "clientA/client-crossings.csv").write_text(
                 "wall_us,nanos,phase,number,way,to_space,craft,lean,step\n"
-                f"1,{BEGIN},begin,1,HOLD,1,{OWN},0,1\n1,{END},end,1,HOLD,1,{OWN},0,1\n")
+                f"1,{BEGIN},begin,1,HOLD,1,{OWN},0,1\n1,{END},end,1,HOLD,1,{OWN},0,1\n"
+                # After the last step's end the craft fall and cross once more: of no step.
+                f"20000000,{9000 * MS},begin,2,HOLD,0,{OWN},0,2\n20000000,{9001 * MS},end,2,HOLD,0,{OWN},0,2\n")
             shown = before() + [frame(1035, SPACE, sky="default")] + after()
             (session / "clientA/client-frames.csv").write_text(
                 "wall_us,nanos,frame,step,running,dimension,screen,way,opacity,between,gave_up,own,seat,sky,craft,"

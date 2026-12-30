@@ -24,7 +24,7 @@ After this work the requester can start one script, sit in a craft next to a sec
 - [x] (2026-12-27) Milestone 4: disconnects, stops and kills. `tools/restarts.py`: 18 of 18, and 4 of 4 servers stopped in flight over new terrain ended.
 - [x] (2026-12-28) Milestone 5: how fast terrain keeps up. `results/terrain.md`, three runs on mains power.
 - [x] (2026-12-29) Milestone 6: the client: three ways of hiding the cut, and the recorder. Drawn in the requester's session.
-- [ ] Milestone 7: the session. (2026-12-29: steps 1 to 15 flown by the requester, 16 to 25 skipped. Changes on their feedback made: surface sky in space, riders always drawn, craft seen from afar. All 26 steps rehearsed without windows. Left: `session.sh --step 15`, which covers what was skipped and the changes; the changes have not been seen drawn.)
+- [ ] Milestone 7: the session. (2026-12-29: first session, steps 1 to 15 flown by the requester; second, 15 to 22 and 26. The surface's sky in space, riders always drawn and craft seen from afar have been seen and liked. Left: `session.sh --step 23`, four steps: 23 to 25 were skipped, the pictures of 26 in space are not usable, and the light on riders and the lean buffers at render distance 10 have not been seen drawn.)
 - [ ] Milestone 8: analysis, report, candidate C1.
 
 
@@ -95,6 +95,23 @@ Items marked *spike* were run; items marked *code* were read in Minecraft 1.21.1
 
 - Observation (*session*): the first analysis called every crossing "never right": it took the outside camera, 19.5 m from the craft, for a craft in the wrong place. Corrected, with a test. It also looked into the setting up of the next step, and the check of a step did not allow for craft that come down again while the panel waits for a rating.
 
+- Observation (*session*, cause *code*, GameTest): riders and the player's own arm turn black above y 2048 on the surface, that is from 1,985 m up to the crossing, and again from 2.5 km down to there. `BlockPos.asLong` keeps 12 bits of the height, and Minecraft's light is stored by that number, so a question about y 2048 is answered for a place deep under the ground. The recording agrees to the second: in `together` black from 1.8 to 11.95 s and from 36.6 s. This is also what the first session's notes of riders "disappearing" shortly before a crossing and after one down were; in the second no frame lacked a rider.
+  Evidence: screenshot of 19:50:28, 3 s before the crossing; `theskyisbrightattheheightofthecrossing`: light 15 at y 2047, 0 at 2048.
+  Consequence for WORLD-04, CORE-09 and CRAFT-05: nothing above y 2047 in a surface dimension may rely on a packed `BlockPos`. A crossing below 1,985 m would avoid it.
+
+- Observation (*session*): the stall is the deleting of the old world's graphics buffers, not the making of the new one's as the *code* observation above supposed. Making 270,400 cubes' buffers for space at render distance 32 took 250 to 280 ms when the Overworld left had been made lean. Deleting them took 7.9 to 8.2 s on the way down, deleting the Overworld's 101,400 took 1.1 to 1.2 s on the way up. From a lean space down: 35 and 53 ms, cut 71 and 91, stall 53 and 71, at render distance 32. At 10 the old way gives 48 to 107 ms up and 242 to 251 down in this session. The steps that would show lean at 10 were skipped, so whether `hold` meets 100 ms there is likely and not measured. `loop-rd32-lean` going up left a world that was not lean, so its 1.1 s says nothing about lean.
+  Evidence: `results/session-20261229-194225.md`, steps 20 to 22.
+
+- Observation (*session*): with `hold` at render distance 10, cut 90 to 117 ms and stall 61 to 102 going up, 278 to 294 and 258 to 272 down, except each client's first crossing: 317 and 437 ms. In those the extra 200 ms lie in the first frame that draws space. `SkyRenderer.mapTexture` loads the planet's maps at that moment (*code*), so that is the likely cause; the recorder now times the sky.
+
+- Observation (*session*): the requester noticed the stall at render distance 32 as a mouse that does not move, "not a big problem", and at 8 s as macOS's waiting cursor. At 10 they noted no stall.
+
+- Observation (*session*): keys: with W held the game lost it for 0 s at the crossing in the step meant for it. The other figures for keys come from chats that were being typed. The chat was open in every frame across the crossing down.
+
+- Observation (*session*): the pictures of step 26 in space show a craft that is tumbling. The step put the craft back at 3 km each tick with its attitude of the tick before, which is the one in space, as if it were the one over the ground. Crossings are not affected (kept to 3e-14 degrees). Corrected, and the step's check now compares the attitudes. What can be used of them: where they show the same part of the sky, the surface's sky in space has exactly the colours of the surface; and without it the change at 3 km is from blue to beige and orange.
+
+- Observation (*session*): the analysis took a crossing after the session's end, of craft that were let go, for one of step 26. Corrected, with a test.
+
 
 ## Decision Log
 
@@ -160,6 +177,18 @@ Items marked *spike* were run; items marked *code* were read in Minecraft 1.21.1
 
 - Decision: a craft beyond 0.8 of the render distance is drawn nearer and as much smaller (`Far`, `CraftDrawing`), so that from the ground it shrinks to a point and grows again.
   Rationale: requested after the session. The spec puts craft beyond Minecraft's range out of scope, so nothing depends on it and it is not a finding of this node; it is a few lines, because the client already knows the craft up to 3 km. It works only within the 160 blocks horizontally in which entities are sent. REND-06 covers space alone ("Craft in other dimensions" is out of its scope), so the report must name a node for the surface.
+  Date/Author: 2026-12-29, implementer.
+
+- Decision: light for entities above the build height is looked up just above it (`HighLight`, `EntityRendererMixin`).
+  Rationale: that is what Minecraft itself gives between the build height and y 2047. Only the lookup for drawing is changed, not the light engine.
+  Date/Author: 2026-12-29, implementer.
+
+- Decision: `lean` is on from the start of the client and in steps 23 to 26; steps 1 to 20 and 22 stay as they were flown.
+  Rationale: what counts is how the world that is left was made. Deciding at the announcement of a crossing is too late for the first one.
+  Date/Author: 2026-12-29, implementer.
+
+- Decision: the surface's sky stays the Overworld's only, and the report asks WORLD-02 and WORLD-04 to take it from the body's own surface dimension.
+  Rationale: the requester asked that the Moon must not show the Overworld's sky. It does not: the veil is drawn for the Earth alone. This prototype has no other surface to show.
   Date/Author: 2026-12-29, implementer.
 
 - Decision: a step `climb`, 550 m/s to 18 km, after `ground`.
