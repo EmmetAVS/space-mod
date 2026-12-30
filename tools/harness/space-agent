@@ -823,6 +823,11 @@ def system_prompt(repo: Path, plan: Plan, tier: str, worker: str | None) -> str:
     escalate += (delegation.LEAD_NOTE if worker else "") + context
     records = (f"git log verify/{n.id} -- docs/verification/{n.id}/ and git show "
                f"verify/{n.id}:docs/verification/{n.id}/R<nnn>.md")
+    full_run = (f" List your suite's steps in docs/verification/{n.id}/suites.json when you freeze it (tools/harness/README.md, "
+                "'full-run'). While iterating, run only the suites relevant to the change. For the final evaluation only, "
+                f"run tools/harness/full-run {n.id} in the background from this worktree: it runs every accepted suite and "
+                "yours, unattended. Commit its record and name it in the final report's 'Full run:' line; accept requires it. "
+                "After a failure run it again: steps that passed are kept.")
     role = {
         "planner": "Draft or revise the task spec and the ExecPlan on this branch, commit, and stop; the requester "
                    f"approves with space-agent {n.id} approve.",
@@ -839,7 +844,7 @@ def system_prompt(repo: Path, plan: Plan, tier: str, worker: str | None) -> str:
                     f"{plan.eval_path} checkout --detach <candidate>, then git -C {plan.eval_path} restore "
                     f"--source=acceptance/{n.id}/v<n> -- acceptance. Commit each report as "
                     f"docs/verification/{n.id}/R<nnn>.md here (Verdict, Final evaluation, Candidate, Contract "
-                    "revision, Suite revision lines).",
+                    "revision, Suite revision lines)." + full_run,
     }[plan.role]
     if plan.role == "verifier" and plan.candidate is not None:
         role = (f"Author the acceptance suite from the approved contract in {plan.cwd}, on verify/{n.id}. "
@@ -853,7 +858,7 @@ def system_prompt(repo: Path, plan: Plan, tier: str, worker: str | None) -> str:
                 "and, at V2, the held-out snapshot with tools/harness/heldout verify. Build and run only in "
                 f"{plan.eval_path}. Commit each report to docs/verification/{n.id}/R<nnn>.md; include Verdict, "
                 "Final evaluation, Candidate, Contract revision and Suite revision. If no candidate is pinned, "
-                "author and validate the suite and wait to report a final evaluation.")
+                "author and validate the suite and wait to report a final evaluation." + full_run)
     return (f"space-agent role: {plan.role} for roadmap node {n.id} ({n.title}); status on {MAIN} "
             f"{plan.transition[1] if plan.transition else n.status}; verification level {n.level or 'see spec'}; "
             f"branch {f'verify/{n.id}' if plan.role == 'verifier' else plan.branch}; "

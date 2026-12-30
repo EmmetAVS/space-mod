@@ -1,0 +1,392 @@
+"""Tests for full-run and the evidence accept needs from it.
+
+A stand-in for Gradle takes the place of the real one: it writes the JUnit reports and the information file that
+the real build and full-run.init.gradle would, and its behaviour is set per task in a JSON file. No suite is run.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import textwrap
+import time
+import unittest
+import unittest.mock
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_harness import HARNESS, REAL_REPO, Repo, roadmap_text  # noqa: E402
+import full_run  # noqa: E402
+import harness_lib  # noqa: E402
+import invariants  # noqa: E402
+
+MOCK_GRADLE = textwrap.dedent("""\
+    #!/usr/bin/env python3
+    import json, os, sys, time
+    from pathlib import Path
+    args = sys.argv[1:]
+    plan = json.loads(Path(os.environ["MOCK_PLAN"]).read_text())
+    props = dict(a[2:].split("=", 1) for a in args if a.startswith("-P"))
+    with open(os.environ["MOCK_CALLS"], "a") as f:
+        f.write(json.dumps({"args": args, "at": time.time()}) + "\\n")
+    task = props.get("fullRun.task")
+    if not task:
+        print("> Task :mod:jar"); sys.exit(plan.get("prepare", 0))
+    known = plan["testTasks"]
+    results = Path("acceptance/build/test-results") / task.split(":")[-1]
+    Path(props["fullRun.info"]).write_text(json.dumps(
+        {"testTasks": known, **({"results": str(results.resolve())} if task in known else {})}))
+    if "--dry-run" in args:
+        sys.exit(1 if plan.get("unknown") in args else 0)
+    do = plan.get(props["fullRun.info"].split("/")[-1].rsplit("-", 1)[0], {})
+    time.sleep(do.get("sleep", 0))
+    if do.get("edit"):
+        Path(do["edit"]).write_text("changed during the run")
+    print("> Task " + task + do.get("state", ""))
+    if task in known and not do.get("state"):
+        results.mkdir(parents=True, exist_ok=True)
+        (results / "TEST-a.xml").write_text('<testsuite tests="%d" failures="%d" errors="0" skipped="%d"/>'
+                                            % (do.get("cases", 5), do.get("failed", 0), do.get("skipped", 0)))
+    with open(os.environ["MOCK_CALLS"], "a") as f:
+        f.write(json.dumps({"done": task, "at": time.time()}) + "\\n")
+    sys.exit(1 if do.get("failed") else do.get("exit", 0))
+""")
+
+STEPS = [
+    {"id": "all", "task": ":acceptance:test", "lane": "cpu", "cases": 5, "covers": ["OLD-01.MANIFEST.sha256"]},
+    {"id": "servers", "task": ":acceptance:oldTest", "lane": "server", "cases": 5,
+     "init": ["acceptance/old/old.init.gradle"], "jars": {"old.jar": "acceptance/old/build-old.sh"}},
+    {"id": "timed", "task": ":acceptance:oldPerformance", "lane": "alone", "init": ["acceptance/old/old.init.gradle"]},
+]
+
+
+class FullRunCase(unittest.TestCase):
+    """V-01 is in progress, with a candidate, a frozen suite and an evaluation worktree at the candidate."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name).resolve()
+        nodes = [("B-01", "impl", "no", [], "done", "V0", "standard / standard / —"),
+                 ("V-01", "impl", "no", ["B-01"], "in-progress", "V1", "advanced / standard / advanced")]
+        self.repo = r = Repo(self.tmp, roadmap=roadmap_text(nodes=nodes, artifacts={"V-01": "[task](tasks/V-01-x.md)"}))
+        self.registry(STEPS)
+        r.write(".gitignore", ".claude/worktrees/\nbuild/\n")
+        r.write("acceptance/OLD-01.MANIFEST.sha256", "x\n")
+        r.write("acceptance/old/old.init.gradle", "x\n")
+        r.write("acceptance/old/build-old.sh", "mkdir -p build && touch build/old.jar && echo made && echo build/old.jar\n")
+        r.write("docs/tasks/V-01-x.md", "# V-01\n\nVerification level: V1\n\n## Contract documents\n\nNone.\n")
+        self.contract = r.commit("base")
+        self.trees = r.root / ".claude/worktrees"
+        r.git("worktree", "add", "-q", "-b", "node/V-01-x", str(self.trees / "V-01-x"), "main")
+        self.author = self.trees / "verify-V-01"
+        r.git("worktree", "add", "-q", "-b", "verify/V-01", str(self.author), "main")
+        self.head = self.candidate(1, {"core/V01.java": "class V01 {}\n"})
+        self.freeze(1, {"acceptance/src/V01Test.java": "cases\n"})
+        self.ev = self.trees / "eval-V-01"
+        r.git("worktree", "add", "-q", "--detach", str(self.ev), self.head)
+        gradle = self.tmp / "gradle-mock"
+        gradle.write_text(MOCK_GRADLE)
+        gradle.chmod(0o755)
+        self.calls_file = self.tmp / "calls.jsonl"
+        self.plan(**{})
+        self.env = {**os.environ, "SPACE_MOD_GRADLE": str(gradle), "MOCK_PLAN": str(self.tmp / "plan.json"),
+                    "MOCK_CALLS": str(self.calls_file), "JAVA_HOME": "/jdk/21/Contents/Home",
+                    "GRADLE_USER_HOME": str(self.tmp / "gh"), "TMPDIR": str(self.tmp)}
+
+    # ---- helpers
+
+    def registry(self, steps, exempt=None):
+        self.repo.write("tools/harness/suites.json", json.dumps({"exempt": exempt or {}, "steps": steps}))
+
+    def commit(self, cwd, files, msg):
+        for rel, text in files.items():
+            self.repo.write(rel, text, base=cwd)
+        self.repo.git("add", "-A", cwd=cwd)
+        self.repo.git("commit", "-q", "--allow-empty", "-m", msg, cwd=cwd)
+        return self.repo.git("rev-parse", "HEAD", cwd=cwd)
+
+    def candidate(self, n, files):
+        return self.commit(self.trees / "V-01-x", files, f"V-01: candidate C{n}")
+
+    def freeze(self, n, files):
+        self.commit(self.author, {**files, "docs/verification/V-01/suite.md":
+                                  f"Suite revision: acceptance/V-01/v{n}\nContract revision: {self.contract}\n"}, f"V-01: v{n}")
+        self.repo.git("tag", f"acceptance/V-01/v{n}", "verify/V-01")
+
+    def plan(self, **behaviour):
+        self.behaviour = {"testTasks": [":acceptance:test", ":acceptance:oldTest"], **behaviour}
+        (self.tmp / "plan.json").write_text(json.dumps(self.behaviour))
+
+    def run_tool(self, *args, code=0):
+        self.calls_file.write_text("")
+        proc = subprocess.run([sys.executable, str(HARNESS / "full-run"), "V-01", *args], cwd=self.author, env=self.env,
+                              capture_output=True, text=True, timeout=60)
+        self.assertEqual(proc.returncode, code, proc.stdout + proc.stderr)
+        return proc.stdout + proc.stderr
+
+    def calls(self):
+        return [json.loads(l) for l in self.calls_file.read_text().splitlines()]
+
+    def ran(self):
+        return sorted(c["done"] for c in self.calls() if "done" in c)
+
+    def records(self):
+        return sorted((self.author / "docs/verification/V-01").glob("full-run-*.json"))
+
+    def report(self, line, n=1):
+        """Commit the final report with whatever record there is, and return check M3."""
+        self.commit(self.author, {f"docs/verification/V-01/R{n:03}.md":
+                                  f"Verdict: pass\nFinal evaluation: yes\nCandidate: {self.head}\nContract revision: "
+                                  f"{self.contract}\nSuite revision: acceptance/V-01/v1\n{line}\n"}, f"V-01: R{n:03}")
+        return self.m3()
+
+    def m3(self):
+        return next(r for r in invariants.check_node(self.repo.root, "V-01") if r.check == "M3")
+
+
+class RunTest(FullRunCase):
+    def test_full_run_is_recorded_and_accepted(self):
+        out = self.run_tool()
+        [path] = self.records()
+        record = json.loads(path.read_text())
+        self.assertEqual((record["result"], record["candidate"]), ("pass", self.head))
+        steps = {s["id"]: s["attempts"][-1] for s in record["steps"]}
+        self.assertEqual(steps["servers"]["cases"], 5)
+        self.assertGreaterEqual(steps["servers"]["seconds"], 0)
+        self.assertNotIn("cases", steps["timed"], "a task that is no JUnit task has no counts")
+        self.assertIn("| `servers` | 5 | 0 | 0 | 0 |", out)
+        self.assertEqual((self.ev / "acceptance/src/V01Test.java").read_text(), "cases\n", "the new suite was installed")
+        result = self.report(f"Full run: {path.name}")
+        self.assertEqual(result.status, "PASS", result.detail)
+
+    def test_command_of_a_step(self):
+        self.registry([STEPS[0], {**STEPS[1], "exclude": "old.Slow", "classes": 4},
+                       {"id": "one", "task": ":acceptance:oldTest", "lane": "alone", "only": "old.Slow"}])
+        self.repo.commit("registry")
+        self.run_tool()
+        by_step = {next(a for a in c["args"] if a.startswith("-PfullRun.info=")).split("/")[-1]: c["args"]
+                   for c in self.calls() if "args" in c and "--rerun" in c["args"]}
+        args = by_step["servers-1.json"]
+        self.assertEqual(args[args.index(":acceptance:oldTest") + 1], "--rerun")
+        self.assertIn("-PfullRun.exclude=old.Slow", args)
+        self.assertIn("-PfullRun.classes=4", args)
+        self.assertIn(f"-Pold.jar={self.ev}/build/old.jar", args, "the last line the script printed")
+        scripts = [args[i + 1] for i, a in enumerate(args) if a == "-I"]
+        self.assertEqual(scripts, ["acceptance/old/old.init.gradle", str(HARNESS / "full-run.init.gradle")])
+        self.assertEqual(by_step["one-1.json"][-3:], ["--rerun", "--tests", "old.Slow"])
+
+    def test_lanes_overlap_and_timed_steps_run_alone(self):
+        self.plan(all={"sleep": 1}, servers={"sleep": 1})
+        self.run_tool()
+        start = {c["args"][-2]: c["at"] for c in self.calls() if "args" in c and "--rerun" in c["args"]}
+        done = {c["done"]: c["at"] for c in self.calls() if "done" in c}
+        self.assertLess(start[":acceptance:oldTest"], done[":acceptance:test"])
+        self.assertLess(start[":acceptance:test"], done[":acceptance:oldTest"])
+        self.assertGreater(start[":acceptance:oldPerformance"], max(done[":acceptance:test"], done[":acceptance:oldTest"]))
+
+    def test_failure_is_recorded_other_steps_run_and_only_it_runs_again(self):
+        self.plan(servers={"failed": 2})
+        self.assertIn("2 failed", self.run_tool(code=1))
+        self.assertEqual(len(self.ran()), 3)
+        first = self.records()[0]
+        self.assertEqual(json.loads(first.read_text())["result"], "fail")
+        self.assertIn("servers: 2 failed", self.report(f"Full run: {first.name}").detail)
+        self.plan()
+        self.run_tool()
+        self.assertEqual(self.ran(), [":acceptance:oldTest"], "passed steps are not repeated")
+        record = json.loads(self.records()[1].read_text())
+        self.assertEqual([a["failed"] for s in record["steps"] if s["id"] == "servers" for a in s["attempts"]], [2, 0],
+                         "the failed attempt stays in the record")
+        self.assertEqual(self.report(f"Full run: {self.records()[1].name}", 2).status, "PASS")
+        self.run_tool("--fresh")
+        self.assertEqual(len(self.ran()), 3)
+
+    def test_what_did_not_really_run_fails(self):
+        for behaviour, reason in (({"cases": 3}, "3 cases ran, expected at least 5"),
+                                  ({"skipped": 1}, "1 cases skipped"),
+                                  ({"state": " UP-TO-DATE"}, "did not run (UP-TO-DATE)"),
+                                  ({"exit": 7}, "Gradle exited with 7")):
+            with self.subTest(reason):
+                self.plan(all=behaviour)
+                self.assertIn(reason, self.run_tool(code=1))
+
+    def test_a_stopped_run_stops_its_builds_and_can_be_continued(self):
+        self.plan(servers={"sleep": 30})
+        self.calls_file.write_text("")
+        proc = subprocess.Popen([sys.executable, str(HARNESS / "full-run"), "V-01"], cwd=self.author, env=self.env,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        deadline = time.time() + 30
+        while ":acceptance:test" not in self.ran() and time.time() < deadline:
+            time.sleep(0.1)
+        time.sleep(0.5)  # until its result is saved
+        proc.terminate()
+        out, _ = proc.communicate(timeout=15)  # ends although the server step had 30 s to go
+        self.assertEqual(proc.returncode, 143, out)
+        self.assertEqual((self.ran(), self.records()), ([":acceptance:test"], []))
+        self.plan()
+        self.run_tool()
+        self.assertEqual(self.ran(), [":acceptance:oldPerformance", ":acceptance:oldTest"])
+
+    def test_a_change_to_the_worktree_during_the_run_voids_it(self):
+        self.plan(all={"edit": "core/V01.java"})
+        self.assertIn("not exactly the candidate", self.run_tool(code=2))
+        self.assertEqual(self.records(), [])
+
+    def test_a_candidate_that_does_not_build_stops_before_the_suites(self):
+        self.plan(prepare=1)
+        self.assertIn("does not build", self.run_tool(code=2))
+        self.assertEqual(self.ran(), [])
+
+
+class EnvironmentTest(unittest.TestCase):
+    def test_java_options_that_are_missing_are_added(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ipv4, tmpdir = "-Djava.net.preferIPv4Stack=true", f"-Djava.io.tmpdir={tmp}/tmp"
+            for given, expected in (("", f"{ipv4} {tmpdir}"), (ipv4, f"{ipv4} {tmpdir}"),
+                                    ("-Xmx1g -Djava.io.tmpdir=/t", f"-Xmx1g -Djava.io.tmpdir=/t {ipv4}")):
+                with unittest.mock.patch.dict(os.environ, {"JAVA_TOOL_OPTIONS": given, "JAVA_HOME": "/j",
+                                                           "GRADLE_USER_HOME": "/g"}):
+                    self.assertEqual(full_run.run_environment(Path(tmp))["JAVA_TOOL_OPTIONS"], expected)
+
+
+class ListingTest(FullRunCase):
+    def test_a_new_suite_must_be_listed_and_its_own_list_is_picked_up(self):
+        self.freeze(2, {"acceptance/V-01.MANIFEST.sha256": "x\n", "acceptance/v01/v01.init.gradle": "x\n"})
+        out = self.run_tool(code=2)
+        self.assertIn("acceptance/V-01.MANIFEST.sha256 is in no step's 'covers'", out)
+        self.assertIn("acceptance/v01/v01.init.gradle is used by no step", out)
+        self.assertEqual(self.calls(), [])
+        own = {"steps": [{"id": "v01Test", "task": ":acceptance:v01Test", "lane": "cpu", "cases": 5,
+                          "init": ["acceptance/v01/v01.init.gradle"], "covers": ["V-01.MANIFEST.sha256"]}]}
+        self.commit(self.author, {"docs/verification/V-01/suites.json": json.dumps(own)}, "V-01: steps")
+        self.plan(testTasks=[":acceptance:test", ":acceptance:oldTest", ":acceptance:v01Test"])
+        self.run_tool()
+        self.assertIn(":acceptance:v01Test", self.ran())
+
+    def test_a_suite_accepted_since_the_freeze_is_run_too(self):
+        self.repo.write("acceptance/NEW-01.MANIFEST.sha256", "x\n")
+        self.repo.commit("another node's suite is accepted")
+        self.assertIn("NEW-01.MANIFEST.sha256", self.run_tool(code=2))
+        self.registry([{**STEPS[0], "covers": ["OLD-01.MANIFEST.sha256", "NEW-01.MANIFEST.sha256"]}, *STEPS[1:]])
+        self.repo.commit("list it")
+        self.run_tool()
+        self.assertTrue((self.ev / "acceptance/NEW-01.MANIFEST.sha256").exists())
+
+    def test_unlisted_or_unknown_gradle_tasks_are_found_before_anything_runs(self):
+        self.plan(testTasks=[":acceptance:test", ":acceptance:oldTest", ":acceptance:extraTest"])
+        self.assertIn("no step runs: :acceptance:extraTest", self.run_tool("--check", code=2))
+        self.plan(unknown=":acceptance:oldPerformance")
+        self.assertIn("cannot configure", self.run_tool("--check", code=2))
+        self.plan()
+        self.run_tool("--check")
+        self.assertEqual(self.ran(), [])
+
+    def test_wrong_listing(self):
+        for steps, message in (([*STEPS, STEPS[0]], "listed twice"),
+                               ([*STEPS, {"id": "x", "task": "t", "lane": "cpu"}], "needs a 'task'"),
+                               ([*STEPS, {"id": "x", "task": ":a:t", "lane": "cpu", "case": 1}], "unknown fields: case"),
+                               ([*STEPS, {"id": "x", "task": ":a:t", "lane": "cpu", "init": ["no.gradle"]}], "no.gradle")):
+            with self.subTest(message):
+                self.registry(steps)
+                self.repo.commit("registry")
+                self.assertIn(message, self.run_tool(code=2))
+
+    def test_the_real_listing_matches_the_suites_on_main(self):
+        """Every accepted suite in this repository is listed. Only file names are read."""
+        tree = harness_lib.git(REAL_REPO, "rev-parse", "main^{tree}")
+        listing = json.loads((HARNESS / "suites.json").read_text())
+        show = full_run.show
+        full_run.show = lambda repo, rev, path: json.dumps(listing) if path == full_run.REGISTRY else show(repo, rev, path)
+        self.addCleanup(setattr, full_run, "show", show)
+        steps = full_run.load_steps(REAL_REPO, tree)
+        self.assertIn("persist01Test", [s["id"] for s in steps])
+
+
+class RefusalTest(FullRunCase):
+    def test_stale_or_superseded_candidate_is_not_run(self):
+        self.repo.write("core/Other.java", "class Other {}\n")
+        self.repo.commit("another node's code")
+        self.assertIn("could not be accepted", self.run_tool(code=2))
+        self.repo.git("merge", "-q", "main", cwd=self.trees / "V-01-x")
+        self.head = self.candidate(2, {})
+        self.assertIn(f"checkout --detach {self.head}", self.run_tool(code=2))
+        self.assertEqual(self.calls(), [])
+
+    def test_suite_changed_after_the_freeze(self):
+        self.commit(self.author, {"acceptance/src/V01Test.java": "looser\n"}, "V-01: edit")
+        self.assertIn("has changed since acceptance/V-01/v1", self.run_tool(code=2))
+
+    def test_uncommitted_suite_work_in_the_evaluation_worktree_is_kept(self):
+        probe = self.ev / "acceptance/src/Probe.java"
+        probe.parent.mkdir(parents=True, exist_ok=True)
+        probe.write_text("a verifier's probe\n")
+        self.assertIn("acceptance/src/Probe.java", self.run_tool(code=2))
+        self.assertEqual(probe.read_text(), "a verifier's probe\n")
+        probe.write_text("cases\n")  # the same text is in a commit, so nothing is lost
+        self.run_tool()
+        self.assertFalse(probe.exists())
+
+
+class EvidenceTest(FullRunCase):
+    def test_accept_refuses_a_final_report_without_a_passing_full_run(self):
+        self.run_tool()
+        [path] = self.records()
+        good = json.loads(path.read_text())
+        self.assertIn("no 'Full run:' line", self.report("").detail)
+        proc, _ = self.repo.agent("V-01", "accept")
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn("full-run", proc.stderr)
+        self.assertIn("names no full-run record", self.report("Full run: passed", 2).detail)
+        self.assertIn("names no full-run record", self.report("Full run: ../../../main.json", 3).detail)
+
+        def altered(change):
+            record = json.loads(json.dumps(good))
+            change(record)
+            path.write_text(json.dumps(record))
+            return self.report(f"Full run: {path.name}", 4).detail
+
+        self.assertIn("is for candidate", altered(lambda r: r.update(candidate="0" * 40)))
+        self.assertIn("ran other acceptance suites", altered(lambda r: r.update(suites="0" * 40)))
+        self.assertIn("timed did not run", altered(lambda r: r["steps"].pop()))
+        self.assertIn("timed did not run", altered(lambda r: r["steps"][2]["attempts"].clear()))
+        self.assertIn("all: 1 failed", altered(lambda r: r["steps"][0]["attempts"][-1].update(failed=1)))
+        self.assertIn("result 'fail'", altered(lambda r: r.update(result="fail")))
+        self.assertIn("is not a full-run record", altered(lambda r: r.pop("steps")))
+        self.assertEqual(altered(lambda r: None), "")
+
+    def test_a_suite_accepted_after_the_run_needs_a_new_one(self):
+        self.run_tool()
+        self.assertEqual(self.report(f"Full run: {self.records()[0].name}").status, "PASS")
+        self.repo.write("docs/notes.md", "unrelated\n")
+        self.repo.commit("administrative")
+        self.assertEqual(self.m3().status, "PASS")
+        self.repo.write("acceptance/old/old.init.gradle", "a repaired suite\n")
+        self.repo.commit("another node repairs a suite")
+        self.assertIn("ran other acceptance suites", self.m3().detail)
+
+    def test_an_exempt_node_is_accepted_without_one(self):
+        self.registry(STEPS, exempt={"V-01": "repairs the suites"})
+        self.repo.commit("exempt")
+        result = self.report("")
+        self.assertEqual(result.status, "PASS")
+        self.assertIn("No full run is required of V-01: repairs the suites", result.detail)
+
+    def test_only_core_17_is_exempt_here(self):
+        self.assertEqual(list(json.loads((HARNESS / "suites.json").read_text())["exempt"]), ["CORE-17"])
+
+
+class PromptTest(unittest.TestCase):
+    def test_only_the_verifier_is_told_to_run_it(self):
+        text = (HARNESS / "space-agent").read_text()
+        roles = re.search(r"    role = \{(.*?)\}\[plan\.role\]", text, re.S).group(1)
+        self.assertEqual(roles.count("full_run"), 1)
+        self.assertIn("full_run", roles.split('"verifier":')[1])
+
+
+if __name__ == "__main__":
+    unittest.main()

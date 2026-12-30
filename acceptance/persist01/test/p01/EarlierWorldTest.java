@@ -152,7 +152,12 @@ class EarlierWorldTest {
         Saved saved = SAVED.get(id);
         Rec r = g.record(id);
         assertEquals(id, r.id());
-        assertArrayEquals(saved.pos(), r.position(), 0.0, "position");
+        if (saved.body() == null) {
+            assertArrayEquals(saved.pos(), r.position(), 0.0, "position");
+        } else {
+            // REGION-04 R1, R10: an orbiting craft in no region has no position.
+            r.assertNowhere();
+        }
         Game.assertSameAttitude(saved.rotation(), r.rotation(), 1e-12);
         assertEquals(saved.fuel(), r.fuel(), 0.0, "fuel");
         assertEquals(saved.infinite(), r.infiniteFuel(), "infinite fuel of " + id);
@@ -176,10 +181,31 @@ class EarlierWorldTest {
     private static void assertOneOfEach(Game g) {
         load(g, PLACES);
         g.assertListed(all());
-        assertEquals(5, g.entities().size(), g.entities().toString());
+        assertEveryEntityOnce(g);
+    }
+
+    /**
+     * One entity for each craft in the world. REGION-04 R1: an orbiting craft is there only with a player,
+     * so a visitor takes a seat in each in turn and then leaves the dimension.
+     */
+    private static void assertEveryEntityOnce(Game g) {
+        List<String> parked = all().stream().filter(id -> !g.record(id).orbiting()).toList();
         for (String id : all()) {
-            g.entity(id);
+            assertEquals(parked.contains(id) ? 1 : 0, g.entitiesOf(id).size(), "entities of " + id + " " + g.entities());
         }
+        assertEquals(parked.size(), g.entities().size(), g.entities().toString());
+        g.join("Visitor");
+        for (String id : all()) {
+            if (parked.contains(id)) {
+                continue;
+            }
+            g.seatUnloaded("Visitor", id, 1);
+            assertEquals(1, g.entitiesOf(id).size(), "entities of " + id + " " + g.entities());
+            g.s.ok("spacemod craft unseat Visitor");
+            g.s.ok("execute in minecraft:overworld run tp Visitor 0 90 0");
+            g.await("craft " + id + " left", 40, () -> g.entitiesOf(id).isEmpty());
+        }
+        g.leave("Visitor");
     }
 
     @Test
@@ -264,6 +290,7 @@ class EarlierWorldTest {
     private static void assertDropped(Game g, String id) {
         Rec r = g.record(id);
         assertFalse(r.orbiting(), "a negative orbit time gives no trajectory: " + r.values());
+        assertEquals("none", r.region());
         assertArrayEquals(SAVED.get(id).pos(), r.position(), 0.0);
         assertEquals(SAVED.get(id).fuel(), r.fuel(), 0.0);
     }
@@ -271,6 +298,7 @@ class EarlierWorldTest {
     private static void assertOrbit(Game g, String id, long anchorTime, boolean lost) {
         Rec r = g.record(id);
         assertTrue(r.orbiting(), "orbit of " + id);
+        r.assertNowhere();
         assertEquals(SAVED.get(id).body(), r.body());
         assertEquals(anchorTime, r.anchorTime(), "anchor time of " + id);
         assertArrayEquals(SAVED.get(id).state(), r.anchorState(), 0.0, "position and velocity are kept");
@@ -390,12 +418,11 @@ class EarlierWorldTest {
                 load(g, PLACES);
                 g.s.ticks(20);
                 for (String id : all()) {
-                    assertEquals(1, g.entitiesOf(id).size(), name + ": entities of " + id + " " + g.entities());
                     assertEquals(SAVED.get(id).fuel(), g.record(id).fuel(), 0.0, "fuel of " + id);
                     assertEquals(SAVED.get(id).infinite(), g.record(id).infiniteFuel(), "infinite fuel of " + id);
                 }
                 g.assertListed(all());
-                assertEquals(5, g.entities().size(), g.entities().toString());
+                assertEveryEntityOnce(g);
                 if (again == 0) {
                     s.ok("save-all flush");
                     s.kill();

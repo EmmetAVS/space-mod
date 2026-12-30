@@ -23,6 +23,7 @@ from pathlib import Path
 HARNESS = Path(__file__).resolve().parents[1]
 REAL_REPO = HARNESS.parents[1]
 sys.path.insert(0, str(HARNESS))
+import full_run  # noqa: E402
 import harness_lib  # noqa: E402
 import invariants  # noqa: E402
 
@@ -90,6 +91,7 @@ class Repo:
         self.write("docs/roadmap.md", roadmap or roadmap_text())
         self.write("acceptance/Hidden.java", "class Hidden {}\n")
         self.write("core/Core.java", "class Core {}\n")
+        self.write(full_run.REGISTRY, '{"steps": []}\n')
         if profiles:
             shutil.copytree(REAL_REPO / ".claude/profiles", self.root / ".claude/profiles")
             shutil.copy(REAL_REPO / ".claude/settings.json", self.root / ".claude/settings.json")
@@ -780,9 +782,21 @@ class WorkflowTest(unittest.TestCase):
 
     def report(self, vwt, n, candidate, verdict, final, suite="acceptance/V-01/v1", extra=""):
         contract = self.repo.git("log", "-1", "--format=%H", "main", "--", "docs/tasks/V-01-x.md")
-        return self.commit_in(vwt, {f"docs/verification/V-01/R{n:03}.md":
-                                    f"# R{n:03}\n\nVerdict: {verdict}\nFinal evaluation: {final}\nCandidate: {candidate}\n"
-                                    f"Contract revision: {contract}\nSuite revision: {suite}\n{extra}"}, f"V-01: R{n:03}")
+        files = {}
+        if final == "yes":
+            name, text = self.full_run_record(candidate, "verify/V-01")
+            files[f"docs/verification/V-01/{name}"] = text
+            extra += f"Full run: {name}\n"
+        files[f"docs/verification/V-01/R{n:03}.md"] = (
+            f"# R{n:03}\n\nVerdict: {verdict}\nFinal evaluation: {final}\nCandidate: {candidate}\n"
+            f"Contract revision: {contract}\nSuite revision: {suite}\n{extra}")
+        return self.commit_in(vwt, files, f"V-01: R{n:03}")
+
+    def full_run_record(self, candidate, ref):
+        """What full-run writes where no steps are listed. test_full_run.py covers the runs themselves."""
+        suites = full_run.suites_id(self.repo.root, full_run.merged_tree(self.repo.root, ref))
+        return (f"full-run-{candidate[:12]}-1.json",
+                json.dumps({"candidate": candidate, "suites": suites, "result": "pass", "steps": []}))
 
     def test_verified_node_iterates_through_repository_artifacts(self):
         r = self.repo
@@ -1080,8 +1094,10 @@ class WorkflowTest(unittest.TestCase):
         _, c1, _ = self.implement("V-01", {"core/V01.java": "x\n"})
         contract = r.git("log", "-1", "--format=%H", "main", "--", "docs/tasks/V-01-x.md")
         r.write("docs/verification/V-01/suite.md", f"Suite revision: acceptance/V-01/v1\nContract revision: {contract}\n")
+        name, text = self.full_run_record(c1, "main")
+        r.write(f"docs/verification/V-01/{name}", text)
         r.write("docs/verification/V-01/R001.md", f"Verdict: pass\nFinal evaluation: yes\nCandidate: {c1}\n"
-                f"Contract revision: {contract}\nSuite revision: acceptance/V-01/v1\n")
+                f"Contract revision: {contract}\nSuite revision: acceptance/V-01/v1\nFull run: {name}\n")
         r.commit("V-01: records on main (old workflow)")
         r.git("tag", "acceptance/V-01/v1")
         self.run_ok("V-01", "accept")

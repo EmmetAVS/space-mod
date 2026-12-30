@@ -151,8 +151,51 @@ public final class Game {
         return craft.substring(0, 8);
     }
 
+    /** How far a craft in a region may be from where its state puts it (REGION-04 R3). */
+    public static final double PLACE = 1e-3;
+
+    /**
+     * Gives an orbit command. REGION-04 R8: it takes effect in Minecraft within 100 ticks, in a region if a
+     * connected player is aboard or taken along, else in the record only. An earlier build has no regions.
+     */
     public void orbit(String craft, String arguments) {
         s.ok("spacemod craft orbit " + craft + " " + arguments);
+        if (arguments.equals("clear") || arguments.equals("info") || region(craft) == null) {
+            return;
+        }
+        await("the orbit of " + craft + " in Minecraft", 100, () -> {
+            Rec r = record(craft);
+            boolean crewed = java.util.stream.IntStream.range(0, 4).anyMatch(i -> !r.seat(i).equals("free"));
+            if (crewed && r.region().equals("none")) {
+                return false;
+            }
+            return r.region().equals("none") ? entitiesOf(craft).isEmpty() : inPlace(craft, r);
+        });
+    }
+
+    /** The region line of a craft's record, or null from a build that prints none. */
+    private String region(String craft) {
+        // A build from before PERSIST-01 has no record command either.
+        return s.run("spacemod craft record " + craft).lines().stream().filter(l -> l.startsWith("region="))
+                .map(l -> l.substring(7)).findFirst().orElse(null);
+    }
+
+    private boolean inPlace(String craft, Rec r) {
+        List<Entity> found = entitiesOf(craft);
+        return found.size() == 1 && distance(found.get(0).pos(), r.position()) <= PLACE;
+    }
+
+    private static double distance(double[] a, double[] b) {
+        return Math.sqrt(Math.pow(a[0] - b[0], 2) + Math.pow(a[1] - b[1], 2) + Math.pow(a[2] - b[2], 2));
+    }
+
+    /** REGION-04 R3: the one craft entity of a craft in a region is where its record says, within 1 mm. */
+    public Entity assertInRegion(String craft) {
+        Rec r = record(craft);
+        assertTrue(!r.region().equals("none"), "no region: " + r.values());
+        Entity e = entity(craft);
+        assertArrayEquals(r.position(), e.pos(), PLACE, "the entity is where the state puts it");
+        return e;
     }
 
     /** The universe time, from {@code /spacemod clock}. */
@@ -205,12 +248,33 @@ public final class Game {
     }
 
     public void seat(String name, String craft, int seat) {
+        if (entitiesOf(craft).isEmpty()) {
+            seatUnloaded(name, craft, seat);
+            return;
+        }
         double[] p = entity(craft).pos();
         tp(name, p[0], p[1] + 1, p[2]);
         s.ticks(2);
         s.ok("spacemod craft seat " + name + " " + craft + " " + seat);
         s.ticks(2);
         assertSeated(name, craft, seat);
+    }
+
+    /**
+     * REGION-04 R8: seat works for an orbiting craft that is not loaded; the player is aboard at once and
+     * seated within 100 ticks. This is how such a craft is brought into the world.
+     */
+    public void seatUnloaded(String name, String craft, int seat) {
+        // VEH-02 R2: seat is refused for a player outside the craft's dimension. Far from every craft.
+        if (!SPACE.equals(player(name).dimension())) {
+            tp(name, 3000, 300, 3000);
+            s.ticks(2);
+        }
+        s.ok("spacemod craft seat " + name + " " + craft + " " + seat);
+        assertEquals("seat" + seat, aboard(record(craft), name), "aboard at once");
+        await(name + " seated in " + craft, 100, () -> craft.equals(player(name).craft()));
+        assertSeated(name, craft, seat);
+        await("craft " + craft + " in its region", 20, () -> inPlace(craft, record(craft)));
     }
 
     public void assertSeated(String name, String craft, int seat) {

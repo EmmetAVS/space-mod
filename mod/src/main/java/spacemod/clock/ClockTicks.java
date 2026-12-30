@@ -6,7 +6,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import spacemod.SpaceMod;
-import spacemod.craft.CraftPresence;
+import spacemod.region.RegionManager;
 import spacemod.universe.Universe;
 
 /** The only place the world clock advances. */
@@ -22,7 +22,10 @@ public final class ClockTicks {
         if (server.tickRateManager().runsNormally()) {
             universe.advanceClock();
         }
-        CraftPresence.tick(server);
+        RegionManager regions = RegionManager.of(server);
+        if (regions != null) {
+            regions.tick();
+        }
         ClockSync.send(server);
     }
 

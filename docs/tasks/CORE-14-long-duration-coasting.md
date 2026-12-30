@@ -1,5 +1,7 @@
 # CORE-14: Long-duration coasting accuracy
 
+> **Superseded in part by [CORE-17](CORE-17-repair-server-suites.md), in force once that node is `done`:** R7, "`Format` stays `1`", as replaced by REGION-04 R10; R8, first bullet, "without conversion", for a `Format` 1 file, which REGION-04 R10 reads and next writes as `Format` 2; acceptance criteria, item 6, "every saved number unchanged", for `Format` and for the `Position` of an orbiting craft What stays of CORE-14 R8: position, velocity, `Time` and "accuracy lost" of each saved trajectory are kept bit for bit.
+
 > **Superseded in part by [BODY-03](BODY-03-orbital-gravity-parameters.md), in force once that node is `done`:** R9, first sentence, for `BodyCatalog`.
 
 Roadmap node: **CORE-14** in [the roadmap](../roadmap.md), which holds this node's status, dependencies and artifacts. Node type: `impl`. Evidence: [`prototypes/CORE-14/`](../../prototypes/CORE-14/README.md).
