@@ -1,0 +1,5 @@
+.gradle/
+.claude/
+build/
+run/
+__pycache__/

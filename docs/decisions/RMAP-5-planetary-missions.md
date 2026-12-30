@@ -8,6 +8,8 @@ Goal, DEMO-6: build a craft, launch from Earth, orbit, fly to the Moon, land, se
 
 ## 1. Surface and space
 
+Where they differ, the later [launch site and landing decision](WORLD-01-launch-site-and-landing.md) supersedes this section.
+
 **Decision.** A craft is in one of two representations, never both:
 
 | | In a surface dimension | In space |
