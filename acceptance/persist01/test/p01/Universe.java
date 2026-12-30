@@ -53,10 +53,22 @@ public final class Universe {
         }
     }
 
+    /** A universe file that the candidate wrote: valid, and {@code Format} 2 (REGION-04 R10). */
     public static Compound read(Path serverDir) {
+        Compound root = readAny(serverDir);
+        assertEquals(2, format(root), "Format");
+        return root;
+    }
+
+    /** A valid universe file of either format: one of an earlier build, or one the suite wrote. */
+    public static Compound readAny(Path serverDir) {
         Compound root = Nbt.read(file(serverDir));
         check(root);
         return root;
+    }
+
+    public static int format(Compound root) {
+        return (Integer) dataOf(root).get("Format");
     }
 
     public static Compound dataOf(Compound root) {
@@ -103,11 +115,18 @@ public final class Universe {
         assertTrue(value instanceof int[] a && a.length == 4, "R9: " + where + " is not a UUID int array");
     }
 
-    /** R9: a file the mod wrote is valid. */
+    /** R9, with REGION-04 R10: a file of {@code Format} 1 or 2 is valid. */
     public static void check(Compound root) {
         typed(root, "DataVersion", Integer.class, "root");
         Compound data = typed(root, "data", Compound.class, "root");
-        assertEquals(1, typed(data, "Format", Integer.class, "data").intValue(), "Format");
+        int format = typed(data, "Format", Integer.class, "data");
+        assertTrue(format == 1 || format == 2, "Format " + format);
+        if (format == 2) {
+            list(data, "Structures", Compound.class, "data");
+            list(data, "Players", Compound.class, "data");
+            list(data, "Left", Compound.class, "data");
+            list(data, "Taken", int[].class, "data");
+        }
         long clock = typed(data, "Clock", Long.class, "data");
         assertTrue(clock >= 0 && clock <= MAX_CLOCK, "Clock " + clock);
         for (Object r : list(data, "Retired", int[].class, "data")) {
@@ -120,10 +139,16 @@ public final class Universe {
             uuidTag(c.get("Id"), "Id");
             assertTrue(ids.add(Nbt.uuid(c.get("Id"))), "duplicate craft ID");
             assertEquals("spacemod:placeholder", typed(c, "Representation", String.class, "craft"));
-            assertEquals("spacemod:space", typed(c, "Dimension", String.class, "craft"));
-            List<Object> position = list(c, "Position", Double.class, "craft");
-            assertEquals(3, position.size());
-            position.forEach(v -> assertTrue(Double.isFinite((Double) v), "Position"));
+            if (format == 2 && c.containsKey("Trajectory")) {
+                // REGION-04 R10: an orbit, and neither of the two.
+                assertTrue(!c.containsKey("Dimension") && !c.containsKey("Position"),
+                        "R10: a craft on an orbit with a Dimension or Position: " + c.keySet());
+            } else {
+                assertEquals("spacemod:space", typed(c, "Dimension", String.class, "craft"));
+                List<Object> position = list(c, "Position", Double.class, "craft");
+                assertEquals(3, position.size());
+                position.forEach(v -> assertTrue(Double.isFinite((Double) v), "Position"));
+            }
             List<Object> q = list(c, "Rotation", Double.class, "craft");
             assertEquals(4, q.size());
             double norm = 0;
