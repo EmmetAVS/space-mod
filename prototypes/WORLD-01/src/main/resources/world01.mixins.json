@@ -1,0 +1,27 @@
+{
+  "required": true,
+  "package": "world01.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "ChunkMapInvoker",
+    "ChunkMapUnloadMixin",
+    "EntityMixin",
+    "GameTestServerMixin",
+    "ServerChunkCacheMixin",
+    "ServerCommonPacketListenerMixin",
+    "ServerPlayerMixin",
+    "TrackedEntityMixin"
+  ],
+  "client": [
+    "client.ClientPacketListenerMixin",
+    "client.CraftDrawingMixin",
+    "client.EntityRendererMixin",
+    "client.LevelRendererMixin",
+    "client.MinecraftMixin",
+    "client.SpaceSkyEffectsMixin",
+    "client.VertexBufferMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

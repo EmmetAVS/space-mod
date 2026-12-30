@@ -143,12 +143,12 @@ Constraints for visual polish (REND-07 to REND-09). Techniques are decided by th
 
 ## 10. Planetary surfaces, launch and landing
 
-Decided by [RMAP-5](decisions/RMAP-5-planetary-missions.md), from studies outside the game; WORLD-01 tests it with a prototype.
+Decided by [RMAP-5](decisions/RMAP-5-planetary-missions.md), tested with a prototype by [WORLD-01](decisions/WORLD-01-surface-to-space.md), and amended by the [launch site and landing decision](decisions/WORLD-01-launch-site-and-landing.md).
 
 - **Surfaces** are ordinary Minecraft terrain, in a small number of surface dimensions. Near a surface a craft's true state is its Minecraft position and velocity, it uses normal chunks, and nearby players see it.
 - **Three separate heights.** The handover between a surface dimension and the space dimension is at about 3 km, because terrain cannot load at the speeds a launch reaches higher up. The atmosphere, and drag, end at 100 km. Orbit is a property of the path, not a height: a craft without enough horizontal speed falls back, and an elytra does not reach orbit. The build limit has no meaning here.
-- **Handover.** Height, velocity, attitude, identity, fuel, contents, occupants and seats are kept. Each surface dimension has one site on its body, and blocks from its origin are metres from the site, so craft launched side by side stay so.
-- **Landing.** The player picks the place in the surface dimension; where the craft came down on the globe is not kept. It must be slow enough by the handover, then actually land: speed and tilt at touchdown decide between landed, lying on its side and destroyed.
+- **Handover.** Height, velocity, attitude, identity, fuel, contents, occupants and seats are kept. Each surface dimension has one site on its body, fixed for each world (the Earth's by default on the coast of Yucatán, 20.9° north, about 90.4° west), and blocks from its origin are metres from the site, so craft launched side by side stay so. The change can be hidden: clients keep the last picture until the new world is right. What the player sees of sky and space changes with height, not with the dimension.
+- **Landing.** Every place in a surface dimension has one place on the globe, on the way down as on the way up. A craft that comes down near the home site arrives over the point its player picked; far from it, at the coordinates under it. It must be slow enough by the handover, then actually land: speed and tilt at touchdown decide between landed, lying on its side and destroyed.
 - **Failure on entry** follows from drag and a load limit. Heat and shields stay in SYS-03.
 - **Working on a surface** needs no deployment mechanism: the landed craft becomes ordinary blocks, and any part of it can be assembled again.
 
@@ -191,7 +191,7 @@ Release claims rest on tests of the claimed feature, version and integration; te
 - Event-location tolerances, the search margin and its work limit (CORE-07). The prediction interface, detection method and predictability rules for warp are settled by [CORE-04](decisions/CORE-04-trajectory-events-prediction.md), which lists what else remains open.
 - The safe-orbit margin and what happens to deployed structures that leave a safe orbit (DEPLOY-02).
 - How a deployed structure's attitude is reconciled with the block grid (DEPLOY-01; [CORE-02](decisions/CORE-02-coordinate-time-identity.md), open questions).
-- How visible the change between surface and space is, and its exact height and speed limits (WORLD-01).
+- The exact height and speed limits of the change between surface and space. [WORLD-01](decisions/WORLD-01-surface-to-space.md) showed that the change can be hidden and proposes limits; WORLD-04's spec sets them.
 - Gameplay questions listed in DR-001.
 
 Resolve these with small prototypes, measurements and explicit trade-offs.
