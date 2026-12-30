@@ -207,6 +207,12 @@ Items marked *spike* were run; items marked *code* were read in Minecraft 1.21.1
   Rationale: RMAP-5 §1 fixes the latitude, for launches into the Moon's plane, and says nothing of the longitude, so it is free. The requester was shown Yucatán, the Sahara and a setting at world creation, with Yucatán recommended, and answered "sure we can do that". It binds nothing until WORLD-04's spec says it. Not seen drawn from there. The report must also say that the place on the globe is kept on the way up and not on the way down (RMAP-5 §1, "Landing place").
   Date/Author: 2026-12-29, implementer.
 
+- Decision: the report will propose to replace RMAP-5 §1's "Landing place" ("Where it came down on the globe is not kept"). Every place in a surface dimension has one place on the globe, on the way down as on the way up. Coming down near the home site, a craft arrives over the point its player picked; coming down far from it, at the coordinates that lie under it.
+  Rationale: the requester's wish: landing at given Minecraft coordinates must show the same as taking off from them, while the same view may lead to different landing points. The rule as it stands lets a craft enter over the Pacific and land at a base that launches from the home site. Half the Earth's circumference, 20,000 km, is inside Minecraft's world border of 30,000 km.
+  What it costs: a player must aim, so WORLD-05 has to show where a descent will end, and a bad miss ends far from home. What counts as near is WORLD-05's to decide; a pixel of the Earth's map is 20 km. The prototype follows RMAP-5's rule; in its scenarios craft come down over the site they left, so nothing seen in the sessions contradicts the new one, and nothing tested it away from the site.
+  Also open for WORLD-04: RMAP-5 lets the Overworld's sun keep its own time, so a launch by day may come out over the Earth's night side, and a landing the reverse.
+  Date/Author: 2026-12-29, implementer.
+
 - Decision: a step `climb`, 550 m/s to 18 km, after `ground`.
   Rationale: no other scenario gets above 6.2 km, where the change to space can be seen. It is faster than R2 asks for and used for nothing else.
   Date/Author: 2026-12-29, implementer.
