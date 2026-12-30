@@ -24,7 +24,8 @@ SEA_LEVEL = 63
 RADIUS = 6_371_008.8
 TILT = math.radians(23.439291111)
 RATE = 2 * math.pi * 1.00273781191135448 / 86_400
-LATITUDE = math.radians(20.9)
+# Where the surface is, degrees north and east, unless a recording says otherwise.
+SAHARA = (20.9, 0.0)
 
 
 # Vectors.
@@ -72,13 +73,14 @@ def directions(up):
     return east, cross(east, up)
 
 
-def site(t_us):
-    """The vertical of the site at 20.9 degrees north on the prime meridian."""
-    angle = RATE * t_us / 1e6
+def site(t_us, place=SAHARA):
+    """The vertical of a place on the Earth."""
+    latitude, longitude = map(math.radians, place)
+    angle = RATE * t_us / 1e6 + longitude
     # On the equator at right angles to the pole; at t = 0 this is +x.
     across = cross(POLE, (1.0, 0.0, 0.0))
     meridian = add(times((1.0, 0.0, 0.0), math.cos(angle)), times(across, math.sin(angle)))
-    return add(times(meridian, math.cos(LATITUDE)), times(POLE, math.sin(LATITUDE)))
+    return add(times(meridian, math.cos(latitude)), times(POLE, math.sin(latitude)))
 
 
 def native_to_astro(v):
@@ -86,9 +88,9 @@ def native_to_astro(v):
     return (v[0], -v[2], v[1])
 
 
-def carried(t_us, x, z):
+def carried(t_us, x, z, spot=SAHARA):
     """Up, east and south at a block, carried from the site along the great circle."""
-    up = site(t_us)
+    up = site(t_us, spot)
     east, south = directions(up)
     d = math.hypot(x, z)
     if d == 0:
@@ -100,9 +102,9 @@ def carried(t_us, x, z):
             add(south, times(turn, z / d)))
 
 
-def under(t_us, r):
+def under(t_us, r, spot=SAHARA):
     """The block under a position."""
-    up = site(t_us)
+    up = site(t_us, spot)
     east, south = directions(up)
     e, s = dot(r, east), dot(r, south)
     d = RADIUS * math.atan2(math.hypot(e, s), dot(r, up))
@@ -121,8 +123,9 @@ def kept(rows):
     n = len(rows)
     mean_s = times(tuple(map(sum, zip(*surface))), 1 / n)
     mean_r = add(space[0], times(tuple(map(sum, zip(*(sub(r, space[0]) for r in space)))), 1 / n))
-    place = under(t, mean_r)
-    up, east, south = carried(t, *place)
+    spot = (float(rows[0]["lat"]), float(rows[0]["lon"])) if rows[0].get("lat") else SAHARA
+    place = under(t, mean_r, spot)
+    up, east, south = carried(t, *place, spot)
     inside = lambda v: (dot(v, east), dot(v, up), dot(v, south))
     distance = abs(norm(mean_r) - RADIUS - (mean_s[1] - SEA_LEVEL))
     if rows[0]["to"] == "SPACE":  # Up: over the same block. Down: where the group is told to come down.
@@ -299,7 +302,9 @@ def analyse(session):
     lines = [f"# Analysis of {session.name}", ""]
     problems = []
     steps = read(session / "server-steps.csv")
-    crossings = read(session / "server-crossings.csv")
+    ends = [int(e["wall_us"]) for e in read(session / "server-events.csv") if e["event"] == "step-end"]
+    # Not of craft that were let go when the session was over, whose riders may have left.
+    crossings = [c for c in read(session / "server-crossings.csv") if not ends or int(c["wall_us"]) <= max(ends)]
     names = {int(s["step"]): s for s in steps}
 
     lines += ["## Steps", "", "| step | name | attempt | way | view | outcome | rating A | rating B | marks | check |",
@@ -338,7 +343,6 @@ def analyse(session):
               "| step | name | client | way | to | cut | gone | stall | usual | look | wrong frames | work |",
               "|" + "---|" * 12]
     clients = {}
-    ends = [int(e["wall_us"]) for e in read(session / "server-events.csv") if e["event"] == "step-end"]
     for letter in "AB":
         directory = session / f"client{letter}"
         clients[letter] = frames(directory / "client-frames.csv")

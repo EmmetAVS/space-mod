@@ -55,7 +55,11 @@ Two steps ask for something:
 
 In every step: is the other player ever missing from a craft you can see? The recording now notes that for each frame.
 
-In the last two steps the game looks around and takes pictures by itself. Leave the mouse alone.
+- **All the way to a high orbit** (steps 27 to 30, about three minutes each): the Sahara with two craft, the Sahara
+  with both of you in one, then the same two from Cape Canaveral. You end on a circular orbit at 20,000 km. F5 shows
+  the craft from outside, K stops the flight so that you can look around, N goes to the next step.
+
+In steps 25 and 26 the game looks around and takes pictures by itself. Leave the mouse alone.
 
 Things that are as they are and not faults: the planet is one flat colour from low down (the site is in the Sahara, and
 the map has one point for 20 km); the orbit's panel appears only once space is mostly seen; the engine makes no flame or sound, nothing collides, and below 3 km the
@@ -69,7 +73,7 @@ it is done, with anything you did not type as a note: everything else is in
 
 ## If something goes wrong
 
-Ctrl+C in the terminal stops everything. To go on from step N (**23 for what the two sessions of 2026-12-29 left out**, four steps, and to see what was changed after them):
+Ctrl+C in the terminal stops everything. To go on from step N (**27 for the flights to a high orbit**, four steps, about 13 minutes):
 
     JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home prototypes/WORLD-01/tools/session.sh --step N
 

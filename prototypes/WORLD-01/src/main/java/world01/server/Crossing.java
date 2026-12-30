@@ -332,7 +332,7 @@ public final class Crossing {
             Flight.riders(entity).forEach(p -> after.put(p.getUUID(), entity.seatOf(p)));
             flight.log.row("server-crossings", "t_us,number,to,way,lean,craft,group,waited_s,ready_s,server_ms,"
                             + "fuel_before,fuel_after,seats_before,seats_after,refused,packets,"
-                            + "sx,sy,sz,svx,svy,svz,sqx,sqy,sqz,sqw,rx,ry,rz,vx,vy,vz,oqx,oqy,oqz,oqw,nx,ny,nz",
+                            + "sx,sy,sz,svx,svy,svz,sqx,sqy,sqz,sqw,rx,ry,rz,vx,vy,vz,oqx,oqy,oqz,oqw,nx,ny,nz,lat,lon",
                     r.t, r.number, r.to, flight.way, flight.lean ? 1 : 0, c.id(), craft.getFirst().id(), r.waited,
                     r.ready, r.serverMillis, r.fuelBefore.get(c.id()), c.fuelKg(), seats(r.seatsBefore.get(c.id())),
                     seats(after), r.refused.size(),
@@ -340,7 +340,8 @@ public final class Crossing {
                             .collect(Collectors.joining(" ")),
                     columns(s.position()), columns(s.velocity()), columns(s.rotation()),
                     columns(state.state().position()), columns(state.state().velocity()), columns(o.rotation()),
-                    columns(Convert.vector(c.position())));
+                    columns(Convert.vector(c.position())), Math.toDegrees(Site.spot().latitude()),
+                    Math.toDegrees(Site.spot().longitude()));
         }
         flight.log.flush();
     }

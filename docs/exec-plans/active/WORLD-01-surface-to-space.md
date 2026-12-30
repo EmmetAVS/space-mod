@@ -24,7 +24,7 @@ After this work the requester can start one script, sit in a craft next to a sec
 - [x] (2026-12-27) Milestone 4: disconnects, stops and kills. `tools/restarts.py`: 18 of 18, and 4 of 4 servers stopped in flight over new terrain ended.
 - [x] (2026-12-28) Milestone 5: how fast terrain keeps up. `results/terrain.md`, three runs on mains power.
 - [x] (2026-12-29) Milestone 6: the client: three ways of hiding the cut, and the recorder. Drawn in the requester's session.
-- [ ] Milestone 7: the session. (2026-12-29: first session, steps 1 to 15 flown by the requester; second, 15 to 22 and 26. The surface's sky in space, riders always drawn and craft seen from afar have been seen and liked. Left: `session.sh --step 23`, four steps: 23 to 25 were skipped, the pictures of 26 in space are not usable, and the light on riders and the lean buffers at render distance 10 have not been seen drawn.)
+- [x] (2026-12-29) Milestone 7: the session. (2026-12-29: first session, steps 1 to 15 flown by the requester; second, 15 to 22 and 26. The surface's sky in space, riders always drawn and craft seen from afar have been seen and liked. Third, 23 to 26: every step of the spec has now run. Steps 27 to 30, to a high orbit, were asked for afterwards and rest on nothing in the spec.)
 - [ ] Milestone 8: analysis, report, candidate C1.
 
 
@@ -112,6 +112,14 @@ Items marked *spike* were run; items marked *code* were read in Minecraft 1.21.1
 
 - Observation (*session*): the analysis took a crossing after the session's end, of craft that were let go, for one of step 26. Corrected, with a test.
 
+- Observation (*session*): with lean buffers `hold` meets its target. At render distance 10, all but each client's first crossing: cut 37 to 72 ms, stall 16 to 36, up and down, also with 100 ms of delay. At 32, up only: cut 163 and 200, stall 131 and 171; down was 71 and 91 in the session before. The requester: "transitions good great work", "smooth again".
+
+- Observation (*session*): each client's first crossing: cut 270 and 263 ms, stall 225 and 233, of which drawing space's sky for the first time took 184 and 191. The cause supposed before is confirmed; WORLD-04 should have the sky's maps loaded before the first crossing.
+
+- Observation (*session*): with delay one client drew one frame, under the held picture at 95 %, in which it did not yet know its seat: the seats come after the entity. `ready` now waits for the seat too.
+
+- Observation (*session*): the pictures at 3 km are upright, and riders are lit on both sides. The craft is left out of four of the five on purpose, since it would hide the view; the requester wondered about it.
+
 
 ## Decision Log
 
@@ -189,6 +197,10 @@ Items marked *spike* were run; items marked *code* were read in Minecraft 1.21.1
 
 - Decision: the surface's sky stays the Overworld's only, and the report asks WORLD-02 and WORLD-04 to take it from the body's own surface dimension.
   Rationale: the requester asked that the Moon must not show the Overworld's sky. It does not: the veil is drawn for the Earth alone. This prototype has no other surface to show.
+  Date/Author: 2026-12-29, implementer.
+
+- Decision: steps 27 to 30: from the crossing on to a circular orbit at 20,000 km, with two craft and with both riders in one, from the Sahara and from Cape Canaveral (`Ascent`, `Site.Spot`).
+  Rationale: asked for by the requester, to see the whole way from two places. The spec's R3 names one site, and everything it asks for was measured there; the second is used by these steps alone. The way up is scripted, 500 km/s at the fastest; no engine could fly it. It uses the crossing and the product's orbit and sky as they are. The first version started from the planned 550 m/s and not from the craft's 542.5, a jump of 0.4 m that `scenarios.py` found.
   Date/Author: 2026-12-29, implementer.
 
 - Decision: a step `climb`, 550 m/s to 18 km, after `ground`.

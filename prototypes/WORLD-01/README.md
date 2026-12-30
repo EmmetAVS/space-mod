@@ -58,7 +58,7 @@ a busy machine.
 
 In a running game, operators have:
 
-    /world01 scenario up|down|loop|slanted-up|slanted-down|early|apart-up|apart-down|ground|together|climb [speed]
+    /world01 scenario up|down|loop|slanted-up|slanted-down|early|apart-up|apart-down|ground|together|climb|orbit|orbit-together [speed]
     /world01 way vanilla|clear|hold
     /world01 lean true|false
     /world01 limits <up, m> <early up, m> <along the ground, m/s> <down, m>

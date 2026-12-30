@@ -118,25 +118,25 @@ class OthersTest(unittest.TestCase):
         self.assertIsNone(analyze.keys(before() + after(), BEGIN, END))
 
 
-def row(t_us, s, v, q, craft=OWN, down=False):
+def row(t_us, s, v, q, craft=OWN, down=False, spot=analyze.SAHARA):
     """What server-crossings.csv holds for a craft over the site, worked out from the site's own directions."""
-    up = analyze.site(t_us)
+    up = analyze.site(t_us, spot)
     east, south = analyze.directions(up)
     out = lambda w: analyze.add(analyze.add(analyze.times(east, w[0]), analyze.times(up, w[1])),
                                 analyze.times(south, w[2]))
     r = analyze.add(analyze.times(up, analyze.RADIUS + s[1] - 63), out((s[0], 0, s[2])))
     velocity = analyze.add(out(v), analyze.times(analyze.cross(analyze.POLE, r), analyze.RATE))
     values = dict(t_us=str(t_us), number="1", to="SURFACE" if down else "SPACE", craft=craft, fuel_before="123.25",
-                  fuel_after="123.25", seats_before="p:0", seats_after="p:0", refused="0")
+                  fuel_after="123.25", seats_before="p:0", seats_after="p:0", refused="0", lat=str(spot[0]), lon=str(spot[1]))
     for names, vector in (("sx sy sz", s), ("svx svy svz", v), ("sqx sqy sqz sqw", (0, 0, 0, 1)), ("rx ry rz", r),
                           ("vx vy vz", velocity), ("oqx oqy oqz oqw", q)):
         values |= dict(zip(names.split(), map(repr, vector)))
     return values
 
 
-def upright(t_us):
+def upright(t_us, spot=analyze.SAHARA):
     """The attitude in space of a craft that is upright and faces south at the site: found from its directions."""
-    up = analyze.site(t_us)
+    up = analyze.site(t_us, spot)
     east, south = analyze.directions(up)
     to_native = lambda a: (a[0], a[2], -a[1])
     x, y, z = to_native(east), to_native(up), to_native(south)
@@ -160,6 +160,14 @@ class KeptTest(unittest.TestCase):
         self.assertLess(speed, 1e-5)
         self.assertLess(turn, 1e-5)
         self.assertEqual(wrong, [])
+
+    def test_another_place(self):
+        cape = (28.5, -80.6)
+        rows = [row(self.T, (0.0, 3063.0, 0.0), (0.0, 550.0, 0.0), upright(self.T, cape), spot=cape)]
+        distance, speed, turn, _ = analyze.kept(rows)
+        self.assertLess(max(distance, speed, turn), 1e-5)
+        rows[0] |= dict(lat="20.9", lon="0")
+        self.assertGreater(analyze.kept(rows)[0], 1e6)
 
     def test_a_craft_two_millimetres_off(self):
         rows = self.pair()

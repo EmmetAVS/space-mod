@@ -174,7 +174,7 @@ public final class CrossingScreen {
     static boolean ready() {
         LocalPlayer player = Minecraft.getInstance().player;
         if (crossing || last == null || player == null || !(player.getVehicle() instanceof CraftEntity craft)
-                || !craft.craftId().equals(last.craft()) || ticksSince < 1) {
+                || !craft.craftId().equals(last.craft()) || craft.seatOf(player) < 0 || ticksSince < 1) {
             return false;
         }
         Level level = player.level();

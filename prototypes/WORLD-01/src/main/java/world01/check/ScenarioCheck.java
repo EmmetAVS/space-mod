@@ -219,7 +219,8 @@ public final class ScenarioCheck {
             double expected = (before.velocity().y() + now.velocity().y()) / 2 * 0.05;
             double departure = Math.abs(now.position().y() - before.position().y() - expected);
             worstStep = Math.max(worstStep, departure);
-            if (departure > 0.1) {
+            // On the way to a high orbit by more, up to 500 km/s.
+            if (departure > (now.position().y() > 12_000 ? 1e-4 * now.position().y() : 0.1)) {
                 problem("a jump in height");
             }
         }

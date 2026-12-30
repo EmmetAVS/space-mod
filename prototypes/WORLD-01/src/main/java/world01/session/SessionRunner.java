@@ -25,6 +25,7 @@ import spacemod.orbit.Vector3;
 import spacemod.universe.CraftRecord;
 import world01.FakeClient;
 import world01.ScenarioRun;
+import world01.math.Ascent;
 import world01.math.Rule.Side;
 import world01.math.Scenarios;
 import world01.math.Site;
@@ -176,6 +177,10 @@ public final class SessionRunner {
                 server.getPlayerList().setViewDistance(step.view());
             }
         }
+        if (phaseTicks == 5 && Site.spot() != step.spot()) {
+            Site.use(step.spot());
+            noon();
+        }
         if (phaseTicks < 10) {
             return;
         }
@@ -249,6 +254,10 @@ public final class SessionRunner {
             if (!r.refused().isEmpty()) {
                 wrong.add("a rider stayed behind");
             }
+        }
+        if (run.toOrbit() && run.craft().stream().anyMatch(c -> flight.relative(c, flight.lastTick()).position().y()
+                < 0.98 * Ascent.TOP)) {
+            wrong.add("a craft did not reach its orbit");
         }
         if (step().pictures()) {
             for (int i = 0; i < run.craft().size(); i++) {

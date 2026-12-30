@@ -16,6 +16,7 @@ import spacemod.craft.CraftPresence;
 import spacemod.craft.math.Vec;
 import spacemod.orbit.Vector3;
 import spacemod.universe.CraftRecord;
+import world01.math.Ascent;
 import world01.math.Rule.Side;
 import world01.math.Scenarios;
 import world01.math.Site;
@@ -41,6 +42,7 @@ public final class ScenarioRun {
     private int seatedTicks;
     private int ticks;
     private long started;
+    private boolean arrived;
 
     /** Clears whatever flew before. @param holdTicks from everyone being in place to the start */
     public ScenarioRun(MinecraftServer server, String name, double speed, List<UUID> players, int holdTicks) {
@@ -129,7 +131,24 @@ public final class ScenarioRun {
             hold();
         } else if (phase == Phase.FLY && over()) {
             phase = Phase.DONE;
+        } else if (phase == Phase.FLY && toOrbit() && !arrived && !flight.results().isEmpty()) {
+            ascend(flight.results().getFirst());
         }
+    }
+
+    public boolean toOrbit() {
+        return plan.name().startsWith("orbit");
+    }
+
+    /** Puts the craft where {@link Ascent} has them now, the last time on their orbit. */
+    private void ascend(Crossing.Result crossed) {
+        double from = crossed.surface().getFirst().position().y() - Site.SEA_LEVEL;
+        Ascent.At at = Ascent.at(from, crossed.surface().getFirst().velocity().y(),
+                (flight.universe().micros() - crossed.t()) / 1e6);
+        arrived = at.arrived();
+        Vector3 velocity = arrived ? new Vector3(Ascent.eastward(at.height()), 0, 0) : new Vector3(0, at.climb(), 0);
+        flight.put(craft(), crossed.surface().stream().map(s -> new SurfaceState(
+                s.position().plus(new Vector3(0, at.height() - from, 0)), velocity, s.rotation())).toList(), Side.SPACE);
     }
 
     private void hold() {

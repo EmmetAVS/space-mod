@@ -6,11 +6,34 @@ import spacemod.frames.BodyAxes;
 import spacemod.orbit.Vector3;
 
 /**
- * The fixed place on the Earth that stands for a surface dimension's x 0, z 0: 20.9° north (spec R3). A block
+ * The place on the Earth that stands for a surface dimension's x 0, z 0: 20.9° north (spec R3), in the Sahara. Only
+ * for looking at the Earth from elsewhere can another be used. A block
  * (x, z) is reached by going √(x² + z²) metres along the great circle that leaves the site in that direction.
  */
 public final class Site {
-    public static final double LATITUDE = Math.toRadians(20.9);
+    /** Radians, north and east. */
+    public enum Spot {
+        SAHARA(20.9, 0), CAPE_CANAVERAL(28.5, -80.6);
+
+        private final double latitude;
+        private final double longitude;
+
+        Spot(double latitude, double longitude) {
+            this.latitude = Math.toRadians(latitude);
+            this.longitude = Math.toRadians(longitude);
+        }
+
+        public double latitude() {
+            return latitude;
+        }
+
+        public double longitude() {
+            return longitude;
+        }
+    }
+
+    public static final double LATITUDE = Spot.SAHARA.latitude;
+    private static volatile Spot spot = Spot.SAHARA;
     /** The y that stands for the body's radius. */
     public static final double SEA_LEVEL = 63;
     public static final double RADIUS = Bodies.CATALOG.body(BodyCatalog.EARTH).radius();
@@ -30,6 +53,15 @@ public final class Site {
         }
     }
 
+    public static Spot spot() {
+        return spot;
+    }
+
+    /** For everything from now on: only while there are no craft. Clients need not know. */
+    public static void use(Spot other) {
+        spot = other;
+    }
+
     private static double rate() {
         BodyAxes a = Bodies.CATALOG.axes(BodyCatalog.EARTH, 0);
         BodyAxes b = Bodies.CATALOG.axes(BodyCatalog.EARTH, (long) (HOUR * 1e6));
@@ -39,10 +71,19 @@ public final class Site {
 
     private static Local origin(long t) {
         BodyAxes axes = Bodies.CATALOG.axes(BodyCatalog.EARTH, t);
-        double cos = Math.cos(LATITUDE);
-        double sin = Math.sin(LATITUDE);
-        return new Local(axes.primeMeridian().scale(cos).plus(axes.pole().scale(sin)), axes.east(),
-                axes.primeMeridian().scale(sin).minus(axes.pole().scale(cos)));
+        Spot here = spot;
+        double cos = Math.cos(here.latitude);
+        double sin = Math.sin(here.latitude);
+        Vector3 meridian = axes.primeMeridian();
+        Vector3 east = axes.east();
+        if (here.longitude != 0) {
+            double c = Math.cos(here.longitude);
+            double s = Math.sin(here.longitude);
+            meridian = axes.primeMeridian().scale(c).plus(axes.east().scale(s));
+            east = axes.east().scale(c).minus(axes.primeMeridian().scale(s));
+        }
+        return new Local(meridian.scale(cos).plus(axes.pole().scale(sin)), east,
+                meridian.scale(sin).minus(axes.pole().scale(cos)));
     }
 
     /** The directions at block (x, z): the site's own, carried along the great circle. */

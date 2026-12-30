@@ -3,6 +3,7 @@ package world01.session;
 import java.util.ArrayList;
 import java.util.List;
 import world01.Way;
+import world01.math.Site;
 
 /**
  * The steps of the session (spec R7), about half an hour, the most important first. The first six compare the ways of
@@ -23,6 +24,11 @@ public final class SessionSteps {
             return pictures ? 340 : view > 10 ? 500 : 100;
         }
 
+        /** Where on the Earth the surface is. */
+        Site.Spot spot() {
+            return slug.endsWith("-cape") ? Site.Spot.CAPE_CANAVERAL : Site.Spot.SAHARA;
+        }
+
         /** About how long it flies, s; only for the panel. */
         double seconds() {
             return switch (scenario) {
@@ -32,6 +38,7 @@ public final class SessionSteps {
                 case "ground" -> 86;
                 case "together" -> 66;
                 case "climb" -> 67;
+                case "orbit", "orbit-together" -> 170;
                 case "down", "slanted-down" -> 36;
                 case "apart-down" -> 39;
                 case "apart-up" -> 25;
@@ -75,6 +82,10 @@ public final class SessionSteps {
                 what + ", drawing " + number + " of 3", "The same crossing three times, drawn in three ways. Watch the "
                 + "moment the world changes, then rate it: 1 unusable, 5 could not be better." + MARK, scenario, 50,
                 way, false, false, true, 10, 0, 0, false);
+    }
+
+    private static Step orbit(String slug, String title, String watch, String scenario) {
+        return new Step(slug, title, watch + MARK, scenario, 550, Way.HOLD, true, false, false, 10, 0, 0, false);
     }
 
     public static List<Step> all() {
@@ -124,6 +135,16 @@ public final class SessionSteps {
             out.add(new Step("view-rd" + view, "The view at 3 km, render distance " + view, "The game turns the view "
                     + "and takes pictures by itself, on both sides: leave the mouse alone. The panel is hidden "
                     + "meanwhile.", "still", 5, Way.HOLD, true, false, false, view, 0, 0, true));
+        }
+        // Asked for by the requester, beyond spec R5: the whole way, from two places.
+        String way = " to a circular orbit at 20,000 km, in under three minutes. Space comes through between 3 and "
+                + "12 km. Press F5 for the view from outside, and look down; K stops the flight to look around.";
+        for (String place : new String[] {"sahara", "cape"}) {
+            String from = place.equals("cape") ? "Cape Canaveral" : "the Sahara";
+            out.add(orbit("orbit-" + place, "To high orbit from " + from + ", two craft",
+                    "You fly side by side from " + from + way, "orbit"));
+            out.add(orbit("orbit-together-" + place, "To high orbit from " + from + ", one craft",
+                    "You sit in the same craft, from " + from + way, "orbit-together"));
         }
         return List.copyOf(out);
     }

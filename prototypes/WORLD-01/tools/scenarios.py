@@ -16,7 +16,7 @@ import sys
 import servers
 
 # Name and about how long it flies, longest first, so that they share out well.
-ALL = {"ground:200": 82, "loop:200": 80, "climb:550": 70, "together:100": 66, "apart-down:50": 42, "down:50": 38, "down:250": 38,
+ALL = {"orbit:550": 180, "orbit-together:550": 180, "ground:200": 82, "loop:200": 80, "climb:550": 70, "together:100": 66, "apart-down:50": 42, "down:50": 38, "down:250": 38,
        "slanted-down:250": 38, "apart-up:50": 30, "up:50": 24, "up:250": 24, "slanted-up:250": 24, "early:200": 20,
        "up:100:late": 24, "up:250:sprint": 15, "down:250:sprint": 15}
 PROPERTIES = """online-mode=false
