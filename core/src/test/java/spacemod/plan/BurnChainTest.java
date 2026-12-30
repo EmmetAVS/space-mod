@@ -130,7 +130,7 @@ class BurnChainTest {
      * Plans, and checks R3 at the end of every burn against a path computed here, the propellant
      * and timing rules of R4, and that every node of at least 0.001 m/s has its burn.
      */
-    private static void check(Craft craft, List<ManoeuvreNode> nodes, DoubleAccumulator worst,
+    static void check(Craft craft, List<ManoeuvreNode> nodes, DoubleAccumulator worst,
             List<String> problems) {
         String body = craft.body();
         double mu = Fixtures.mu(body);
@@ -143,7 +143,7 @@ class BurnChainTest {
         }
         List<PlannedBurn> burns = success.plan().burns();
         // The intended path, in high precision: the planner's own rounding cannot hide in it.
-        HighPrecision path = HighPrecision.of(craft.state().state());
+        HighPrecision path = HighPrecision.of(craft.state().state(), nodes.size());
         long since = craft.state().time();
         int i = 0;
         for (ManoeuvreNode node : nodes) {

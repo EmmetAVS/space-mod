@@ -78,9 +78,12 @@ When a long coast follows, throttle and direction are corrected once more, so th
 - Acceleration 0.001 to 150 m/s²; speed 0.2 to 2.5 times the local circular speed; period scale of at least 630 s.
 - At least 1.1 times the propellant the rocket equation asks for.
 - Nodes leave each other room: at least both full-throttle times plus a second apart, and at most 40 periods of coasting between them.
+- Arrival sensitivity at most 100 m: how far the arrival at a node moves if the speed just after the previous node (of at least 0.001 m/s) changes by one part in 2⁵³, about one step of a `double`.
 - Where the path has gone faster than 100 km/s, or farther than 1e12 m from the body (6.7 au, inside Saturn's orbit), `trajectory` does not claim `accuracyGuaranteed`, because powered flight guarantees it no further (CORE-06 R7); R4 promises the flag up to 99 km/s and 9.9e11 m. The plan still meets the limits above.
 
-**Known gap.** The state after a burn is held in `double`, and on a very elongated path one step of a `double` there moves the arrival at the next node a long way. What matters is that distance, the *arrival sensitivity*, not the length of the coast: under a millimetre for flights to Mars, centimetres to Neptune or Pluto, metres once round a comet's orbit, kilometres once round an orbit of a century that dives close to the Sun. No plan in R4's ranges failed below 100 m in the sweeps; above it some fail, with `NO_BURN_FOUND` or with a burn that leaves its node or uses more propellant than R4 allows, and above 100 km many do. A change to R4 that states this limit is proposed (CR-4 in the ExecPlan).
+**Arrival sensitivity.** The state after a burn is held in `double`, and on a very elongated path one step of a `double` there moves the arrival at the next node a long way. What matters is that distance, not the length of the coast: under a millimetre for flights to Mars, centimetres to Neptune or Pluto, metres once round a comet's orbit, kilometres once round an orbit of a century that dives close to the Sun. Beyond 100 m a plan may still succeed, and is then as accurate as any other, or fail with `NO_BURN_FOUND`; or a burn may use more propellant than R4 allows. Above 100 km many fail.
+
+On such paths a burn of milliseconds may be replaced by one of minutes or hours at a small throttle, which contains its node: only a long burn can remove centimetres left over from the burn before.
 
 ## Cost
 

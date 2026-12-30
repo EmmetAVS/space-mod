@@ -24,9 +24,9 @@ import spacemod.orbit.Vector3;
  * the leverage grows with the square of the duration, so millimetres can cost tens of radians a
  * second and more propellant than R4 allows. The burn is therefore not turned to remove what
  * earlier burns left in position where R3 does not ask for it, and of two burns within R3 the one
- * that keeps R4's propellant and timing rules is taken. Where neither does, the change is spread
+ * that keeps R4's propellant rule is taken. Where neither does, the change is spread
  * over a longer burn at less throttle, as far as there is room, which has the leverage to move the
- * craft.
+ * craft. The same is done where a burn within R3 would still not be on time at the next node.
  *
  * <p>One use per burn; not thread-safe.
  */
@@ -49,6 +49,10 @@ final class BurnFitter {
      * {@link #NUDGE_STEPS} of them in all take about half a second, within R10's time for a node.
      */
     private static final int MOST_NUDGES = 100_000;
+    /** And the most before a spread burn is tried instead: enough where rounding is all there is. */
+    private static final int FEW_NUDGES = 2_000;
+    /** How many times closer to being on time a spread burn must be then, unless it is on time. */
+    private static final double MUCH = 10;
     private static final double NUDGE_STEPS = 6e6;
     private static final double LEAST_STEPS = 60;
     /**
@@ -81,8 +85,21 @@ final class BurnFitter {
      */
     private static final double SPREAD = 24;
     private static final double LEAST_SPREAD = 1;
+    /**
+     * The fastest turn, rad/s, with which powered flight surely guarantees its accuracy: CORE-06
+     * R7's 10 rad/s less its margin.
+     */
+    private static final double FASTEST_TURN = 9.9;
+    /** The latest a burn may start after its node, µs (R4). */
+    private static final long LATEST_START = 1000;
     /** Longer burns are not attempted; CORE-06 guarantees its accuracy no further. */
     private static final double LONGEST_BURN = 21_600;
+    /**
+     * And a spread burn, whose length is free, stays the 1 % margin of CORE-06 R7 inside that: a
+     * burn over it, even by the little that {@link #duration} adds, costs every later burn of the
+     * plan the accuracy flag that R4 promises.
+     */
+    private static final double LONGEST_SPREAD = 0.985 * LONGEST_BURN;
     /**
      * Bounds on the work for one burn, so that any input returns in time (R10): integration steps
      * of one evaluation (a burn in the supported range takes about a thousand) and evaluations.
@@ -185,8 +202,8 @@ final class BurnFitter {
     }
 
     /**
-     * A burn and what it does: whether it ends within the limits of R3, keeps R4's propellant and
-     * timing rules, has its accuracy guaranteed (which no burn can have if the path before it
+     * A burn and what it does: whether it is at its node and ends within the limits of R3, keeps
+     * R4's propellant rule without turning too fast, has its accuracy guaranteed (which no burn can have if the path before it
      * lost it) and ends with the velocity of the intended period.
      */
     private record Trial(Burn burn, double[] x, long duration, double steps, boolean meets,
@@ -219,13 +236,12 @@ final class BurnFitter {
         kept = inherited(arriving, full);
         Trial turning = turning(full, full);
         if (turning != null && turning.asRequired()) {
-            return onTime(turning);
+            return onTime(turning, full);
         }
         evaluations = 0;
         Trial best = Trial.better(turning, brief(full));
         if (best == null || !best.economical()) {
-            double length = Math.min(Math.min(full + LEAST_SPREAD + SPREAD * excess / dv, room),
-                    LONGEST_BURN);
+            double length = spreadLength(full);
             // Then half that: a very long burn pays for gravity acting all along it.
             for (double share = 1; share >= 0.5 && length * share > full
                     && (best == null || !best.economical()); share /= 2) {
@@ -240,16 +256,65 @@ final class BurnFitter {
                 }
             }
         }
-        return best == null ? null : onTime(best);
+        return best == null ? null : onTime(best, full);
     }
 
-    /** The chosen burn, nudged if it has to be to leave the craft on time at the next node. */
-    private Burn onTime(Trial chosen) {
-        double[] x = chosen.x().clone();
-        steps = chosen.steps();
+    /** How long to spread the change so that it can also take {@link #excess} away, s. */
+    private double spreadLength(double full) {
+        return Math.min(Math.min(full + LEAST_SPREAD + SPREAD * excess / dv, room),
+                LONGEST_SPREAD);
+    }
+
+    /** A burn after {@link #keepTime}, and how far off it leaves the craft at the next node. */
+    private record Timed(Trial trial, double[] x, double late) {
+        boolean onTime() {
+            return late <= 1;
+        }
+    }
+
+    /**
+     * The chosen burn, nudged if it has to be to leave the craft on time at the next node.
+     *
+     * <p>What it leaves in position is within R3 here, but may be too much there: near the body the
+     * velocity that restores the period can be more than R3 allows, and a few centimetres across
+     * the path at a low periapsis turn the whole orbit, which is hundreds of metres far out. No
+     * velocity makes up for that. So a burn that is not on time is replaced by one spread over
+     * longer that removes all of what it inherited, if that one is.
+     */
+    private Burn onTime(Trial chosen, double full) {
+        Timed best = timed(chosen, chosen.x(), FEW_NUDGES);
+        if (!best.onTime()) {
+            excess += kept.norm();
+            kept = new Vector3(0, 0, 0);
+            double length = spreadLength(full);
+            for (double share = 1; share >= 0.5 && length * share > full && !best.onTime();
+                    share /= 2) {
+                if (tooMuchWork(length * share)) {
+                    continue;
+                }
+                evaluations = 0;
+                Trial spread = turning(full, length * share);
+                if (spread != null && spread.meets()
+                        && (spread.economical() || !chosen.economical())
+                        && (spread.guaranteed() || !chosen.guaranteed())) {
+                    Timed other = timed(spread, spread.x(), FEW_NUDGES);
+                    // A little closer is the luck of the draw, and a longer burn draws more slowly.
+                    best = other.onTime() || other.late() < best.late() / MUCH ? other : best;
+                }
+            }
+        }
+        if (!best.onTime()) {
+            best = timed(best.trial(), best.x(), MOST_NUDGES);
+        }
+        return burn(best.x(), best.trial().duration(), 1);
+    }
+
+    private Timed timed(Trial trial, double[] from, int nudges) {
+        double[] x = from.clone();
+        steps = trial.steps();
         evaluations = 0;
-        keepTime(x, chosen.duration(), chosen.economical());
-        return burn(x, chosen.duration(), 1);
+        double late = keepTime(x, trial.duration(), trial.economical(), nudges);
+        return new Timed(trial, x, late);
     }
 
     /**
@@ -374,16 +439,19 @@ final class BurnFitter {
             return null;
         }
         // Before the node the intended path has not had its change of velocity yet.
-        boolean meets = end.burn().end() >= node && meetsLimits(end.actual(), end.precise());
+        // And a burn that only starts well after it is no burn for that node (R4, timing): a tiny
+        // change far too small for what it inherits would otherwise be made hours late.
+        boolean meets = end.burn().end() >= node && end.burn().start() - node <= LATEST_START
+                && meetsLimits(end.actual(), end.precise());
         boolean settled = unsettled <= 1e-7 + 1e-11 * end.intended().velocity().norm();
         boolean economical = economical(end);
         return new Trial(end.burn(), x.clone(), duration, steps, meets, economical,
                 end.guaranteed(), settled);
     }
 
-    /** Whether a burn keeps R4's propellant and timing rules. */
+    /** Whether a burn keeps R4's propellant rule, and turns slowly enough to keep the flag. */
     private boolean economical(End end) {
-        return end.burn().start() - node <= 1000
+        return end.burn().angularVelocity().norm() <= FASTEST_TURN
                 && end.used() <= propellantFor(engine, before.propellant(), 1.03 * dv + 1e-4);
     }
 
@@ -693,26 +761,30 @@ final class BurnFitter {
      * still missing: aiming leaves that much where the change it asks for is too fine to show, and
      * nudging across it alone would never take it away.
      *
-     * <p>Leaves the best in {@code x}. An economical burn stays one.
+     * <p>Leaves the best in {@code x}. An economical burn stays one. Returns how far off the craft
+     * would be at the next node, as a part of the limit there.
      */
-    private void keepTime(double[] x, long duration, boolean economical) {
+    private double keepTime(double[] x, long duration, boolean economical, int nudges) {
         if (next <= node) {
-            return;
+            return 0;
         }
         PreciseState there = wanted.after(mu, next - node);
         End end = evaluate(x, duration, 1);
         if (there == null || end == null) {
-            return;
+            return Double.POSITIVE_INFINITY;
         }
         double limit = POSITION + RELATIVE * there.rounded().position().norm();
         Vector3 miss = missAtNext(end, there);
         // A quarter of the limit on position there.
-        if (miss == null || !(miss.norm() > limit / 4)) {
-            return;
+        if (miss == null) {
+            return Double.POSITIVE_INFINITY;
+        }
+        if (!(miss.norm() > limit / 4)) {
+            return miss.norm() / limit;
         }
         Vector3[] response = responseAtNext(x, duration, miss, there);
         if (response == null) {
-            return;
+            return miss.norm() / limit;
         }
         double strongest = Math.max(response[0].norm(),
                 Math.max(response[1].norm(), response[2].norm()));
@@ -738,7 +810,7 @@ final class BurnFitter {
             }
         }
         if (closest <= limit / 4) {
-            return;
+            return closest / limit;
         }
 
         // Two directions in (throttle, direction) across the one that moves the craft most.
@@ -747,7 +819,7 @@ final class BurnFitter {
         Vector3 gradient = NodeAxes.unit(new Vector3(response[0].dot(main),
                 response[1].dot(main), response[2].dot(main)));
         if (gradient == null) {
-            return;
+            return closest / limit;
         }
         Vector3 across = NodeAxes.unit(gradient.cross(Math.abs(gradient.x()) < 0.6
                 ? new Vector3(1, 0, 0) : new Vector3(0, 1, 0)));
@@ -757,6 +829,7 @@ final class BurnFitter {
                 ? (int) Math.min(MOST_NUDGES, NUDGE_STEPS / (LEAST_STEPS + steps))
                 : (int) Math.min(MOST_NUDGES_UNSUPPORTED,
                         NUDGE_STEPS_UNSUPPORTED / Math.max(LEAST_STEPS_UNSUPPORTED, steps));
+        most = Math.min(most, nudges);
         for (int k = 1; k <= most && closest > limit / 4
                 && !(k > ENOUGH_NUDGES && closest < 0.75 * limit); k++) {
             // The search has its own budget: each nudge is one evaluation.
@@ -776,6 +849,7 @@ final class BurnFitter {
                 System.arraycopy(tried, 0, x, 0, UNKNOWNS);
             }
         }
+        return closest / limit;
     }
 
     /**

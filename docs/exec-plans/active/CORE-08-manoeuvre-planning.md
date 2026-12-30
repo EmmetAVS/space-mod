@@ -14,7 +14,9 @@ Contract revision for candidate C5: `c6421e66c74fcfd2d2b654425d308590196caf9c`. 
 
 Contract revision for candidate C6: `c6421e66c74fcfd2d2b654425d308590196caf9c`, as for C5. `main` has been merged since; CR-4's approval will set the next revision.
 
-CR-4 (proposed), on R4, is written into the spec on this branch and awaits `approve`; see "Requirement changes". CR-1 and CR-3 are approved and in the spec on `main`; CR-2 is withdrawn. Their history is at the end of this file.
+Contract revision for candidate C7: `42a5fa64eb6125ad65d27f5a6d6bcde1073724ae` (CR-4 approved).
+
+CR-1, CR-3 and CR-4 are approved and in the spec on `main`; CR-2 is withdrawn. Their history is at the end of this file.
 
 ## Purpose / Big Picture
 
@@ -44,8 +46,9 @@ The result can be seen in tests. A craft in a 400 km orbit asks for a rendezvous
 - [x] (2026-12-29) C6 checks: `./gradlew build :core:slowTest --rerun-tasks` passes (759 core, 21 slow and 154 mod tests).
 - [x] (2026-12-29) Cause review by a roadmap session (`docs/decisions/CORE-08-cause-review.md`): approve CR-4 as proposed. `main` merged.
 - [x] (2026-12-29) Planning: CR-4 written into the spec.
-- [ ] `approve` of CR-4.
-- [ ] Milestone 5: candidate C7 on the new contract revision.
+- [x] (2026-12-29) `approve` of CR-4.
+- [x] (2026-12-29) Milestone 5: tests of the limit on arrival sensitivity (`ArrivalSensitivityTest`). They found three defects of C6 inside R4's new range, all fixed.
+- [ ] Candidate C7: full build and slow tests.
 - [ ] Independent verification of C7, and `accept`.
 
 ## Surprises & Discoveries
@@ -108,9 +111,15 @@ The result can be seen in tests. A craft in a 400 km orbit asks for a rendezvous
 - Observation (C6): elongated chains with nodes anywhere on the orbit fail with `NO_STATE` where a change far out drops the periapsis inside the body: CORE-14 R3 gives no state closer to the centre than a millionth of the starting distance. R5 gives that reason; R4's first row does not name the case.
   Evidence: all 239 failures of 180,000 such chains below 100 m of sensitivity.
 
+- Observation (C7): C6 did not meet R4 below 100 m of sensitivity. A short burn may keep up to 8 cm of inherited position error, which R3 allows but the next coast may not. Near the Sun, 5 cm radially needs 2e-5 m/s to restore the period, as much as R3 allows. Across a periapsis of 1.8e7 m, 8 cm turn the orbit, which is 245 m at a node 5.6e10 m out, where the arrival sensitivity is only 0.6 m. No choice of velocity helps; a longer burn that removes the error does.
+  Evidence: 3,094 chains drawn up to the limit (`ArrivalSensitivityTest`, seed 1): C6 24 with a breach, C7 none. The traces of the on-time search end at the velocity limit of R3.
+- Observation (C7): a burn spread over 6 h lasted 21,604 s, because `duration` adds 0.02 %, and so was past CORE-06 R7's 21,600 s. Every later burn of the plan then lacked `accuracyGuaranteed`. A turn over 9.9 rad/s does the same.
+- Observation (C7): a tiny node that inherited 2.8 m got a burn that started 2.4 h after it. R4's timing rule names no exception.
+- Observation (C7): the tests' reference path, in 50 digits, was too coarse for long chains. A coast of 100 m of sensitivity multiplies a relative error by up to 1e11, so nine of them need over 100 digits. It now takes 12 more for each node. The planner already raised its own.
+
 ## Open defects
 
-None within the spec as revised by CR-4. Between 100 m and 1 km of arrival sensitivity, now outside R4's range, a few chains still fail (see CR-4; CORE-16 follows this up); they are not diagnosed further than a search that ends metres short, and a later burn that then leaves its node to make up for it. The two that C4 recorded here (a `NO_BURN_FOUND` after 53 years, and a `Success` outside R3 over 300 years) are fixed and are tests now (`BurnChainTest.theOpenDefectsOfC4AreGone`); their inputs are there.
+None known within the spec. Between 100 m and 1 km of arrival sensitivity, now outside R4's range, a few chains still fail on C6 (see CR-4; CORE-16 follows this up). The defects that C7 fixes may explain some of them; that was not measured. The two that C4 recorded here (a `NO_BURN_FOUND` after 53 years, and a `Success` outside R3 over 300 years) are fixed and are tests now (`BurnChainTest.theOpenDefectsOfC4AreGone`); their inputs are there.
 
 ## Decision Log
 
@@ -208,7 +217,16 @@ None within the spec as revised by CR-4. Between 100 m and 1 km of arrival sensi
   Rationale: a tiny node just before a large one would otherwise hide the long coast before both. Its own burn cannot move the craft either, and R4's conditions do not apply to it, so R4 would require a success that R2's second attempt, which leaves the tiny node out, cannot give. This follows from the definition; it was not run.
   Date/Author: 2026-12-29, planner.
 
+- Decision: where neither the usual burn nor 2,000 nudges leave the craft on time at the next node, a spread burn that removes all it inherited is tried, and taken if it is on time or at least ten times closer. If still none is on time, the full search runs on the better one.
+  Rationale: see Surprises. Tightening what a burn may keep everywhere was rejected: it would turn short burns for nothing, the fault of R003 F6. Taking any spread burn that came closer was tried, and lost a plan at 3.9 km of sensitivity that C6 found.
+  Date/Author: 2026-12-29, implementer.
+- Decision: a spread burn is at most 98.5 % of 6 h, turning faster than 9.9 rad/s counts against a burn as excess propellant does, and a burn that starts over 1 ms after its node is no burn for it. R2's second attempt then leaves a tiny node out.
+  Rationale: R4's flag and timing rules.
+  Date/Author: 2026-12-29, implementer.
+
 ## Outcomes & Retrospective
+
+C7 (2026-12-29) takes up CR-4 and fixes three defects inside its range. Lesson: a range has to be tested at its limit by a generator that aims there; the sweeps behind CR-4 sampled mostly far below it, and their programs were not kept.
 
 C4 sweeps, 10,000 chains a group with two to five nodes (throwaway harness, seed 1), C3 then C4, inside R4's ranges only. Burns breaking R4's propellant rule: near F6 127 then 0; eccentricity near 1, 1 then 0; fast about the Sun, mixed, short corrections and tiny-heavy 0 then 0. No plan failed. Largest part of the propellant allowance: 1.074 then 0.992. Largest parts of R3's limits over all groups: position 0.79 then 0.75, velocity 0.51 then 0.44, though some groups rose (mixed: position 0.16 then 0.68). Turn rates over 10 rad/s: 265 burns then none. More tiny nodes are left out (tiny-heavy 227 then 295, mixed 33 then 53), because a burn may now keep up to 2 cm that a later tiny burn has to cope with.
 
@@ -302,7 +320,7 @@ Write `docs/manoeuvre-planning.md` (R12) and link it from the "One prediction an
 
 ### Milestone 5: the contract as revised by CR-4
 
-Start when CR-4 is approved. No change of method is planned: CR-4 only narrows where success is required, and R2 and R3 bind every plan as before. Mark CR-4 `(approved)` here. Add a test to `BurnChainTest` that computes arrival sensitivity as R4 defines it, in high precision, and requires a `Success` within R3 and R4's propellant and timing rules for elongated chains up to 100 m, some with tiny nodes between large ones. Include one case with a tiny node just before a large one after a coast far beyond the limit, where either a `Success` within R3 or a `Failure` is right. Keep the tests for R004's F8 and F9 while they pass, although the spec no longer requires them. In `docs/manoeuvre-planning.md`, under "Limits", add the limit to R4's list and replace "A change to R4 that states this limit is proposed" by the fact. Then run the commands below and commit `CORE-08: candidate C7` with the new contract revision.
+Start when CR-4 is approved. No change of method was planned (the tests then called for one, see Progress): CR-4 only narrows where success is required, and R2 and R3 bind every plan as before. Mark CR-4 `(approved)` here. Add a test (in `ArrivalSensitivityTest`) that computes arrival sensitivity as R4 defines it, in high precision, and requires a `Success` within R3 and R4's propellant and timing rules for elongated chains up to 100 m, some with tiny nodes between large ones. Include one case with a tiny node just before a large one after a coast far beyond the limit, where either a `Success` within R3 or a `Failure` is right. Keep the tests for R004's F8 and F9 while they pass, although the spec no longer requires them. In `docs/manoeuvre-planning.md`, under "Limits", add the limit to R4's list and replace "A change to R4 that states this limit is proposed" by the fact. Then run the commands below and commit `CORE-08: candidate C7` with the new contract revision.
 
 ## Concrete Steps
 
@@ -362,10 +380,10 @@ No new library. The public types and signatures in `spacemod.plan` are those of 
 
 ## Requirement changes
 
-### CR-4 (proposed): a limit on how sensitive a coast's arrival may be (R4)
+### CR-4 (approved): a limit on how sensitive a coast's arrival may be (R4)
 
 - Requirement: R4, a new row. This is the second change request on R4 (after CR-1), so by the verification policy §2 it needed a cause review, now in `docs/decisions/CORE-08-cause-review.md`. An earlier form of CR-4 (C5), a limit of 100 years on each coast, is replaced by this one before any approval.
-- Wording: in the spec on this branch, R4's row "Arrival sensitivity" with its definition, and the record under `## Change requests`. It differs from the first proposal only in which node counts as the previous one (Decision Log).
+- Wording: in the spec, R4's row "Arrival sensitivity" with its definition, and the record under `## Change requests`. It differs from the first proposal only in which node counts as the previous one (Decision Log).
 - Cause: the craft's state after a burn is held in `double`, and `2⁻⁵³` is about one step of it. On a very elongated path that step moves the arrival at the next node far (about `v · P · 6 · 2⁻⁵³ · a/r_periapsis`, `P` the period). A burn of milliseconds at the next node cannot move the craft, so the burn before must round to a state that arrives within 0.1 m, and which way a burn rounds can only be tried. R4 counts a coast in periods, and a period has no bound.
 - How ordinary flights compare (what one step of a `double` in any component moves the arrival): 34 orbits in low Earth orbit 6e-7 m; to the Moon's distance 8e-6 m; to Mars 6e-4 m; to Neptune or Pluto 0.05 to 0.09 m; once round an orbit like Halley's comet 3 m; once round an orbit diving to 3.8e8 m from the Sun, 99 years, 18 km.
 - Evidence (C6, throwaway programs, not committed). Plans that fail by NO_BURN_FOUND or break R4's propellant or timing rule:
@@ -379,6 +397,7 @@ No new library. The public types and signatures in `spacemod.plan` are those of 
     | above 100 km | 3,256 of 5,091 | 74 of 150 |
 
   The chains' nodes are whole periods apart. 180,000 more with nodes anywhere on the orbit, almost all below 10 m, had no such failure; their 239 failures are `NO_STATE` for paths through the body. With a tenth of the search's budget, smaller samples of both kinds (one of the two-node ones with the search before its last change of constants) still had no failure below 100 m.
+  Corrected in C7: these samples were too tame. Chains drawn at the limit itself, with up to 39 periods between nodes and tiny nodes on the way, did fail on C6 below 100 m, from defects of the fitter and not from the resolution of the state (Surprises, C7). The limit stands; C7 meets it on them.
   The search of C6 is deterministic but its success is measured, not proven.
   One input far outside the proposed limit, within every row of R4 as approved: body `spacemod:sun`, `Propulsion(5000, 200000, 30000)`, state at time 0 `position (-2.940032644239154E8, 8.824683328497083E8, 3.6716715815280765E8)`, `velocity (-475118.41091942147, -186936.48896717626, 68849.2078011729)`, propellant 15000, nodes `(1000000000, (0, 0.5, 0.3))`, `(315576084196682368, (0.01, 0, 0))`, an orbit of 10,000 years. `NO_BURN_FOUND`; with C5's search enlarged to 2,000,000 tries the closest burn was 89 m off.
 - Where the cause is: CORE-06 R4 (node `done`): each coast starts from the `double` state at its boundary, and `FlightState` holds a state in `double`. CORE-08 R1 forbids changing what those compute.

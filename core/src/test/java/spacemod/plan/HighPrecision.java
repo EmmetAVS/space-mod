@@ -6,27 +6,57 @@ import spacemod.orbit.StateVector;
 import spacemod.orbit.Vector3;
 
 /**
- * The intended path in 50 digits, for tests: two-body motion and changes of velocity in node axes,
+ * The intended path in 50 digits or more, for tests: two-body motion and changes of velocity in node axes,
  * with no rounding to {@code double} anywhere between the craft's state and the answer. Written
  * apart from the planner's own arithmetic, which it checks.
  */
 final class HighPrecision {
-    private static final MathContext DIGITS = new MathContext(50);
-    private static final BigDecimal TWO_PI =
-            new BigDecimal("6.28318530717958647692528676655900576839433879875021164194989");
+    private static final int LEAST_DIGITS = 50;
+    private static final int MOST_DIGITS = 260;
+    /** 16 (4 arctan(1/5) − arctan(1/239)) / 2, by Machin's formula. */
+    private static final BigDecimal TWO_PI = arcTangentOfInverse(5).multiply(BigDecimal.valueOf(4))
+            .subtract(arcTangentOfInverse(239)).multiply(BigDecimal.valueOf(8));
     private static final BigDecimal TWO = BigDecimal.valueOf(2);
     private static final BigDecimal FOUR = BigDecimal.valueOf(4);
 
     private final BigDecimal[] r;
     private final BigDecimal[] v;
+    private final MathContext digits;
 
-    private HighPrecision(BigDecimal[] r, BigDecimal[] v) {
+    private HighPrecision(BigDecimal[] r, BigDecimal[] v, MathContext digits) {
         this.r = r;
         this.v = v;
+        this.digits = digits;
     }
 
     static HighPrecision of(StateVector state) {
-        return new HighPrecision(exact(state.position()), exact(state.velocity()));
+        return new HighPrecision(exact(state.position()), exact(state.velocity()),
+                new MathContext(LEAST_DIGITS));
+    }
+
+    /**
+     * With digits enough for a plan of {@code nodes} nodes in R4's ranges: a coast of arrival
+     * sensitivity 100 m multiplies a relative error by up to 100 m · 2⁵³ / 6.4e6 m, 11 digits.
+     */
+    static HighPrecision of(StateVector state, int nodes) {
+        int digits = LEAST_DIGITS + 12 * nodes;
+        if (digits > MOST_DIGITS) {
+            throw new IllegalArgumentException("too many nodes: " + nodes);
+        }
+        return new HighPrecision(exact(state.position()), exact(state.velocity()),
+                new MathContext(digits));
+    }
+
+    private static BigDecimal arcTangentOfInverse(int n) {
+        MathContext digits = new MathContext(MOST_DIGITS + 20);
+        BigDecimal power = BigDecimal.ONE.divide(BigDecimal.valueOf(n), digits);
+        BigDecimal sum = BigDecimal.ZERO;
+        for (int k = 0; k < 2 * MOST_DIGITS; k++) {
+            BigDecimal term = power.divide(BigDecimal.valueOf(2L * k + 1), digits);
+            sum = k % 2 == 0 ? sum.add(term, digits) : sum.subtract(term, digits);
+            power = power.divide(BigDecimal.valueOf((long) n * n), digits);
+        }
+        return sum;
     }
 
     private static BigDecimal[] exact(Vector3 a) {
@@ -64,9 +94,24 @@ final class HighPrecision {
         for (int i = 0; i < 3; i++) {
             turned[i] = v[i].add(prograde[i].multiply(c[0]))
                     .add(normal[i].multiply(c[1]))
-                    .add(radial[i].multiply(c[2]), DIGITS);
+                    .add(radial[i].multiply(c[2]), digits);
         }
-        return new HighPrecision(r, turned);
+        return new HighPrecision(r, turned, digits);
+    }
+
+    /**
+     * How far one step of a {@code double} in the velocity here moves the position {@code micros}
+     * later, m: the velocity is multiplied by 1 + 2⁻⁵³ (R4, "arrival sensitivity").
+     */
+    double sensitivity(double mu, long micros) {
+        BigDecimal factor = BigDecimal.ONE.add(BigDecimal.ONE.divide(TWO.pow(53)));
+        BigDecimal[] faster = {v[0].multiply(factor), v[1].multiply(factor),
+                v[2].multiply(factor)};
+        BigDecimal[] moved = new HighPrecision(r, faster, digits).after(mu, micros).r;
+        BigDecimal[] there = after(mu, micros).r;
+        return new Vector3(moved[0].subtract(there[0]).doubleValue(),
+                moved[1].subtract(there[1]).doubleValue(),
+                moved[2].subtract(there[2]).doubleValue()).norm();
     }
 
     /** The state {@code micros} later on the coast about {@code mu}. */
@@ -75,19 +120,19 @@ final class HighPrecision {
             return this;
         }
         BigDecimal m = new BigDecimal(mu);
-        BigDecimal rootMu = m.sqrt(DIGITS);
-        BigDecimal r0 = dot(r, r).sqrt(DIGITS);
-        BigDecimal alpha = TWO.divide(r0, DIGITS).subtract(dot(v, v).divide(m, DIGITS), DIGITS);
-        BigDecimal sigma = dot(r, v).divide(rootMu, DIGITS);
+        BigDecimal rootMu = m.sqrt(digits);
+        BigDecimal r0 = dot(r, r).sqrt(digits);
+        BigDecimal alpha = TWO.divide(r0, digits).subtract(dot(v, v).divide(m, digits), digits);
+        BigDecimal sigma = dot(r, v).divide(rootMu, digits);
         BigDecimal seconds = BigDecimal.valueOf(micros, 6);
         if (alpha.signum() > 0) {
             BigDecimal period = TWO_PI.divide(
-                    rootMu.multiply(alpha).multiply(alpha.sqrt(DIGITS), DIGITS), DIGITS);
-            BigDecimal whole = seconds.divide(period, DIGITS)
+                    rootMu.multiply(alpha).multiply(alpha.sqrt(digits), digits), digits);
+            BigDecimal whole = seconds.divide(period, digits)
                     .setScale(0, java.math.RoundingMode.HALF_EVEN);
-            seconds = seconds.subtract(whole.multiply(period), DIGITS);
+            seconds = seconds.subtract(whole.multiply(period), digits);
         }
-        BigDecimal target = rootMu.multiply(seconds, DIGITS);
+        BigDecimal target = rootMu.multiply(seconds, digits);
         int sign = target.signum();
         if (sign == 0) {
             return this;
@@ -105,42 +150,42 @@ final class HighPrecision {
         BigDecimal far = null;
         BigDecimal chi = new BigDecimal(sign * size);
         for (int step = 0; step < 2_000; step++) {
-            BigDecimal chi2 = chi.multiply(chi, DIGITS);
-            BigDecimal[] c = stumpff(alpha.multiply(chi2, DIGITS));
+            BigDecimal chi2 = chi.multiply(chi, digits);
+            BigDecimal[] c = stumpff(alpha.multiply(chi2, digits));
             BigDecimal u0 = c[0];
-            BigDecimal u1 = chi.multiply(c[1], DIGITS);
-            BigDecimal u2 = chi2.multiply(c[2], DIGITS);
-            BigDecimal u3 = chi2.multiply(chi).multiply(c[3], DIGITS);
+            BigDecimal u1 = chi.multiply(c[1], digits);
+            BigDecimal u2 = chi2.multiply(c[2], digits);
+            BigDecimal u3 = chi2.multiply(chi).multiply(c[3], digits);
             BigDecimal miss = r0.multiply(u1).add(sigma.multiply(u2)).add(u3)
-                    .subtract(target, DIGITS);
-            BigDecimal radius = r0.multiply(u0).add(sigma.multiply(u1)).add(u2, DIGITS);
-            BigDecimal change = miss.divide(radius, DIGITS);
-            if (change.abs().compareTo(chi.abs().movePointLeft(36)) <= 0) {
-                BigDecimal f = BigDecimal.ONE.subtract(u2.divide(r0, DIGITS));
+                    .subtract(target, digits);
+            BigDecimal radius = r0.multiply(u0).add(sigma.multiply(u1)).add(u2, digits);
+            BigDecimal change = miss.divide(radius, digits);
+            if (change.abs().compareTo(chi.abs().movePointLeft(digits.getPrecision() - 14)) <= 0) {
+                BigDecimal f = BigDecimal.ONE.subtract(u2.divide(r0, digits));
                 BigDecimal g = r0.multiply(u1).add(sigma.multiply(u2))
-                        .divide(rootMu, DIGITS);
+                        .divide(rootMu, digits);
                 BigDecimal fDot = rootMu.multiply(u1).negate()
-                        .divide(radius.multiply(r0), DIGITS);
-                BigDecimal gDot = BigDecimal.ONE.subtract(u2.divide(radius, DIGITS));
+                        .divide(radius.multiply(r0), digits);
+                BigDecimal gDot = BigDecimal.ONE.subtract(u2.divide(radius, digits));
                 BigDecimal[] position = new BigDecimal[3];
                 BigDecimal[] velocity = new BigDecimal[3];
                 for (int i = 0; i < 3; i++) {
-                    position[i] = f.multiply(r[i]).add(g.multiply(v[i]), DIGITS);
-                    velocity[i] = fDot.multiply(r[i]).add(gDot.multiply(v[i]), DIGITS);
+                    position[i] = f.multiply(r[i]).add(g.multiply(v[i]), digits);
+                    velocity[i] = fDot.multiply(r[i]).add(gDot.multiply(v[i]), digits);
                 }
-                return new HighPrecision(position, velocity);
+                return new HighPrecision(position, velocity, digits);
             }
             if (miss.signum() == sign) {
                 far = chi.abs();
             } else {
                 near = chi.abs();
             }
-            BigDecimal next = chi.subtract(change, DIGITS);
+            BigDecimal next = chi.subtract(change, digits);
             boolean inside = next.signum() == sign && next.abs().compareTo(near) > 0
                     && (far == null || next.abs().compareTo(far) < 0);
             if (!inside) {
                 BigDecimal middle = far == null ? chi.abs().multiply(TWO)
-                        : near.add(far).divide(TWO, DIGITS);
+                        : near.add(far).divide(TWO, digits);
                 next = sign > 0 ? middle : middle.negate();
             }
             chi = next;
@@ -149,11 +194,11 @@ final class HighPrecision {
     }
 
     /** c0 to c3 of z: series at z/4ⁿ, then n quadruplings of the argument. */
-    private static BigDecimal[] stumpff(BigDecimal z) {
+    private BigDecimal[] stumpff(BigDecimal z) {
         int n = 0;
         BigDecimal x = z;
         while (x.abs().compareTo(new BigDecimal("0.5")) > 0) {
-            x = x.divide(FOUR, DIGITS);
+            x = x.divide(FOUR, digits);
             n++;
         }
         BigDecimal minus = x.negate();
@@ -161,41 +206,42 @@ final class HighPrecision {
         BigDecimal c3 = BigDecimal.ZERO;
         BigDecimal factorial = new BigDecimal("0.5"); // 1/(2k+2)!
         BigDecimal power = BigDecimal.ONE;
-        for (int k = 0; k < 22; k++) {
+        // Each term is smaller by at least 0.5 / (4 · 5) = 1/40.
+        for (int k = 0; k < digits.getPrecision() * 5 / 8; k++) {
             if (k > 0) {
                 factorial = factorial.divide(BigDecimal.valueOf((2L * k + 1) * (2 * k + 2)),
-                        DIGITS);
+                        digits);
             }
-            c2 = c2.add(power.multiply(factorial), DIGITS);
-            c3 = c3.add(power.multiply(factorial.divide(BigDecimal.valueOf(2L * k + 3), DIGITS)),
-                    DIGITS);
-            power = power.multiply(minus, DIGITS);
+            c2 = c2.add(power.multiply(factorial), digits);
+            c3 = c3.add(power.multiply(factorial.divide(BigDecimal.valueOf(2L * k + 3), digits)),
+                    digits);
+            power = power.multiply(minus, digits);
         }
-        BigDecimal c0 = BigDecimal.ONE.subtract(x.multiply(c2), DIGITS);
-        BigDecimal c1 = BigDecimal.ONE.subtract(x.multiply(c3), DIGITS);
+        BigDecimal c0 = BigDecimal.ONE.subtract(x.multiply(c2), digits);
+        BigDecimal c1 = BigDecimal.ONE.subtract(x.multiply(c3), digits);
         for (int i = 0; i < n; i++) {
-            c3 = c2.add(c0.multiply(c3)).divide(FOUR, DIGITS);
-            c2 = c1.multiply(c1).divide(TWO, DIGITS);
-            c1 = c0.multiply(c1, DIGITS);
-            c0 = c0.multiply(c0).multiply(TWO).subtract(BigDecimal.ONE, DIGITS);
+            c3 = c2.add(c0.multiply(c3)).divide(FOUR, digits);
+            c2 = c1.multiply(c1).divide(TWO, digits);
+            c1 = c0.multiply(c1, digits);
+            c0 = c0.multiply(c0).multiply(TWO).subtract(BigDecimal.ONE, digits);
         }
         return new BigDecimal[] {c0, c1, c2, c3};
     }
 
-    private static BigDecimal dot(BigDecimal[] a, BigDecimal[] b) {
-        return a[0].multiply(b[0]).add(a[1].multiply(b[1])).add(a[2].multiply(b[2]), DIGITS);
+    private BigDecimal dot(BigDecimal[] a, BigDecimal[] b) {
+        return a[0].multiply(b[0]).add(a[1].multiply(b[1])).add(a[2].multiply(b[2]), digits);
     }
 
-    private static BigDecimal[] cross(BigDecimal[] a, BigDecimal[] b) {
+    private BigDecimal[] cross(BigDecimal[] a, BigDecimal[] b) {
         return new BigDecimal[] {
-            a[1].multiply(b[2]).subtract(a[2].multiply(b[1]), DIGITS),
-            a[2].multiply(b[0]).subtract(a[0].multiply(b[2]), DIGITS),
-            a[0].multiply(b[1]).subtract(a[1].multiply(b[0]), DIGITS)};
+            a[1].multiply(b[2]).subtract(a[2].multiply(b[1]), digits),
+            a[2].multiply(b[0]).subtract(a[0].multiply(b[2]), digits),
+            a[0].multiply(b[1]).subtract(a[1].multiply(b[0]), digits)};
     }
 
-    private static BigDecimal[] unit(BigDecimal[] a) {
-        BigDecimal length = dot(a, a).sqrt(DIGITS);
-        return new BigDecimal[] {a[0].divide(length, DIGITS), a[1].divide(length, DIGITS),
-                a[2].divide(length, DIGITS)};
+    private BigDecimal[] unit(BigDecimal[] a) {
+        BigDecimal length = dot(a, a).sqrt(digits);
+        return new BigDecimal[] {a[0].divide(length, digits), a[1].divide(length, digits),
+                a[2].divide(length, digits)};
     }
 }
