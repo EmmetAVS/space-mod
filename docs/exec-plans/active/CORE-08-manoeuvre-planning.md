@@ -16,6 +16,8 @@ Contract revision for candidate C6: `c6421e66c74fcfd2d2b654425d308590196caf9c`, 
 
 Contract revision for candidate C7: `42a5fa64eb6125ad65d27f5a6d6bcde1073724ae` (CR-4 approved).
 
+Contract revision for candidate C8: `42a5fa64eb6125ad65d27f5a6d6bcde1073724ae`, as for C7.
+
 CR-1, CR-3 and CR-4 are approved and in the spec on `main`; CR-2 is withdrawn. Their history is at the end of this file.
 
 ## Purpose / Big Picture
@@ -49,8 +51,8 @@ The result can be seen in tests. A craft in a 400 km orbit asks for a rendezvous
 - [x] (2026-12-29) `approve` of CR-4.
 - [x] (2026-12-29) Milestone 5: tests of the limit on arrival sensitivity (`ArrivalSensitivityTest`). They found three defects of C6 inside R4's new range, all fixed.
 - [x] (2026-12-29) C7 checks: `./gradlew build :core:slowTest --rerun-tasks` passes (764 core, 22 slow and 154 mod tests).
-- [ ] Merge `main`, which gained WORLD-01 (prototypes and documents) during the C7 checks; the launcher does it at the next start. The candidate accepted must contain it.
-- [ ] Independent verification of C7, and `accept`.
+- [x] (2026-12-30) `main` merged (WORLD-01: prototypes and documents; nothing in `core` or `mod`). C8 checks on the merged head: `./gradlew --offline build :core:slowTest --rerun-tasks --continue` passes (764 core, 22 slow and 154 mod tests). The search outside its range took 84 s at most (limit 240 s); it took 210 s during C7 under heavier load.
+- [ ] Independent verification of C8, and `accept`.
 
 ## Surprises & Discoveries
 
