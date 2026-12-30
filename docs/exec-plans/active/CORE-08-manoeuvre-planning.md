@@ -12,9 +12,9 @@ Contract revision for candidate C4: `c6421e66c74fcfd2d2b654425d308590196caf9c`.
 
 Contract revision for candidate C5: `c6421e66c74fcfd2d2b654425d308590196caf9c`. `main` has since moved it to `caaac3238a5d1b4230dd616819a9efb0e29a0dde` (only a header of CORE-14 that points to CORE-17); the implementer's sandbox refused the merge, which writes `docs/tasks/` and `docs/verification/`, so the next launch must merge it.
 
-Contract revision for candidate C6: `c6421e66c74fcfd2d2b654425d308590196caf9c`, as for C5; the merge of `main` is still to be done.
+Contract revision for candidate C6: `c6421e66c74fcfd2d2b654425d308590196caf9c`, as for C5. `main` has been merged since; CR-4's approval will set the next revision.
 
-CR-4 (proposed), on R4, is open; see "Requirement changes". CR-1 and CR-3 are approved and in the spec on `main`; CR-2 is withdrawn. Their history is at the end of this file.
+CR-4 (proposed), on R4, is written into the spec on this branch and awaits `approve`; see "Requirement changes". CR-1 and CR-3 are approved and in the spec on `main`; CR-2 is withdrawn. Their history is at the end of this file.
 
 ## Purpose / Big Picture
 
@@ -42,8 +42,11 @@ The result can be seen in tests. A craft in a 400 km orbit asks for a rendezvous
 - [x] (2026-12-29) C5 checks: `./gradlew build :core:slowTest --rerun-tasks` passes (758 core, 21 slow and 154 mod tests).
 - [x] (2026-12-29) CR-4 reworked at the requester's direction into a limit on arrival sensitivity. Its checks found a defect of the on-time search within R4 as approved; fixed in C6.
 - [x] (2026-12-29) C6 checks: `./gradlew build :core:slowTest --rerun-tasks` passes (759 core, 21 slow and 154 mod tests).
-- [ ] Cause review (second change request on R4) and the requester's decision on CR-4.
-- [ ] Independent verification of C6, and `accept`.
+- [x] (2026-12-29) Cause review by a roadmap session (`docs/decisions/CORE-08-cause-review.md`): approve CR-4 as proposed. `main` merged.
+- [x] (2026-12-29) Planning: CR-4 written into the spec.
+- [ ] `approve` of CR-4.
+- [ ] Milestone 5: candidate C7 on the new contract revision.
+- [ ] Independent verification of C7, and `accept`.
 
 ## Surprises & Discoveries
 
@@ -107,7 +110,7 @@ The result can be seen in tests. A craft in a 400 km orbit asks for a rendezvous
 
 ## Open defects
 
-None beyond CR-4. Between 100 m and 1 km of arrival sensitivity a few chains still fail R4 (see CR-4); they are not diagnosed further than a search that ends metres short, and a later burn that then leaves its node to make up for it. The two that C4 recorded here (a `NO_BURN_FOUND` after 53 years, and a `Success` outside R3 over 300 years) are fixed and are tests now (`BurnChainTest.theOpenDefectsOfC4AreGone`); their inputs are there.
+None within the spec as revised by CR-4. Between 100 m and 1 km of arrival sensitivity, now outside R4's range, a few chains still fail (see CR-4; CORE-16 follows this up); they are not diagnosed further than a search that ends metres short, and a later burn that then leaves its node to make up for it. The two that C4 recorded here (a `NO_BURN_FOUND` after 53 years, and a `Success` outside R3 over 300 years) are fixed and are tests now (`BurnChainTest.theOpenDefectsOfC4AreGone`); their inputs are there.
 
 ## Decision Log
 
@@ -201,6 +204,10 @@ None beyond CR-4. Between 100 m and 1 km of arrival sensitivity a few chains sti
   Rationale: the measure follows the cause. Multi-node chains fail between 100 m and 1 km; none failed below 100 m.
   Date/Author: 2026-12-29, implementer, the requester having chosen this form of CR-4.
 
+- Decision: in CR-4, arrival sensitivity is measured from the previous node of at least 0.001 m/s, not from whatever node comes before, as first proposed.
+  Rationale: a tiny node just before a large one would otherwise hide the long coast before both. Its own burn cannot move the craft either, and R4's conditions do not apply to it, so R4 would require a success that R2's second attempt, which leaves the tiny node out, cannot give. This follows from the definition; it was not run.
+  Date/Author: 2026-12-29, planner.
+
 ## Outcomes & Retrospective
 
 C4 sweeps, 10,000 chains a group with two to five nodes (throwaway harness, seed 1), C3 then C4, inside R4's ranges only. Burns breaking R4's propellant rule: near F6 127 then 0; eccentricity near 1, 1 then 0; fast about the Sun, mixed, short corrections and tiny-heavy 0 then 0. No plan failed. Largest part of the propellant allowance: 1.074 then 0.992. Largest parts of R3's limits over all groups: position 0.79 then 0.75, velocity 0.51 then 0.44, though some groups rose (mixed: position 0.16 then 0.68). Turn rates over 10 rad/s: 265 burns then none. More tiny nodes are left out (tiny-heavy 227 then 295, mixed 33 then 53), because a burn may now keep up to 2 cm that a later tiny burn has to cope with.
@@ -293,6 +300,10 @@ Acceptance: the new tests pass and W1 finds a transfer of about 11.31 m/s.
 
 Write `docs/manoeuvre-planning.md` (R12) and link it from the "One prediction and event mechanism" item of `docs/architecture.md`. Run everything, then commit `CORE-08: candidate C1` with the contract revision, commands, results, significant decisions and limitations in the message.
 
+### Milestone 5: the contract as revised by CR-4
+
+Start when CR-4 is approved. No change of method is planned: CR-4 only narrows where success is required, and R2 and R3 bind every plan as before. Mark CR-4 `(approved)` here. Add a test to `BurnChainTest` that computes arrival sensitivity as R4 defines it, in high precision, and requires a `Success` within R3 and R4's propellant and timing rules for elongated chains up to 100 m, some with tiny nodes between large ones. Include one case with a tiny node just before a large one after a coast far beyond the limit, where either a `Success` within R3 or a `Failure` is right. Keep the tests for R004's F8 and F9 while they pass, although the spec no longer requires them. In `docs/manoeuvre-planning.md`, under "Limits", add the limit to R4's list and replace "A change to R4 that states this limit is proposed" by the fact. Then run the commands below and commit `CORE-08: candidate C7` with the new contract revision.
+
 ## Concrete Steps
 
 All commands run in the node's worktree, `.claude/worktrees/CORE-08-manoeuvre-planning`. Gradle finds JDK 21 itself or through `JAVA_HOME`; on the development machine that is `/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home`.
@@ -347,12 +358,14 @@ No new library. The public types and signatures in `spacemod.plan` are those of 
 
 2026-12-26: revised after the requester asked for the basis of the limits on turns. The limits are gone or derived, and the review found and removed two structural faults of the search, a diverging correction in the burn fit, a tuned threshold, and ranges that did not fit together. The spec now states where each number comes from.
 
+2026-12-29: CR-4 written into the spec after the cause review. Milestone 5 added.
+
 ## Requirement changes
 
 ### CR-4 (proposed): a limit on how sensitive a coast's arrival may be (R4)
 
-- Requirement: R4, a new row. This is the second change request on R4 (after CR-1), so by the verification policy §2 the node stops until a roadmap session has reviewed the cause. An earlier form of CR-4 (C5), a limit of 100 years on each coast, is replaced by this one before any approval.
-- Proposed wording, a row of R4's table after "Coast since the previous node": "**Arrival sensitivity**, for each node after the first | at most 100 m", with the definition below the table: "A node's arrival sensitivity is the distance by which the intended position at its time moves if the speed of the intended state just after the previous node is multiplied by `1 + 2⁻⁵³`." R2, R3 and R5 are unchanged: outside R4's ranges a plan is still a `Success` within R3, or a `Failure`.
+- Requirement: R4, a new row. This is the second change request on R4 (after CR-1), so by the verification policy §2 it needed a cause review, now in `docs/decisions/CORE-08-cause-review.md`. An earlier form of CR-4 (C5), a limit of 100 years on each coast, is replaced by this one before any approval.
+- Wording: in the spec on this branch, R4's row "Arrival sensitivity" with its definition, and the record under `## Change requests`. It differs from the first proposal only in which node counts as the previous one (Decision Log).
 - Cause: the craft's state after a burn is held in `double`, and `2⁻⁵³` is about one step of it. On a very elongated path that step moves the arrival at the next node far (about `v · P · 6 · 2⁻⁵³ · a/r_periapsis`, `P` the period). A burn of milliseconds at the next node cannot move the craft, so the burn before must round to a state that arrives within 0.1 m, and which way a burn rounds can only be tried. R4 counts a coast in periods, and a period has no bound.
 - How ordinary flights compare (what one step of a `double` in any component moves the arrival): 34 orbits in low Earth orbit 6e-7 m; to the Moon's distance 8e-6 m; to Mars 6e-4 m; to Neptune or Pluto 0.05 to 0.09 m; once round an orbit like Halley's comet 3 m; once round an orbit diving to 3.8e8 m from the Sun, 99 years, 18 km.
 - Evidence (C6, throwaway programs, not committed). Plans that fail by NO_BURN_FOUND or break R4's propellant or timing rule:

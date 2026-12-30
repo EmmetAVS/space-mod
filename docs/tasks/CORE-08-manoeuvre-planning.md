@@ -138,6 +138,9 @@ The exact motion of the burns is given by CORE-06. An independent integration of
 | Propellant before the burn | at least 1.1 times what `Δv` needs by the rocket equation |
 | Time | the node is at least `T + 1 s` after the craft's state, and at least the sum of both full-throttle times plus 1 s after the previous node |
 | Coast since the previous node | at most 40 of its own periods if it is an ellipse, otherwise at most the period scale at the previous node |
+| Arrival sensitivity (below) | at most 100 m |
+
+A node's **arrival sensitivity** is measured on the coast that starts from the intended state just after the previous node of at least 0.001 m/s. It is the distance by which that coast's position at the node's time moves if its starting velocity is multiplied by `1 + 2⁻⁵³`, about one step of a `double`, both coasts being exact. The first node of at least 0.001 m/s has none.
 
 Then also:
 
@@ -240,6 +243,7 @@ Measurements are the prototype's; its README gives the ranges sampled.
 | Burn angle 0.5 rad (R4) | A burn covering the angle `θ` wastes about `θ²/24` of its Δv: 1 % at 0.5 rad. In a low Earth orbit that is 7 minutes. All 15,226 sampled burns up to it were found; from 0.7 rad on some are not. |
 | Extra propellant 3 % (R4) | Twice the largest measured in any sweep, 1.5 %. |
 | Speeds 0.2 to 2.5, Δv up to `1.6 v_e`, 40 periods (R4) | The ranges sampled. They include escape (1.41) and leave room beyond R8's 34 periods. |
+| Arrival sensitivity 100 m (R4) | Measured at implementation, with two-node plans about the Sun and elongated chains of 2 to 8 nodes about the Sun and the Earth; the programs are not committed. No plan failed below 100 m (83,699); from 100 m to 1 km, 10 of 1,220 chains did. Ordinary flights are far inside: one step of a `double` moves the arrival by at most 0.09 m on the way to Neptune or Pluto and 3 m once round an orbit like Halley's comet, but 18 km once round an orbit of 99 years diving to 3.8e8 m from the Sun. |
 | Position 0.1 m, velocity 2e-5 m/s (R3) | 16 and 3 times the largest measured at a burn's end, 6 mm and 7e-6 m/s. A burn starts on a whole microsecond, which alone leaves `\|Δv\| × 0.5 µs`. |
 | Relative part `4e-12` (R3) | Rounding of a stored velocity to a `double`, carried over 40 orbits: 0.7 m at about 8e11 m measured, five times less than allowed. |
 | 34 periods of flight and of departures (R8) | The standard Soyuz flight to the ISS took 34 orbits, two days. In a low Earth orbit it brings the dearest starting position in the same orbit to 74 m/s, a seventh of what the placeholder craft has. A search of 34 by 34 periods took 39 s. |
@@ -285,7 +289,7 @@ Measurements are the prototype's; its README gives the ranges sampled.
 The level is V1: a passing final report from an independent suite, authored from this contract. The suite covers at least:
 
 1. **Burns.** R2 to R4 on random cases about the Earth, the Moon and the Sun, spread over the whole of R4's range, near its limits included, against an intended path computed independently in high precision. Success is required for every case in range. Changes of velocity in every direction; circular, elliptical and hyperbolic paths.
-2. **Several burns.** Plans of up to five nodes, with tiny burns up to 40 orbits after large ones, about the Earth and the Sun, showing that errors do not add up. A subset of all burns is also integrated by the suite's own integrator (R3).
+2. **Several burns.** Plans of up to five nodes, with tiny burns up to 40 orbits after large ones, about the Earth and the Sun, showing that errors do not add up. Chains on very elongated paths with coasts of years are included, with cases near R4's limit on arrival sensitivity. A subset of all burns is also integrated by the suite's own integrator (R3).
 3. **Failures.** Each reason of R5, and `NO_BURN_FOUND` or a conforming `Success` for burns far too long (such as case W2 with 5,000 N).
 4. **Lambert.** Reference cases, and R6 on random cases over its range by independent propagation: from no turns to as many as fit, transfers near 0°, 180° and 360°, parabolic and hyperbolic. For the number of solutions, an independent shortest time.
 5. **Hohmann.** R7, the reference cases, inward and outward, and from elliptical orbits.
@@ -321,6 +325,16 @@ No case uses the Moon's orbit about the Earth: BODY-03 changes it.
 - Fix at the source: a fit that always finds tiny burns after others. Sizing them from the velocity actually owed only halved the failures, so it is not proposed; the second attempt keeps every plan that succeeded before.
 - Inherited by: none.
 
+### CR-4: a limit on how sensitive a coast's arrival may be
+
+- Requirement: R4
+- Cause: R4 counted a coast in periods, and a period has no bound. The state after a burn is held in `double`, and on a very elongated path one step of it moves the arrival at the next node far. A short burn there cannot move the craft, so the burn before must round to a state that arrives within R3, and which way a burn rounds can only be tried.
+- Where the cause is: CORE-06 R4 (node `done`): each coast starts from the `double` state at its boundary (`FlightState`, `FlightPath`). And R4 of this spec, whose sampled ranges did not reach long, very elongated paths.
+- Fix at the source: carry more than a `double` from a burn into the coast after it. This changes CORE-06 R4 and R5.3, `FlightState`, the saved form (PERSIST-01) and CORE-14, all `done`, and the burn integration would have to be as fine. Not proposed: it reopens accepted contracts for flights that no roadmap node plans. A harder search only draws more roundings and does not remove the limit.
+- Inherited by: any node that plans coasts beyond the limit; no detailed node does. CORE-16 follows up the limit, STAR-01 and API-01 the precision of the stored state.
+- Cause review: `docs/decisions/CORE-08-cause-review.md`
+- No longer required: the cases of F8 (arrival sensitivity 175 m) and F9 (677 m) in verification report R004 fall outside R4's new range. F7 (at most 37 m) stays inside.
+
 ## Change history
 
 | Date | Change | Reason |
@@ -328,3 +342,4 @@ No case uses the Moon's orbit about the Earth: BODY-03 changes it.
 | 2026-12-26 | First version. | Planning. |
 | 2026-12-27 | CR-1: R4 no longer promises `accuracyGuaranteed` where the intended path goes faster than 99 km/s or farther than 9.9e11 m from the body. | CORE-06 R7 requires the flag to be false there. |
 | 2026-12-27 | CR-3: in R2 nodes from 1e-9 m/s get a burn; if no plan is found that way, those under 0.001 m/s are left out as before. | Leaving out a node under 0.001 m/s can break R9; a lower cut-off alone makes plans fail that succeeded before. |
+| 2026-12-29 | CR-4: R4 requires success only where each node's arrival sensitivity is at most 100 m; acceptance item 2 names chains near that limit. | A coast starts from a state held in `double`, which on very elongated paths cannot fix the arrival finely enough. |
