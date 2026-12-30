@@ -94,9 +94,11 @@ class AccuracyTest {
             Game g = new Game(s);
             s.ticks(30);
             assertTrue(g.record(c).accuracyLost(), "through more time");
-            g.forceload(8, 8);
-            s.ticks(20);
+            // REGION-04 R1: an orbiting craft is loaded with a player and unloaded without one.
+            g.join("Alice");
+            g.seatUnloaded("Alice", c, 0);
             g.entity(c);
+            g.leave("Alice");
             g.unforceAll();
             g.awaitUnloaded(c);
             assertTrue(g.record(c).accuracyLost(), "through load and unload");
@@ -227,7 +229,9 @@ class AccuracyTest {
                 assertArrayEquals(radial, r.anchorState(), 0.0);
                 g.forceload(8, 8);
                 s.ticks(20);
-                g.entity(c);
+                // REGION-04 R12: a craft without a state has no region, entity or Minecraft position.
+                g.record(c).assertNowhere();
+                assertTrue(g.entitiesOf(c).isEmpty(), "no entity without a state: " + g.entities());
                 g.assertListed(java.util.List.of(c));
                 s.stop();
             }

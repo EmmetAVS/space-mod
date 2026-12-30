@@ -59,7 +59,12 @@ class RestartTest {
     static void assertSame(Rec before, Rec after) {
         String id = before.id();
         assertEquals(id, after.id());
-        assertArrayEquals(before.position(), after.position(), 0.0, "position of " + id);
+        if (before.orbiting() && after.orbiting()) {
+            // REGION-04 R1, R9: nobody is connected when this is read, so it has no region and no position.
+            after.assertNowhere();
+        } else {
+            assertArrayEquals(before.position(), after.position(), 0.0, "position of " + id);
+        }
         Game.assertSameAttitude(before.rotation(), after.rotation(), 1e-12);
         assertEquals(before.fuel(), after.fuel(), 0.0, "fuel of " + id);
         assertEquals(before.infiniteFuel(), after.infiniteFuel(), "infinite fuel of " + id);
@@ -91,8 +96,15 @@ class RestartTest {
     static void assertFileMatches(Compound root, Rec r) {
         Compound c = Universe.craft(root).get(UUID.fromString(r.id()));
         assertTrue(c != null, "no record in the file for " + r.id());
-        Nbt.ListTag p = c.list("Position");
-        assertArrayEquals(r.position(), new double[] {(Double) p.get(0), (Double) p.get(1), (Double) p.get(2)}, 0.0);
+        if (r.orbiting()) {
+            assertFalse(c.containsKey("Position") || c.containsKey("Dimension"),
+                    "REGION-04 R10: neither Dimension nor Position on an orbit: " + c.keySet());
+        } else {
+            assertEquals("spacemod:space", c.get("Dimension"));
+            Nbt.ListTag p = c.list("Position");
+            assertArrayEquals(r.position(),
+                    new double[] {(Double) p.get(0), (Double) p.get(1), (Double) p.get(2)}, 0.0);
+        }
         Nbt.ListTag q = c.list("Rotation");
         Game.assertSameAttitude(r.rotation(),
                 new double[] {(Double) q.get(0), (Double) q.get(1), (Double) q.get(2), (Double) q.get(3)}, 1e-12);
@@ -192,7 +204,9 @@ class RestartTest {
                 Rec r = g.record(craft);
                 assertTrue(r.loaded());
                 assertTrue(r.absent().isEmpty(), "nobody is absent any more: " + r.values());
-                assertArrayEquals(before.get(craft).position(), g.entity(craft).pos(), 0.0,
+                double[] appeared = g.assertInRegion(craft).pos();
+                s.ticks(20);
+                assertArrayEquals(appeared, g.assertInRegion(craft).pos(), Game.PLACE,
                         "a craft that has just appeared is still");
                 for (String name : playersOf(crafts, craft)) {
                     assertTrue(Game.aboard(r, name).startsWith("seat"));
@@ -203,15 +217,30 @@ class RestartTest {
                 g.assertStill(name);
             }
             for (String craft : crafts) {
-                double[] p = before.get(craft).position();
-                g.forceload(p[0], p[2]);
+                if (!before.get(craft).orbiting()) {
+                    double[] p = before.get(craft).position();
+                    g.forceload(p[0], p[2]);
+                }
             }
             s.ticks(20);
+            // REGION-04 R1: the orbiting craft that nobody is aboard come into the world with a player.
+            String[] visitors = {"Dave", "Erin"};
+            for (int i = 0; i < 2; i++) {
+                String craft = crafts.get(i == 0 ? 2 : 4);
+                g.record(craft).assertNowhere();
+                assertTrue(g.entitiesOf(craft).isEmpty(), "no entity for a craft in no region");
+                g.join(visitors[i]);
+                g.seatUnloaded(visitors[i], craft, 1);
+            }
             assertEquals(5, g.entities().size(), "one entity per craft: " + g.entities());
             for (String craft : crafts) {
                 Game.Entity e = g.entity(craft);
                 Rec r = g.record(craft);
-                assertArrayEquals(before.get(craft).position(), e.pos(), 0.0, "entity position");
+                if (r.orbiting()) {
+                    g.assertInRegion(craft);
+                } else {
+                    assertArrayEquals(before.get(craft).position(), e.pos(), 0.0, "entity position");
+                }
                 Game.assertSameAttitude(r.rotation(), e.rotation(), 1e-6);
                 if (e.fuel() != null) {
                     assertEquals(before.get(craft).fuel(), e.fuel(), 0.0, "entity fuel");
@@ -262,6 +291,9 @@ class RestartTest {
             crafts = fleet(g);
             for (String name : List.of("Alice", "Bob", "Carol")) {
                 g.getUp(name);
+                // REGION-04 R5, R10: a player who leaves while floating is saved with a state, which the clock
+                // values written below would be older than. Outside the dimension they have none.
+                g.s.ok("execute in minecraft:overworld run tp " + name + " 0 90 0");
                 g.leave(name);
             }
             g.unforceAll();
