@@ -121,26 +121,20 @@ public final class ManoeuvrePlanner {
 
         for (int i = 0; i < all.size(); i++) {
             ManoeuvreNode node = all.get(i);
-            double size = node.deltaV().norm();
+            double size = size(node.deltaV());
             if (size < least) {
                 continue;
             }
             Arc coming = arcs.get(arcs.size() - 1);
-            if (!(coming.coast().at(node.time()) instanceof CoastResult.Success)) {
+            if (!(coming.coast().at(node.time()) instanceof CoastResult.Success coasted)) {
                 return failure(body, PlanFailure.NO_STATE, i, "the intended path has no state");
             }
             Arc reached = coming.at(mu, node.time(), i);
             PreciseState there = reached == null ? null : reached.state().precise();
-            if (there == null) {
-                // The path has a state (R5), so this is the planner's own failure.
-                return failure(body, PlanFailure.NO_BURN_FOUND, i,
-                        "the intended path could not be followed precisely");
-            }
-            StateVector before = there.rounded();
-            NodeAxes axes = NodeAxes.of(before);
-            Arc after = axes == null ? null : reached.turned(body, mu, node.deltaV());
-            PreciseState turned = after == null ? null : after.state().precise();
-            if (turned == null) {
+            // Where the path cannot be followed precisely, which is the planner's own failure, the
+            // coast's state still decides R5's reasons, and they come first.
+            NodeAxes axes = NodeAxes.of(there == null ? coasted.state().state() : there.rounded());
+            if (axes == null) {
                 return failure(body, PlanFailure.NO_STATE, i,
                         "no node axes: velocity or r × v is zero");
             }
@@ -154,10 +148,19 @@ public final class ManoeuvrePlanner {
                 return failure(body, PlanFailure.NO_TIME, i, "half of the " + full
                         + " s burn does not fit before the node");
             }
-            Vector3 change = axes.toInertial(node.deltaV());
-            if (!turned.rounded().velocity().isFinite()) {
-                return failure(body, PlanFailure.NO_BURN_FOUND, i, "the change is not finite");
+            if (there == null) {
+                return failure(body, PlanFailure.NO_BURN_FOUND, i,
+                        "the intended path could not be followed precisely");
             }
+            // Only now the path after the node: R5's reasons above do not depend on it, and a
+            // change can be so large that there is no number for the velocity after it.
+            Vector3 change = axes.toInertial(node.deltaV());
+            Arc after = reached.turned(body, mu, node.deltaV());
+            if (after == null || !change.isFinite()) {
+                return failure(body, PlanFailure.NO_BURN_FOUND, i,
+                        "the velocity after the change is beyond the range of a number");
+            }
+            PreciseState turned = after.state().precise();
             Burn burn = BurnFitter.fit(mu, engine, actual, coming.coast(), there, turned,
                     node.time(), change, nextToKeepTimeFor(all, i, least),
                     roomFor(engine, actual, all, i, least, needed));
@@ -198,6 +201,17 @@ public final class ManoeuvrePlanner {
                     from.propellant().orElseThrow() - left, left));
         }
         return new PlanResult.Success(new ManoeuvrePlan(craft, results, trajectory));
+    }
+
+    /**
+     * The magnitude of a change of velocity, also where the squares of its parts overflow (above
+     * about 1e154 m/s): {@code norm} would call every such change infinite, and so more than any
+     * propellant gives, which an absurd exhaust velocity can belie.
+     */
+    private static double size(Vector3 change) {
+        double norm = change.norm();
+        return Double.isFinite(norm)
+                ? norm : Math.hypot(change.x(), Math.hypot(change.y(), change.z()));
     }
 
     /**

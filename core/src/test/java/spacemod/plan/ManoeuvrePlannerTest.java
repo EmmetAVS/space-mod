@@ -3,6 +3,7 @@ package spacemod.plan;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -242,6 +243,67 @@ class ManoeuvrePlannerTest {
                         new Vector3(-2.1e168, 0, -2092282)), 166253);
         assertDoesNotThrow(() -> PLANNER.plan(weightless,
                 List.of(new ManoeuvreNode(2227456706518033L, new Vector3(2.4e261, 0, -2.3)))));
+    }
+
+    /**
+     * Verification report R005, F10: a change whose velocity no double can hold was reported as
+     * {@code NO_STATE}. The path has a state and node axes at the node, so it is propellant (R5).
+     */
+    @Test
+    void aChangeThatNoPropellantCanGiveIsSoNamedHoweverLarge() {
+        double m = Double.MAX_VALUE;
+        for (Vector3 change : List.of(new Vector3(m, -m, m), new Vector3(m, m, m),
+                new Vector3(0, m, -m), new Vector3(1e200, 1e200, 1e200))) {
+            for (long time : new long[] {600 * SECOND, 1L << 62, Long.MAX_VALUE - 1,
+                    Long.MAX_VALUE}) {
+                PlanResult.Failure failure = failure(CRAFT, new ManoeuvreNode(time, change));
+                assertEquals(PlanFailure.INSUFFICIENT_PROPELLANT, failure.reason(),
+                        () -> change + " at " + time + ": " + failure.message());
+            }
+        }
+    }
+
+    /**
+     * The square of a change above 1e154 m/s overflows, but the change need not: an engine with an
+     * absurd exhaust velocity can afford it, and then what is short is time (R5).
+     */
+    @Test
+    void aLargeChangeThatThePropellantCoversIsNotCalledUnaffordable() {
+        Craft absurd = Fixtures.craft(BodyCatalog.EARTH, new Propulsion(1000, 20000, 1e300),
+                LEO, 200);
+        PlanResult.Failure failure = failure(absurd,
+                new ManoeuvreNode(600 * SECOND, new Vector3(1e200, 1e200, 1e200)));
+        assertEquals(PlanFailure.NO_TIME, failure.reason(), failure::message);
+    }
+
+    /** With almost no dry mass any change is affordable; the path after it still has no number. */
+    @Test
+    void aChangeThatLeavesNoNumberForTheVelocityIsNotAMissingState() {
+        double m = Double.MAX_VALUE;
+        Craft huge = Fixtures.craft(BodyCatalog.EARTH, new Propulsion(1e-300, m, m), LEO, 1e300);
+        PlanResult.Failure failure = failure(huge,
+                new ManoeuvreNode(600 * SECOND, new Vector3(m, -m, m)));
+        assertNotEquals(PlanFailure.NO_STATE, failure.reason(), failure::message);
+    }
+
+    /**
+     * The same fault behind R005 F10 in another place: where the planner could not follow the
+     * path precisely it said so before it looked at propellant and time, which R5 puts first.
+     */
+    @Test
+    void aPathThatCannotBeFollowedDoesNotHideWhatIsShort() {
+        Craft dry = Fixtures.craft(BodyCatalog.EARTH, Fixtures.SMALL,
+                new StateVector(new Vector3(2051508.98, -2274280.61, -5353533.31),
+                        new Vector3(8.4e-191, 6291.2, Double.MAX_VALUE)), 0);
+        PlanResult.Failure unfuelled = failure(dry,
+                new ManoeuvreNode(308, new Vector3(37.8, 32.9, 28.6)));
+        assertEquals(PlanFailure.INSUFFICIENT_PROPELLANT, unfuelled.reason(), unfuelled::message);
+        Craft rushed = Fixtures.craft(BodyCatalog.SUN, Fixtures.SMALL,
+                new StateVector(new Vector3(-196821.9, -5141.0, 1.4e-74),
+                        new Vector3(-92.6, -1430.5, 9.1e237)), 200);
+        PlanResult.Failure early = failure(rushed,
+                new ManoeuvreNode(500, new Vector3(-109.2, 18.4, -43.7)));
+        assertEquals(PlanFailure.NO_TIME, early.reason(), early::message);
     }
 
     /**

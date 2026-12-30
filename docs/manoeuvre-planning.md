@@ -71,19 +71,36 @@ When a long coast follows, throttle and direction are corrected once more, so th
 
 **Accuracy (R3).** At the end of every burn of a successful plan the craft is within `0.1 m + 4e-12 · |r|` and `2e-5 m/s + 4e-12 · |v|` of the intended path. The planner returns `NO_BURN_FOUND` rather than a plan outside this. The guarantee is about burn ends: over the coast that follows, a velocity error of this size grows.
 
-**When a plan succeeds (R4).** Guaranteed inside all of these; outside them a plan may still succeed, or fail with a reason.
+**When a plan succeeds (R4).** Guaranteed if every node of at least 0.001 m/s meets all of these; outside them a plan may still succeed, or fail with a reason. Tiny nodes never make a plan fail that would succeed without them.
 
-- Nodes from 0.01 m/s up to 1.6 times the exhaust velocity. (The other conditions below are for nodes of at least 0.001 m/s; tiny ones never make a plan fail that would succeed without them.)
+- Change of velocity from 0.01 m/s up to 1.6 times the exhaust velocity.
+- Every coast of the intended path is supported (CORE-14 R3), with a period scale of at least 630 s throughout the burns.
+- Speed just before and just after the node 0.2 to 2.5 times the local circular speed.
 - The burn covers at most 0.5 rad of the orbit (7 minutes in a low Earth orbit) and lasts at most 5 h at full throttle. There are no split burns and no low-thrust spirals.
-- Acceleration 0.001 to 150 m/s²; speed 0.2 to 2.5 times the local circular speed; period scale of at least 630 s.
+- Acceleration 0.001 to 150 m/s²; engine and masses inside CORE-06 R7's range, with 1 % to spare.
 - At least 1.1 times the propellant the rocket equation asks for.
-- Nodes leave each other room: at least both full-throttle times plus a second apart, and at most 40 periods of coasting between them.
+- Nodes leave room: the node is at least its full-throttle time and a second after the craft's state, and at least both full-throttle times plus a second after the previous node.
+- The coast since the previous node is at most 40 of its own periods if it is an ellipse, otherwise at most the period scale at the previous node.
 - Arrival sensitivity at most 100 m: how far the arrival at a node moves if the speed just after the previous node (of at least 0.001 m/s) changes by one part in 2⁵³, about one step of a `double`.
-- Where the path has gone faster than 100 km/s, or farther than 1e12 m from the body (6.7 au, inside Saturn's orbit), `trajectory` does not claim `accuracyGuaranteed`, because powered flight guarantees it no further (CORE-06 R7); R4 promises the flag up to 99 km/s and 9.9e11 m. The plan still meets the limits above.
+
+Each burn then uses at most the propellant for `1.03 |Δv| + 1e-4 m/s` and contains its node's instant, or starts or ends within 1 ms of it. `trajectory` claims `accuracyGuaranteed` unless the path has gone faster than 99 km/s or farther than 9.9e11 m from the body (6.6 au, inside Saturn's orbit): beyond 100 km/s and 1e12 m powered flight claims no accuracy (CORE-06 R7). The plan still meets the limits of R3 there.
 
 **Arrival sensitivity.** The state after a burn is held in `double`, and on a very elongated path one step of a `double` there moves the arrival at the next node a long way. What matters is that distance, not the length of the coast: under a millimetre for flights to Mars, centimetres to Neptune or Pluto, metres once round a comet's orbit, kilometres once round an orbit of a century that dives close to the Sun. Beyond 100 m a plan may still succeed, and is then as accurate as any other, or fail with `NO_BURN_FOUND`; or a burn may use more propellant than R4 allows. Above 100 km many fail.
 
 On such paths a burn of milliseconds may be replaced by one of minutes or hours at a small throttle, which contains its node: only a long burn can remove centimetres left over from the burn before.
+
+**Rendezvous (R8).** Every transfer returned is correct whatever the request: it departs in its part, flies no longer than `longestFlight`, makes the turns it states in the craft's direction of motion, stays at least `lowestDistance` from the body's centre, and arrives.
+
+How cheap it is, is promised only in this *search range*: the craft's and the target's paths over the request are supported coasts of eccentricity at most 0.75 that stay more than `lowestDistance` from the centre; `longestFlight` is at least half the shorter of their periods and at most 34 times it; `latest − earliest` is at most 34 times it; and each part is at least a tenth of it. Within it,
+
+- each part's `cheapest` costs at most 5 % + 1 m/s more than any transfer that departs in that part, and is there if one costs less than twice the craft's speed;
+- `best()` costs at most 1 % + 1 m/s more than any transfer in the whole request.
+
+Both compare with transfers whose directions at departure and arrival are not within 2° of the same or opposite: there the plane of flight turns on small details, and an isolated cheap transfer may be missed. Outside the search range the call still ends, but transfers may be dearer or missing. Longer flights give cheaper transfers with more turns; `longestFlight` is how the caller trades time against propellant.
+
+A rendezvous with offset zero ends inside the other craft. Ask for a distance.
+
+**Not included:** more than two nodes per transfer, flybys, interception without matching velocity, transfers against the direction of motion, the atmosphere and drag (CORE-09), turning the craft to the burn direction, and executing a plan in the game (TIME-04).
 
 ## Cost
 

@@ -18,6 +18,8 @@ Contract revision for candidate C7: `42a5fa64eb6125ad65d27f5a6d6bcde1073724ae` (
 
 Contract revision for candidate C8: `42a5fa64eb6125ad65d27f5a6d6bcde1073724ae`, as for C7.
 
+Contract revision for candidate C9: `42a5fa64eb6125ad65d27f5a6d6bcde1073724ae`, as for C7.
+
 CR-1, CR-3 and CR-4 are approved and in the spec on `main`; CR-2 is withdrawn. Their history is at the end of this file.
 
 ## Purpose / Big Picture
@@ -52,7 +54,9 @@ The result can be seen in tests. A craft in a 400 km orbit asks for a rendezvous
 - [x] (2026-12-29) Milestone 5: tests of the limit on arrival sensitivity (`ArrivalSensitivityTest`). They found three defects of C6 inside R4's new range, all fixed.
 - [x] (2026-12-29) C7 checks: `./gradlew build :core:slowTest --rerun-tasks` passes (764 core, 22 slow and 154 mod tests).
 - [x] (2026-12-30) `main` merged (WORLD-01: prototypes and documents; nothing in `core` or `mod`). C8 checks on the merged head: `./gradlew --offline build :core:slowTest --rerun-tasks --continue` passes (764 core, 22 slow and 154 mod tests). The search outside its range took 84 s at most (limit 240 s); it took 210 s during C7 under heavier load.
-- [ ] Independent verification of C8, and `accept`.
+- [x] (2026-12-30) Report R005 on C8: fail (F10, R5's reason for a huge change; F11, R8's limits missing from the page). Both fixed with regression tests. Candidate C9.
+- [x] (2026-12-30) C9 checks: `./gradlew --offline build :core:slowTest --rerun-tasks --continue` passes all 769 core and 22 slow tests; one of 154 mod tests failed because the sandbox lets `ImageIO` write no cache file in the system temporary folder, and `:mod:build --rerun-tasks` with `-Djava.io.tmpdir=$TMPDIR` passes all 154. Load about 9 (Apple M5 Pro): search at most 76.6 s in its range and 111.4 s outside it.
+- [ ] Independent verification of C9, and `accept`.
 
 ## Surprises & Discoveries
 
@@ -119,6 +123,10 @@ The result can be seen in tests. A craft in a 400 km orbit asks for a rendezvous
 - Observation (C7): a burn spread over 6 h lasted 21,604 s, because `duration` adds 0.02 %, and so was past CORE-06 R7's 21,600 s. Every later burn of the plan then lacked `accuracyGuaranteed`. A turn over 9.9 rad/s does the same.
 - Observation (C7): a tiny node that inherited 2.8 m got a burn that started 2.4 h after it. R4's timing rule names no exception.
 - Observation (C7): the tests' reference path, in 50 digits, was too coarse for long chains. A coast of 100 m of sensitivity multiplies a relative error by up to 1e11, so nine of them need over 100 digits. It now takes 12 more for each node. The planner already raised its own.
+
+- Observation (C9): R005 F10 was an order of work, not of numbers. The path after a node was built before propellant and time were looked at, and its failure was reported as `NO_STATE`; C6 put the path in `ExactState`, which returns nothing where a velocity has no `double`. The same order hid both reasons behind `NO_BURN_FOUND` where the path before the node could not be followed precisely.
+  Evidence: fuzzing the first node's reason against R5 (throwaway program, not committed; about 1.4 million cases in 4 minutes), with one group of inputs extreme at a time: no mismatch for extreme changes or engines. For extreme craft states (1e128 m or more, 1e193 m/s or more, subnormal components) some remain, which turn on whether `r × v` is zero in `double` or in exact arithmetic.
+- Observation (C9): R005 F11, an edit of one paragraph of the user page took the next one with it, and nothing read the page. `PlanDocumentationTest` now does. Checking the page against the spec also found conditions of R4 that it had never listed.
 
 ## Open defects
 
@@ -228,6 +236,8 @@ None known within the spec. Between 100 m and 1 km of arrival sensitivity, now o
   Date/Author: 2026-12-29, implementer.
 
 ## Outcomes & Retrospective
+
+C9 (2026-12-30) fixes R005's F10 and F11. Lesson: R5 fixes which reason wins, so every early return of the planner's own has to come after the reasons R5 lists; and a requirement met by prose needs a test as much as one met by code.
 
 C7 (2026-12-29) takes up CR-4 and fixes three defects inside its range. Lesson: a range has to be tested at its limit by a generator that aims there; the sweeps behind CR-4 sampled mostly far below it, and their programs were not kept.
 
