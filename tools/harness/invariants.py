@@ -25,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from harness_lib import (LEVELS, MAIN, ROADMAP_PATH, STATUSES, TIERS, HarnessError, contract_documents, render_ready,  # noqa: E402
                          field_value, get_node, git, git_ok, load_roadmap, ls_dir, main_checkout,
                          node_branches, parse_roadmap, resolve, show)
+from full_run import evidence_problems, exemption  # noqa: E402
 
 POLICY = "docs/verification/README.md"
 
@@ -277,9 +278,13 @@ def check_node(repo: Path, node_id: str, stage: str = "acceptance", branch: str 
                     or tag != (suite_rev or "").partition(" ")[0]):
                 p.append(f"{final_name}: suite revision {used!r} is missing, not a tag, or not the frozen "
                          f"suite {suite_rev!r}.")
+            exempt = exemption(repo, node_id)
+            if exempt is None:
+                p += [f"{final_name}: {problem}." for problem in evidence_problems(repo, node_id, ref, final, head)]
         out.append(Result("FAIL", "M3", "A passing final evaluation covers this candidate, contract and suite",
                           "\n".join(p), f"space-agent {node_id} verifier (evaluates the latest candidate)")
-                   if p else Result("PASS", "M3", f"Final report {final_name} passes for {head[:12]} ({ref})"))
+                   if p else Result("PASS", "M3", f"Final report {final_name} passes for {head[:12]} ({ref})",
+                                    f"No full run is required of {node_id}: {exempt}." if exempt else ""))
     else:
         out.append(Result("N/A", "M3", f"Independent verification (level {node.level or 'V0'}: development "
                           "tests and the candidate's report)"))
