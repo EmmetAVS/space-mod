@@ -1,10 +1,29 @@
 # BODY-03 acceptance suite freeze
 
-Suite revision: acceptance/BODY-03/v2
-Contract revision: 5a9f2dc2b8779c8c9e03937ae7d381cfa6a584f4
+Suite revision: acceptance/BODY-03/v3
+Contract revision: caaac3238a5d1b4230dd616819a9efb0e29a0dde
 
 Frozen before the first evaluation. How to run it: `acceptance/body03/README.md`. Manifest:
 `acceptance/BODY-03.MANIFEST.sha256`.
+
+## v3: after CORE-17, for the next candidate
+
+No test, reference value or manifest of BODY-03's own differs from v2, and BODY-03 changes no
+further assertion. What differs:
+
+- `acceptance/` now holds what `main` accepted since v2: REGION-04's suite and CORE-17's updates of
+  PERSIST-01's suite and CORE-14's server cases. CORE-14's suite therefore has both CORE-17's
+  change and BODY-03's (`EarlierTest`), which neither `CORE-14/v8` nor `CORE-14/v9` holds; this
+  commit is also tagged `acceptance/CORE-14/v10`. The other suites' tags are unchanged.
+- `suites.json` lists `body03Test` for `full-run`. The 20 cases under `src/test/java/body03` run in
+  the registry's `acceptance` step.
+- The contract revision is `caaac32`. Its one change to a contract document since `5a9f2dc` is a
+  note in CORE-14 that CORE-17 supersedes statements about the universe file's `Format` and an
+  orbiting craft's `Position`. No statement BODY-03 relies on or supersedes changed. `body03Test`
+  still compares with `core` at `5a9f2dc`, the build at approval (criterion 6).
+
+BODY-03 CR-1 (report R002) was rejected: criterion 7 stands, and CORE-17, now `done`, repairs the
+suites it named. The frozen files were not run again before this freeze.
 
 ## v2: correction to the R7 comparison
 
