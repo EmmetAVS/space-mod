@@ -16,6 +16,8 @@ The simulation has three bodies: the Sun, the Earth and the Moon. Each has a gra
 - [x] (2026-12-27) Milestone 2: event tests, mod tests, game tests, documentation.
 - [x] (2026-12-27) Candidate commit `BODY-03: candidate C1`.
 - [x] (2026-12-28) Report R001 (C1 incomplete, no defect found). Merged `main` with REGION-04, rechecked R8 on what it added, reran the development tests; candidate C2.
+- [x] (2026-12-29) Report R002 (C2 fails only criterion 7: the older server suites were already failing on `main`; CR-1 proposed). The requester rejected CR-1; BODY-03 waited for CORE-17, now `done` and merged.
+- [x] (2026-12-29) Development tests rerun on the tree with CORE-17; candidate C3.
 
 ## Surprises & Discoveries
 
@@ -39,6 +41,10 @@ The simulation has three bodies: the Sun, the Earth and the Moon. Each has a gra
 - Decision: no migration of existing worlds.
   Rationale: no body state is saved; keeping old positions would need a second model. The RMAP-5 record accepted that the Moon jumps.
   Date/Author: 2026-12-27, planner.
+
+- Decision: CR-1 of report R002 (except the server cases that also fail on `main` from criterion 7) is rejected; the criterion stands.
+  Rationale: the suites are repaired by a node of their own, CORE-17. Recorded in the roadmap's change history.
+  Date/Author: 2026-12-29, requester.
 
 ## Outcomes & Retrospective
 
