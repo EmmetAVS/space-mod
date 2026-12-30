@@ -175,7 +175,8 @@ public final class Game {
 
     /** The region line of a craft's record, or null from a build that prints none. */
     private String region(String craft) {
-        return s.ok("spacemod craft record " + craft).lines().stream().filter(l -> l.startsWith("region="))
+        // A build from before PERSIST-01 has no record command either.
+        return s.run("spacemod craft record " + craft).lines().stream().filter(l -> l.startsWith("region="))
                 .map(l -> l.substring(7)).findFirst().orElse(null);
     }
 
@@ -264,6 +265,11 @@ public final class Game {
      * seated within 100 ticks. This is how such a craft is brought into the world.
      */
     public void seatUnloaded(String name, String craft, int seat) {
+        // VEH-02 R2: seat is refused for a player outside the craft's dimension. Far from every craft.
+        if (!SPACE.equals(player(name).dimension())) {
+            tp(name, 3000, 300, 3000);
+            s.ticks(2);
+        }
         s.ok("spacemod craft seat " + name + " " + craft + " " + seat);
         assertEquals("seat" + seat, aboard(record(craft), name), "aboard at once");
         await(name + " seated in " + craft, 100, () -> craft.equals(player(name).craft()));

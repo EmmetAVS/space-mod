@@ -291,6 +291,9 @@ class RestartTest {
             crafts = fleet(g);
             for (String name : List.of("Alice", "Bob", "Carol")) {
                 g.getUp(name);
+                // REGION-04 R5, R10: a player who leaves while floating is saved with a state, which the clock
+                // values written below would be older than. Outside the dimension they have none.
+                g.s.ok("execute in minecraft:overworld run tp " + name + " 0 90 0");
                 g.leave(name);
             }
             g.unforceAll();

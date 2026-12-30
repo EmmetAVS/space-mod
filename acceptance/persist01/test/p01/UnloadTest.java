@@ -228,8 +228,6 @@ class UnloadTest {
             assertArrayEquals(new double[] {8000000, 0, 0, 0, 7058.7, 100}, g.record(c).anchorState(), 0.0);
             g.s.ok("spacemod craft orbit " + c + " info");
             g.orbit(crafts.get(2), "earth circular 700");
-            g.orbit(crafts.get(2), "clear");
-            assertFalse(g.record(crafts.get(2)).orbiting());
             g.s.ok("spacemod craft remove " + crafts.get(1));
             g.s.ticks(40);
             assertEquals("", String.join(";", g.s.request("chunks").getAsJsonArray("loads").asList().stream()
@@ -240,6 +238,18 @@ class UnloadTest {
             }
             assertEquals(0, g.entities().size());
             g.assertListed(List.of(crafts.get(0), crafts.get(2)));
+            // REGION-04 R8: clear puts the craft in the parking area with no block inside its hull, so it needs
+            // the chunks there ("load no chunk" is superseded). Every other command is checked above.
+            g.s.request("chunksReset");
+            g.orbit(crafts.get(2), "clear");
+            Rec cleared = g.record(crafts.get(2));
+            assertFalse(cleared.orbiting());
+            assertEquals("none", cleared.region());
+            assertEquals(64, cleared.position()[1], 0.0, "the parking height: " + cleared.values());
+            g.s.ticks(40);
+            assertEquals("", String.join(";", g.s.request("chunks").getAsJsonArray("loads").asList().stream()
+                    .map(x -> x.getAsString()).filter(x -> nearACraft(x) && !near(x, PLACES[0])).toList()),
+                    "nothing loaded where the other craft were");
             // REGION-04 R8, last because it loads chunks: seat works on the unloaded orbiting craft.
             g.seatUnloaded("Alice", c, 0);
         });
@@ -324,12 +334,16 @@ class UnloadTest {
         assertEquals(start.anchorTime(), r.anchorTime());
     }
 
-    private static boolean nearACraft(String chunk) {
+    private static boolean near(String chunk, double[] place) {
         String[] p = chunk.split(",");
         double x = Integer.parseInt(p[0]) * 16 + 8;
         double z = Integer.parseInt(p[1]) * 16 + 8;
+        return Math.abs(place[0] - x) < 48 && Math.abs(place[2] - z) < 48;
+    }
+
+    private static boolean nearACraft(String chunk) {
         for (double[] place : PLACES) {
-            if (Math.abs(place[0] - x) < 48 && Math.abs(place[2] - z) < 48) {
+            if (near(chunk, place)) {
                 return true;
             }
         }
