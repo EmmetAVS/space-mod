@@ -1,0 +1,21 @@
+// Loaded last by tools/harness/full-run. It tells the runner which test tasks the suites define and where
+// this step's results are, and applies the step's test selection. It changes no suite file.
+import groovy.json.JsonOutput
+
+def settings = gradle.startParameter.projectProperties
+gradle.taskGraph.whenReady {
+    def acceptance = gradle.rootProject.project(':acceptance')
+    def info = [testTasks: acceptance.tasks.withType(Test).names.collect { ':acceptance:' + it }]
+    def task = acceptance.tasks.findByPath(settings['fullRun.task'])
+    if (task instanceof Test) {
+        info.results = task.reports.junitXml.outputLocation.get().asFile.path
+        if (settings['fullRun.exclude']) task.filter.excludeTestsMatching(settings['fullRun.exclude'])
+        if (settings['fullRun.classes']) {  // several classes at once, each class's cases in order
+            def at = 'junit.jupiter.execution.parallel.'
+            [enabled: 'true', 'mode.default': 'same_thread', 'mode.classes.default': 'concurrent',
+             'config.strategy': 'fixed', 'config.fixed.parallelism': settings['fullRun.classes'],
+             'config.fixed.max-pool-size': settings['fullRun.classes']].each { k, v -> task.systemProperty(at + k, v) }
+        }
+    }
+    new File(settings['fullRun.info']).text = JsonOutput.toJson(info)
+}

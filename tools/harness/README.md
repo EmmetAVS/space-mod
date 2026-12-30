@@ -6,6 +6,7 @@ Small, dependency-free tools (Python 3.10+, git) that make the workflow in [`doc
 | --- | --- |
 | `space-agent` | Start sessions for a role on a node in the right worktree and permissions, and carry out the requester's `approve` and `accept`. |
 | `check-invariants` | Check the roadmap's structure, or whether a node may be accepted (M0–M4), from git revisions. |
+| `full-run` | Run every accepted acceptance suite against a candidate, for the verifier's final evaluation. |
 | `heldout` | Create and verify immutable held-out snapshots outside the repository. |
 
 Put the folder on your `PATH`, or alias it, e.g. `alias space-agent=~/dev/space-mod/tools/harness/space-agent`.
@@ -303,8 +304,56 @@ Decide each conflict from what each side changed and why. A path the node never 
   - R8: the Ready and active list is current.
 
   Whenever the launcher changes a status it also rebuilds the graph's status colours from the tables (`planned` shares the `planning` colour). A hand edit of a status needs the matching `class` line edited too.
-- **Node checks M0–M4** are those of [policy §3](../../docs/verification/README.md#3-acceptance-evidence). They read only git revisions: `main`, the node branch, and `verify/<ID>` (or `main` for records committed before verifier branches). `accept` runs them itself; this command shows the same result without changing anything.
+- **Node checks M0–M4**, the full run's record included, are those of [policy §3](../../docs/verification/README.md#3-acceptance-evidence). They read only git revisions: `main`, the node branch, and `verify/<ID>` (or `main` for records committed before verifier branches). `accept` runs them itself; this command shows the same result without changing anything.
 - **Exit status:** 0 when every check passes, 1 when a check fails, 2 for a usage or environment error.
+
+## full-run
+
+    full-run NODE-ID            # every accepted suite and the node's own, on the node branch's head
+    full-run NODE-ID --check    # only check that every suite is listed and that Gradle knows the tasks
+    full-run NODE-ID --fresh    # run every step again, also those that passed
+
+For the verifier's final evaluation of a V1 or V2 node ([policy §6](../../docs/verification/README.md#6-workflow-for-v1-and-v2-nodes)). Run it in the background from the verifier's worktree; it needs nobody until it ends.
+
+**What it evaluates.** The candidate, checked out in `.claude/worktrees/eval-<ID>`, with `acceptance/` as `accept` will leave it on `main`: `main`'s suites merged with those of `verify/<ID>`. It installs that tree itself, so a suite accepted after the freeze is included. It does not overwrite text under `acceptance/` that is in no commit. It refuses to start if the candidate could not be accepted anyway (M0 to M2), if the suites changed since the frozen tag, or if they conflict with `main`.
+
+**How it runs.**
+
+- First it checks the listing and the tasks with Gradle, builds what the steps share, and builds the earlier-build jars.
+- Then the `cpu` and `server` lanes run beside each other, one step at a time in each. Steps in the `alone` lane (timed checks) run last, one by one.
+- A failure does not stop the other steps.
+- It keeps the Mac awake, and only one full run goes on at a time on the machine; a second waits.
+- In a sandbox where `~/.gradle` is read-only it uses a copy. `JAVA_HOME` and `GRADLE_USER_HOME` are respected if set, and `JAVA_TOOL_OPTIONS` is only added to.
+
+**Running it again** after a failure or an interruption repeats only the steps that have not passed on the same candidate, the same suites and the same listing. Logs and state are in `build/full-run/` of the evaluation worktree.
+
+**The record** is `docs/verification/<ID>/full-run-<candidate>-<n>.json` in the verifier's worktree: for each step every attempt, with case counts, duration, load and time the machine slept. The command prints the table for the report. The verifier commits the record and adds `Full run: <file name>` to the final report. M3 works from the recorded numbers and the steps listed at that time, not from the word `pass`.
+
+**A step passes** if Gradle really ran its task and exited with 0, no case failed, at least `cases` cases ran and at most `skipped` were skipped.
+
+**Listing suites.** The suites accepted before this command are in [`suites.json`](suites.json). Every later node lists its own in `docs/verification/<ID>/suites.json` on `verify/<ID>`, which reaches `main` with `accept`:
+
+```json
+{"steps": [
+  {"id": "body03Test", "task": ":acceptance:body03Test", "lane": "cpu", "cases": 3,
+   "init": ["acceptance/body03/body03.init.gradle"], "covers": ["BODY-03.MANIFEST.sha256"]}
+]}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `id`, `task` | A unique name, and the Gradle task |
+| `lane` | `cpu`, `server` (starts Minecraft servers) or `alone` (timed) |
+| `cases`, `skipped` | Fewest cases that must run (leave out for a task that is not a JUnit task), and most that may be skipped (0) |
+| `init` | Init scripts, in the order they need |
+| `jars` | Gradle property to the script that builds its jar and prints the path last |
+| `only`, `exclude` | Test class or pattern to run, or to leave out |
+| `classes` | How many test classes may run at the same time, each class's cases in order |
+| `covers` | The manifests in `acceptance/` whose suites this step runs |
+
+The command refuses to run while a manifest or an init script under `acceptance/` belongs to no step, or a suite defines a test task that no step runs. A task that is not a JUnit task (a benchmark) cannot be found this way: list it.
+
+**Not included:** CORE-01's held-out cases, `acceptance/core13/developer-checks.sh`, the development tests and the game tests. They stay with the nodes whose specs ask for them.
 
 ## heldout
 
@@ -320,7 +369,7 @@ Decide each conflict from what each side changed and why. A path the node never 
 
     python3 -m unittest discover -s tools/harness/tests
 
-The tests build temporary git repositories and use mock `claude`, `opencode` and `sandbox-exec` executables that record their arguments, working directory and environment. Agents' work is simulated by commits in the worktrees the launcher creates. No model time is used. The tests cover:
+This takes over four minutes in one process; test classes can run in parallel. The tests build temporary git repositories and use mock `claude`, `opencode` and `sandbox-exec` executables that record their arguments, working directory and environment. Agents' work is simulated by commits in the worktrees the launcher creates. No model time is used. The tests cover:
 
 - **Workflows (`WorkflowTest`):**
   - an ordinary node from plan to acceptance, unlocking its dependant;
@@ -343,6 +392,7 @@ The tests build temporary git repositories and use mock `claude`, `opencode` and
 - **Backends (`test_backends.py`):** model resolution, generated OpenCode config and sandbox profiles, refused roles, failed preflights, switching, one session per worktree, and that no key is written or logged.
 - **Hosted logins (`test_opencode_auth.py`):** per-provider API-key authorization, which credential is lent, OAuth refresh, concurrent refreshes, cleanup, and that credential values stay out of logs and generated configuration.
 - **Checks:** M0, M1 and R1–R8.
+- **Full run (`test_full_run.py`, with a stand-in for Gradle):** lanes, resuming, stopping, what counts as not run, unlisted suites, refusals, and what `accept` refuses.
 - **Held-out snapshots:** immutability and tamper detection.
 
 `ProfileConfigTest` checks the deny rules handed to Claude Code, using an approximation of its pattern matching. It shows the configuration is as intended, **not** that Claude Code enforces it.

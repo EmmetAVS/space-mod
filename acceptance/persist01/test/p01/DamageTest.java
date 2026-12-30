@@ -355,7 +355,8 @@ class DamageTest {
 
     @TestFactory
     Stream<DynamicTest> laterFormatTheServerDoesNotRun() {
-        byte[] two = mutate(r -> data(r).put("Format", 2));
+        // REGION-04 R10: 2 is this build's format; a later one is greater.
+        byte[] two = mutate(r -> data(r).put("Format", 3));
         byte[] bare = Nbt.bytes(new Compound().with("DataVersion", 4000)
                 .with("data", new Compound().with("Format", 1000).with("Something", "new")));
         Map<String, byte[][]> cases = new LinkedHashMap<>();

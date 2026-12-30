@@ -14,7 +14,7 @@ import spacemod.orbit.Vector3;
 /** The output of {@code /spacemod craft record} (R6), with its form checked while parsing. */
 public record Rec(Map<String, String> values) {
     private static final List<String> ALWAYS = List.of("id", "representation", "dimension", "loaded",
-            "position", "rotation", "fuel_kg", "infinite_fuel",
+            "position", "region", "rotation", "fuel_kg", "infinite_fuel",
             "seat0", "seat1", "seat2", "seat3", "absent", "time",
             "trajectory");
     private static final List<String> TRAJECTORY = List.of("body", "anchor_time", "anchor_state",
@@ -38,6 +38,15 @@ public record Rec(Map<String, String> values) {
         assertTrue(values.get("loaded").equals("true") || values.get("loaded").equals("false"));
         String infinite = values.get("infinite_fuel");
         assertTrue(infinite.equals("true") || infinite.equals("false"), "infinite_fuel=" + infinite);
+        // REGION-04 R9: an ID or none; an orbiting craft in no region has no position, any other craft has one.
+        String region = values.get("region");
+        if (!region.equals("none")) {
+            assertEquals(region, java.util.UUID.fromString(region).toString(), "region=" + region);
+        }
+        boolean orbiting = !"none".equals(values.get("trajectory"));
+        assertTrue(orbiting || region.equals("none"), "a craft that is not orbiting has no region: " + values);
+        assertEquals(orbiting && region.equals("none"), values.get("position").equals("none"),
+                "position=none exactly for an orbiting craft in no region: " + values);
         return new Rec(values);
     }
 
@@ -47,6 +56,17 @@ public record Rec(Map<String, String> values) {
 
     public boolean loaded() {
         return values.get("loaded").equals("true");
+    }
+
+    /** The region's ID, or {@code none}. */
+    public String region() {
+        return values.get("region");
+    }
+
+    /** REGION-04 R1, R9: an orbiting craft in no region has no Minecraft position. */
+    public void assertNowhere() {
+        assertEquals("none", region(), "region: " + values);
+        assertEquals("none", values.get("position"), "position: " + values);
     }
 
     private static double[] numbers(String text, int count) {
