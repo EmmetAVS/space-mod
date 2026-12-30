@@ -291,7 +291,8 @@ def read(path):
     if not path.exists():
         return []
     with open(path, newline="") as file:
-        return list(csv.DictReader(file))
+        # A session ended with Ctrl+C can leave the last line half written.
+        return list(csv.DictReader(line for line in file if line.endswith("\n")))
 
 
 def ms(value):

@@ -26,8 +26,8 @@ After this work the requester can start one script, sit in a craft next to a sec
 - [x] (2026-12-29) Milestone 6: the client: three ways of hiding the cut, and the recorder. Drawn in the requester's session.
 - [x] (2026-12-29) Milestone 7: the session. (2026-12-29: first session, steps 1 to 15 flown by the requester; second, 15 to 22 and 26. The surface's sky in space, riders always drawn and craft seen from afar have been seen and liked. Third, 23 to 26: every step of the spec has now run. Steps 27 to 30, to a high orbit, were asked for afterwards and rest on nothing in the spec. Fourth, 27 to 30: all four flown to 20,000 km and their checks passed.)
 - [x] (2026-12-29) The sharp change at about 8 km on the way up (fourth session): the clouds fade near the viewer's own height, in the prototype's copy of the Earth shader. `tools/clouds.py`: the jump over the Sahara was 32 to 72 % of full brightness in one frame and is gone.
-- [ ] The requester flies step 27 once more to see it.
-- [ ] Milestone 8: analysis, report, candidate C1.
+- [x] (2026-12-29) Fifth session: the requester flew step 27 again: "still super smooth", rated 5 of 5, and "worked great".
+- [x] (2026-12-29) Milestone 8: analysis, report `docs/decisions/WORLD-01-surface-to-space.md`, candidate C1.
 
 
 ## Surprises & Discoveries
@@ -132,6 +132,14 @@ Items marked *spike* were run; items marked *code* were read in Minecraft 1.21.1
 - Observation (*session*): the requester would like a more detailed Earth, "specifically when you are lower", "since i can see the pixels" (step 29, noted from 166 km up onwards). The ground's map is 2048 × 1024, about 20 km a pixel at the equator; the clouds' is 4096 × 2048. REND-14 (sharper maps, not started) covers this, but its "Done when" speaks of low orbit and not of the climb from 8 to 100 km, where one pixel fills much more of the view.
 
 - Observation (*session*): the requester noted no jumping, flickering or shaking of the Earth on the way to the high orbit, which they had been asked to watch for. The recorder does not measure it. Single frames of 40 to 125 ms occur after the crossings, the longest on both clients at once, 82 s into step 28; not explained, and not noted by the requester.
+
+
+- Observation (*session*): with the fading clouds the change at 8 km is gone. Crossings after the first: cut 74 and 81 ms, stall 48 and 54. The first ones were the longest so far: cut 1,102 ms for one client and right after 1,120 for the other, whose step was repeated at that moment, so the analysis calls it never right. Drawing space's sky took 846 and 830 ms of it, against 184 to 257 before. The Earth's shader was new to the machine, which may be the reason; not checked. It makes loading the sky beforehand the more important.
+  Evidence: `results/session-20261229-230328.md`.
+
+- Observation (*run*): the analysis stopped at a recording whose last line was cut off by Ctrl+C. It now leaves such a line out, with a test. The page of the second session was older than the rule that ignores crossings after a session's end; it is written anew, with one crossing less.
+
+- Observation (*session*): the server's crossing tick took more than 50 ms in 5 of 58 crossings, all in the first session, at most 180. This had not been noticed when that session was gone through. Cause not found; at most 23 ms since.
 
 
 ## Decision Log
@@ -241,7 +249,13 @@ Items marked *spike* were run; items marked *code* were read in Minecraft 1.21.1
 
 ## Outcomes & Retrospective
 
-Nothing yet. At completion, state the tiers used, the number of candidates and the requester's interventions.
+All of the roadmap's "Done when" is answered in the report. The crossing can be hidden at 3 km: 37 to 99 ms at render distance 10, except each client's first. Nobody was lost or doubled. RMAP-5 §1 holds but for its speed along the ground, the missing gap in that speed, and, by the requester's wish, the landing rule.
+
+Missed: the 100 ms target at a client's first crossing, and the server's 50 ms in 5 crossings of the first session. Not built: loading space's sky beforehand.
+
+What took longest was what no test without a window could show: black riders, missing riders, the deleting of buffers, the clouds. Each was found by the requester's eye or the frame recorder and then explained from the code. The session was spread over five sittings instead of one of 40 minutes.
+
+Tiers: planned and implemented at advanced. Candidates: 1. The requester's interventions: five sittings, and the wishes for the surface's sky, craft seen from afar, flights to a high orbit from two places, the launch site and the landing rule.
 
 
 ## Context and Orientation

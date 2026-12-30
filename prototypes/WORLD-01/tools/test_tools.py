@@ -187,6 +187,14 @@ class KeptTest(unittest.TestCase):
         self.assertEqual(len(analyze.kept(self.pair(fuel_after="500.0", seats_after="p:1"))[3]), 2)
 
 
+class ReadTest(unittest.TestCase):
+    def test_a_last_line_cut_off(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = pathlib.Path(directory) / "some.csv"
+            path.write_text("t_us,others\n1,a:1:b:2\n2,a:1:b")
+            self.assertEqual([{"t_us": "1", "others": "a:1:b:2"}], analyze.read(path))
+
+
 class ReportTest(unittest.TestCase):
     def test_a_session_with_a_fault_says_so(self):
         with tempfile.TemporaryDirectory() as name:
