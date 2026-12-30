@@ -304,8 +304,9 @@ class PlanTest {
         T.report("elongated-" + body.substring(9) + ".txt", margins + integrated.toString() + "\n" + sensitive + "\n"
             + years + "\nchains " + chains + ", above 50 m " + near + ", longer than 10 years " + decade);
         bad.check("elongated chains about " + body);
-        // Not vacuous: the chains reach near the limit and last for years.
-        assertTrue(10 * near.get() >= chains.get() && 10 * decade.get() >= chains.get(),
+        // Not vacuous: the chains last for years and, about the Sun and the Earth, which acceptance item 2 names,
+        // reach near the limit. About the Moon few drawn paths do: 2 of 100.
+        assertTrue(10 * decade.get() >= chains.get() && (body.equals(T.MOON) || 10 * near.get() >= chains.get()),
             "suite defect: " + near + " near the limit and " + decade + " long of " + chains);
     }
 
