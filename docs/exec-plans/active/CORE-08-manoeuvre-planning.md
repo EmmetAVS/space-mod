@@ -10,7 +10,7 @@ Contract revision for candidate C3: `c6421e66c74fcfd2d2b654425d308590196caf9c`.
 
 Contract revision for candidate C4: `c6421e66c74fcfd2d2b654425d308590196caf9c`.
 
-Contract revision for candidate C5: `caaac3238a5d1b4230dd616819a9efb0e29a0dde` (since C4 only a header of CORE-14 that points to CORE-17 changed).
+Contract revision for candidate C5: `c6421e66c74fcfd2d2b654425d308590196caf9c`. `main` has since moved it to `caaac3238a5d1b4230dd616819a9efb0e29a0dde` (only a header of CORE-14 that points to CORE-17); the implementer's sandbox refused the merge, which writes `docs/tasks/` and `docs/verification/`, so the next launch must merge it.
 
 CR-4 (proposed), on R4, is open; see "Requirement changes". CR-1 and CR-3 are approved and in the spec on `main`; CR-2 is withdrawn. Their history is at the end of this file.
 
