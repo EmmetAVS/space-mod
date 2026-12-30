@@ -18,6 +18,7 @@ The simulation has three bodies: the Sun, the Earth and the Moon. Each has a gra
 - [x] (2026-12-28) Report R001 (C1 incomplete, no defect found). Merged `main` with REGION-04, rechecked R8 on what it added, reran the development tests; candidate C2.
 - [x] (2026-12-29) Report R002 (C2 fails only criterion 7: the older server suites were already failing on `main`; CR-1 proposed). The requester rejected CR-1; BODY-03 waited for CORE-17, now `done` and merged.
 - [x] (2026-12-29) Development tests rerun on the tree with CORE-17; candidate C3.
+- [x] (2026-12-30) Report R003 (C3 incomplete, no defect found: `main` gained WORLD-01). Merged `main`, rechecked R8 on what it added, reran the development tests; candidate C4.
 
 ## Surprises & Discoveries
 
