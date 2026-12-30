@@ -148,8 +148,91 @@ final class Draw {
     }
 
     private static Case whole(Craft craft, List<ManoeuvreNode> nodes) {
+        return whole(craft, nodes, Range.MOST_SENSITIVITY);
+    }
+
+    private static Case whole(Craft craft, List<ManoeuvreNode> nodes, double sensitivity) {
         Ideal ideal = new Ideal(craft, nodes);
-        return Range.outside(craft, ideal) == null ? new Case(craft, List.copyOf(nodes), ideal) : null;
+        return Range.outside(craft, ideal, sensitivity) == null ? new Case(craft, List.copyOf(nodes), ideal) : null;
+    }
+
+    static final double YEAR = 365.25 * 86400;
+
+    /**
+     * Two to {@code count} nodes on a very elongated closed path, each near a periapsis, up to 39 periods and in
+     * all up to 400 years apart. No node's arrival sensitivity is above {@code most} and, if {@code least} is
+     * positive, one is above it. Turns are often chosen to bring the sensitivity close under {@code most}. Null
+     * if this draw makes no such chain.
+     */
+    static Case elongated(Random g, String body, int count, double least, double most) {
+        double mu = T.mu(body);
+        double q = body.equals(T.SUN) ? g.nextBoolean() ? T.log(g, 4e8, 5e9) : T.log(g, 5e9, 3e11)
+            : body.equals(T.EARTH) ? T.log(g, 6.6e6, 3e7) : T.log(g, 1.8e6, 1e7);
+        double open = T.log(g, 3e-4, g.nextBoolean() ? 1e-2 : 0.2);        // 1 - e
+        double scale = Orbit.timeScale(q, mu);
+        double period = 2 * Math.PI * Orbit.timeScale(q / open, mu);
+        Vector3 up = T.randomUnit(g);
+        StateVector low = new StateVector(up.scale(q), T.randomAcross(g, up).scale(Math.sqrt(mu * (2 - open) / q)));
+        double ve = T.log(g, 5000, 30000);
+        double part = 0.5 + 0.45 * g.nextDouble();
+        double mass = T.log(g, 1200, 1e5);
+        Propulsion engine = new Propulsion(mass * (1 - part), mass * T.log(g, 0.5, 30), ve);
+        long passage = (long) 2e11 + (long) (1e12 * g.nextDouble());
+        long t0 = passage - (long) (1e6 * T.log(g, 100, Math.min(1e5, period / 4)));
+        StateVector from = coast(body, passage, low, t0);
+        if (from == null) {
+            return null;
+        }
+        Craft craft = new Craft(body, engine, T.flight(t0, from, mass * part));
+        List<ManoeuvreNode> nodes = new ArrayList<>();
+        Case good = null;
+        long t = t0;
+        for (int k = 0, tries = 0; k < count && tries < 3 * count + 6; tries++) {
+            Orbit o = good == null ? new Orbit(from, mu) : good.ideal().arcs.get(k);
+            if (o.period == null) {
+                break;
+            }
+            double turn = o.period.value();
+            double pass = o.periapsis(0).value();
+            double jitter = scale * g.nextGaussian() * (g.nextInt(8) == 0 ? 20 : 2);
+            int turns = 0;
+            if (k > 0) {
+                int room = (int) Math.min(39, (400 * YEAR - (t - t0) / 1e6) / turn);
+                if (room < 1) {
+                    break;
+                }
+                double one = Range.sensitivity(o, Big.of(pass + turn));
+                double aim = switch (g.nextInt(4)) {
+                    case 0, 1 -> most * (0.5 + 0.5 * g.nextDouble());
+                    case 2 -> T.log(g, 1e-3 * most, most);
+                    default -> Double.NaN;
+                };
+                turns = Double.isNaN(aim) ? g.nextBoolean() ? 30 + g.nextInt(10) : 1 + g.nextInt(39)
+                    : (int) Math.max(1, Math.min(room, aim / one));
+                turns = Math.min(turns, room);
+            }
+            double wait = pass + turns * turn + jitter;
+            if (!(wait > 0 && wait < 2e10)) {
+                continue;
+            }
+            long next = t + (long) (wait * 1e6);
+            StateVector before = Transfers.doubles(o.after(Ideal.elapsed(t, next)));
+            Vector3 dv = g.nextBoolean()
+                ? T.unit(before.velocity()).scale((g.nextBoolean() ? 1 : -1) * T.log(g, 0.0101,
+                    Math.max(0.02, Math.min(100, 0.3 * before.velocity().norm() * open))))
+                : T.randomUnit(g).scale(T.log(g, 0.0101, 30));
+            List<ManoeuvreNode> longer = new ArrayList<>(nodes);
+            longer.add(ManoeuvreNode.between(next, before, before.velocity().plus(dv)));
+            Case c = whole(craft, longer, most);
+            if (c != null) {
+                good = c;
+                nodes = longer;
+                t = next;
+                k++;
+            }
+        }
+        return good == null || good.nodes.size() < 2 || least > 0 && !(Range.mostSensitive(good.ideal()) > least)
+            ? null : good;
     }
 
     /** Two to {@code count} nodes inside R4's range, large and tiny, up to 40 orbits apart. */

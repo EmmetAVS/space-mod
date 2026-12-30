@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 import java.util.TreeMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -20,9 +21,6 @@ import spacemod.plan.PlanResult;
 
 /** Acceptance criteria 1 and 2: R2 to R4 on random plans about the Earth, the Moon and the Sun. */
 class PlanTest {
-    /** Beyond this part of R3's limits, rounding the state after a burn to doubles decides, not the planner. */
-    static final double ROUNDING = 0.1;
-
     @ParameterizedTest
     @ValueSource(strings = {"spacemod:earth", "spacemod:moon", "spacemod:sun"})
     void oneBurnAnywhereInTheRange(String body) {
@@ -55,31 +53,20 @@ class PlanTest {
         T.Failures bad = new T.Failures();
         Plans.Margins margins = new Plans.Margins();
         T.Worst integrated = new T.Worst("integrated, part of the limit");
-        T.Worst rounded = new T.Worst("effect of rounding alone, part of the limit");
-        java.util.concurrent.atomic.AtomicInteger open = new java.util.concurrent.atomic.AtomicInteger();
+        T.Worst sensitive = new T.Worst("arrival sensitivity, m");
         T.parallel(T.count(1000), i -> {
             Random g = T.rng("several " + body, i);
             Draw.Case c;
             do {
                 c = Draw.several(g, body, 2 + g.nextInt(4));
             } while (c == null);
-            double floor = 0;
-            for (int k = 0; k < c.nodes().size(); k++) {
-                floor = Math.max(floor, Range.rounding(c.ideal(), k));
-            }
-            Draw.Case one = c;
-            rounded.add(floor, one::toString);
-            boolean must = floor <= ROUNDING;
-            if (!must) {
-                open.incrementAndGet();
-            }
-            ManoeuvrePlan plan = Plans.plan(c.craft(), c.nodes(), must, bad, margins);
+            sensitive.add(Range.mostSensitive(c.ideal()), c::toString);
+            ManoeuvrePlan plan = Plans.plan(c.craft(), c.nodes(), true, bad, margins);
             if (plan != null && i % 20 == 0) {
                 Plans.integrate(c.craft(), c.nodes(), plan, bad, integrated);
             }
         });
-        T.report("several-burns-" + body.substring(9) + ".txt", margins + integrated.toString() + "\n" + rounded
-            + "\nplans free to fail: " + open);
+        T.report("several-burns-" + body.substring(9) + ".txt", margins + integrated.toString() + "\n" + sensitive);
         bad.check("several burns about " + body);
     }
 
@@ -166,11 +153,7 @@ class PlanTest {
                 c = g.nextInt(3) == 0 ? Draw.one(g, body) : Draw.several(g, body, 2 + g.nextInt(3));
             } while (c == null);
             List<ManoeuvreNode> nodes = withTiny(g, c);
-            double floor = 0;
-            for (int k = 0; k < c.nodes().size(); k++) {
-                floor = Math.max(floor, Range.rounding(c.ideal(), k));
-            }
-            ManoeuvrePlan plan = Plans.plan(c.craft(), nodes, floor <= ROUNDING, bad, margins);
+            ManoeuvrePlan plan = Plans.plan(c.craft(), nodes, true, bad, margins);
             if (plan != null && i % 20 == 0) {
                 Plans.integrate(c.craft(), nodes, plan, bad, integrated);
             }
@@ -258,7 +241,6 @@ class PlanTest {
         String body = kind.substring(4).trim();
         T.Failures bad = new T.Failures();
         Plans.Margins margins = new Plans.Margins();
-        java.util.concurrent.atomic.AtomicInteger open = new java.util.concurrent.atomic.AtomicInteger();
         T.parallel(T.count(300), i -> {
             Random g = T.rng("several " + kind, i);
             Draw.Case c = null;
@@ -270,18 +252,133 @@ class PlanTest {
                 bad.add("suite defect: no case " + kind);
                 return;
             }
-            double floor = 0;
-            for (int k = 0; k < c.nodes().size(); k++) {
-                floor = Math.max(floor, Range.rounding(c.ideal(), k));
-            }
-            if (floor > ROUNDING) {
-                open.incrementAndGet();
-            }
-            Plans.plan(c.craft(), c.nodes(), floor <= ROUNDING, bad, margins);
+            Plans.plan(c.craft(), c.nodes(), true, bad, margins);
         });
         T.report("beyond-several-" + kind.substring(0, 4).trim() + "-" + body.substring(9) + ".txt",
-            margins + "plans free to fail: " + open);
+            margins.toString());
         bad.check("several burns " + kind);
+    }
+
+    /**
+     * Chains on very elongated paths with coasts of years, inside R4's limit on arrival sensitivity and often close
+     * under it: success is required.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"spacemod:sun", "spacemod:earth", "spacemod:moon"})
+    void chainsOnVeryElongatedPaths(String body) {
+        T.Failures bad = new T.Failures();
+        Plans.Margins margins = new Plans.Margins();
+        T.Worst integrated = new T.Worst("integrated, part of the limit");
+        T.Worst sensitive = new T.Worst("arrival sensitivity, m");
+        T.Worst years = new T.Worst("years from the first node to the last");
+        AtomicInteger near = new AtomicInteger();
+        AtomicInteger decade = new AtomicInteger();
+        AtomicInteger chains = new AtomicInteger();
+        T.parallel(T.count(body.equals(T.SUN) ? 4000 : 1000), i -> {
+            Random g = T.rng("elongated " + body, i);
+            int count = g.nextInt(4) == 0 ? 6 + g.nextInt(3) : 2 + g.nextInt(4);
+            Draw.Case c = null;
+            for (int tries = 0; c == null && tries < 200; tries++) {
+                c = Draw.elongated(g, body, count, 0, Range.MOST_SENSITIVITY);
+            }
+            if (c == null) {
+                bad.add("suite defect: no elongated chain about " + body);
+                return;
+            }
+            double most = Range.mostSensitive(c.ideal());
+            double span = (c.nodes().get(c.nodes().size() - 1).time() - c.nodes().get(0).time()) / 1e6 / Draw.YEAR;
+            chains.incrementAndGet();
+            sensitive.add(most, c::toString);
+            years.add(span, c::toString);
+            if (most > 50) {
+                near.incrementAndGet();
+            }
+            if (span > 10) {
+                decade.incrementAndGet();
+            }
+            ManoeuvrePlan plan = Plans.plan(c.craft(), c.nodes(), true, bad, margins);
+            if (plan != null && i % 50 == 0) {
+                Plans.integrate(c.craft(), c.nodes(), plan, bad, integrated);
+            }
+        });
+        T.report("elongated-" + body.substring(9) + ".txt", margins + integrated.toString() + "\n" + sensitive + "\n"
+            + years + "\nchains " + chains + ", above 50 m " + near + ", longer than 10 years " + decade);
+        bad.check("elongated chains about " + body);
+        // Not vacuous: the chains reach near the limit and last for years.
+        assertTrue(10 * near.get() >= chains.get() && 10 * decade.get() >= chains.get(),
+            "suite defect: " + near + " near the limit and " + decade + " long of " + chains);
+    }
+
+    /** Past R4's limit on arrival sensitivity a planner may fail, but a success still meets R2 and R3. */
+    @ParameterizedTest
+    @ValueSource(strings = {"spacemod:sun", "spacemod:earth"})
+    void chainsBeyondTheSensitivityLimit(String body) {
+        T.Failures bad = new T.Failures();
+        Plans.Margins margins = new Plans.Margins();
+        AtomicInteger planned = new AtomicInteger();
+        AtomicInteger chains = new AtomicInteger();
+        T.parallel(T.count(300), i -> {
+            Random g = T.rng("sensitive " + body, i);
+            Draw.Case c = null;
+            for (int tries = 0; c == null && tries < 500; tries++) {
+                c = Draw.elongated(g, body, 2 + g.nextInt(3), Range.MOST_SENSITIVITY,
+                    g.nextBoolean() ? 1000 : 1e5);
+            }
+            if (c == null) {
+                return;
+            }
+            chains.incrementAndGet();
+            if (Plans.plan(c.craft(), c.nodes(), false, bad, margins) != null) {
+                planned.incrementAndGet();
+            }
+        });
+        T.report("sensitive-" + body.substring(9) + ".txt", margins + "planned " + planned + " of " + chains);
+        bad.check("chains beyond the sensitivity limit about " + body);
+        assertTrue(2 * chains.get() >= T.count(300), "suite defect: only " + chains + " chains");
+    }
+
+    private static Craft sunCraft(double... s) {
+        return new Craft(T.SUN, new spacemod.flight.Propulsion(5000, 200000, 30000),
+            T.flight(1000 * T.S, T.state(s[0], s[1], s[2], s[3], s[4], s[5]), 15000));
+    }
+
+    /**
+     * The inputs of findings F7 to F9 of report R004. F7 is inside R4's table. F8 and F9 are past the limit on
+     * arrival sensitivity, at 175 m and 677 m by the cause review's independent 50-digit propagator, which checks
+     * the suite's measure.
+     */
+    @Test
+    void reportedLongChains() {
+        T.Failures bad = new T.Failures();
+        Craft seven = sunCraft(4.2508423705041444E8, 2.5116000311263987E8, -5.749381878944501E8, 245800.93128561307,
+            401541.21152176935, 357146.5552314012);
+        List<ManoeuvreNode> f7 = List.of(
+            Plans.node(50570963452498L, -0.5567893290311972, 6.2084237113089436E-12, -1.0484299563810757E-11),
+            Plans.node(833726937412328L, -2.350531485776017, -0.4016862209755707, 0.6908115762079895),
+            Plans.node(1588701230784623L, 3.8857082311765705, 1.3595134916243206E-12, 9.971662485473712E-13),
+            Plans.node(2423634497589599L, 1.5052561389297132, 0.4971708302789267, -0.04840998174143896),
+            Plans.node(3386730142019871L, 12.65638297948297, 4.652159000365346E-12, -8.041050491381364E-12),
+            Plans.node(4288782764115444L, -1.6627299330294716, 9.373404570640836E-12, 7.288661370809264E-12),
+            Plans.node(5292291093292542L, -0.03792345416179464, -0.012033414418245443, 0.028644268742362214));
+        assertEquals(null, Range.outside(seven, new Ideal(seven, f7)), "suite defect: F7");
+        Plans.plan(seven, f7, true, bad, new Plans.Margins());
+
+        Craft eight = sunCraft(-8.071251851559409E8, 3.7283581992866987E8, 5.513620156445289E8, -248100.83507155257,
+            -432466.8704178836, -70750.77918567178);
+        List<ManoeuvreNode> f8 = List.of(
+            Plans.node(6637281456L, 15.518956220357579, -1.10031218942389E-11, -6.316384298320969E-13),
+            Plans.node(1363233961337000L, -0.010184776669583907, 0.0032971478868988637, -0.0029729336384865667));
+        assertEquals(175, Range.mostSensitive(new Ideal(eight, f8)), 2, "suite defect: F8's sensitivity");
+        Plans.plan(eight, f8, false, bad, new Plans.Margins());
+
+        Craft nine = sunCraft(-9.37838236600112E8, 9.678707807930154E7, 1.711803953984397E8, -92564.07108787641,
+            -453116.5224291285, -250930.02540525325);
+        List<ManoeuvreNode> f9 = List.of(
+            Plans.node(2866656785L, 0.8405014440764035, -0.06905688559085656, -0.3359610288370077),
+            Plans.node(2876018320106093L, 0.0022938857001079636, 0.05960146065775995, -0.007076220997881384));
+        assertEquals(677, Range.mostSensitive(new Ideal(nine, f9)), 7, "suite defect: F9's sensitivity");
+        Plans.plan(nine, f9, false, bad, new Plans.Margins());
+        bad.check("the chains of report R004");
     }
 
     /** {@code between} and {@code inertial} against the node axes in exact arithmetic. */

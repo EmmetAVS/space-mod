@@ -61,10 +61,25 @@ class CostTest {
         return all;
     }
 
+    /** Elongated chains with arrival sensitivity above {@code least} and at most {@code most}. */
+    private static List<Draw.Case> chains(int n, double least, double most) {
+        List<Draw.Case> all = new ArrayList<>();
+        for (int i = 0; all.size() < n && i < 500 * n; i++) {
+            Random g = T.rng("cost elongated " + most, i);
+            Draw.Case c = Draw.elongated(g, i % 3 == 2 ? T.EARTH : T.SUN, 2 + g.nextInt(7), least, most);
+            if (c != null) {
+                all.add(c);
+            }
+        }
+        assertEquals(n, all.size(), "suite defect: elongated chains");
+        return all;
+    }
+
     @Test
     @Timeout(value = 180, unit = TimeUnit.MINUTES, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     void plansInTheRange() {
-        List<Draw.Case> all = cases(T.count(1000));
+        List<Draw.Case> all = new ArrayList<>(cases(T.count(1000)));
+        all.addAll(chains(T.count(300), 0, Range.MOST_SENSITIVITY));
         all.stream().limit(60).forEach(c -> Plans.PLANNER.plan(c.craft(), c.nodes()));
         T.Failures bad = new T.Failures();
         T.Worst worst = new T.Worst("seconds for each node");
@@ -134,6 +149,13 @@ class CostTest {
             double s = least(() -> Plans.PLANNER.plan(c, List.of(n)), 30);
             worst.add(s, () -> Range.describe(c, List.of(n)));
             bad.require(s <= 30, () -> "R10: " + s + " s: " + Range.describe(c, List.of(n)));
+        }
+        // Chains past R4's limit on arrival sensitivity, where a search for a burn may go on longest.
+        for (Draw.Case c : chains(T.count(100), Range.MOST_SENSITIVITY, 1e5)) {
+            double limit = 30.0 * c.nodes().size();
+            double s = least(() -> Plans.PLANNER.plan(c.craft(), c.nodes()), limit);
+            worst.add(s / c.nodes().size(), c::toString);
+            bad.require(s <= limit, () -> "R10: " + s + " s, limit " + limit + ": " + c);
         }
         T.report("cost-any-plan.txt", worst.toString());
         bad.check("cost of any plan");

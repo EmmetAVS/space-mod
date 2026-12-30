@@ -11,7 +11,7 @@ Freeze record, coverage and validation: `docs/verification/CORE-08/suite.md`.
 
 The references are in the suite: `Orbit` and `Big` (exact two-body motion, 384 bits), `Ideal` (the intended path
 of R3), `Hp` (burns, 40 digits), `Lam` (Lambert's problem) and `Search` (rendezvous). `Range` decides whether a
-case is in R4's table, and `Transfers` and `Plans` hold the checks.
+case is in R4's table, arrival sensitivity included, and `Transfers` and `Plans` hold the checks.
 
 ## Running
 
@@ -46,5 +46,6 @@ Other values make it wrong on purpose:
 | `hohmann-floor` | the second node is rounded down |
 | `lambert-short`, `lambert-one`, `lambert-order`, `lambert-loose` | always the short way, one solution of two, the wrong order, six digits |
 | `no-offset`, `through-the-body`, `coarse`, `no-turns` | the offset or the lowest distance ignored, a coarse search, no whole turns |
+| `no-look-ahead` | each burn is fitted to its own end only, not to the arrival at the next node |
 | `old-threshold` | nodes below 0.001 m/s are always left out, as before R2 was changed |
 | `one-attempt`, `first-failure`, `keeps-some` | no second attempt, the first attempt's failure returned, a second attempt that keeps some tiny nodes |

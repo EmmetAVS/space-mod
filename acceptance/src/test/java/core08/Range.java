@@ -16,7 +16,33 @@ final class Range {
      */
     static final double LEAST_SCALE = 2 * Math.PI * 101.05;
 
+    /** R4: the most that one step of a double in a coast's starting velocity may move its arrival, m. */
+    static final double MOST_SENSITIVITY = 100;
+
     private Range() {}
+
+    /** R4's arrival sensitivity of {@code coast} after {@code span} seconds, both coasts exact. */
+    static double sensitivity(Orbit coast, Big span) {
+        Orbit.State from = coast.start();
+        Big[] faster = Orbit.times(from.v(), Big.ONE.add(Big.ONE.shift(-53)));
+        Orbit moved = new Orbit(new Orbit.State(from.r(), faster), coast.mu);
+        return Transfers.apart(moved.after(span).r(), coast.after(span).r());
+    }
+
+    /** The arrival sensitivity of node {@code k}, which is not the first that counts. */
+    static double sensitivity(Ideal ideal, int k) {
+        return sensitivity(ideal.arcs.get(k),
+            Ideal.elapsed(ideal.nodes.get(k - 1).time(), ideal.nodes.get(k).time()));
+    }
+
+    /** The largest arrival sensitivity of any node, or 0 for a single node. */
+    static double mostSensitive(Ideal ideal) {
+        double most = 0;
+        for (int k = 1; k < ideal.nodes.size(); k++) {
+            most = Math.max(most, sensitivity(ideal, k));
+        }
+        return most;
+    }
 
     static double periodScale(double r, double mu) {
         return 2 * Math.PI * Orbit.timeScale(r, mu);
@@ -33,6 +59,11 @@ final class Range {
 
     /** Null if every node is inside the table, else what is not. */
     static String outside(Craft craft, Ideal ideal) {
+        return outside(craft, ideal, MOST_SENSITIVITY);
+    }
+
+    /** The same with another limit on arrival sensitivity, for cases just outside the table. */
+    static String outside(Craft craft, Ideal ideal, double sensitivity) {
         Propulsion e = craft.propulsion();
         double mu = T.mu(craft.body());
         double dry = e.dryMass();
@@ -98,38 +129,15 @@ final class Range {
             if (close != null && close.compareTo(Big.of(2 * full)) < 0) {
                 return "too close" + at;
             }
+            if (k > 0 && !(sensitivity(ideal, k) <= sensitivity)) {
+                return "arrival sensitivity" + at;
+            }
             double use = burnt(dry + most, 1.03 * dv + 1e-4, ve);
             most -= 0.99 * burnt(dry + least, dv, ve);
             least -= use;
             secondsBefore = full;
         }
         return null;
-    }
-
-    /**
-     * What rounding the state after node {@code k} to doubles alone does to the position and velocity just
-     * before the next node, as a fraction of R3's limits there: half a unit in the last place in each
-     * component, added in squares.
-     */
-    static double rounding(Ideal ideal, int k) {
-        if (k + 1 >= ideal.nodes.size()) {
-            return 0;
-        }
-        Orbit.State s = ideal.after.get(k);
-        Orbit.State met = ideal.before.get(k + 1);
-        Big span = Ideal.elapsed(ideal.nodes.get(k).time(), ideal.nodes.get(k + 1).time());
-        double mu = ideal.arcs.get(0).mu;
-        double r = 0;
-        double v = 0;
-        for (int i = 0; i < 6; i++) {
-            Big[][] x = {s.r().clone(), s.v().clone()};
-            Big[] part = x[i / 3];
-            part[i % 3] = part[i % 3].add(Big.of(Math.ulp(part[i % 3].value()) / 2));
-            Orbit.State there = new Orbit(new Orbit.State(x[0], x[1]), mu).after(span);
-            r = Math.hypot(r, Transfers.apart(there.r(), met.r()));
-            v = Math.hypot(v, Transfers.apart(there.v(), met.v()));
-        }
-        return Math.max(r / Plans.positionLimit(met), v / Plans.velocityLimit(met));
     }
 
     static String describe(Craft craft, List<ManoeuvreNode> nodes) {

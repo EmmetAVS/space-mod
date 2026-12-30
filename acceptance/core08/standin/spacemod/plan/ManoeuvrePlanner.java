@@ -104,7 +104,8 @@ public final class ManoeuvrePlanner {
             for (int j = i + 1; j < nodes.size() && ahead == 0; j++) {
                 ahead = nodes.get(j).deltaV().norm() < smallest ? 0 : nodes.get(j).time();
             }
-            StateVector there = ahead == 0 || core08.StandIn.is("aim-from-actual") ? null : exact.before(counted + 1);
+            StateVector there = ahead == 0 || core08.StandIn.is("aim-from-actual") || core08.StandIn.is("no-look-ahead")
+                ? null : exact.before(counted + 1);
             Burn burn = null;
             for (double weight : there == null ? new double[] {1} : new double[] {10, 3, 1.2}) {
                 burn = burn != null ? burn
