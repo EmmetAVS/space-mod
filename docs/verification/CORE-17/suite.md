@@ -70,6 +70,9 @@ craft, which were exact doubles, are now compared within REGION-04 R3's 1 mm.
 - The candidate's commit message and the names of the files in which it differs from `main`.
 - The output of both tasks with the suites as on `main`, run on the candidate.
 
+After the v1 freeze the author also opened the CORE-14 spec (Requirements through Supersedes) and
+searched the VEH-02 spec for what it says about seating and dimensions.
+
 Not read: any ExecPlan, implementation source, development test or node worktree.
 
 ## Change log
