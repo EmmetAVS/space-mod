@@ -1,0 +1,45 @@
+{
+  "_comment": "Steps of the full run (tools/harness/README.md, 'full-run'). Commands and case counts are those of the final verification reports. A new node lists its own steps in docs/verification/<ID>/suites.json, which reaches main when it is accepted.",
+  "exempt": {
+    "CORE-17": "repairs persist01Test and core14ServerTest, without which no full run passed on main when the check was introduced"
+  },
+  "steps": [
+    {"id": "acceptance", "task": ":acceptance:test", "lane": "cpu", "cases": 10404, "skipped": 2,
+     "covers": ["MANIFEST.sha256", "CORE-03.MANIFEST.sha256", "CORE-06.MANIFEST.sha256", "CORE-07.MANIFEST.sha256"]},
+    {"id": "core14Search", "task": ":acceptance:core14Search", "lane": "cpu", "cases": 109,
+     "init": ["acceptance/core14/core14.init.gradle"], "covers": ["CORE-14.MANIFEST.sha256"]},
+    {"id": "core13Test", "task": ":acceptance:core13Test", "lane": "cpu", "cases": 25,
+     "init": ["acceptance/core11/core11.init.gradle", "acceptance/core13/core13.init.gradle", "acceptance/core14/core14.init.gradle"],
+     "covers": ["CORE-13.MANIFEST.sha256"]},
+    {"id": "core11Test", "task": ":acceptance:core11Test", "lane": "cpu", "cases": 56,
+     "init": ["acceptance/core11/core11.init.gradle", "acceptance/core13/core13.init.gradle", "acceptance/core14/core14.init.gradle"],
+     "covers": ["CORE-11.MANIFEST.sha256"]},
+    {"id": "core11ModTest", "task": ":acceptance:core11ModTest", "lane": "cpu", "cases": 4,
+     "init": ["acceptance/core11/core11.init.gradle", "acceptance/core13/core13.init.gradle", "acceptance/core14/core14.init.gradle"]},
+    {"id": "core14Test", "task": ":acceptance:core14Test", "lane": "cpu", "cases": 7,
+     "init": ["acceptance/core11/core11.init.gradle", "acceptance/core13/core13.init.gradle", "acceptance/core14/core14.init.gradle"]},
+    {"id": "core14ModTest", "task": ":acceptance:core14ModTest", "lane": "cpu", "cases": 2,
+     "init": ["acceptance/core11/core11.init.gradle", "acceptance/core13/core13.init.gradle", "acceptance/core14/core14.init.gradle"]},
+
+    {"id": "region04Test", "task": ":acceptance:region04Test", "lane": "server", "cases": 239,
+     "init": ["acceptance/region04/region04.init.gradle"],
+     "jars": {"region04.earlierJar": "acceptance/region04/build-earlier.sh"},
+     "exclude": "r04.PerformanceTest", "classes": 4, "covers": ["REGION-04.MANIFEST.sha256"]},
+    {"id": "core14ServerTest", "task": ":acceptance:core14ServerTest", "lane": "server", "cases": 3,
+     "init": ["acceptance/persist01/persist01.init.gradle", "acceptance/core14/core14.init.gradle"],
+     "jars": {"persist01.earlierJar": "acceptance/persist01/build-earlier.sh", "core14.approvedJar": "acceptance/core14/build-approved.sh"}},
+    {"id": "persist01Test", "task": ":acceptance:persist01Test", "lane": "server", "cases": 240,
+     "init": ["acceptance/persist01/persist01.init.gradle", "acceptance/core14/core14.init.gradle"],
+     "jars": {"persist01.earlierJar": "acceptance/persist01/build-earlier.sh", "core14.approvedJar": "acceptance/core14/build-approved.sh"},
+     "covers": ["PERSIST-01.MANIFEST.sha256"]},
+
+    {"id": "region04Performance", "task": ":acceptance:region04Test", "lane": "alone", "cases": 1,
+     "init": ["acceptance/region04/region04.init.gradle"],
+     "jars": {"region04.earlierJar": "acceptance/region04/build-earlier.sh"}, "only": "r04.PerformanceTest"},
+    {"id": "core14Performance", "task": ":acceptance:core14Performance", "lane": "alone",
+     "init": ["acceptance/core14/core14.init.gradle"]},
+    {"id": "core11Performance", "task": ":acceptance:core11Performance", "lane": "alone",
+     "init": ["acceptance/core11/core11.init.gradle", "acceptance/core14/core14.init.gradle"]},
+    {"id": "performanceTest", "task": ":acceptance:performanceTest", "lane": "alone", "cases": 15}
+  ]
+}
