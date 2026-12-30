@@ -96,6 +96,7 @@ class PlayerTest {
             Rec away = g.record(c);
             assertFalse(away.loaded());
             assertEquals(Map.of(uuid("Alice"), 0), away.absent());
+            away.assertNowhere();
             double[] state = away.state();
             g.s.ticks(100);
             Rec later = g.record(c);
@@ -105,7 +106,7 @@ class PlayerTest {
             assertBack(g, "Alice", c, 0);
             assertTrue(g.record(c).loaded());
             g.assertStill("Alice");
-            assertArrayEquals(away.position(), g.entity(c).pos(), 0.0);
+            g.assertInRegion(c);
         });
     }
 

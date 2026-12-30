@@ -45,8 +45,20 @@ class UnloadTest {
         crafts.forEach(g::awaitUnloaded);
     }
 
+    /** The two records are of the same moment in Minecraft: both in the world alike, or both not. */
     private static void assertSameRecord(Rec a, Rec b) {
-        assertArrayEquals(a.position(), b.position(), 0.0);
+        if (a.orbiting() && !a.region().equals("none")) {
+            assertEquals(a.region(), b.region(), "region");
+            assertArrayEquals(a.position(), b.position(), Game.PLACE);
+        } else {
+            assertEquals(a.region(), b.region(), "region");
+            assertEquals(a.values().get("position"), b.values().get("position"), "position");
+        }
+        assertSameSaved(a, b);
+    }
+
+    /** What the record saves, whether or not the craft is in the world. */
+    private static void assertSameSaved(Rec a, Rec b) {
         Game.assertSameAttitude(a.rotation(), b.rotation(), 1e-12);
         assertEquals(a.fuel(), b.fuel(), 0.0);
         assertEquals(a.infiniteFuel(), b.infiniteFuel(), "infinite fuel");
@@ -61,12 +73,27 @@ class UnloadTest {
     void repeatedUnloadAndReload() {
         with("reload", (g, dir) -> {
             List<String> crafts = three(g);
+            // REGION-04 R1: an orbiting craft is in the world only with a player, so each has one, who
+            // leaves and returns.
+            String[] crew = {"Alice", "Bob"};
+            for (int i = 0; i < 2; i++) {
+                g.join(crew[i]);
+                g.seatUnloaded(crew[i], crafts.get(i), 0);
+                g.leave(crew[i]);
+            }
             awaitAllUnloaded(g, crafts);
             List<Rec> first = crafts.stream().map(g::record).toList();
+            first.subList(0, 2).forEach(Rec::assertNowhere);
             for (int cycle = 0; cycle < 4; cycle++) {
                 for (int i = 0; i < 3; i++) {
                     assertFalse(g.record(crafts.get(i)).loaded());
-                    g.forceload(PLACES[i][0], PLACES[i][2]);
+                }
+                g.forceload(PLACES[2][0], PLACES[2][2]);
+                for (int i = 0; i < 2; i++) {
+                    String name = crew[i];
+                    String craft = crafts.get(i);
+                    g.join(name);
+                    g.await(name + " back aboard", 100, () -> craft.equals(g.player(name).craft()));
                 }
                 g.s.ticks(24);
                 assertEquals(3, g.entities().size(), "cycle " + cycle + ": " + g.entities());
@@ -75,16 +102,28 @@ class UnloadTest {
                     Rec r = g.record(crafts.get(i));
                     assertTrue(r.loaded());
                     assertEquals(Game.SPACE, e.dimension());
-                    assertArrayEquals(first.get(i).position(), e.pos(), 0.0);
+                    if (r.orbiting()) {
+                        g.assertInRegion(crafts.get(i));
+                    } else {
+                        assertArrayEquals(first.get(i).position(), e.pos(), 0.0);
+                    }
                     Game.assertSameAttitude(first.get(i).rotation(), e.rotation(), 1e-6);
-                    assertSameRecord(first.get(i), r);
+                    if (r.orbiting()) {
+                        assertSameSaved(first.get(i), r);
+                    } else {
+                        assertSameRecord(first.get(i), r);
+                    }
                     if (r.orbiting()) {
                         Coast.assertCoasting(first.get(i).anchor(), r);
                     }
                 }
                 g.assertListed(crafts);
+                for (String name : crew) {
+                    g.leave(name);
+                }
                 g.unforceAll();
                 awaitAllUnloaded(g, crafts);
+                crafts.subList(0, 2).forEach(c -> g.record(c).assertNowhere());
                 g.assertListed(crafts);
             }
         });
@@ -132,15 +171,16 @@ class UnloadTest {
             g.orbit(c, "moon circular 200");
             Rec placed = g.record(c);
             g.s.ticks(40);
-            g.forceload(8, 8);
-            g.s.ticks(24);
-            Game.Entity e = g.entity(c);
+            placed.assertNowhere();
+            // REGION-04 R1, R8: it reappears when a player is seated in it.
+            g.seatUnloaded("Alice", c, 0);
+            Game.Entity e = g.assertInRegion(c);
             if (e.fuel() != null) {
                 assertEquals(fuel, e.fuel(), 0.0, "the entity's fuel");
             }
             Coast.assertCoasting(placed.anchor(), g.record(c));
             // A burn from the reappeared craft starts from that fuel and that orbit.
-            g.seat("Alice", c, 0);
+            g.assertSeated("Alice", c, 0);
             Rec before = g.record(c);
             g.burn("Alice", c, 10);
             Rec after = g.record(c);
@@ -170,13 +210,16 @@ class UnloadTest {
             String c = crafts.get(0);
             Rec r = g.record(c);
             assertSameRecord(r, g.record(Game.shortId(c)));
+            // REGION-04 R8 takes seat on an orbiting craft out of the refusals; it stays for any other.
+            String parked = crafts.get(2);
             for (String command : List.of("move " + c + " 1 0 0", "spin " + c + " yaw 5", "stop " + c,
-                    "seat Alice " + c + " 0")) {
+                    "seat Alice " + parked + " 0")) {
+                Rec before = g.record(command.contains(parked) ? parked : c);
                 Server.Result result = g.s.run("spacemod craft " + command);
                 assertFalse(result.success(), "refused for an unloaded craft: " + command);
                 assertTrue(result.text().toLowerCase().contains("loaded"),
                         "the refusal says it is not loaded: " + command + " -> " + result.text());
-                assertSameRecord(r, g.record(c));
+                assertSameRecord(before, g.record(before.id()));
             }
             g.assertNotSeated("Alice");
             g.orbit(c, "earth circular 600");
@@ -197,6 +240,8 @@ class UnloadTest {
             }
             assertEquals(0, g.entities().size());
             g.assertListed(List.of(crafts.get(0), crafts.get(2)));
+            // REGION-04 R8, last because it loads chunks: seat works on the unloaded orbiting craft.
+            g.seatUnloaded("Alice", c, 0);
         });
     }
 
@@ -243,11 +288,9 @@ class UnloadTest {
             assertEquals(0, g.entities().size());
 
             // R2: the entity that appears has the record's fuel and infinite fuel.
-            g.forceload(8, 8);
-            g.s.ticks(24);
-            g.entity(c);
             g.join("Alice");
-            g.seat("Alice", c, 0);
+            g.seatUnloaded("Alice", c, 0);
+            g.assertInRegion(c);
             Rec before = g.record(c);
             g.burn("Alice", c, 10);
             Rec after = g.record(c);
@@ -260,9 +303,7 @@ class UnloadTest {
             g.unforceAll();
             g.awaitUnloaded(c);
             g.set(c, "infinite-fuel off");
-            g.forceload(8, 8);
-            g.s.ticks(24);
-            g.seat("Alice", c, 0);
+            g.seatUnloaded("Alice", c, 0);
             g.burn("Alice", c, 10);
             Rec drained = g.record(c);
             assertFalse(drained.infiniteFuel());
@@ -277,7 +318,8 @@ class UnloadTest {
         assertEquals(fuel, r.fuel(), 0.0, "set " + arguments);
         assertEquals(infinite, r.infiniteFuel(), "set " + arguments);
         assertFalse(r.loaded());
-        assertArrayEquals(start.position(), r.position(), 0.0);
+        r.assertNowhere();
+        assertEquals(start.values().get("position"), r.values().get("position"));
         assertArrayEquals(start.anchorState(), r.anchorState(), 0.0, "the orbit is not changed");
         assertEquals(start.anchorTime(), r.anchorTime());
     }
@@ -305,7 +347,9 @@ class UnloadTest {
             Rec b = g.record(crafts.get(0));
             Coast.assertCoasting(a.anchor(), b);
             assertFalse(b.loaded());
-            assertArrayEquals(a.position(), b.position(), 0.0, "it does not move in Minecraft");
+            // REGION-04 R1: in no region, it has no place in Minecraft to move.
+            a.assertNowhere();
+            b.assertNowhere();
         });
     }
 
@@ -317,6 +361,8 @@ class UnloadTest {
             g.forceload(48, 8);
             String c = g.spawn(8, 100, 8, 30);
             g.orbit(c, "earth circular 400");
+            g.join("Alice");
+            g.seatUnloaded("Alice", c, 0);
             g.s.ticks(5);
             g.s.request("snapshot", c, "copy");
             // The copy has a full tank and infinite fuel off; the record no longer does.
@@ -327,27 +373,33 @@ class UnloadTest {
                 g.s.request("spawnSnapshot", "copy", Game.SPACE, 48, 101, 8, uuid);
                 g.s.ticks(3);
                 Game.Entity e = g.entity(c);
-                assertArrayEquals(before.position(), e.pos(), 0.0, "the original stays, " + uuid);
+                assertArrayEquals(before.position(), e.pos(), Game.PLACE, "the original stays, " + uuid);
                 assertSameRecord(before, g.record(c));
                 g.assertListed(List.of(c));
             }
             g.s.request("spawnSnapshot", "copy", "minecraft:overworld", 0, -40, 0, "new");
             g.s.ticks(3);
-            assertArrayEquals(before.position(), g.entity(c).pos(), 0.0);
+            assertArrayEquals(before.position(), g.entity(c).pos(), Game.PLACE);
             assertEquals(Game.SPACE, g.entity(c).dimension());
 
             // A copy that turns up while the craft is not loaded changes nothing either.
+            g.leave("Alice");
             g.unforceAll();
             g.awaitUnloaded(c);
+            Rec away = g.record(c);
+            away.assertNowhere();
+            assertSameSaved(before, away);
             g.forceload(200, 200);
             g.s.ticks(5);
             g.s.request("spawnSnapshot", "copy", Game.SPACE, 200, 100, 200, "new");
             g.s.ticks(5);
-            assertSameRecord(before, g.record(c));
-            g.forceload(8, 8);
+            assertSameRecord(away, g.record(c));
+            assertTrue(g.entitiesOf(c).isEmpty(), "the copy does not stay: " + g.entities());
+            g.join("Alice");
+            g.await("Alice back aboard", 100, () -> c.equals(g.player("Alice").craft()));
             g.s.ticks(24);
-            assertArrayEquals(before.position(), g.entity(c).pos(), 0.0, "one entity, where the record says");
-            assertSameRecord(before, g.record(c));
+            g.assertInRegion(c);
+            assertSameSaved(before, g.record(c));
             g.assertListed(List.of(c));
         });
     }
@@ -415,12 +467,14 @@ class UnloadTest {
             g.forceload(8, 8);
             String c = g.spawn(8, 100, 8, 45);
             g.orbit(c, "earth circular 400");
+            g.join("Alice");
+            g.seatUnloaded("Alice", c, 0);
             g.s.ticks(5);
             Rec before = g.record(c);
             for (int i = 0; i < 3; i++) {
                 g.s.request("discard", c);
                 g.s.ticks(20);
-                assertArrayEquals(before.position(), g.entity(c).pos(), 0.0);
+                assertArrayEquals(before.position(), g.entity(c).pos(), Game.PLACE);
                 assertSameRecord(before, g.record(c));
                 g.assertListed(List.of(c));
             }
