@@ -229,6 +229,19 @@ class ManoeuvrePlannerTest {
                 List.of(new ManoeuvreNode(Long.MAX_VALUE, new Vector3(100, 0, 0)))));
         assertDoesNotThrow(() -> PLANNER.plan(CRAFT,
                 List.of(new ManoeuvreNode(1L << 62, new Vector3(0.01, 0, 0)))));
+        // A speed far beyond any path: following it in exact arithmetic did not end.
+        Craft fast = Fixtures.craft(BodyCatalog.SUN, new Propulsion(345, 284570, 309159),
+                new StateVector(new Vector3(5e-49, 0, -5.9e7),
+                        new Vector3(45427, 9.6e274, 183)), 0);
+        assertDoesNotThrow(() -> PLANNER.plan(fast,
+                List.of(new ManoeuvreNode(5, new Vector3(-2.26, 0, 0)))));
+        // A change too large to have a direction across it: the fitter threw a null pointer.
+        Craft weightless = Fixtures.craft(BodyCatalog.MOON,
+                new Propulsion(1e-300, 335369, 76371),
+                new StateVector(new Vector3(-3.4e198, -8433036, 7540),
+                        new Vector3(-2.1e168, 0, -2092282)), 166253);
+        assertDoesNotThrow(() -> PLANNER.plan(weightless,
+                List.of(new ManoeuvreNode(2227456706518033L, new Vector3(2.4e261, 0, -2.3)))));
     }
 
     /**

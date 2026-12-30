@@ -10,7 +10,9 @@ Contract revision for candidate C3: `c6421e66c74fcfd2d2b654425d308590196caf9c`.
 
 Contract revision for candidate C4: `c6421e66c74fcfd2d2b654425d308590196caf9c`.
 
-No requirement change is open. CR-1 and CR-3 are approved and in the spec on `main`; CR-2 is withdrawn. Their history is at the end of this file.
+Contract revision for candidate C5: `caaac3238a5d1b4230dd616819a9efb0e29a0dde` (since C4 only a header of CORE-14 that points to CORE-17 changed).
+
+CR-4 (proposed), on R4, is open; see "Requirement changes". CR-1 and CR-3 are approved and in the spec on `main`; CR-2 is withdrawn. Their history is at the end of this file.
 
 ## Purpose / Big Picture
 
@@ -34,7 +36,10 @@ The result can be seen in tests. A craft in a 400 km orbit asks for a rendezvous
 - [x] (2026-12-28) C3 checks: `build` passes (751 core and 127 mod tests), as do the 21 slow tests; 40,000 random chains with tiny nodes without failure or breach of R3 or R4, worst 0.572 of R3's limits and 0.31 s a node; a tiny node beside one far outside the range, 0.04 s (R10).
 - [x] (2026-12-28) Report R003 on C3: fail (F6, R4's propellant rule). Everything else passed.
 - [x] (2026-12-29) F6 diagnosed and fixed in C4; R2 is again followed as written. Two older gaps found by the new chain checks are recorded under "Open defects".
-- [ ] Independent verification of C4, and `accept`.
+- [x] (2026-12-29) Report R004 on C4: fail (F7, R3; F8 and F9, R4). All three fixed in C5, with both older open defects. R4 is still not met on coasts of centuries: CR-4 recorded.
+- [x] (2026-12-29) C5 checks: `./gradlew build :core:slowTest --rerun-tasks` passes (758 core, 21 slow and 154 mod tests).
+- [ ] Cause review (second change request on R4) and the requester's decision on CR-4.
+- [ ] Independent verification of C5, and `accept`.
 
 ## Surprises & Discoveries
 
@@ -83,12 +88,15 @@ The result can be seen in tests. A craft in a 400 km orbit asks for a rendezvous
 - Observation (C4): a very long spread burn pays for gravity acting along it, so half the length can keep R4 where the whole does not (3,042 s used 1.037 of the allowance, 1,521 s 0.981).
 - Observation (C4): tests on chains of eccentricity up to 0.3 could not see any of this.
 
+- Observation (C5): R004 F8 and F9 were the search for a burn that is on time at the next node, not a limit of the numbers. It nudged the final velocity by 1e-10 m/s, about one step of a `double`: 20,000 tries on those inputs gave 16 to 224 different end states. At 1e-8 m/s every try differs, and a try costs about 4 µs and 0.07 µs for each integration step. The C2 observation above had the same cause in another place: count the distinct states before concluding that none will do.
+  Evidence: one period, then 0.01 m/s, periapsis 3.8e8 m about the Sun, 200 random orientations, C4 then C5: period 10 years 145 then 0 fail; 30 years 185 then 0; 100 years 198 then 0.
+- Observation (C5): with that mended, a limit remains. The state after a burn is a `double` state (CORE-06 R4 starts every coast from one), and one step of it moves the arrival at the next periapsis by an amount that grows about as the period to the power 5/3: metres at ten years, thousands of kilometres at ten thousand. A search can only draw roundings, so its chance for each try is about the window over that spread.
+  Evidence: the table under CR-4.
+- Observation (C5): the intended path multiplies an error by thousands at each node of a very elongated path (R004 F7, and open defect 2 of C4), so no fixed number of digits serves. It is now followed in `BigDecimal`, with a copy of 12 digits fewer that must agree.
+
 ## Open defects
 
-Found while checking C4, present in C3 as well, and not fixed. Neither is a change request: neither is shown to be infeasible, and no change to the spec is proposed. The requester decides what to do with them; a change request on R4 would be its second (after CR-1) and would stop the node until a roadmap review.
-
-1. **R4 after long coasts on very elongated paths.** Inside R4's ranges a plan can fail with `NO_BURN_FOUND`, or a burn break the propellant rule. The earlier burn cannot put the craft on time at the next node: at periapsis the arrival time shifts by far more for one rounding of the state than the next burn can absorb. In 4,000 chains with eccentricity within 0.04 of 1 and no limit on the coasts, 15 fail (C3: 132), none after a coast under 53 years. In 20,000 with coasts of up to 10 years, one burn broke the propellant rule because the craft already owed more velocity at the node than R4 allows the burn (0.011402 against 0.011346 m/s), so no short burn could keep it; `BurnChainTest` therefore stops these chains at coasts of a year. Exact inputs (node 4 fails after 53 years): body `spacemod:sun`, `Propulsion(1000.0, 182000.0, 2050.6973765371117)`, state at time 0 `position (2.413566967771453E8, 9.633518015524912E8, -8613981.600566525)`, `velocity (-290038.38014761155, 68917.63410060923, -419176.4701734101)`, propellant 90000, nodes `(6040255845661, (2487.832388348601, -1101.2053419674335, 1834.0549913933155))`, `(827731919039990, (-0.05435856767724828, 0.04014573822521916, 0.02257486937888571))`, `(1648738221239365, (-0.0173263184483182, 0.7656140626242469, -0.1405956598551553))`, `(2469526278214933, (0.916657218166047, -0.3400144841891841, 0.12840208593495844))`, `(4134464421594328, (0.027287747020033493, 0.03293363144917365, -0.0706886375261485))`.
-2. **R3: a `Success` off the intended path.** The 31 digits of `PreciseState` are not enough where several nodes are each many revolutions apart on a path of eccentricity near 1: each leg multiplies the error by about 1e4. The planner checks against its own path and returns a `Success`; against a path computed in 50 digits the last burn is 11 times over R3's limit (C3: 10.9 times), and one case seen was over 2,000 times. Exact inputs: body `spacemod:earth`, `Propulsion(1000.0, 273000.0, 14034.702598285765)`, state at time 0 `position (-4219620.346868936, -1.0378330363830626E7, 6124350.814938041)`, `velocity (-5948.715905287574, -609.2917181271064, -5131.115829242598)`, propellant 90000, nodes `(100000000, (18.21355011613357, -29.7958563255969, -70.59215493711903))`, `(2005391473248403, (0.4638478694639815, 0.3066144743477557, -0.7944792524548547))`, `(8940539501379585, (-23.38685954735689, 262.81741061796777, -86.41167042174574))`, `(9280068227407775, (3.0152777414532577, 1.4879103912218545, 2.5478954078234572))`, `(9736142831265608, (0.33483255457058536, -0.12335427461783238, -0.0011379409813082391))`. The whole flight is 300 years, on orbits reaching far beyond the Moon.
+None beyond CR-4. The two that C4 recorded here (a `NO_BURN_FOUND` after 53 years, and a `Success` outside R3 over 300 years) are fixed and are tests now (`BurnChainTest.theOpenDefectsOfC4AreGone`); their inputs are there.
 
 ## Decision Log
 
@@ -168,6 +176,13 @@ Found while checking C4, present in C3 as well, and not fixed. Neither is a chan
   Rationale: removing an excess `e` by a turn of `a` over `T` moves the craft by about `a T Δv / 12`, so this `T` keeps the turn near half a radian. The burn still contains its node, and R4 leaves at least a second beside the full-throttle times.
   Date/Author: 2026-12-29, implementer.
 
+- Decision: the search for a burn that is on time runs once for each burn, on the one chosen, with up to 100,000 nudges of 1e-8 m/s, and fewer the longer the burn takes to integrate, so that it takes about half a second at most (R10). Outside CORE-06 R7's ranges of engine, mass and time scale it keeps C4's 5,000, because the steps of such a burn cannot be told in advance (one case took 48 s).
+  Rationale: see Surprises. A rejected alternative was to run it for every candidate burn, as C4 did, which divides the budget four ways.
+  Date/Author: 2026-12-29, implementer.
+- Decision: the intended path is followed from node to node in `spacemod.orbit.ExactState` (50 digits, checked against 38, doubling up to 400 while they differ, then `NO_BURN_FOUND`). `PreciseState` (31 digits) still follows it for the length of a burn.
+  Rationale: see Surprises. Higher precision only for long legs costs a few milliseconds a node; the burn fit, which asks hundreds of times, stays fast.
+  Date/Author: 2026-12-29, implementer.
+
 ## Outcomes & Retrospective
 
 C4 sweeps, 10,000 chains a group with two to five nodes (throwaway harness, seed 1), C3 then C4, inside R4's ranges only. Burns breaking R4's propellant rule: near F6 127 then 0; eccentricity near 1, 1 then 0; fast about the Sun, mixed, short corrections and tiny-heavy 0 then 0. No plan failed. Largest part of the propellant allowance: 1.074 then 0.992. Largest parts of R3's limits over all groups: position 0.79 then 0.75, velocity 0.51 then 0.44, though some groups rose (mixed: position 0.16 then 0.68). Turn rates over 10 rad/s: 265 burns then none. More tiny nodes are left out (tiny-heavy 227 then 295, mixed 33 then 53), because a burn may now keep up to 2 cm that a later tiny burn has to cope with.
@@ -179,6 +194,8 @@ C4 (2026-12-29) fixes R003's F6 and drops the deviation from R2 that C3 had. Les
 C3 (2026-12-27) fixes R002's F5 and implements CR-3. Lesson: C2 added a second solver for coasts and tested it only where the first test's cases went; a sweep against `Coast` now covers it.
 
 A limitation beyond the spec's: a search is as slow as the target's `at`. A target in a burn of 100 hours, far beyond CORE-06 R7's 6 h, took 99 s; one many times longer could pass R10's 240 s.
+
+C5 (2026-12-29) fixes R004's F7 to F9 and both open defects of C4, and a `NullPointerException`, present in C4, for a change of 1e261 m/s. R4 is met in every case tried with coasts of up to 100 years, and cannot be met on much longer ones (CR-4). Lesson: C4 put F8 and F9's cause down to precision without counting what the search actually tried.
 
 ## Context and Orientation
 
@@ -311,6 +328,29 @@ No new library. The public types and signatures in `spacemod.plan` are those of 
 2026-12-26: revised after the requester asked for the basis of the limits on turns. The limits are gone or derived, and the review found and removed two structural faults of the search, a diverging correction in the burn fit, a tuned threshold, and ranges that did not fit together. The spec now states where each number comes from.
 
 ## Requirement changes
+
+### CR-4 (proposed): a limit on the length of a coast between nodes (R4)
+
+- Requirement: R4, the row "Coast since the previous node". This is the second change request on R4 (after CR-1), so by the verification policy §2 the node stops until a roadmap session has reviewed the cause.
+- Proposed wording: "at most 40 of its own periods if it is an ellipse, otherwise at most the period scale at the previous node, **and in either case at most 100 years** (3.15576e15 µs)". R2, R3 and R5 are unchanged: outside R4's ranges a plan is still a `Success` within R3, or a `Failure`.
+- Cause: R4 counts a coast in periods, and an ellipse of eccentricity near 1 has a period without bound (to the clock limit). The craft's state after a burn is held in `double`, and one step of a `double` there moves the arrival at the next node by v · δP, where δP/P is about 6 · 2⁻⁵³ · a/r_periapsis. A burn of milliseconds at the next node cannot move the craft, so the burn before must round to a state that arrives within 0.1 m, and which way a burn rounds can only be tried.
+- Evidence (C5, about the Sun, one period, then 0.01 m/s, `Propulsion(5000, 200000, 30000)`, 15,000 kg, 200 random orientations, plans that fail):
+
+    | Period | periapsis 3.8e8 m (the lowest R4 allows) | 7e8 m | 2e9 m |
+    | --- | --- | --- | --- |
+    | 3, 10, 30, 100 years | 0 | 0 | 0 |
+    | 300 years | 2 | 0 | 0 |
+    | 1,000 years | 96 | 5 | 0 |
+    | 3,000 years | 190 | 144 | 0 |
+    | 10,000 years | 198 | 194 | 121 |
+
+  One input, within every row of R4, on an orbit of 10,000 years: body `spacemod:sun`, `Propulsion(5000, 200000, 30000)`, state at time 0 `position (-2.940032644239154E8, 8.824683328497083E8, 3.6716715815280765E8)`, `velocity (-475118.41091942147, -186936.48896717626, 68849.2078011729)`, propellant 15000, nodes `(1000000000, (0, 0.5, 0.3))`, `(315576084196682368, (0.01, 0, 0))`. C5 returns `NO_BURN_FOUND`; with the search enlarged to 2,000,000 tries (16 s; R10 allows 1 s a node) the closest burn was still 89 m off. This is strong evidence that no search within R10 finds the burn, not a proof that no `double` state would do.
+  With coasts of up to 100 or 300 years, random chains on elongated paths (eccentricity within 0.04 and 0.01 of 1, up to 8 nodes, up to 40 periods a coast) failed none: about 125,000 with at least one node, 85,000 of them with two or more.
+- Where the cause is: CORE-06 R4 (node `done`): each coast starts from the `double` state at its boundary, and `FlightState` holds a state in `double`. CORE-08 R1 forbids changing what those compute.
+- Fix at the source: carry more than a `double` from a burn into the coast after it, in `FlightPath`, `FlightState`, the bit-for-bit rules of CORE-06 R5 and the saved form (PERSIST-01). Not proposed: it changes four accepted contracts for flights of centuries. A transfer to Pluto takes about 45 years.
+- Inherited by: any node that plans coasts of more than a century (none on the roadmap).
+
+### History of CR-1 to CR-3
 
 The spec holds the wording and records of CR-1 and CR-3, which the requester approved on 2026-12-27. What follows is the history of how they were proposed.
 

@@ -3,14 +3,14 @@ package spacemod.orbit;
 import spacemod.orbit.PreciseLeg.DD;
 
 /**
- * A position and velocity held to about 31 digits, coasted and changed without rounding to
- * {@code double} on the way. Internal to {@code core}: it is public only so that
- * {@code spacemod.plan} can use it for the path that a plan intends (CORE-08 R3). Everyone else
- * uses {@code spacemod.motion.Coast}.
+ * A position and velocity held to about 31 digits, coasted without rounding to {@code double}.
+ * Internal to {@code core}: it is public only so that {@code spacemod.plan} can use it to follow
+ * the path that a plan intends for the length of a burn (CORE-08 R3). Everyone else uses
+ * {@code spacemod.motion.Coast}.
  *
- * <p>A plan's intended path changes its velocity at several instants. Rounding the state at each
- * would leave an error in the velocity that grows with every coast after it. A {@code Coast} starts
- * from a state of doubles, so it cannot carry such a path.
+ * <p>A plan's intended path changes its velocity at several instants, and a {@code Coast} starts
+ * from a state of doubles, so it cannot carry such a path. {@link ExactState} carries it from node
+ * to node, and hands out states of this class.
  *
  * <p>This is no substitute for {@code Coast}: it has none of its refusals or guarantees, and it is
  * slower. Ask {@code Coast}, from {@link #rounded}, whether a state exists at all.
@@ -42,6 +42,17 @@ public final class PreciseState {
                 new DD[] {DD.of(v.x()), DD.of(v.y()), DD.of(v.z())});
     }
 
+    /** From components each given as a double and what that leaves out. */
+    static PreciseState of(double[][] position, double[][] velocity) {
+        DD[] r = new DD[3];
+        DD[] v = new DD[3];
+        for (int i = 0; i < 3; i++) {
+            r[i] = DD.normal(position[i][0], position[i][1]);
+            v[i] = DD.normal(velocity[i][0], velocity[i][1]);
+        }
+        return new PreciseState(r, v);
+    }
+
     /** The nearest state of doubles. */
     public StateVector rounded() {
         return new StateVector(new Vector3(r[0].hi(), r[1].hi(), r[2].hi()),
@@ -61,27 +72,6 @@ public final class PreciseState {
     private static Vector3 off(Vector3 x, DD[] from) {
         return new Vector3(DD.of(x.x()).minus(from[0]).hi(), DD.of(x.y()).minus(from[1]).hi(),
                 DD.of(x.z()).minus(from[2]).hi());
-    }
-
-    /**
-     * This state with its velocity changed by {@code change}, given in m/s along prograde
-     * {@code v/|v|}, normal {@code (r × v)/|r × v|} and radial {@code prograde × normal}; null if
-     * {@code v} or {@code r × v} is zero.
-     */
-    public PreciseState turned(Vector3 change) {
-        DD[] prograde = unit(v);
-        DD[] normal = unit(cross(r, v));
-        if (prograde == null || normal == null) {
-            return null;
-        }
-        DD[] radial = cross(prograde, normal);
-        DD[] turned = new DD[3];
-        for (int i = 0; i < 3; i++) {
-            turned[i] = v[i].plus(prograde[i].times(DD.of(change.x())))
-                    .plus(normal[i].times(DD.of(change.y())))
-                    .plus(radial[i].times(DD.of(change.z())));
-        }
-        return new PreciseState(r, turned);
     }
 
     /**
@@ -167,7 +157,7 @@ public final class PreciseState {
      * time, so a guess in proportion to the time would take about a step for every {@code r0}
      * travelled.
      */
-    private static double firstGuess(double time, double r0, double outward, double alpha) {
+    static double firstGuess(double time, double r0, double outward, double alpha) {
         double first = time / r0;
         if (alpha > 0.0) {
             return Math.min(first, 1.0 / Math.sqrt(alpha));
@@ -224,25 +214,5 @@ public final class PreciseState {
 
     private static DD dot(DD[] a, DD[] b) {
         return a[0].times(b[0]).plus(a[1].times(b[1])).plus(a[2].times(b[2]));
-    }
-
-    private static DD[] cross(DD[] a, DD[] b) {
-        return new DD[] {a[1].times(b[2]).minus(a[2].times(b[1])),
-                a[2].times(b[0]).minus(a[0].times(b[2])),
-                a[0].times(b[1]).minus(a[1].times(b[0]))};
-    }
-
-    /** The unit vector along {@code a}, or null if it is zero or not finite. */
-    private static DD[] unit(DD[] a) {
-        double big = Math.max(Math.abs(a[0].hi()),
-                Math.max(Math.abs(a[1].hi()), Math.abs(a[2].hi())));
-        if (!(big > 0.0 && big < Double.POSITIVE_INFINITY)) {
-            return null;
-        }
-        // Near 1 first, by a power of two, which is exact: no square overflows or underflows.
-        double scale = Math.scalb(1.0, -Math.getExponent(big));
-        DD[] s = {a[0].scaled(scale), a[1].scaled(scale), a[2].scaled(scale)};
-        DD length = dot(s, s).sqrt();
-        return new DD[] {s[0].over(length), s[1].over(length), s[2].over(length)};
     }
 }

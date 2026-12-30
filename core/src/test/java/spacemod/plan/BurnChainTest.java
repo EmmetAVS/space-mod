@@ -27,9 +27,9 @@ class BurnChainTest {
      * first large and the rest of any size. With {@code small}, about half of the rest are under
      * 0.001 m/s and some follow the one before within seconds. With {@code elongated} the
      * eccentricity is within 0.04 of 1 and the periapsis low, about the Sun faster than 99 km/s
-     * there, and the nodes are near periapsis, a few whole periods apart. Coasts over a year
-     * are left out: on such orbits, after years, an earlier burn may no longer put the craft on
-     * time at the next node, and a few plans in R4's range fail (ExecPlan, open defects).
+     * there, and the nodes are near periapsis, a few whole periods apart. Coasts over 100 years
+     * are left out: beyond a few hundred, one step of a {@code double} in the state after a burn
+     * moves the arrival at the next node by kilometres, and plans fail (ExecPlan, CR-4).
      */
     private static void chain(Random random, boolean sun, int count, boolean small,
             boolean elongated, DoubleAccumulator worst, List<String> problems) {
@@ -79,7 +79,7 @@ class BurnChainTest {
                         + (tiny ? 0 : 2)));
             }
             if (i > 0 && !ellipse && time - since > period * 1e6 || time <= since
-                    || elongated && time - since > 31_560_000_000_000L) {
+                    || elongated && time - since > 3_156_000_000_000_000L) {
                 break;
             }
             HighPrecision there = path.after(mu, time - since);
@@ -370,6 +370,136 @@ class BurnChainTest {
                 new ManoeuvreNode(388381062334L, new Vector3(-94300.06940810976,
                         2303.090369097562, -18581.149833665982).scale(factor)),
                 new ManoeuvreNode(time, change));
+    }
+
+    private static Craft solarCraft(long time, double[] r, double[] v) {
+        return new Craft(BodyCatalog.SUN, new Propulsion(5000, 200000, 30000),
+                new FlightState(time, new StateVector(new Vector3(r[0], r[1], r[2]),
+                        new Vector3(v[0], v[1], v[2])), 15000));
+    }
+
+    private static ManoeuvreNode node(long time, double x, double y, double z) {
+        return new ManoeuvreNode(time, new Vector3(x, y, z));
+    }
+
+    /**
+     * Verification report R004, F7: seven nodes over 168 years on a very elongated path, each
+     * coast multiplying an error of the intended path by thousands. Followed to 31 digits it was
+     * off, and the plan was a Success 2.3 times outside R3.
+     */
+    @Test
+    void theIntendedPathIsFollowedToAsManyDigitsAsItNeeds() {
+        keepsTheRules(solarCraft(1000000000L,
+                new double[] {4.2508423705041444E8, 2.5116000311263987E8, -5.749381878944501E8},
+                new double[] {245800.93128561307, 401541.21152176935, 357146.5552314012}),
+                List.of(node(50570963452498L, -0.5567893290311972, 6.2084237113089436E-12,
+                                -1.0484299563810757E-11),
+                        node(833726937412328L, -2.350531485776017, -0.4016862209755707,
+                                0.6908115762079895),
+                        node(1588701230784623L, 3.8857082311765705, 1.3595134916243206E-12,
+                                9.971662485473712E-13),
+                        node(2423634497589599L, 1.5052561389297132, 0.4971708302789267,
+                                -0.04840998174143896),
+                        node(3386730142019871L, 12.65638297948297, 4.652159000365346E-12,
+                                -8.041050491381364E-12),
+                        node(4288782764115444L, -1.6627299330294716, 9.373404570640836E-12,
+                                7.288661370809264E-12),
+                        node(5292291093292542L, -0.03792345416179464, -0.012033414418245443,
+                                0.028644268742362214)));
+    }
+
+    /**
+     * R004, F8 and F9: the first burn did not leave the craft on time for the second, which lasts
+     * milliseconds and cannot move it. The burns tried for that were nudged by about one step of
+     * a {@code double}, so thousands of tries gave a few dozen different states.
+     */
+    @Test
+    void theFirstBurnLeavesTheCraftOnTimeAfterDecades() {
+        keepsTheRules(solarCraft(1000000000L,
+                new double[] {-8.071251851559409E8, 3.7283581992866987E8, 5.513620156445289E8},
+                new double[] {-248100.83507155257, -432466.8704178836, -70750.77918567178}),
+                List.of(node(6637281456L, 15.518956220357579, -1.10031218942389E-11,
+                                -6.316384298320969E-13),
+                        node(1363233961337000L, -0.010184776669583907, 0.0032971478868988637,
+                                -0.0029729336384865667)));
+        keepsTheRules(solarCraft(1000000000L,
+                new double[] {-9.37838236600112E8, 9.678707807930154E7, 1.711803953984397E8},
+                new double[] {-92564.07108787641, -453116.5224291285, -250930.02540525325}),
+                List.of(node(2866656785L, 0.8405014440764035, -0.06905688559085656,
+                                -0.3359610288370077),
+                        node(2876018320106093L, 0.0022938857001079636, 0.05960146065775995,
+                                -0.007076220997881384)));
+    }
+
+    /**
+     * One coast of one period, of 20 to 100 years, with a periapsis down to the lowest R4 allows
+     * about the Sun, then 0.01 m/s: the hardest shape for being on time.
+     */
+    @Test
+    void aShortCorrectionAfterADecadesLongOrbitSucceeds() {
+        double mu = Fixtures.mu(BodyCatalog.SUN);
+        List<String> problems = new java.util.concurrent.CopyOnWriteArrayList<>();
+        IntStream.range(0, 100).parallel().forEach(i -> {
+            Random random = new Random(i);
+            double period = Fixtures.logUniform(random, 20, 100) * 3.15576e7;
+            double low = Fixtures.logUniform(random, 3.8e8, 2e9);
+            double a = Math.cbrt(mu * Math.pow(period / (2 * Math.PI), 2));
+            StateVector state = Fixtures.orbit(mu, a, 1 - low / a, 180 * random.nextDouble(),
+                    360 * random.nextDouble(), 360 * random.nextDouble(), 0);
+            ManoeuvreNode first = new ManoeuvreNode(1_000_000_000L,
+                    Fixtures.direction(random).scale(0.2));
+            StateVector after = HighPrecision.of(state).after(mu, first.time())
+                    .turned(first.deltaV()).rounded();
+            double axis = 1 / (2 / after.position().norm()
+                    - after.velocity().dot(after.velocity()) / mu);
+            ManoeuvreNode second = new ManoeuvreNode(
+                    (long) (2e6 * Math.PI * Math.sqrt(axis / mu) * axis),
+                    Fixtures.direction(random).scale(0.01));
+            check(solarCraft(0, new double[] {state.position().x(), state.position().y(),
+                    state.position().z()}, new double[] {state.velocity().x(),
+                        state.velocity().y(), state.velocity().z()}),
+                    List.of(first, second), new DoubleAccumulator(Math::max, 0), problems);
+        });
+        assertTrue(problems.isEmpty(), () -> problems.size() + " problems, first: "
+                + problems.subList(0, Math.min(3, problems.size())));
+    }
+
+    /** Two plans that C4 recorded as open defects: after 53 years, and over 300 years. */
+    @Test
+    void theOpenDefectsOfC4AreGone() {
+        keepsTheRules(new Craft(BodyCatalog.SUN,
+                new Propulsion(1000.0, 182000.0, 2050.6973765371117),
+                new FlightState(0, new StateVector(
+                        new Vector3(2.413566967771453E8, 9.633518015524912E8, -8613981.600566525),
+                        new Vector3(-290038.38014761155, 68917.63410060923,
+                                -419176.4701734101)), 90000)),
+                List.of(node(6040255845661L, 2487.832388348601, -1101.2053419674335,
+                                1834.0549913933155),
+                        node(827731919039990L, -0.05435856767724828, 0.04014573822521916,
+                                0.02257486937888571),
+                        node(1648738221239365L, -0.0173263184483182, 0.7656140626242469,
+                                -0.1405956598551553),
+                        node(2469526278214933L, 0.916657218166047, -0.3400144841891841,
+                                0.12840208593495844),
+                        node(4134464421594328L, 0.027287747020033493, 0.03293363144917365,
+                                -0.0706886375261485)));
+        keepsTheRules(new Craft(BodyCatalog.EARTH,
+                new Propulsion(1000.0, 273000.0, 14034.702598285765),
+                new FlightState(0, new StateVector(
+                        new Vector3(-4219620.346868936, -1.0378330363830626E7,
+                                6124350.814938041),
+                        new Vector3(-5948.715905287574, -609.2917181271064,
+                                -5131.115829242598)), 90000)),
+                List.of(node(100000000L, 18.21355011613357, -29.7958563255969,
+                                -70.59215493711903),
+                        node(2005391473248403L, 0.4638478694639815, 0.3066144743477557,
+                                -0.7944792524548547),
+                        node(8940539501379585L, -23.38685954735689, 262.81741061796777,
+                                -86.41167042174574),
+                        node(9280068227407775L, 3.0152777414532577, 1.4879103912218545,
+                                2.5478954078234572),
+                        node(9736142831265608L, 0.33483255457058536, -0.12335427461783238,
+                                -0.0011379409813082391)));
     }
 
     private static void keepsTheRules(Craft craft, List<ManoeuvreNode> nodes) {

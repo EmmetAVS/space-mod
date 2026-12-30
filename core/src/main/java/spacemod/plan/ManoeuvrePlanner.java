@@ -12,6 +12,7 @@ import spacemod.flight.Propulsion;
 import spacemod.frames.AstroState;
 import spacemod.motion.Coast;
 import spacemod.motion.CoastResult;
+import spacemod.orbit.ExactState;
 import spacemod.orbit.PreciseState;
 import spacemod.orbit.StateVector;
 import spacemod.orbit.Vector3;
@@ -36,6 +37,18 @@ public final class ManoeuvrePlanner {
     static final double SMALLEST_NODE = 1e-9;
     /** Smaller ones are left out too if there is no plan with a burn for each (R2). */
     static final double SMALL_NODE = 0.001;
+
+    /** Digits of the intended path at first, and the most. */
+    private static final int DIGITS = 50;
+    private static final int MOST_DIGITS = 400;
+    /** How many digits fewer the path that checks it has. */
+    private static final int SHADOW = 12;
+    /**
+     * The most the two may differ, m and m/s, and as a part of the size. The second is the
+     * rounding to {@code double} of the state compared.
+     */
+    private static final double AGREE = 1e-6;
+    private static final double RELATIVE_AGREE = 4e-16;
 
     private final BodyCatalog catalog;
 
@@ -64,22 +77,43 @@ public final class ManoeuvrePlanner {
             }
         }
 
-        PlanResult every = attempt(craft, mu, all, SMALLEST_NODE);
+        PlanResult every = precisely(craft, mu, all, SMALLEST_NODE);
         boolean small = all.stream().map(n -> n.deltaV().norm())
                 .anyMatch(size -> size >= SMALLEST_NODE && size < SMALL_NODE);
         // Without a small node the second attempt would be the first again.
         return every instanceof PlanResult.Success || !small
-                ? every : attempt(craft, mu, all, SMALL_NODE);
+                ? every : precisely(craft, mu, all, SMALL_NODE);
+    }
+
+    /**
+     * {@link #attempt} with the intended path followed to as many digits as it needs: more, until
+     * a copy of the path with {@link #SHADOW} fewer digits agrees with it at every node.
+     */
+    private PlanResult precisely(Craft craft, double mu, List<ManoeuvreNode> all, double least) {
+        int digits = DIGITS;
+        while (true) {
+            try {
+                return attempt(craft, mu, all, least, digits);
+            } catch (Imprecise e) {
+                if (digits >= MOST_DIGITS) {
+                    return failure(craft.body(), PlanFailure.NO_BURN_FOUND, e.node,
+                            "the intended path cannot be followed closely enough");
+                }
+                digits = Math.min(MOST_DIGITS, 2 * digits);
+            }
+        }
     }
 
     /** The plan with a burn for every node of at least {@code least} m/s, the others absent. */
-    private PlanResult attempt(Craft craft, double mu, List<ManoeuvreNode> all, double least) {
+    private PlanResult attempt(Craft craft, double mu, List<ManoeuvreNode> all, double least,
+            int digits) throws Imprecise {
         String body = craft.body();
         Propulsion engine = craft.propulsion();
         FlightState start = craft.state();
         // The arcs of the intended path: from the craft's state, and from each node.
         List<Arc> arcs = new ArrayList<>();
-        arcs.add(Arc.from(body, mu, start.time(), PreciseState.of(start.state())));
+        arcs.add(Arc.from(body, mu, start.time(), ExactState.of(start.state(), digits),
+                ExactState.of(start.state(), digits - SHADOW)));
         FlightState actual = start;
         List<ManoeuvreNode> planned = new ArrayList<>();
         List<Integer> indices = new ArrayList<>();
@@ -95,7 +129,8 @@ public final class ManoeuvrePlanner {
             if (!(coming.coast().at(node.time()) instanceof CoastResult.Success)) {
                 return failure(body, PlanFailure.NO_STATE, i, "the intended path has no state");
             }
-            PreciseState there = coming.at(mu, node.time());
+            Arc reached = coming.at(mu, node.time(), i);
+            PreciseState there = reached == null ? null : reached.state().precise();
             if (there == null) {
                 // The path has a state (R5), so this is the planner's own failure.
                 return failure(body, PlanFailure.NO_BURN_FOUND, i,
@@ -103,7 +138,8 @@ public final class ManoeuvrePlanner {
             }
             StateVector before = there.rounded();
             NodeAxes axes = NodeAxes.of(before);
-            PreciseState turned = axes == null ? null : there.turned(node.deltaV());
+            Arc after = axes == null ? null : reached.turned(body, mu, node.deltaV());
+            PreciseState turned = after == null ? null : after.state().precise();
             if (turned == null) {
                 return failure(body, PlanFailure.NO_STATE, i,
                         "no node axes: velocity or r × v is zero");
@@ -131,7 +167,7 @@ public final class ManoeuvrePlanner {
                         "no burn of " + full + " s meets the accuracy limits");
             }
             actual = end.state();
-            arcs.add(Arc.from(body, mu, node.time(), turned));
+            arcs.add(after);
             planned.add(node);
             indices.add(i);
             burns.add(burn);
@@ -147,7 +183,8 @@ public final class ManoeuvrePlanner {
             while (arc < planned.size() && planned.get(arc).time() <= burn.end()) {
                 arc++;
             }
-            PreciseState intended = arcs.get(arc).at(mu, burn.end());
+            Arc last = arcs.get(arc).at(mu, burn.end(), indices.get(k));
+            PreciseState intended = last == null ? null : last.state().precise();
             if (!(trajectory.at(burn.start()) instanceof TrajectoryResult.Success from)
                     || !(trajectory.at(burn.end()) instanceof TrajectoryResult.Success to)
                     || intended == null
@@ -204,18 +241,56 @@ public final class ManoeuvrePlanner {
     }
 
     /**
-     * One coast of the intended path: its state at {@code time}, held precisely, and a coast from
-     * that state rounded, which says where the path has states.
+     * One coast of the intended path: its state at {@code time}, held precisely, the same followed
+     * with fewer digits, and a coast from the state rounded, which says where the path has states.
      */
-    private record Arc(long time, PreciseState state, Coast coast) {
-        static Arc from(String body, double mu, long time, PreciseState state) {
-            return new Arc(time, state,
-                    Coast.of(new AstroState(body, time, state.rounded()), mu));
+    private record Arc(long time, ExactState state, ExactState shadow, Coast coast) {
+        static Arc from(String body, double mu, long time, ExactState state, ExactState shadow) {
+            return new Arc(time, state, shadow,
+                    Coast.of(new AstroState(body, time, state.precise().rounded()), mu));
         }
 
-        /** The state at {@code t}, or null. */
-        PreciseState at(double mu, long t) {
-            return state.after(mu, t - time);
+        /**
+         * This arc taken up again at {@code t}, or null if it cannot be followed there.
+         *
+         * @throws Imprecise if the two precisions no longer agree there, {@code node} being the
+         *     node that asked
+         */
+        Arc at(double mu, long t, int node) throws Imprecise {
+            ExactState then = state.after(mu, t - time);
+            ExactState less = shadow.after(mu, t - time);
+            PreciseState main = then == null ? null : then.precise();
+            PreciseState other = less == null ? null : less.precise();
+            if (main == null || other == null) {
+                return null;
+            }
+            StateVector rounded = other.rounded();
+            if (!(main.positionOff(rounded.position()).norm()
+                    <= AGREE + RELATIVE_AGREE * rounded.position().norm()
+                    && main.velocityOff(rounded.velocity()).norm()
+                    <= AGREE + RELATIVE_AGREE * rounded.velocity().norm())) {
+                throw new Imprecise(node);
+            }
+            return new Arc(t, then, less, coast);
+        }
+
+        /** The arc from here with the velocity changed, or null without node axes. */
+        Arc turned(String body, double mu, Vector3 change) {
+            ExactState then = state.turned(change);
+            ExactState less = shadow.turned(change);
+            return then == null || less == null || then.precise() == null
+                    ? null : from(body, mu, time, then, less);
+        }
+    }
+
+    /** The digits of the intended path do not suffice. */
+    private static final class Imprecise extends Exception {
+        private static final long serialVersionUID = 1L;
+        private final int node;
+
+        Imprecise(int node) {
+            super(null, null, false, false);
+            this.node = node;
         }
     }
 

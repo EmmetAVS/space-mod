@@ -44,15 +44,29 @@ final class BurnFitter {
     /** The change of the final velocity by which the response at the next node is measured. */
     private static final double AIM_PROBE = 1e-7;
     /**
-     * The most nudged burns tried for one that is on time at the next node, and the integration
-     * steps they may take together. An evaluation costs at least as much as {@link #LEAST_STEPS}
-     * of them.
+     * The most nudged burns tried for one that is on time at the next node. Each costs a coast,
+     * about as much as {@link #LEAST_STEPS} integration steps, and the steps of the burn itself:
+     * {@link #NUDGE_STEPS} of them in all take about half a second, within R10's time for a node.
      */
-    private static final int MOST_NUDGES = 5_000;
-    private static final double NUDGE_STEPS = 1e6;
-    private static final double LEAST_STEPS = 200;
+    private static final int MOST_NUDGES = 100_000;
+    private static final double NUDGE_STEPS = 6e6;
+    private static final double LEAST_STEPS = 60;
+    /**
+     * Outside the supported range of powered flight the steps of a burn cannot be told well, so
+     * far fewer nudged burns are tried there.
+     */
+    private static final int MOST_NUDGES_UNSUPPORTED = 5_000;
+    private static final double NUDGE_STEPS_UNSUPPORTED = 1e6;
+    private static final double LEAST_STEPS_UNSUPPORTED = 200;
     /** After this many, one well inside the limit there will do. */
     private static final int ENOUGH_NUDGES = 60;
+    /**
+     * The size of a nudge, in m/s of final velocity. Each must round differently: nudges of
+     * 1e-10 m/s, about one step of a {@code double}, gave a few dozen different states in
+     * thousands of tries. Smaller for a burn that has little to give.
+     */
+    private static final double NUDGE = 1e-8;
+    private static final double LEAST_NUDGE = 1e-10;
 
     /** Newton's method solves with an engine this much larger, so that the throttle may pass 1. */
     private static final double ROOM = 1.5;
@@ -123,7 +137,8 @@ final class BurnFitter {
         this.u = deltaV.scale(1 / dv);
         Vector3 other = Math.abs(u.x()) < 0.6 ? new Vector3(1, 0, 0) : new Vector3(0, 1, 0);
         this.e1 = NodeAxes.unit(u.cross(other));
-        this.e2 = u.cross(e1);
+        // Null, as e1 is, for a change too large to have a direction; fit() refuses it.
+        this.e2 = e1 == null ? null : u.cross(e1);
         double thrust = engine.maxThrust() * ROOM;
         this.larger = thrust < Double.POSITIVE_INFINITY
                 ? new Propulsion(engine.dryMass(), thrust, engine.exhaustVelocity()) : null;
@@ -174,8 +189,8 @@ final class BurnFitter {
      * timing rules, has its accuracy guaranteed (which no burn can have if the path before it
      * lost it) and ends with the velocity of the intended period.
      */
-    private record Trial(Burn burn, boolean meets, boolean economical, boolean guaranteed,
-            boolean settled) {
+    private record Trial(Burn burn, double[] x, long duration, double steps, boolean meets,
+            boolean economical, boolean guaranteed, boolean settled) {
         boolean asRequired() {
             return meets && economical && guaranteed && settled;
         }
@@ -204,7 +219,7 @@ final class BurnFitter {
         kept = inherited(arriving, full);
         Trial turning = turning(full, full);
         if (turning != null && turning.asRequired()) {
-            return turning.burn();
+            return onTime(turning);
         }
         evaluations = 0;
         Trial best = Trial.better(turning, brief(full));
@@ -225,7 +240,16 @@ final class BurnFitter {
                 }
             }
         }
-        return best == null ? null : best.burn();
+        return best == null ? null : onTime(best);
+    }
+
+    /** The chosen burn, nudged if it has to be to leave the craft on time at the next node. */
+    private Burn onTime(Trial chosen) {
+        double[] x = chosen.x().clone();
+        steps = chosen.steps();
+        evaluations = 0;
+        keepTime(x, chosen.duration(), chosen.economical());
+        return burn(x, chosen.duration(), 1);
     }
 
     /**
@@ -352,9 +376,15 @@ final class BurnFitter {
         // Before the node the intended path has not had its change of velocity yet.
         boolean meets = end.burn().end() >= node && meetsLimits(end.actual(), end.precise());
         boolean settled = unsettled <= 1e-7 + 1e-11 * end.intended().velocity().norm();
-        boolean economical = end.burn().start() - node <= 1000
+        boolean economical = economical(end);
+        return new Trial(end.burn(), x.clone(), duration, steps, meets, economical,
+                end.guaranteed(), settled);
+    }
+
+    /** Whether a burn keeps R4's propellant and timing rules. */
+    private boolean economical(End end) {
+        return end.burn().start() - node <= 1000
                 && end.used() <= propellantFor(engine, before.propellant(), 1.03 * dv + 1e-4);
-        return new Trial(end.burn(), meets, economical, end.guaranteed(), settled);
     }
 
     /**
@@ -396,7 +426,6 @@ final class BurnFitter {
         }
         x[0] = Math.rint(x[0]);
         double unsettled = settle(x, duration);
-        keepTime(x, duration);
         return trial(x, duration, unsettled);
     }
 
@@ -478,7 +507,6 @@ final class BurnFitter {
         }
         // What an earlier burn left in position cannot be undone here; keep it from growing.
         double unsettled = settle(x, duration);
-        keepTime(x, duration);
         return trial(x, duration, unsettled);
     }
 
@@ -663,9 +691,9 @@ final class BurnFitter {
      * hardly move the craft at the next node: each nudge rounds differently, and one of them
      * rounds well.
      *
-     * <p>Leaves the best in {@code x}.
+     * <p>Leaves the best in {@code x}. An economical burn stays one.
      */
-    private void keepTime(double[] x, long duration) {
+    private void keepTime(double[] x, long duration, boolean economical) {
         if (next <= node) {
             return;
         }
@@ -702,7 +730,7 @@ final class BurnFitter {
             if (miss == null) {
                 break;
             }
-            if (miss.norm() < closest && acceptable(candidate)) {
+            if (miss.norm() < closest && acceptable(candidate, economical)) {
                 closest = miss.norm();
                 System.arraycopy(tried, 0, x, 0, UNKNOWNS);
             }
@@ -722,10 +750,12 @@ final class BurnFitter {
         Vector3 across = NodeAxes.unit(gradient.cross(Math.abs(gradient.x()) < 0.6
                 ? new Vector3(1, 0, 0) : new Vector3(0, 1, 0)));
         Vector3 third = gradient.cross(across);
-        // Far more than the last bit of the velocity, far less than would move the craft.
-        double size = Math.min(1e-10, 1e3 * limit / strongest);
+        double size = Math.max(LEAST_NUDGE, Math.min(NUDGE, dv / 10));
         double[] best = x.clone();
-        int most = (int) Math.min(MOST_NUDGES, NUDGE_STEPS / Math.max(LEAST_STEPS, steps));
+        int most = supported()
+                ? (int) Math.min(MOST_NUDGES, NUDGE_STEPS / (LEAST_STEPS + steps))
+                : (int) Math.min(MOST_NUDGES_UNSUPPORTED,
+                        NUDGE_STEPS_UNSUPPORTED / Math.max(LEAST_STEPS_UNSUPPORTED, steps));
         for (int k = 1; k <= most && closest > limit / 4
                 && !(k > ENOUGH_NUDGES && closest < 0.75 * limit); k++) {
             // The search has its own budget: each nudge is one evaluation.
@@ -736,11 +766,25 @@ final class BurnFitter {
             tried = nudged(best, across.scale(first * size).plus(third.scale(second * size)));
             End candidate = evaluate(tried, duration, 1);
             miss = candidate == null ? null : missAtNext(candidate, there);
-            if (miss != null && miss.norm() < closest && acceptable(candidate)) {
+            if (miss != null && miss.norm() < closest && acceptable(candidate, economical)) {
                 closest = miss.norm();
                 System.arraycopy(tried, 0, x, 0, UNKNOWNS);
             }
         }
+    }
+
+    /**
+     * Whether the engine, the masses and the path at the node are within what CORE-06 R7 gives
+     * for dry mass, mass ratio, exhaust velocity, acceleration and time scale.
+     */
+    private boolean supported() {
+        double dry = engine.dryMass();
+        double mass = dry + before.propellant();
+        double burnt = mass * Math.exp(-dv / engine.exhaustVelocity());
+        double r = wanted.rounded().position().norm();
+        return dry >= 1 && dry <= 1e9 && mass / dry <= 100
+                && engine.exhaustVelocity() >= 100 && engine.exhaustVelocity() <= 1e5
+                && engine.maxThrust() / burnt <= 200 && r * Math.sqrt(r / mu) >= 100;
     }
 
     /**
@@ -756,8 +800,9 @@ final class BurnFitter {
         return to;
     }
 
-    private boolean acceptable(End end) {
-        return end.burn().end() >= node && meetsLimits(end.actual(), end.precise());
+    private boolean acceptable(End end, boolean economical) {
+        return end.burn().end() >= node && meetsLimits(end.actual(), end.precise())
+                && (!economical || economical(end));
     }
 
     /**
