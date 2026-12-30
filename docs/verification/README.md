@@ -52,6 +52,8 @@ constant taken from samples states its derivation or the range tested.
 
 Formats: `tools/harness/README.md`, "Change requests".
 
+When a node's spec supersedes a statement that a done node's accepted suite asserts, the new node's verifier updates that suite, changing only the superseded assertions. It freezes it as acceptance/<old ID>/v<n+1> and records the change in its own suite.md. The new node's final report is pass only if the updated suite passes; no failure is excepted.
+
 ## 3. Acceptance evidence
 
 Acceptance is the requester's decision, taken on evidence proportionate to the level (§5). `space-agent <ID> accept` checks the mechanical part and refuses stale, failed or incomplete evidence. It runs the same checks as `tools/harness/check-invariants <ID>`:
@@ -61,7 +63,7 @@ Acceptance is the requester's decision, taken on evidence proportionate to the l
 | M0 | The approved spec is on `main`, and its level agrees with the roadmap. Not applicable to nodes without a spec. |
 | M1 | The node branch has not edited the spec or its contract documents. |
 | M2 | The branch head is a candidate. It contains the current contract revision. Merging it with `main` would change nothing that can affect its build or behaviour: neither a file the node changed, nor (for a candidate with code) any file outside the administrative paths `docs/`, `.claude/`, `tools/harness/`, `acceptance/`, `CLAUDE.md`, `AGENTS.md` and `PLANS.md`. The node's own contract is covered by the revision check. |
-| M3 | V1/V2 only. The latest final report says `pass` for exactly this candidate, the current contract revision and the frozen suite version named in `suite.md` (an existing tag). |
+| M3 | V1/V2 only. The latest final report says `pass` for exactly this candidate, the current contract revision and the frozen suite version named in `suite.md` (an existing tag). The record on its `Full run:` line shows that every accepted suite and the node's own passed on this candidate (§6, step 6). |
 | M4 | No `CR-<n> (proposed)` is open in the ExecPlan or the latest report, and no `Status: open` finding remains in a `consistency.md` record. |
 
 There is no separate review session or consistency record. For routine work, the candidate's message is the evidence: the implementer confirms the deliverable meets the approved requirements, reports the test results and significant decisions, and names limitations. `accept` shows it to the requester. For V1/V2 work, the verifier's final report adds independent behavioural evidence. An extra independent review is used only for high-risk work, suspected inconsistencies or when the requester asks for one; it is then an ordinary session, not a gate.
@@ -99,10 +101,14 @@ Suite validation scales the same way. Validate against independent references, a
    - the case counts;
    - at V2, the held-out snapshot ID;
    - what its author read.
+
+   It also lists the Gradle tasks that run the suite in `docs/verification/<ID>/suites.json` ([format](../../tools/harness/README.md#full-run)), so that every later full run includes them.
 3. **Candidates.** The implementer commits `<ID>: candidate C<n>` on the node branch whenever it believes the work is complete.
-4. **Evaluation.** The verifier finds candidates with `git log --grep='^<ID>: candidate' node/<ID>-<slug>`. In `.claude/worktrees/eval-<ID>` it evaluates the frozen suite against the exact detached candidate and commits `docs/verification/<ID>/R<nnn>.md` on `verify/<ID>`. Claude Code checks out the candidate and restores the tag there. For OpenCode, the launcher pins the candidate at startup and the verifier extracts the tagged suite into the evaluation directory. Restart to evaluate a newer candidate.
+4. **Evaluation.** The verifier finds candidates with `git log --grep='^<ID>: candidate' node/<ID>-<slug>`. In `.claude/worktrees/eval-<ID>` it evaluates the frozen suite against the exact detached candidate and commits `docs/verification/<ID>/R<nnn>.md` on `verify/<ID>`. Claude Code checks out the candidate and restores the tag there. For OpenCode, the launcher pins the candidate at startup and the verifier extracts the tagged suite into the evaluation directory. Restart to evaluate a newer candidate. Until a candidate is ready for its final evaluation, it runs only the suites relevant to the node and to what changed.
 5. **Correction.** At each start the launcher shows the implementer the latest report. The implementer reads it with `git show verify/<ID>:docs/verification/<ID>/R<nnn>.md`, fixes the underlying cause, adds a regression test and submits the next candidate. Steps 3 to 5 repeat without the requester.
-6. **Final evaluation.** Once a candidate passes, the verifier runs the final evaluation of it (at V2 including the held-out set) and marks the report `Final evaluation: yes`. A candidate need not contain `main` commits that M2 classes as administrative. If `main` gains relevant changes, the next implementer start merges them, and the resulting candidate needs a new final evaluation.
+6. **Final evaluation.** Once a candidate passes, the verifier runs the final evaluation of it (at V2 including the held-out set) and marks the report `Final evaluation: yes`. It includes one full run, `tools/harness/full-run <ID>`: every accepted suite and the node's own, with `acceptance/` as `main` will have it. The verifier commits the record it writes and names it in the report. The full run is for the final evaluation only; implementers do not run it. A candidate need not contain `main` commits that M2 classes as administrative. If `main` gains relevant changes, the next implementer start merges them, and the resulting candidate needs a new final evaluation. If `main` gains only a new or changed suite, the candidate stands but needs a new full run.
+
+   A step that fails may be run again; steps that passed are kept, and the record keeps every attempt. The report explains each failed attempt. A step that fails because an accepted suite is wrong or out of date is not excepted: the suite is updated (§2) or repaired by a node of its own. Only the requester can exempt a node from the full run, by naming it with a reason under `exempt` in `tools/harness/suites.json` on `main`. That is meant for the node that repairs the suites.
 7. **Acceptance.** `space-agent <ID> accept` merges the candidate and the verifier's branch (suite and reports) into `main` and sets the node `done`.
 
 ## 7. Verification reports
@@ -112,7 +118,7 @@ Reports are committed on `verify/<ID>` as `docs/verification/<ID>/R<nnn>.md`, nu
 - **Identity:** the report ID, the date, the verdict, and whether this is a final evaluation.
 - **Revisions:** the candidate's full SHA, the contract revision, the suite tag and its manifest hash.
 - **Environment:** OS, JDK, Gradle, JVM arguments, hardware for performance checks, and the exact commands.
-- **Counts:** executed, passed, failed, errored, skipped and not run; held-out cases run (count only).
+- **Counts:** executed, passed, failed, errored, skipped and not run; held-out cases run (count only). A final report includes the full run's table.
 - **For each failure:**
   - the violated requirement and the case ID;
   - exact inputs;
@@ -127,7 +133,7 @@ The tools read these `Name: value` lines:
 | --- | --- |
 | Task spec | `Verification level: V0\|V1\|V2\|review`; a `## Contract documents` list of backticked paths (may be empty) |
 | `suite.md` | `Suite revision: acceptance/<ID>/v<n>`; `Contract revision: <sha>` |
-| `R<nnn>.md` | `Verdict:`; `Final evaluation: yes\|no`; `Candidate: <sha>`; `Contract revision: <sha>`; `Suite revision: acceptance/<ID>/v<n>` |
+| `R<nnn>.md` | `Verdict:`; `Final evaluation: yes\|no`; `Candidate: <sha>`; `Contract revision: <sha>`; `Suite revision: acceptance/<ID>/v<n>`; in a final report, `Full run: full-run-<candidate>-<n>.json` |
 
 The verdict is `pass` only if every required check ran on the stated revisions and passed. Otherwise it is one of:
 

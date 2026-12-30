@@ -1,0 +1,594 @@
+"""Run every accepted acceptance suite against a node's candidate, and record the result.
+
+    full-run NODE-ID [--check] [--fresh]
+
+For the verifier's final evaluation (docs/verification/README.md §6). It evaluates the node branch's head in
+.claude/worktrees/eval-<ID>, with acceptance/ as it will be on main once the node is accepted: main's suites
+merged with those of verify/<ID>. The steps are listed in tools/harness/suites.json and, for suites added since,
+in docs/verification/<ID>/suites.json. It refuses to start while a suite is not listed.
+
+Run it again after an interruption or a failure: steps that passed on the same candidate, suites and command are
+kept, and every attempt stays in the record. The record is written next to the node's reports; the final report
+names it in a 'Full run:' line, and `accept` checks it (M3).
+
+    --check   check the listing and that Gradle knows every task, then stop
+    --fresh   run every step again
+
+Exit status: 0 every step passed, 1 a step failed or did not run, 2 refused or usage error.
+"""
+
+from __future__ import annotations
+
+import argparse
+import fcntl
+import json
+import os
+import platform
+import re
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import xml.etree.ElementTree as ET
+from datetime import datetime
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from harness_lib import (MAIN, HarnessError, field_value, get_node, git, git_ok, load_roadmap, ls_dir,  # noqa: E402
+                         main_checkout, node_branches, resolve, show)
+
+REGISTRY = "tools/harness/suites.json"
+LANES = ("cpu", "server", "alone")  # cpu and server run beside each other, one step at a time in each; then alone
+STEP_FIELDS = {"id", "task", "lane", "cases", "skipped", "init", "jars", "only", "exclude", "classes", "covers"}
+RECORD_NAME = re.compile(r"full-run-[0-9a-f]{12}-\d+\.json")
+STEP_TIMEOUT = 4 * 3600  # seconds; a hung step must not hold an unattended run for ever
+
+
+# ------------------------------------------------------------------ what has to run
+
+def merged_tree(repo: Path, ref: str) -> str:
+    """The tree of main after merging `ref`, as accept will leave it."""
+    if ref == MAIN:
+        return git(repo, "rev-parse", f"{MAIN}^{{tree}}")
+    proc = subprocess.run(["git", "-C", str(repo), "merge-tree", "--write-tree", "--name-only", MAIN, ref],
+                          capture_output=True, text=True)
+    if proc.returncode != 0:
+        files = [l for l in proc.stdout.split("\n\n")[0].splitlines()[1:] if l]
+        raise HarnessError(f"{ref} conflicts with {MAIN} in: {', '.join(files[:8]) or proc.stderr.strip()}. Merge "
+                           f"{MAIN} into it, and freeze a new suite version if acceptance/ changes.")
+    return proc.stdout.splitlines()[0]
+
+
+def suites_id(repo: Path, tree: str) -> str:
+    """Identifies the exact content of acceptance/ in `tree`."""
+    return git(repo, "rev-parse", "--verify", "--quiet", f"{tree}:acceptance", check=False)
+
+
+def _load(repo: Path, tree: str, path: str) -> dict | None:
+    text = show(repo, tree, path)
+    if text is None:
+        return None
+    try:
+        data = json.loads(text)
+        if not isinstance(data.get("steps", []), list):
+            raise ValueError("'steps' is not a list")
+        return data
+    except (ValueError, AttributeError) as e:
+        raise HarnessError(f"{path} is not valid: {e}") from None
+
+
+def load_steps(repo: Path, tree: str) -> list[dict]:
+    """Every listed step, or an error if the listing is wrong or misses a suite in `tree`."""
+    sources = [REGISTRY] + [f"docs/verification/{d}/suites.json" for d in ls_dir(repo, tree, "docs/verification")]
+    steps, problems, seen = [], [], set()
+    for path in sources:
+        data = _load(repo, tree, path)
+        if data is None:
+            if path == REGISTRY:
+                raise HarnessError(f"{REGISTRY} is not on {MAIN}.")
+            continue
+        for step in data.get("steps", []):
+            name = step.get("id", "?") if isinstance(step, dict) else "?"
+            if not isinstance(step, dict) or not re.fullmatch(r"[A-Za-z0-9_-]+", str(name)):
+                problems.append(f"{path}: every step needs an 'id' of letters, digits, - and _")
+                continue
+            if unknown := set(step) - STEP_FIELDS:
+                problems.append(f"{path}: step {name} has unknown fields: {', '.join(sorted(unknown))}")
+            if step.get("lane") not in LANES or not str(step.get("task", "")).startswith(":"):
+                problems.append(f"{path}: step {name} needs a 'task' (:project:name) and a 'lane' ({', '.join(LANES)})")
+            if name in seen:
+                problems.append(f"{path}: step {name} is listed twice")
+            seen.add(name)
+            steps.append(step)
+    files = git(repo, "ls-tree", "-r", "--name-only", tree, "--", "acceptance/").splitlines()
+    manifests = {Path(f).name for f in files if re.fullmatch(r"acceptance/[^/]*MANIFEST\.sha256", f)}
+    scripts = {f for f in files if re.fullmatch(r"acceptance/[^/]+/[^/]+\.init\.gradle", f)}
+    covered = {c for s in steps for c in s.get("covers", [])}
+    used = {i for s in steps for i in s.get("init", [])}
+    problems += [f"the suite of acceptance/{m} is in no step's 'covers'" for m in sorted(manifests - covered)]
+    problems += [f"{s} is used by no step" for s in sorted(scripts - used)]
+    problems += [f"a step covers acceptance/{m}, which does not exist" for m in sorted(covered - manifests)]
+    problems += [f"a step uses {f}, which does not exist"
+                 for f in sorted((used | {j for s in steps for j in s.get("jars", {}).values()}) - set(files))]
+    if problems:
+        raise HarnessError("The list of acceptance suites is incomplete or wrong:\n  " + "\n  ".join(problems)
+                           + "\nA new suite lists its steps in docs/verification/<ID>/suites.json on verify/<ID> "
+                             "(tools/harness/README.md, 'full-run').")
+    return steps
+
+
+def definition(step: dict) -> dict:
+    """What makes a result reusable: everything but which manifests the step stands for."""
+    return {k: v for k, v in sorted(step.items()) if k != "covers"}
+
+
+def attempt_problem(step: dict, attempt: dict) -> str | None:
+    """Why this attempt of `step` is not a pass, from its recorded numbers."""
+    if attempt.get("error"):
+        return attempt["error"]
+    if attempt.get("failed") or attempt.get("errored"):
+        return f"{attempt.get('failed', 0)} failed, {attempt.get('errored', 0)} errored"
+    if attempt.get("exit") != 0:
+        return f"Gradle exited with {attempt.get('exit')}"
+    if "cases" in step and (attempt.get("cases") or 0) < step["cases"]:
+        return f"{attempt.get('cases')} cases ran, expected at least {step['cases']}"
+    if (attempt.get("skipped") or 0) > step.get("skipped", 0):
+        return f"{attempt['skipped']} cases skipped, at most {step.get('skipped', 0)} expected"
+    return None
+
+
+# ------------------------------------------------------------------ evidence for accept
+
+def exemption(repo: Path, node_id: str) -> str | None:
+    """The requester's reason for accepting `node_id` without a full run, from main."""
+    return ((_load(repo, MAIN, REGISTRY) or {}).get("exempt") or {}).get(node_id)
+
+
+def evidence_problems(repo: Path, node_id: str, ref: str, report: str, head: str) -> list[str]:
+    """Why the final report (its text) does not show a passing full run for the candidate `head`."""
+    name = (field_value(report, "Full run") or "").split(" ")[0].strip("`")
+    if not name:
+        return ["no 'Full run:' line; the final evaluation needs tools/harness/full-run"]
+    path = f"docs/verification/{node_id}/{name}"
+    text = show(repo, ref, path) if RECORD_NAME.fullmatch(name) else None
+    if text is None:
+        return [f"'Full run: {name}' names no full-run record in docs/verification/{node_id}/ on {ref}"]
+    try:
+        record = json.loads(text)
+        results = {s["id"]: s for s in record["steps"]}
+        tree = merged_tree(repo, ref)
+        problems = []
+        if record["candidate"] != head:
+            problems.append(f"{name} is for candidate {record['candidate'][:12]}, not {head[:12]}")
+        if record["suites"] != suites_id(repo, tree):
+            problems.append(f"{name} ran other acceptance suites than those {MAIN} will have; run it again")
+        for step in load_steps(repo, tree):
+            got = results.get(step["id"])
+            if got is None or got["definition"] != definition(step) or not got["attempts"]:
+                problems.append(f"{name}: {step['id']} did not run as now listed")
+            elif why := attempt_problem(step, got["attempts"][-1]):
+                problems.append(f"{name}: {step['id']}: {why}")
+        if record["result"] != "pass" and not problems:
+            problems.append(f"{name}: result {record['result']!r}")
+        return problems
+    except (ValueError, KeyError, TypeError, AttributeError) as e:
+        return [f"{name} is not a full-run record ({type(e).__name__}: {e})"]
+    except HarnessError as e:
+        return [str(e)]
+
+
+# ------------------------------------------------------------------ evaluation worktree
+
+def _hashes(cwd: Path, paths: list[str]) -> dict[str, str]:
+    """Blob IDs of files on disk; nothing is written to the repository."""
+    if not paths:
+        return {}
+    proc = subprocess.run(["git", "-C", str(cwd), "hash-object", "--no-filters", "--stdin-paths"], check=True,
+                          input="\n".join(str(cwd / p) for p in paths), capture_output=True, text=True)
+    return dict(zip(paths, proc.stdout.split()))
+
+
+def suite_differences(ev: Path, tree: str) -> tuple[list[str], dict[str, str]]:
+    """Files under acceptance/ in `ev` that differ from `tree`: those to write, and (path -> blob) those on disk
+    now that writing or removing would lose."""
+    want = {}
+    for line in git(ev, "ls-tree", "-r", tree, "--", "acceptance/").splitlines():
+        meta, path = line.split("\t", 1)
+        want[path] = meta.split()[2]
+    listed = set(git(ev, "ls-files", "-co", "--exclude-standard", "--", "acceptance").splitlines()) | set(want)
+    have = _hashes(ev, sorted(p for p in listed if (ev / p).is_file()))
+    return ([p for p in want if have.get(p) != want[p]], {p: h for p, h in have.items() if want.get(p) != h})
+
+
+def install_suites(ev: Path, tree: str) -> None:
+    """Make acceptance/ in the evaluation worktree exactly that of `tree`. Contents that are in no commit are not
+    overwritten."""
+    write, replaced = suite_differences(ev, tree)
+    lost = [p for p, blob in replaced.items() if not git_ok(ev, "cat-file", "-e", blob)]
+    if lost:
+        raise HarnessError(f"{ev} has uncommitted changes under acceptance/; move them away first: "
+                           + ", ".join(lost[:8]))
+    for path in set(replaced) - set(write):
+        (ev / path).unlink()
+    if write:
+        archive = subprocess.run(["git", "-C", str(ev), "archive", tree, "acceptance"], check=True, capture_output=True)
+        subprocess.run(["tar", "-xf", "-", "-C", str(ev)], input=archive.stdout, check=True)
+
+
+def check_worktree(ev: Path, head: str, tree: str) -> None:
+    changed = git(ev, "status", "--porcelain", "--", ".", ":(exclude)acceptance")
+    if git(ev, "rev-parse", "HEAD") != head or changed:
+        raise HarnessError(f"{ev} is not exactly the candidate {head[:12]}" + (f":\n{changed}" if changed else "."))
+    if any(suite_differences(ev, tree)):
+        raise HarnessError(f"acceptance/ in {ev} is not the merged suites.")
+
+
+# ------------------------------------------------------------------ running
+
+def java_home() -> str:
+    if os.environ.get("JAVA_HOME"):
+        return os.environ["JAVA_HOME"]
+    found = sorted(Path("/Library/Java/JavaVirtualMachines").glob("*21*/Contents/Home"))
+    if not found:
+        raise HarnessError("Set JAVA_HOME to a JDK 21.")
+    return str(found[-1])
+
+
+def run_environment(work: Path) -> dict[str, str]:
+    """The environment verifiers have used: IPv4, a temporary directory Java may write to, and a Gradle home that
+    is a copy of the user's where a sandbox makes that read-only."""
+    env = {**os.environ, "JAVA_HOME": java_home()}
+    tmp = work / "tmp"
+    tmp.mkdir(parents=True, exist_ok=True)
+    options = env.get("JAVA_TOOL_OPTIONS", "").split()  # a sandbox may set only the first of these itself
+    for name, value in (("java.net.preferIPv4Stack", "true"), ("java.io.tmpdir", str(tmp))):
+        if not any(o.startswith(f"-D{name}=") for o in options):
+            options.append(f"-D{name}={value}")
+    env["JAVA_TOOL_OPTIONS"] = " ".join(options)
+    user = Path("~/.gradle").expanduser()
+    if "GRADLE_USER_HOME" not in env and user.is_dir() and not os.access(user, os.W_OK):
+        home = work / "gradle-home"
+        if not home.exists():
+            partial = work / "gradle-home.partial"
+            shutil.rmtree(partial, ignore_errors=True)
+            partial.mkdir()
+            for part in ("caches", "wrapper"):
+                if (user / part).is_dir():  # -c: a copy-on-write clone, which takes no space (macOS)
+                    flags = "-cR" if sys.platform == "darwin" else "-R"
+                    subprocess.run(["cp", flags, str(user / part), str(partial / part)], check=True)
+            partial.rename(home)
+        env["GRADLE_USER_HOME"] = str(home)
+    return env
+
+
+class Runner:
+    def __init__(self, ev: Path, state: Path, work: Path, steps: list[dict]):
+        self.ev, self.state, self.steps = ev, state, steps
+        self.env = run_environment(work)
+        self.guard = threading.Lock()
+        self.children: set[subprocess.Popen] = set()
+        self.stopping = False
+        self.results: dict[str, dict] = {}
+        self.jars: dict[str, str] = {}
+        # The jar scripts take GRADLE as one word, so the options go into a script of their own.
+        self.gradle = state / "gradle"
+        base = os.environ.get("SPACE_MOD_GRADLE") or str(ev / "gradlew")
+        self.gradle.write_text(f'#!/bin/sh\nexec {shlex.quote(base)} --offline --no-daemon --no-watch-fs "$@"\n')
+        self.gradle.chmod(0o755)
+        self.env["GRADLE"] = str(self.gradle)
+
+    def say(self, text: str) -> None:
+        print(f"{datetime.now():%H:%M:%S} {text}", flush=True)
+
+    def call(self, args: list[str], log: Path, timeout: float = STEP_TIMEOUT) -> int | None:
+        """Run a command with its output in `log`. None if it did not finish in time."""
+        with log.open("w") as out:
+            with self.guard:
+                if self.stopping:
+                    return None
+                proc = subprocess.Popen(args, cwd=self.ev, env=self.env, stdin=subprocess.DEVNULL, stdout=out,
+                                        stderr=subprocess.STDOUT, start_new_session=True)
+                self.children.add(proc)
+            try:
+                return proc.wait(timeout)
+            except subprocess.TimeoutExpired:
+                self.kill(proc)
+                return None
+            finally:
+                self.children.discard(proc)
+
+    @staticmethod
+    def kill(proc: subprocess.Popen) -> None:
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            try:
+                os.killpg(proc.pid, sig)
+                proc.wait(20)
+                return
+            except subprocess.TimeoutExpired:
+                continue
+            except (ProcessLookupError, PermissionError):
+                return
+
+    def stop(self) -> None:
+        with self.guard:
+            self.stopping = True
+            children = list(self.children)
+        for proc in children:
+            self.kill(proc)
+
+    def command(self, step: dict, info: Path, jars: dict[str, str]) -> list[str]:
+        args = [str(self.gradle), "--console=plain"]
+        for script in [*step.get("init", []), str(HERE / "full-run.init.gradle")]:
+            args += ["-I", script]
+        args += [f"-PfullRun.task={step['task']}", f"-PfullRun.info={info}"]
+        args += [f"-PfullRun.{k}={step[k]}" for k in ("exclude", "classes") if k in step]
+        args += [f"-P{prop}={jars[script]}" for prop, script in step.get("jars", {}).items()]
+        return args
+
+    def check_tasks(self) -> None:
+        """Before anything long: Gradle knows every listed task, and every test task the suites define is listed."""
+        info = self.state / "check.json"
+        placeholder = self.state / "not-built.jar"  # some suites define their tasks only when a jar is named
+        placeholder.touch()
+        groups: dict[str, list[dict]] = {}
+        for step in self.steps:
+            groups.setdefault(json.dumps([step.get("init", []), step.get("jars", {})]), []).append(step)
+        defined: set[str] = set()
+        for steps in groups.values():
+            jars = {script: str(placeholder) for script in steps[0].get("jars", {}).values()}
+            info.unlink(missing_ok=True)
+            log = self.state / "check.log"
+            tasks = list(dict.fromkeys(s["task"] for s in steps))
+            if self.call([*self.command(steps[0], info, jars), "--dry-run", *tasks], log, 600) != 0 or not info.exists():
+                raise HarnessError(f"Gradle cannot configure {', '.join(tasks)}:\n" + _tail(log))
+            defined.update(json.loads(info.read_text())["testTasks"])
+        if unlisted := defined - {s["task"] for s in self.steps}:
+            raise HarnessError(f"The suites define test tasks that no step runs: {', '.join(sorted(unlisted))}. List "
+                               "them (tools/harness/README.md, 'full-run').")
+
+    def prepare(self, pending: list[dict]) -> None:
+        """Build what the steps share, one build at a time, so that steps running beside each other only read it."""
+        log = self.state / "prepare.log"
+        if self.call([str(self.gradle), "--console=plain", ":acceptance:testClasses", ":mod:jar"], log) != 0:
+            raise HarnessError("The candidate does not build with the suites:\n" + _tail(log))
+        for script in dict.fromkeys(j for s in pending for j in s.get("jars", {}).values()):
+            log = self.state / (script.replace("/", "-") + ".log")
+            code = self.call(["sh", script], log)
+            lines = log.read_text(errors="replace").split("\n")
+            jar = next((l.strip() for l in reversed(lines) if l.strip()), "")
+            if code != 0 or not (self.ev / jar).is_file():
+                raise HarnessError(f"{script} built no jar:\n" + _tail(log))
+            self.jars[script] = str(self.ev / jar)
+
+    def run_step(self, step: dict) -> None:
+        if self.stopping:
+            return
+        number = len(self.results[step["id"]]["attempts"]) + 1
+        log, info = (self.state / f"{step['id']}-{number}.{ext}" for ext in ("log", "json"))
+        self.say(f"{step['id']}: started ({log})")
+        wall, awake, load = time.time(), time.monotonic(), os.getloadavg()[0]
+        code = self.call([*self.command(step, info, self.jars), step["task"], "--rerun",
+                          *(["--tests", step["only"]] if "only" in step else [])], log)
+        if self.stopping:
+            return
+        seconds = time.time() - wall
+        attempt = {"started": f"{datetime.fromtimestamp(wall):%Y-%m-%dT%H:%M:%S}", "seconds": round(seconds),
+                   "load": round(load, 1), "exit": code, **read_results(step, log, info, wall)}
+        # The monotonic clock stands still while a Mac sleeps, which has failed server cases before.
+        if (slept := seconds - (time.monotonic() - awake)) > 5:
+            attempt["slept"] = round(slept)
+        if code is None:
+            attempt["error"] = f"did not finish in {STEP_TIMEOUT // 3600} h"
+        why = attempt_problem(step, attempt)
+        with self.guard:
+            self.results[step["id"]]["attempts"].append(attempt)
+            self.save()
+        self.say(f"{step['id']}: {'FAILED: ' + why if why else 'passed'} ({_counts(attempt)}, {round(seconds)} s"
+                 + (f", the machine slept {attempt['slept']} s" if "slept" in attempt else "") + ")")
+
+    def run(self, fresh: bool) -> None:
+        saved = self.state / "state.json"
+        old = json.loads(saved.read_text()) if saved.exists() else {}
+        pending = []
+        for step in self.steps:
+            kept = old.get(step["id"])
+            if not kept or kept["definition"] != definition(step):
+                kept = {"id": step["id"], "definition": definition(step), "attempts": []}
+            self.results[step["id"]] = kept
+            if fresh or not kept["attempts"] or attempt_problem(step, kept["attempts"][-1]):
+                pending.append(step)
+            else:
+                self.say(f"{step['id']}: passed before on this candidate and these suites; not run again")
+        if not pending:
+            return
+        self.prepare(pending)
+        errors: list[BaseException] = []
+
+        def lane(name: str) -> None:
+            try:
+                for step in pending:
+                    if step["lane"] == name:
+                        self.run_step(step)
+            except BaseException as e:  # reported by the main thread
+                errors.append(e)
+
+        threads = [threading.Thread(target=lane, args=(name,)) for name in ("cpu", "server")]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        if errors:
+            raise errors[0]
+        lane("alone")  # timed checks, with nothing else of this run going on
+        if errors:
+            raise errors[0]
+
+    def save(self) -> None:
+        partial = self.state / "state.json.partial"
+        partial.write_text(json.dumps(self.results, indent=1))
+        partial.replace(self.state / "state.json")
+
+
+def read_results(step: dict, log: Path, info: Path, since: float) -> dict:
+    """Case counts from this run's JUnit reports, or an error if the task did not really run."""
+    line = re.search(rf"^> Task {re.escape(step['task'])}(?: (\S+))?$", log.read_text(errors="replace"), re.M)
+    if not line or line.group(1) not in (None, "FAILED"):
+        return {"error": f"the task did not run ({line.group(1) if line else 'not reached'})"}
+    results = json.loads(info.read_text()).get("results") if info.exists() else None
+    if results is None:
+        return {"error": "it reports no cases, but 'cases' are listed"} if "cases" in step else {}
+    counts = dict.fromkeys(("cases", "failed", "errored", "skipped"), 0)
+    for path in Path(results).glob("TEST-*.xml"):
+        if path.stat().st_mtime >= since - 1:
+            suite = ET.parse(path).getroot()
+            for key, name in (("cases", "tests"), ("failed", "failures"), ("errored", "errors"), ("skipped", "skipped")):
+                counts[key] += int(suite.get(name, 0))
+    return counts
+
+
+def _counts(attempt: dict) -> str:
+    return ", ".join(f"{attempt[k]} {k}" for k in ("cases", "failed", "errored", "skipped") if k in attempt) or "no counts"
+
+
+def _tail(log: Path) -> str:
+    return f"{log}:\n" + "\n".join("    " + l for l in log.read_text(errors="replace").splitlines()[-25:])
+
+
+def table(steps: list[dict], results: dict[str, dict]) -> str:
+    """The report's results table."""
+    rows = ["| Step | Executed | Failed | Errored | Skipped | Duration | Attempts | Result |",
+            "| --- | --- | --- | --- | --- | --- | --- | --- |"]
+    for step in steps:
+        tries = results[step["id"]]["attempts"]
+        last = tries[-1] if tries else {"error": "not run"}
+        cells = [str(last.get(k, "—")) for k in ("cases", "failed", "errored", "skipped")]
+        rows.append(f"| `{step['id']}` | {' | '.join(cells)} | {last.get('seconds', 0)} s | {len(tries)} | "
+                    f"{attempt_problem(step, last) or 'pass'} |")
+    return "\n".join(rows)
+
+
+def write_record(directory: Path, record: dict) -> Path:
+    n = 1
+    while (path := directory / f"full-run-{record['candidate'][:12]}-{n}.json").exists():
+        n += 1
+    path.write_text(json.dumps(record, indent=1) + "\n")
+    return path
+
+
+def run_node(repo: Path, node_id: str, check_only: bool, fresh: bool) -> int:
+    from invariants import check_node
+    node = get_node(load_roadmap(repo), node_id)
+    if node.level not in ("V1", "V2"):
+        raise HarnessError(f"{node_id} is {node.level or 'not V1 or V2'}; only independently verified nodes need a full run.")
+    branches = node_branches(repo, node_id)
+    ref = f"verify/{node_id}"
+    if len(branches) != 1 or not resolve(repo, ref):
+        raise HarnessError(f"{node_id} needs one node branch and {ref}.")
+    head = resolve(repo, branches[0])
+    # Hours of work on a candidate that accept would refuse anyway help nobody.
+    if stale := [r for r in check_node(repo, node_id) if r.status == "FAIL" and r.check in ("M0", "M1", "M2")]:
+        raise HarnessError("This candidate could not be accepted, so a full run would be wasted:\n" + "\n".join(
+            f"  {r.check} {r.title}: {r.detail}\n    Next: {r.fix}" for r in stale))
+    tree = merged_tree(repo, ref)
+    steps = load_steps(repo, tree)
+    suite = (field_value(show(repo, ref, f"docs/verification/{node_id}/suite.md"), "Suite revision") or "").split(" ")[0]
+    if not suite or not resolve(repo, f"refs/tags/{suite}"):
+        raise HarnessError(f"docs/verification/{node_id}/suite.md on {ref} names no frozen suite tag. Freeze first.")
+    if suites_id(repo, merged_tree(repo, f"refs/tags/{suite}")) != suites_id(repo, tree):
+        raise HarnessError(f"acceptance/ on {ref} has changed since {suite}. Freeze a new version first.")
+
+    trees = repo / ".claude" / "worktrees"
+    ev, author = trees / f"eval-{node_id}", trees / f"verify-{node_id}"
+    if not ev.is_dir():
+        raise HarnessError(f"{ev} does not exist; space-agent {node_id} verifier creates it.")
+    if git(ev, "rev-parse", "HEAD") != head:
+        raise HarnessError(f"{ev} is not at the candidate. Run: git -C {ev} checkout --detach {head}")
+    state = ev / "build" / "full-run" / f"{head[:12]}-{suites_id(repo, tree)[:12]}"
+    state.mkdir(parents=True, exist_ok=True)
+    with (state.parent / "lock").open("w") as own, _machine_lock(repo):
+        try:
+            fcntl.flock(own, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise HarnessError(f"A full run is already going on in {ev}.") from None
+        install_suites(ev, tree)
+        check_worktree(ev, head, tree)
+        work = Path(tempfile.gettempdir()) / "space-mod-full-run" / state.name
+        runner = Runner(ev, state, work, steps)
+        print(f"full-run: {node_id} candidate {head[:12]}, suites {suites_id(repo, tree)[:12]}, {len(steps)} steps. "
+              f"Logs: {state}", flush=True)
+        if sys.platform == "darwin" and shutil.which("caffeinate"):
+            subprocess.Popen(["caffeinate", "-is", "-w", str(os.getpid())], stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL)
+        started = time.time()
+        try:
+            runner.check_tasks()
+            if check_only:
+                print("full-run: every suite is listed and Gradle knows every task. Nothing was run.")
+                return 0
+            runner.run(fresh)
+        except BaseException:
+            runner.stop()
+            raise
+        check_worktree(ev, head, tree)
+    ok = all(r["attempts"] and not attempt_problem(s, r["attempts"][-1])
+             for s in steps for r in [runner.results[s["id"]]])
+    record = {"node": node_id, "candidate": head, "suites": suites_id(repo, tree), "suite": suite,
+              "result": "pass" if ok else "fail", "finished": f"{datetime.now():%Y-%m-%dT%H:%M:%S}",
+              "seconds": round(time.time() - started),
+              "environment": {"os": platform.platform(), "machine": platform.machine(), "cpus": os.cpu_count(),
+                              "java": Path(runner.env["JAVA_HOME"]).parent.parent.name},
+              "steps": [runner.results[s["id"]] for s in steps]}
+    records = author / "docs" / "verification" / node_id
+    path = write_record(records if records.is_dir() else state, record)
+    print(f"\n{table(steps, runner.results)}\n\nfull-run: {record['result']} in {record['seconds']} s. Record: {path}\n"
+          f"Commit it with the report, which names it: 'Full run: {path.name}'")
+    return 0 if ok else 1
+
+
+class _machine_lock:
+    """One full run at a time on this machine: they would disturb each other's servers and timings."""
+
+    def __init__(self, repo: Path):
+        self.path = Path(git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir")) / "space-agent" / "full-run.lock"
+        self.file = None
+
+    def __enter__(self):
+        try:
+            self.path.parent.mkdir(exist_ok=True)
+            self.file = self.path.open("w")
+        except OSError:
+            print(f"full-run: cannot lock {self.path}; make sure that no other full run is going on.", flush=True)
+            return self
+        try:
+            fcntl.flock(self.file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print("full-run: waiting for another node's full run to finish.", flush=True)
+            fcntl.flock(self.file, fcntl.LOCK_EX)
+        return self
+
+    def __exit__(self, *_):
+        if self.file:
+            self.file.close()
+
+
+def main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(prog="full-run", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("node", help="a V1 or V2 node with a submitted candidate, such as BODY-03")
+    ap.add_argument("--check", action="store_true", help="check the listing and the tasks, run nothing")
+    ap.add_argument("--fresh", action="store_true", help="run every step again, also those that passed")
+    args = ap.parse_args(argv)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))  # so that a stopped run stops its Gradle builds
+    try:
+        return run_node(main_checkout(Path.cwd()), args.node, args.check, args.fresh)
+    except HarnessError as e:
+        print(f"full-run: {e}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
