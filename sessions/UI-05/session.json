@@ -1,0 +1,7 @@
+{
+  "title": "UI-05: navigation computer and target display",
+  "session": "ui05.Ui05",
+  "players": ["PlayerA", "PlayerB"],
+  "viewDistance": 5,
+  "renderDistance": 12
+}

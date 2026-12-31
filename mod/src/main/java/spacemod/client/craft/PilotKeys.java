@@ -92,7 +92,8 @@ public final class PilotKeys {
                 | held(ROLL_LEFT, PilotInput.ROLL_LEFT) | held(ROLL_RIGHT, PilotInput.ROLL_RIGHT);
     }
 
-    private static CraftEntity pilotedCraft(LocalPlayer player) {
+    /** The orbiting craft that the player pilots, or null. */
+    public static CraftEntity pilotedCraft(LocalPlayer player) {
         if (player == null || !player.isAlive() || player.isSpectator()
                 || player.level().dimension() != SpaceDimension.KEY) {
             return null;
