@@ -16,7 +16,7 @@ A pilot presses `]` to open a navigation computer: a screen listing the other sp
 - [x] (2026-12-31) M2: server-side selection and messages, with game tests.
 - [x] (2026-12-31) M3: key binding, computer screen, panel and marker on the client (builds; not yet seen in a window).
 - [x] (2026-12-31) M4: session `sessions/UI-05`, full validation, candidate C1.
-- [ ] Requester check in windows: `tools/session/session run UI-05`.
+- [x] (2026-12-31) Requester played `tools/session/session run UI-05` in windows (run `UI-05-20261231-144627`, candidate C1): all checks passed; feedback below.
 
 Contract revision implemented: `76fd1cfed21199274b4fb7401967f6126595f795`.
 
@@ -79,7 +79,9 @@ Contract revision implemented: `76fd1cfed21199274b4fb7401967f6126595f795`.
 
 ## Outcomes & Retrospective
 
-(2026-12-31) Everything in the spec is implemented, with no change to `core` or to what UI-02 shows. Unit tests, game tests, the dedicated server start and the headless session pass. Nothing that is drawn or pressed has been exercised: that is the requester's check.
+(2026-12-31) Everything in the spec is implemented, with no change to `core` or to what UI-02 shows. Unit tests, game tests, the dedicated server start and the headless session pass. Nothing that is drawn or pressed had been exercised before the requester's check.
+
+(2026-12-31) The requester played all five steps. Their notes: they like it; they noted that F1, F3 and standing up hid the display and sitting down showed it. Suggestions, none of them a requirement yet: a name label at the marker, "so you can have multiple beacons at once"; colour coding; the display not showing while chat (`t`) is open (R2 asks for the marker to be hidden while any screen is open); and a navigation computer with a richer, science-fiction interface. In that run the session tool's own panel, at the top right, lay over the target panel, so the panel was hard to read there. PlayerB did not choose PlayerA in step 2, so the two sides were compared only by the headless run.
 
 ## Context and Orientation
 
