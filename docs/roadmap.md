@@ -150,6 +150,7 @@ New task specs, ExecPlans, design documents and decision records start with thei
 5. The tables are canonical. The Mermaid graph mirrors them exactly and both stay acyclic. `A --> B` means "B depends on A". Run `tools/harness/check-invariants roadmap` after every edit.
 6. New nodes get new IDs; IDs are never reused. Superseded nodes move to the [superseded table](#superseded-nodes) with their replacement. Record every change in the changelog.
 7. Prefer a focused prototype to a standalone design node when it can settle the same question.
+8. Keep nodes few and coherent. Before adding a node, look for an unstarted one that overlaps with the work, or that players would see as the same feature, and widen that one. Being used together is reason enough; shared code is not needed. Keep a part separate only if another node needs it earlier, it waits for something the rest does not, its risk calls for a different verification level, or the whole would be too large to plan and accept at once. A node that has started is not widened. Whoever notices that two unstarted nodes overlap proposes a merge to the requester; the merged node keeps one ID and the other moves to the superseded table (rule 6).
 
 ### Long-term orbital and stellar compatibility
 
@@ -283,7 +284,7 @@ flowchart TD
 
     subgraph P7a_G["Phase 7 Orbital infrastructure (coarse)"]
         RMAP_1[["RMAP-1 Detail orbital infrastructure"]]
-        ORB_01["ORB-01 Rendezvous tools"]
+        ORB_01["ORB-01 Navigation computer"]
         ORB_03["ORB-03 Docking"]
         ORB_04["ORB-04 Station building"]
         SAT_01["SAT-01 Satellites"]
@@ -485,6 +486,7 @@ flowchart TD
     CORE_07 --> CORE_08
     CORE_08 --> UI_03
     UI_02 --> UI_03
+    UI_05 --> UI_03
     TIME_03 --> TIME_04
     CORE_08 --> TIME_04
     TIME_03 --> DEMO_5
@@ -773,7 +775,7 @@ Columns: **Type** and **Coarse** as above; **Depends on** lists every direct dep
 | TIME-02 | Coasting time warp: one authoritative clock; consent modelled on sleeping (one proposal, every online player agrees, joiners are subject to it, offline players do not vote, anyone may request a stop); only predictable craft; Minecraft ticking and the day/night cycle are not accelerated | impl | no | CORE-07, PERSIST-01, PLAT-03, IMPACT-01, CORE-14 | not-started | V1 | advanced / standard / advanced | Warp follows the consent rules; it stops for events and for actions that break predictability; no machinery, crops or mobs are accelerated. |  |
 | TIME-03 | Warp to event and predicted encounters: warp to the next manoeuvre, apsis, encounter or closest approach; predicted encounters prepare regions in advance; new launches and changed trajectories invalidate predictions and interrupt warp only when needed | impl | no | TIME-02, REGION-04 | not-started | V1 | advanced / advanced / advanced | Warp ends at the requested event; an encounter during warp finds its region ready; unrelated launches do not stop warp. |  |
 | CORE-08 | Manoeuvre planning: manoeuvre nodes, burn timing and predicted results, basic transfers (Hohmann, Lambert for rendezvous) and departure windows | impl | no | CORE-06, CORE-07 | done | V1 | advanced / advanced / advanced | Planned manoeuvres executed with finite burns reach their targets within stated tolerances. It plans about one central body; the Moon as a target, and transfers and departure windows to it, belong to CORE-15, and no reference case uses the Moon's orbit (BODY-03 changes it). Targets are read as a `Trajectory`, and every result names its central body. | [task](tasks/CORE-08-manoeuvre-planning.md), [ExecPlan](exec-plans/completed/CORE-08-manoeuvre-planning.md) |
-| UI-03 | Map view and manoeuvre planner UI | impl | no | CORE-08, UI-02 | not-started | V0 | standard / standard / — | A player plans a rendezvous and a transfer in the map view and the plan matches the core's prediction. Each arc is drawn about its own central body. |  |
+| UI-03 | Map view and manoeuvre planner UI | impl | no | CORE-08, UI-02, UI-05 | not-started | V0 | standard / standard / — | A player plans a rendezvous and a transfer in the map view and the plan matches the core's prediction. Each arc is drawn about its own central body. The map belongs to UI-05's navigation computer and uses its chosen target, so that players have one interface, which ORB-01 extends. |  |
 | TIME-04 | Planned powered-flight warp: scheduled burns executed under warp, consuming fuel and processing events; warp stops on deviation | impl | no | TIME-03, CORE-08 | not-started | V1 | frontier / advanced / advanced | A planned sequence (coast, burn, coast, correction, insertion) runs under warp with the same result as without warp; fuel depletion or deviation stops warp. |  |
 | DEMO-5 | Demonstration: navigation and time warp | gate | no | TIME-03, UI-03 | not-started | — | — | Players plan a rendezvous in the map view, every online player consents to warp, warp ends at the encounter with the region ready, and the craft meet. |  |
 
@@ -804,7 +806,7 @@ Columns: **Type** and **Coarse** as above; **Depends on** lists every direct dep
 | ID | Node | Type | Coarse | Depends on | Status | Level | Tiers (plan / exec / verify) | Done when | Artifacts |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | RMAP-1 | Detail orbital infrastructure and survival systems | roadmap | no | DEMO-4, DEMO-5 | not-started | — | — | Coarse ORB, SAT and SYS nodes replaced or confirmed; changelog updated. |  |
-| ORB-01 | Rendezvous tools (relative motion, target tracking) | impl | yes | RMAP-1, CORE-08, UI-03 | not-started | — | provisional | To be defined by RMAP-1. |  |
+| ORB-01 | Navigation computer: one place to find, choose and follow any destination, with the rendezvous tools (relative motion, target tracking) | impl | yes | RMAP-1, CORE-08, UI-03 | not-started | — | provisional | To be defined by RMAP-1, as one node, because players use it as one thing. Requester's direction: (1) the computer is a block that players place; (2) one interface, grown from UI-05's list and UI-03's map, chooses any destination: players, craft, stations, bodies, and later asteroids and other star systems. It is arranged in tiers and can be searched; (3) what it knows about is limited: players share beacons with chosen players, possibly with everything carrying a tag, at a small power cost that a setting can turn off; a craft component detects what is visible without a beacon. Until then UI-05 finds everything. Programming it is IND-03 and IND-04. |  |
 | ORB-03 | Docking: attachment points, alignment and velocity checks, snapping, persistent attachment keeping craft identities | impl | yes | RMAP-1, REGION-04, DEPLOY-02 | not-started | — | provisional | To be defined by RMAP-1. |  |
 | ORB-04 | Station construction and growth | impl | yes | RMAP-1, DEPLOY-02 | not-started | — | provisional | To be defined by RMAP-1. |  |
 | SAT-01 | Satellite release and retrieval (uncrewed persistent craft); payload functions later | impl | yes | RMAP-1, PERSIST-01, ASSY-02 | not-started | — | provisional | To be defined by RMAP-1. |  |
@@ -901,7 +903,7 @@ These nodes were removed in the 2026-12-14 revision. They have no status and the
 Generated from the tables by the launcher; `check-invariants roadmap` (R8) checks it.
 
 <!-- ready:start -->
-- Ready to plan: SPACE-04, SPACE-06, REND-11, REND-14, REGION-06, IMPACT-01, UI-03, CORE-05, WORLD-02, CORE-16.
+- Ready to plan: SPACE-04, SPACE-06, REND-11, REND-14, REGION-06, IMPACT-01, CORE-05, WORLD-02, CORE-16.
 - Planning: DEPLOY-01.
 - Planned (approved, awaiting execution): none.
 - In progress: REGION-05, CORE-18, UI-05.
@@ -968,3 +970,4 @@ Generated from the tables by the launcher; `check-invariants roadmap` (R8) check
 - 2026-12-31: New: CORE-18 (repair of one failing case of PERSIST-01's suite, phase 3, V1, after PERSIST-01 and REGION-04) on the requester's request. The case fails on `main` as well as on CORE-08 candidate C10, so it blocks CORE-08's full run (CORE-08 report R007); whether suite or product is wrong is not yet known, hence advanced tiers. No existing node, dependency, status, level or tier changed, and no full-run exemption was added.
 - 2026-12-31: New: REGION-06 (precise places within a region far from a body, phase 3, V1, after REGION-04) on the requester's request, from the evidence of CORE-18's planning. SOL-01 now depends on it, so it is done before solar-system bodies exist; RMAP-3 keeps that ordering if it replaces SOL-01. CORE-08 and CORE-18 do not depend on it. No existing status, level or tier changed.
 - 2026-12-31: DEPLOY-01 rescoped on the requester's direction, after a review of how craft and stations physically exist: from deploying into an anchored region to whether people can work aboard a craft under thrust, and whether separately launched craft can meet, touch and join. The regions of REGION-04 are kept. A craft at rest in its own region is tried first; Sable is tried only if needed, because it would be a complex dependency whose defects the project does not control. Plan tier advanced to frontier, since the result is costly to reverse once ASSY-02 has saved player-built craft. ASSY-02 now depends on DEPLOY-01 and is `blocked`, resuming at `planning`: its draft retires a craft's ID on disassembly and refuses the space dimension. The discussion of how structures are started in empty space moves unchanged from DEPLOY-01 to DEPLOY-02, whose scope is revised from the result. ORB-03, ORB-04 and REND-08 already wait for DEPLOY-01 through DEPLOY-02, and REND-13 directly. The vision and DR-001 are unchanged until the requester approves the record DEPLOY-01 proposes. New: UI-05 (target display) and DEMO-7 (rescue), phase 3; no other node depends on them.
+- 2026-12-31: ORB-01 widened from rendezvous tools to the whole navigation computer (the block, one interface for every destination, and detection by beacons and sensors) on the requester's request, instead of three new nodes, from UI-05's planning. UI-03 now depends on UI-05 and puts its map in the same interface, so that two are not built. Added rule 8 (few, coherent nodes), also on the requester's request. No status, level or tier changed.
