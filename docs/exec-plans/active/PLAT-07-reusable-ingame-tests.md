@@ -19,11 +19,11 @@ After this work a node writes only its steps. `tools/session/session run REND-06
 - [x] (2026-12-30) Read the sessions of REGION-04 and REND-06 in full, and the launchers, recorders or guides of REND-05, WORLD-01, ASSY-01 and REGION-02 in part; prototype of the uncertain parts (`prototypes/PLAT-07/`); spec and plan drafted.
 - [x] (2026-12-30) Requester's review: every feature of the earlier sessions collected in `prototypes/PLAT-07/FEATURES.md`; windows that fit, use by agents and separation from the mod added; the separation tried in the prototype.
 - [x] (2026-12-30) Milestone 1: a session runs without windows, on this mod (`sessions/example`) and on a tiny other one (`tools/session/tests/other-mod`). Much of Milestone 2 (recorder, summary, query) was written with it.
-- [ ] Milestone 2: the recording, its analysis, and the commands for agents. Done: channels, events, summary, query, lag, compare, `new`, `check`, the Python tests (`tools/session/tests`, with a stand-in for the game and the tiny mod in the real one). Left: try `send`, `--stay` and `keep` on a real run.
-- [ ] Milestone 3: the windows. **Gate:** the requester plays `tour`, about five minutes. (2026-12-30) Written; the client classes load (`session check tour --client`) and `tour` passes headless. No window has been opened yet.
-- [ ] Milestone 4: the other features that need no window.
-- [ ] Milestone 5: REGION-04's and REND-06's sessions on the tool.
-- [ ] Milestone 6: the faults, a new agent's try, the guides, candidate.
+- [x] (2026-12-30) Milestone 2: the recording, its analysis, and the commands for agents. `send`, `--stay`, `--world`, `--profile` and `keep` tried on real runs.
+- [x] (2026-12-30) Milestone 3: the windows. **Gate passed:** the requester played `tour` (run `tour-20261230-185223`): everything well, all ratings 5. Two mends since then have not been seen in a window: the "chat messages can't be verified" popup is suppressed, and an open chat is no longer in pictures from set places.
+- [x] (2026-12-30) Milestone 4: `sessions/features`, 20 steps, exits 0 without windows on three servers.
+- [x] (2026-12-30) Milestone 5: REGION-04's session (568 lines of Java) and REND-06's (220) run without windows, all checks well; REGION-04's step 9 also on `f995435^1`, and `compare`.
+- [ ] Milestone 6. Done: four server and two client faults, three random runs named from the recording (see Outcomes), both guides, `CLAUDE.md`. Left: a session written by an agent new to the tool (criterion 7; this session may not start one unless the requester asks), then the candidate.
 
 
 ## Surprises & Discoveries
@@ -50,6 +50,12 @@ After this work a node writes only its steps. `tools/session/session run REND-06
 - Observation: the first headless run of the example failed its check "the craft came closer", and `query --around` showed why without a look at the code: `server.clock` stood still and `server.ticks` said frozen throughout the step. The setup's freeze outlived the setup.
   Evidence: run `example-20261230-181033`; the runner now ends the setup's freeze when the step begins.
 - Observation: anything of the game that is started without a working directory of its own leaves `logs/` and `config/` in the repository. The launcher gives every program one.
+
+- Observation: the proxy printed a traceback when a server was killed while its control connection was open. Seen only in the requester's run.
+  Evidence: `ConnectionResetError` in the terminal of the tour; both sides now accept it, with a regression test.
+- Observation: `fast` did nothing when called in `begin`, because time still stands still there. `features` found it: 55.0 s instead of less than 38. The request now waits until the step runs.
+- Observation: with `spawn-animals=false` Minecraft also discards every animal that exists, one tick after it is summoned. The guide says so.
+- Observation: a craft pair 110 m apart begins in one region; 150 m begins in two.
 
 ## Decision Log
 
@@ -102,11 +108,26 @@ After this work a node writes only its steps. `tools/session/session run REND-06
   Rationale: they are the tool's behaviour, and `features` must exit 0.
   Date: 2026-12-30.
 
+- Decision: the recording's time runs on during a pause. The requester asked whether it is meant to.
+  Rationale: one timeline for launcher, server, clients and logs; a pause is itself recorded. The guide says so.
+  Date: 2026-12-30.
+- Decision: a mark's surroundings in a run with `--jobs` hold only what its own server did, and a rider's jump is not listed beside that of what they sit in.
+  Rationale: both only hid what mattered.
+  Date: 2026-12-30.
+
 ## Outcomes & Retrospective
 
 
 (2026-12-30) Planning only. What an agent can run was tried in the prototype. The part in the game's windows was not and cannot be here, so Milestone 3 ends with a run by the requester before anything is built on it.
 
+
+(2026-12-30) The faults of the proof. Three runs of REGION-04 steps 1 to 8 with `--patch sessions/faults/server`, analysed with `summary.md` and `query` before the hashes were compared. The analyst had written the patches, so knew which faults were possible, though not which was in a run; the requester's check with a client fault and a new agent has no such help.
+
+- `REGION-04-20261230-191647`: "when the region is recentred in step 6 at t 28.045, item-12 lands 0.6 m too far along +X; the craft is exact". Shown by the summary's jumps (70.36 m for the item, 70.00 for the craft) and `query ... server.entities` beside `server.craft` at that time.
+- `REGION-04-20261230-191650`: the same with item-10 at t 29.727.
+- `REGION-04-20261230-191653`: "after the kill, PlayerA is 0.7 m along +X from where they stood, step 8 from t 48.22; the craft are where they were". Shown by the detail of the check "A is where they left" and `server.players` before and after.
+
+The other two faults were not drawn by lot. In runs where the patch was named, the summary shows the split's lost speed as an `orbit` event of 0.0500 m/s, and `query ... server.craft --columns fuel --stats` shows the 5 kg that a merge takes.
 
 ## Context and Orientation
 
