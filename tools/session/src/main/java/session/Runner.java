@@ -1044,10 +1044,25 @@ final class Runner {
         }
     }
 
+    private static final java.util.Set<net.minecraft.world.entity.player.Player> LEFT =
+            java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
+
+    @SubscribeEvent
+    static void onPickup(net.neoforged.neoforge.event.entity.player.ItemEntityPickupEvent.Post event) {
+        int taken = event.getOriginalStack().getCount() - event.getCurrentStack().getCount();
+        if (current != null && taken > 0) {
+            Out.event("pickup", "who", event.getPlayer().getScoreboardName(), "thing", Names.of(event.getItemEntity()),
+                    "text", taken + " " + event.getOriginalStack().getItem());
+        }
+    }
+
     @SubscribeEvent
     static void onLogout(PlayerEvent.PlayerLoggedOutEvent event) {
         if (current != null) {
             String who = event.getEntity().getScoreboardName();
+            if (!LEFT.add(event.getEntity())) {
+                return; // The stopping server logs a simulated player out a second time.
+            }
             boolean meant = current.excused.containsKey(who) || current.phase == Phase.DONE
                     || current.phase == Phase.LEAVE;
             Out.event("disconnect", "who", who, "expected", meant);

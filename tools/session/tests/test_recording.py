@@ -202,6 +202,13 @@ class Recordings(unittest.TestCase):
         self.assertLessEqual(len(text.splitlines()), 200)
         self.assertRegex(text, r"\.\.\. and \d+ more: `session query run problems --limit 0`")
 
+    def test_the_headline_counts_what_was_not_done(self):
+        rec = self.make()
+        with open(rec.directory / "events.jsonl", "a") as file:
+            file.write('{"t": 2, "step": 1, "attempt": 1, "kind": "check", "what": "x", "result": "not done"}\n')
+        text, _ = recording.summary(recording.Recording(rec.directory))
+        self.assertRegex(text.splitlines()[0], r", \d+ not done$")
+
     def test_a_rider_goes_with_what_they_sit_in(self):
         rec = self.make()
         craft, players = ["t,step,attempt,name,x,y,z"], ["t,step,attempt,name,x,y,z,riding"]

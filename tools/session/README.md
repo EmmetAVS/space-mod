@@ -27,7 +27,7 @@ Run these at the root of the repository. `S=tools/session/session`.
 | keep a run as evidence | `$S keep <run>`, then commit `sessions/<name>/results/` |
 
 `last` is the newest run; anywhere else give its name. The exit status of `run` is 0 if every step ran (or was skipped
-by the requester), every check passed and nothing ended unexpectedly; 1 if not; 2 if the session could not start.
+by the requester), every check passed and nothing ended unexpectedly (a `notDone` does not count as a failure); 1 if not; 2 if the session could not start.
 
 Run a session headless until it exits 0 before you ask anyone to play it. Tell them which windows to expect, how long
 it takes and what to look for. Without windows **nothing of the client is exercised**: no drawing, no keys, no delay.
@@ -97,6 +97,8 @@ private static final class Arrive extends Step {
 
 The flat world's surface is at y = -60: a player stands there, on grass blocks at y = -61.
 
+All of these have the form `protected void prepare(Stage s)`; `tick` and `act` also get `int t`.
+
 The order for each attempt: a **new object** of the step (so fields start afresh) → `prepare` (delay, view distance;
 both are back at the run's own for the next step) → `setup` each tick, with time running → time stands still until all
 players are there and their chunks have arrived → `begin` → time runs: `tick(s, t)` and, with nobody there, `act(s, t)`
@@ -139,7 +141,7 @@ error, and the session goes on with the next step.
 | `count(level, box)` | blocks, items and what containers hold; `.with(player)` adds an inventory, `after.since(before)` lists the differences |
 | `finish()` | ends the step after this tick, with its checks |
 | `keep("key", "value")`, `kept("key")` | for later steps, also over a restart |
-| `restart(Restart.STOP)`, `restart(Restart.KILL)` | ends the step, its checks first, and the server: as `stop` does, or with nothing saved. The next step should `continues()`. `save-all flush` first if you want something in the file |
+| `restart(Restart.STOP)`, `restart(Restart.KILL)` | ends the step, its checks first, and the server: as `stop` does, or with nothing saved. The next step should `continues()`. Without `s.command("save-all flush")` a moment before, a `KILL` loses what was done since the last save, and a check that it survived rightly fails |
 | `restart(how, Map.of("property", "value"))` | with system properties for the next start only |
 | `expectDeath()` | the mod itself will end the server within this step |
 
@@ -149,9 +151,10 @@ error, and the session goes on with the next step.
 
 `look(yaw, pitch)`, `look(target)`, `key("key.jump", ticks)`, `use(block, side)`, `use(entity)`, `attack(block)`,
 `attack(entity)`, `drop(all)`, `sneak(on)`, `slot(0..8)`, `move(target)`. The same script plays a simulated player in a
-headless run and presses the game's own keys in an unattended one. A simulated player flies in straight lines, does not
-collide, and does not know keys other than those that the mod's add-on or your `Session.simulate` teaches it; what it
-cannot do is recorded as `not-done`. Allow a few ticks between two actions.
+headless run and presses the game's own keys in an unattended one. `move` is called once: it follows an entity until it is
+reached. A simulated player flies at 0.4 blocks a tick in a straight line, does not collide, and does not know keys other than those that the mod's add-on or your `Session.simulate` teaches it; what it
+cannot do is recorded as `not-done`. Allow a few ticks between two actions. After `sneak(true)`, let go
+a few ticks later. A dropped item can be picked up only after 2 s.
 
 ### A step as a sequence
 
@@ -166,6 +169,21 @@ Step.sequence("Take the lamp", "PlayerA takes the lamp from the chest.",
 
 If a wait's time is over, its check fails; with `.otherGoOn()` it is `not done`, and `.otherwise(s -> ...)` does it in
 the player's place and waits 5 s more.
+
+### Frame time
+
+A step for each setting, a `view` in `prepare`, and the numbers from the recording:
+
+```java
+@Override
+protected void prepare(Stage s) {
+    s.view(24, true);        // server and clients: chunks that the server does not send are not drawn
+}
+```
+
+then `$S query <run> PlayerA.frames --columns ms --step 6 --stats`, or `compare` with another run. A step runs on the server and
+cannot read a client's values, so it cannot check them. Without windows there are no frames: write
+`if (s.headless()) s.notDone("frame time", "no window")`.
 
 ### Variants
 
@@ -280,7 +298,7 @@ second before a crash is there.
 | `<player>.input` | keys and mouse |
 | `network`, `server.messages` | bytes a second each way and the delay; by kind of message, if asked for |
 
-Events are, among others: `step-begin`, `step-end`, `check`, `not-done`, `error`, `mark`, `note`, `rating`, `join`,
+Events are, among others: `pickup`, `step-begin`, `step-end`, `check`, `not-done`, `error`, `mark`, `note`, `rating`, `join`,
 `disconnect`, `entity` (appears, goes), `seat`, `restart`, `picture`, `sound`, `screen`, `log`, and what the add-on writes.
 
 What is drawn is what the game handed to its drawing, not the finished picture. If a renderer puts something elsewhere, give

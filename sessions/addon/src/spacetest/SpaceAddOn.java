@@ -12,6 +12,7 @@ import java.util.stream.Collectors;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.Vec3;
 import session.AddOn;
 import session.Out;
 import session.Recording;
@@ -34,7 +35,7 @@ public final class SpaceAddOn implements AddOn {
     /** Degrees in a tick, more than in the tick before. A pilot's key turns a craft by 2.25 at once. */
     private static final double TURN_CHANGE = 2.5;
 
-    private record Seen(Vector3 anchor, Set<String> members) {}
+    private record Seen(Vector3 anchor, Set<String> members, Map<String, Vec3> places) {}
 
     private static final List<Integer> COUNTS = new ArrayList<>();
     private final Map<String, Seen> regions = new HashMap<>();
@@ -145,9 +146,30 @@ public final class SpaceAddOn implements AddOn {
             Set<String> members = new HashSet<>();
             manager.craftOf(region).forEach(c -> members.add("craft-" + Space.brief(c)));
             manager.playersOf(region).forEach(p -> members.add(playerName(s, p)));
-            out.put(id(region), new Seen(region.anchor(), members));
+            Map<String, Vec3> places = new HashMap<>();
+            manager.craftOf(region).forEach(c -> {
+                CraftEntity craft = Space.craft(s, Space.brief(c));
+                if (craft != null) {
+                    places.put("craft-" + Space.brief(c), craft.position());
+                }
+            });
+            out.put(id(region), new Seen(region.anchor(), members, places));
         }
         return out;
+    }
+
+    /** An anchor can change alone, as when a structure begins. When a region is moved, no craft stays behind. */
+    private static String moved(Seen before, Seen now) {
+        double least = shift(before, now);
+        return Double.isNaN(least) ? "no craft to tell whether its members were moved"
+                : least < 1 ? "its members stayed where they were"
+                : String.format(Locale.ROOT, "its members were moved in Minecraft by %.1f blocks", least);
+    }
+
+    /** How far the craft that moved least went in this tick (blocks), or NaN without a craft. */
+    private static double shift(Seen before, Seen now) {
+        return now.places.entrySet().stream().filter(e -> before.places.containsKey(e.getKey()))
+                .mapToDouble(e -> e.getValue().distanceTo(before.places.get(e.getKey()))).min().orElse(Double.NaN);
     }
 
     private void regionChanges(Stage s) {
@@ -163,11 +185,11 @@ public final class SpaceAddOn implements AddOn {
                         .collect(Collectors.toSet());
                 Out.event("region", "thing", id, "text", (from.isEmpty() ? "is new" : "split off "
                         + String.join(" and ", from)) + ", with " + String.join(", ", seen.members));
-            } else if (!before.anchor.equals(seen.anchor)) {
+            } else if (!before.anchor.equals(seen.anchor) || shift(before, seen) > 10) {
                 Out.event("region", "thing", id, "text", String.format(Locale.ROOT,
-                        "was moved in Minecraft from %.1f %.1f %.1f to %.1f %.1f %.1f, with %s", before.anchor.x(),
+                        "has a new anchor, %.1f %.1f %.1f before and %.1f %.1f %.1f now; %s: %s", before.anchor.x(),
                         before.anchor.y(), before.anchor.z(), seen.anchor.x(), seen.anchor.y(), seen.anchor.z(),
-                        String.join(", ", seen.members)));
+                        moved(before, seen), String.join(", ", seen.members)));
             }
         });
         regions.forEach((id, seen) -> {

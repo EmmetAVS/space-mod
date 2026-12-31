@@ -23,7 +23,8 @@ After this work a node writes only its steps. `tools/session/session run REND-06
 - [x] (2026-12-30) Milestone 3: the windows. **Gate passed:** the requester played `tour` (run `tour-20261230-185223`): everything well, all ratings 5. Two mends since then have not been seen in a window: the "chat messages can't be verified" popup is suppressed, and an open chat is no longer in pictures from set places.
 - [x] (2026-12-30) Milestone 4: `sessions/features`, 20 steps, exits 0 without windows on three servers.
 - [x] (2026-12-30) Milestone 5: REGION-04's session (568 lines of Java) and REND-06's (220) run without windows, all checks well; REGION-04's step 9 also on `f995435^1`, and `compare`.
-- [ ] Milestone 6. Done: four server and two client faults, three random runs named from the recording (see Outcomes), both guides, `CLAUDE.md`. Left: a session written by an agent new to the tool (criterion 7; this session may not start one unless the requester asks), then the candidate.
+- [x] (2026-12-30) Milestone 6: four server and two client faults, three random runs named from the recording, both guides, `CLAUDE.md`, a session written by an agent new to the tool, candidate C1.
+- [ ] The requester's checks on C1: REND-06 with a random picture fault and a new agent's analysis; REGION-04 steps 7 to 9 with 100 ms; `tour --unattended`.
 
 
 ## Surprises & Discoveries
@@ -128,6 +129,10 @@ After this work a node writes only its steps. `tools/session/session run REND-06
 - `REGION-04-20261230-191653`: "after the kill, PlayerA is 0.7 m along +X from where they stood, step 8 from t 48.22; the craft are where they were". Shown by the detail of the check "A is where they left" and `server.players` before and after.
 
 The other two faults were not drawn by lot. In runs where the patch was named, the summary shows the split's lost speed as an `orbit` event of 0.0500 m/s, and `query ... server.craft --columns fuel --stats` shows the 5 kg that a merge takes.
+
+(2026-12-30) Criterion 7. A new agent, started with the requester's consent, wrote `sessions/trial` (six steps for the four checks) from the two guides, the example and the template. It ran headless with exit 0 (`trial-20261230-193105`; again as `trial-20261230-193654` after the mends) and is removed again. It never needed the tool's sources. Added to the guides after its report: types and order of `Space.state` and `orbit`, how to stop a craft (with code), what `pair` measures, signatures, getting up by `sneak`, how thrown items fly, what `move` does, what a kill without `save-all flush` loses, a recipe for frame time, that `notDone` does not change the exit status, places over a restart. Mended in the tool: the summary's headline counts what was not done, `pickup` events, a disconnect is written once, and a `region` event says whether the members moved or only the anchor changed. The last also showed that a recentring which gives the same anchor had written no event; now it does.
+
+Left as it is: a simulated player who chases something with `move` called again and again is listed with many small jumps, and `query --step` takes one step, not a range.
 
 ## Context and Orientation
 

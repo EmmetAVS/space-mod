@@ -489,7 +489,9 @@ def summary(rec):
     about, run = rec.about, rec.directory.name
     wrong = problems(rec)
     product = about.get("product", {})
-    out = [f"# {about.get('title', run)}: {'complete, all checks passed' if not wrong else 'NOT ALL WELL'}", "",
+    undone = sum(e.get("kind") == "check" and e.get("result") == "not done" for e in rec.events)
+    out = [f"# {about.get('title', run)}: {'complete, all checks passed' if not wrong else 'NOT ALL WELL'}"
+           + (f", {undone} not done" if undone else ""), "",
            f"Run {run}, {about.get('started', '?')}, {about.get('seconds', 0):.0f} s, {about.get('mode', '?')}. "
            f"Commit {str(about.get('commit'))[:10]}"
            + (f" with {len(about['changes'])} uncommitted changes" if about.get("changes") else "")
