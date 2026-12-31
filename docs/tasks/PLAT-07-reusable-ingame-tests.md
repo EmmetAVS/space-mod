@@ -62,7 +62,7 @@ A node's in-game checks become a short script. One command plays it, with the re
 
 ### R5. Analysis
 
-- **Summary.** `summary.md` is at most 200 lines and comes from the recording alone. It gives: whether the run is complete; failed checks and errors first; each step with its outcome, checks, ratings and marks; each mark and note with the events within 3 s of it; things drawn more than 0.5 m off their course; craft and players that appeared or vanished; frame times; errors and warnings in the logs. A shortened list says how many entries it leaves out and how to get them.
+- **Summary.** `summary.md` is at most 200 lines and comes from the recording alone. It gives: whether the run is complete; failed checks and errors first; each step with its outcome, checks, ratings and marks; each mark with the events within 3 s of it, and each note with those from 10 s before its chat was opened until it was sent; things drawn more than 0.5 m off their course; craft and players that appeared or vanished; frame times; errors and warnings in the logs. A shortened list says how many entries it leaves out and how to get them.
 - **Query.** `tools/session/session query <run>` lists the channels with columns, units and row counts. With a channel it prints chosen columns for a step, a time range or the time around a mark, note or event, filtered by a column's value, thinned or as statistics. It prints at most 200 rows unless told otherwise and says how many there were.
 - `query <run> --around <mark or note>` without a channel prints the events near that moment and the nearest state of everything recorded.
 - `tools/session/session compare <run> <run>` sets the frame times, memory and tick times of the steps of two runs beside each other.
@@ -75,7 +75,7 @@ A node's in-game checks become a short script. One command plays it, with the re
 
 ### R7. Proof
 
-- **REGION-04's session** runs on the tool with its nine or ten steps, automatic checks and region values, and nothing else in its directory. The comparison with the product from before REGION-04 is a second run with `--product`, and `compare`.
+- **REGION-04's session** runs on the tool with its ten steps, automatic checks and region values, and nothing else in its directory. The comparison with the product from before REGION-04 is a second run with `--product`, and `compare`.
 - **REND-06's session** runs on the tool with its six steps and at least one value of its own per frame. REND-06 is not on `main`, so it is proved on that branch's product with `--product`. The branch and its own session are not changed.
 - **Found from the recording alone.** Faults are introduced by patches to a copy of the product (`--patch FILE`; with a directory, one of its patches is picked at random and the recording holds only its SHA-256). There are at least three faults the server's state shows, and at least two that only the drawn picture shows. For a run with a patch picked at random, an agent that uses only the recording, the summary and the query command names what is wrong, with which thing, in which step and at what time. Only then is the hash compared.
 
@@ -90,7 +90,7 @@ V0: development tests and the requester's checks. The candidate's message record
 1. `python3 -m unittest discover -s tools/session/tests` passes. It covers the query, summary and comparison on small recordings with known content, the delay proxy, and what the launcher does when a program fails to start, crashes, hangs or is interrupted.
 2. `tools/session/session run example --headless` exits 0. With simulated key presses the same session shows pause, repeat, skip, mark, rating and note working. It includes a normal stop and a kill of the server, after which the world and the kept values are as before.
 3. A check that fails, a step that throws and a server that dies each give exit status 1 and a summary that says so, and leave no program running.
-4. REGION-04's and REND-06's sessions run headless as R7 says, and all their checks that apply without a person pass. REGION-04's also runs with `--product` set to the commit before REGION-04 was accepted.
+4. REGION-04's and REND-06's sessions run headless as R7 says, and all their checks that apply without a person pass. REGION-04's two frame-rate steps also run with `--product` set to the commit before REGION-04 was accepted.
 5. Three headless runs, each with a server fault picked at random, are each named correctly from the recording alone (R7).
 6. `./gradlew build` passes, `git diff main -- core mod settings.gradle.kts` is empty, and the mod jar has no class of the tool.
 
