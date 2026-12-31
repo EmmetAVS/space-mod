@@ -1,4 +1,4 @@
-# Target display for the pilot (roadmap node UI-05)
+# Navigation computer and target display (roadmap node UI-05)
 
 This ExecPlan is a living document. The sections `Progress`, `Surprises & Discoveries`, `Decision Log`, and `Outcomes & Retrospective` must be kept up to date as work proceeds. It is maintained in accordance with `PLANS.md` at the repository root.
 
@@ -6,14 +6,15 @@ It implements roadmap node UI-05 in `docs/roadmap.md`. The binding requirements 
 
 ## Purpose / Big Picture
 
-A pilot presses `]` and chooses another spacecraft, or a player floating in space. A small panel in the top-right corner then names it and gives its distance and closing speed, and a marker over the world shows which way it is, with a pointer at the screen's edge when it is out of view. This works beside the target and thousands of kilometres from it, where Minecraft loads and draws nothing. `\` clears it. A target that stops existing is reported in chat and cleared.
+A pilot presses `]` to open a navigation computer: a screen listing the other spacecraft and the players floating in space, each with distance and closing speed. They click one. A small panel in the top-right corner then names it and gives its distance and closing speed, and a marker over the world shows which way it is, with a pointer at the screen's edge when it is out of view. This works beside the target and thousands of kilometres from it, where Minecraft loads and draws nothing. A button on the screen clears it. A target that stops existing is reported in chat and cleared.
 
 ## Progress
 
 - [x] (2026-12-31) Planning: read UI-02's spec and plan, the region, craft, universe and clock code, the session tool's guide; wrote the task spec and this plan.
+- [x] (2026-12-31) Planning: the requester asked for a navigation computer screen instead of stepping through targets with keys; revised both.
 - [ ] M1: distance, closing speed, text and marker placement, with unit tests.
 - [ ] M2: server-side selection and messages, with game tests.
-- [ ] M3: key bindings, panel and marker on the client.
+- [ ] M3: key binding, computer screen, panel and marker on the client.
 - [ ] M4: session `sessions/UI-05`, full validation, candidate.
 
 ## Surprises & Discoveries
@@ -30,10 +31,16 @@ A pilot presses `]` and chooses another spacecraft, or a player floating in spac
 - Decision: the server computes the separation position and velocity each tick and sends them to the pilot. The client only extrapolates and draws.
   Rationale: one path for craft and players, loaded or not; the values are the authoritative ones by construction and a game test can check what is sent. A message of under 100 bytes per tick per pilot with a target is negligible. UI-02 chose client computation because the client already had its inputs; here it does not.
   Date/Author: 2026-12-31, planning agent.
-- Decision: choose by stepping through targets with a key, not by a list screen, a command or aiming.
-  Rationale: smallest thing that works from the seat for far targets, which cannot be aimed at. The first press takes the nearest; later presses follow a fixed order (craft before players, then by UUID as text, wrapping) starting after the current one, so that targets changing places in distance cannot make the cycle skip one.
+- Decision: choose from a list on a navigation computer screen, not by stepping through targets with a key.
+  Rationale: the requester expects the survival system to be a piece of equipment that the player consults; a list also scales to many contacts and can later host UI-03's map. Until craft are built from parts (CRAFT-02 to CRAFT-04) every craft has the computer.
+  Date/Author: 2026-12-31, requester.
+- Decision: everything is detectable now. One function, `Contacts.of(server, regions, observer craft)`, is the only answer to "what can this craft know about", used by the list, by selection and by the lost-target check.
+  Rationale: the requester intends beacons that players share to broadcast position, and a craft component that detects what is visible without a beacon. Those rules then replace one function's body. Nothing else is built for them now: no interfaces, permissions or components.
+  Date/Author: 2026-12-31, requester and planning agent.
+- Decision: the list's order is fixed by the client when it opens and on the sort button.
+  Rationale: rows that reorder by live distance move under the pointer.
   Date/Author: 2026-12-31, planning agent.
-- Decision: default keys `]` and `\`.
+- Decision: default key `]`.
   Rationale: unbound in vanilla 1.21.1, by CTRL-01 (keypad, `=`, `-`, `I`) and by the session tool (`K J N M C`).
   Date/Author: 2026-12-31, planning agent.
 - Decision: the report of a lost target is a chat system message.
@@ -89,9 +96,11 @@ Unit-test each. `./gradlew :mod:test`.
 
 New package `spacemod.target`, no client imports.
 
-- `TargetSelect(int entityId, boolean clear)`, client to server, like `PilotInput`. `handle` accepts only a living, non-spectator player in space who is in seat 0 of that craft entity, whose craft is orbiting.
-- `Targets`: a map from pilot UUID to target (kind craft or player, and UUID), held per server and not saved. Candidates are orbiting craft records with a state at `now`, except the pilot's own, and players in space for whom `floatingState` is non-null, alive and not spectators. A `tick(server, regions)` called from the end of `RegionManager.tick()` (one line, next to `RegionMessage.send`) does the following for each selection: drop it silently if the pilot is offline, dead or out of space (when offline, forget it); if the target is no longer a candidate or is the craft the pilot sits in, remove it and send the chat message `Target lost: <name> is no longer available`; otherwise, if the pilot is in seat 0 of an orbiting craft, work out the separation and send it.
-- The separation: own state from the own craft record's orbit at `now`; the target's from its record's orbit or `floatingState`; convert the target with `Member.in(own.body(), target)`; subtract position and velocity; convert both differences with `NativeAxes.toNative`.
+- `ComputerRequest(int entityId, Action action, Optional<UUID> target)`, client to server, like `PilotInput`, with actions `OPEN`, `CLOSE`, `SELECT` and `CLEAR`. `handle` accepts only a living, non-spectator player in space who is in seat 0 of that craft entity, whose craft is orbiting (`CLOSE` is always accepted), and `SELECT` only for a current contact.
+- `Contacts.of(server, regions, own craft)`: orbiting craft records with a state at `now`, except the observer's, and players in space, other than the observer's pilot, for whom `floatingState` is non-null, alive and not spectators. Each has kind (craft or player), UUID, name and state.
+- `ContactList(List<TargetUpdate.Content> contacts)`, server to client, sent every 5 ticks (and at once on `OPEN` and `SELECT`) to a pilot whose screen is open. Forget that it is open when the pilot stops being allowed or logs out.
+- `Targets`: a map from pilot UUID to target (kind and UUID), held per server and not saved. A `tick(server, regions)` called from the end of `RegionManager.tick()` (one line, next to `RegionMessage.send`) does the following for each selection: forget it if the pilot is offline; drop it silently if the pilot is dead or out of space; if the target is no longer a contact or is the craft the pilot sits in, remove it and send the chat message `Target lost: <name> is no longer available`; otherwise, if the pilot is in seat 0 of an orbiting craft, work out the separation and send it.
+- The separation: own state from the own craft record's orbit at `now`; the contact's from its record's orbit or `floatingState`; convert it with `Member.in(own.body(), state)`; subtract position and velocity; convert both differences with `NativeAxes.toNative`.
 - `TargetUpdate(Optional<Content>)`, server to client, `Content(boolean player, UUID id, String name, long t, Vector3 separation, Vector3 relativeVelocity)`. Sent every tick while there is something to show, and once empty when it stops (cleared, lost, got up, craft stops orbiting). Keep the function that builds a pilot's content separate and public, so that game tests can call it without a network channel.
 
 Check that `floatingState` is not null for a tick during a region transfer, a recentring or a seat change; a game test must cover this. If it can be, keep the selection through a gap of up to one second before calling the target gone, which R4 allows, and record it here.
@@ -100,7 +109,8 @@ Add `gametest/TargetGameTests.java` using `Scene` with its own scene numbers. Co
 
 ### M3: the client
 
-- `client/craft/TargetKeys.java`: bindings `key.spacemod.target_next` (`GLFW_KEY_RIGHT_BRACKET`) and `key.spacemod.target_clear` (`GLFW_KEY_BACKSLASH`) in `key.categories.spacemod`, sending `TargetSelect` on press as `PilotKeys.press` does.
+- `client/craft/ComputerKey.java`: binding `key.spacemod.navigation_computer` (`GLFW_KEY_RIGHT_BRACKET`) in `key.categories.spacemod`, sending `OPEN` on press as `PilotKeys.press` does.
+- `client/NavigationComputerScreen.java`: a `Screen` with `isPauseScreen()` false, a scrolling list (Minecraft's `ObjectSelectionList`), sort and clear buttons, and the current target highlighted. It opens at the key press, fills from `ContactList`, sends `CLOSE` when removed, and closes itself when the player is no longer the pilot of an orbiting craft. It keeps its row order between updates as the spec says. Distances and closing speeds come from `TargetReadout` and `TargetText`, the same as the panel's.
 - `client/TargetHud.java`: keeps the newest `TargetUpdate` (cleared on logout and on leaving space). In `RenderLevelStageEvent` at `AFTER_ENTITIES` it copies the model-view and projection matrices and the camera position. Its GUI layer draws the card at the top right and the marker.
 - Time: advance the separation by `relativeVelocity * (displayTime - t)` using `SkyState`'s clock, limited to 0.5 s; compute `TargetReadout` from the result. The same numbers go to card and marker.
 - Where the marker points: if the client has the target's entity (the craft with that `craftId()`, or `level.getPlayerByUUID`) and the pilot's craft, and the difference of their drawn centres is within 32 m of the server's separation, use the drawn centre of the target's entity (body centre for a player). Otherwise use the own craft's drawn centre plus the separation. Subtract the camera position, then multiply by model-view and projection to get clip coordinates for `ScreenMarker`. For very distant targets, normalise the camera-relative vector to a fixed length (for example 100 blocks) first, so that the far clipping plane and `float` precision play no part.
@@ -109,7 +119,7 @@ The check against the drawn position guards against an entity that is near in Mi
 
 ### M4: session and candidate
 
-Write `sessions/UI-05/` (`session.json`, `src/`) with the five requester steps of the spec. Teach the add-on the two new keys if a headless run needs them, or call `TargetSelect.handle` on the server for simulated players. Steps check on the server what the pilot would be sent; what is only drawn is marked `notDone` in a headless run. For the far craft use `Space.orbit`; for a far floating player, let B get up near A's craft, then give A's craft the distant orbit.
+Write `sessions/UI-05/` (`session.json`, `src/`) with the five requester steps of the spec. Teach the add-on the new key if a headless run needs them, or call `ComputerRequest.handle` on the server for simulated players. Steps check on the server what the pilot would be sent; what is only drawn is marked `notDone` in a headless run. For the far craft use `Space.orbit`; for a far floating player, let B get up near A's craft, then give A's craft the distant orbit.
 
 Run `./gradlew build`, `./gradlew :mod:runGameTestServer`, `./gradlew :mod:runServer -PsmokeStop` and `tools/session/session run UI-05 --headless`. Each takes minutes, not hours. Then commit `UI-05: candidate C1` with the contract revision, commands and results, decisions, what only a window can show, and the command for the requester: `tools/session/session run UI-05`.
 
@@ -142,10 +152,14 @@ None yet.
 No new dependencies.
 
     record TargetReadout(double distance, double closingSpeed)        // spacemod.instruments
-    record TargetSelect(int entityId, boolean clear) implements CustomPacketPayload   // spacemod.target
+    record ComputerRequest(int entityId, Action action, Optional<UUID> target) implements CustomPacketPayload   // spacemod.target
+    record ContactList(List<TargetUpdate.Content> contacts) implements CustomPacketPayload
+    Contacts.of(MinecraftServer server, RegionManager regions, CraftRecord observer)
     record TargetUpdate(Optional<TargetUpdate.Content> content) implements CustomPacketPayload
     Targets.tick(MinecraftServer server, RegionManager regions)
 
 ---
 
 Revision note (2026-12-31): first version, written with the task spec.
+
+Revision note (2026-12-31): replaced cycling keys with the navigation computer screen and a single contacts function, at the requester's direction.
