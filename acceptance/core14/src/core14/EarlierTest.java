@@ -107,13 +107,41 @@ class EarlierTest {
             };
             for (String body : Paths.BODIES) {
                 if (!body.equals(BodyCatalog.SUN)) {
-                    assertEquals(text(before.state(body, t)), text(after.state(body, t)), body + " at " + t);
+                    // BODY-03 R2 replaces the comparison with the earlier build's states.
+                    var want = (spacemod.orbit.PropagationResult.Success) spacemod.motion.ExactPropagation.propagate(
+                        after.state(body, BodyCatalog.EPOCH_UT), after.orbitMu(body), t - BodyCatalog.EPOCH_UT);
+                    assertEquals(text(want.state()), text(after.state(body, t)), body + " at " + t);
                 }
-                assertEquals(text(before.axes(body, t)), text(after.axes(body, t)), body + " axes at " + t);
+                if (body.equals(BodyCatalog.MOON)) {
+                    moonAxes(after, t);
+                } else {
+                    assertEquals(text(before.axes(body, t)), text(after.axes(body, t)), body + " axes at " + t);
+                }
             }
-            assertEquals(text(before.stateRelativeTo(BodyCatalog.MOON, BodyCatalog.SUN, t)),
-                text(after.stateRelativeTo(BodyCatalog.MOON, BodyCatalog.SUN, t)));
+            var earth = after.state(BodyCatalog.EARTH, t);
+            var moon = after.state(BodyCatalog.MOON, t);
+            var both = after.stateRelativeTo(BodyCatalog.MOON, BodyCatalog.SUN, t);
+            assertEquals(text(moon.position().plus(earth.position())), text(both.position()), "moon about sun at " + t);
+            assertEquals(text(moon.velocity().plus(earth.velocity())), text(both.velocity()), "moon about sun at " + t);
         });
+    }
+
+    /**
+     * BODY-03 R3's rate with BODY-02 R1's start and pole, to BODY-02 R2's 1e-9 rad up to 10^15 us.
+     * Beyond that no accuracy is stated; four ulps of the angle turned are allowed there.
+     */
+    private static void moonAxes(BodyCatalog catalog, long t) {
+        double a = 384_400_000.0;
+        double rate = Math.sqrt(catalog.orbitMu(BodyCatalog.MOON) / (a * a * a));
+        double turned = rate * (t / 1e6);
+        double angle = Math.toRadians((125.08 + 318.15 + 135.27 + 180) % 360) + turned;
+        var got = catalog.axes(BodyCatalog.MOON, t);
+        double tolerance = 1e-9 + (Math.abs(t) > 1_000_000_000_000_000L ? Math.abs(turned) * 0x1p-50 : 0);
+        var prime = new spacemod.orbit.Vector3(Math.cos(angle), Math.sin(angle), 0);
+        var pole = new spacemod.orbit.Vector3(0, 0, 1);
+        assertTrue(got.primeMeridian().minus(prime).norm() <= tolerance, "moon prime meridian at " + t);
+        assertTrue(got.east().minus(pole.cross(prime)).norm() <= tolerance, "moon east at " + t);
+        assertEquals(text(pole), text(got.pole()), "moon pole at " + t);
     }
 
     /**

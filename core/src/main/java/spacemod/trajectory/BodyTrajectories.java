@@ -32,7 +32,7 @@ public final class BodyTrajectories {
         if (b.parentId() == null) {
             throw new IllegalArgumentException(body + " has no parent and so no motion about one");
         }
-        return new Rails(catalog, b, catalog.body(b.parentId()).mu());
+        return new Rails(catalog, b, catalog.orbitMu(b.id()));
     }
 
     /**
@@ -47,7 +47,7 @@ public final class BodyTrajectories {
         return new Centre(body);
     }
 
-    private record Rails(BodyCatalog catalog, Body body, double parentMu) implements Trajectory {
+    private record Rails(BodyCatalog catalog, Body body, double mu) implements Trajectory {
         @Override
         public long start() {
             return BodyCatalog.EPOCH_UT;
@@ -56,7 +56,7 @@ public final class BodyTrajectories {
         @Override
         public Segment segment(long t) {
             requireStarted(t);
-            return new Segment(BodyCatalog.EPOCH_UT, Long.MAX_VALUE, body.parentId(), parentMu,
+            return new Segment(BodyCatalog.EPOCH_UT, Long.MAX_VALUE, body.parentId(), mu,
                     RAILS_MODEL, true, Segment.Cause.ANCHOR);
         }
 

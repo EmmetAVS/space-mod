@@ -15,7 +15,7 @@ class SmoothBodiesTest {
 
     static Smooth.Path body(String id) {
         if (Coasts.IDEAL) {
-            double mu = id.equals(BodyCatalog.MOON) ? C.EARTH : C.SUN;
+            double mu = CATALOG.orbitMu(id);
             double[] a = C.six(CATALOG.state(id, 0));
             return t -> t < 0 ? null : Ref.at(C.pos(a), C.vel(a), mu, t).doubles();
         }
@@ -24,7 +24,7 @@ class SmoothBodiesTest {
 
     /** Instants across the whole range, the places where a double changes spacing, and the orbit's own. */
     static List<Long> centres(String id, Random g) {
-        double mu = id.equals(BodyCatalog.MOON) ? C.EARTH : C.SUN;
+        double mu = CATALOG.orbitMu(id);
         double[] a = C.six(CATALOG.state(id, 0));
         C.Elements el = C.elements(C.pos(a), C.vel(a), mu);
         double half = el.period() / 2 * 1e6;
@@ -96,15 +96,15 @@ class SmoothBodiesTest {
         Random g = C.rng("body-" + id);
         Smooth.Path p = body(id);
         double[] a = C.six(CATALOG.state(id, 0));
-        C.Elements el = C.elements(C.pos(a), C.vel(a), parent.mu());
+        C.Elements el = C.elements(C.pos(a), C.vel(a), CATALOG.orbitMu(id));
         double floor = parent.minDistance();
         List<Long> centres = centres(id, g);
         for (long centre : centres) {
             Smooth.scan(f, p, centre - 1000, centre + 1000, floor, id);
             for (long reach : new long[] {1, 3, 100, 1000, C.S, 3600 * C.S, 10 * C.DAY}) {
                 long t = centre > LAST - reach ? centre - reach : centre + reach;
-                pair(f, p, centre, t, el, parent);
-                pair(f, p, t, centre, el, parent);
+                pair(f, p, centre, t, el, id, parent);
+                pair(f, p, t, centre, el, id, parent);
             }
         }
         for (int i = 0; i < 40_000; i++) {
@@ -112,7 +112,7 @@ class SmoothBodiesTest {
             Smooth.s1(f, p, t, floor, id);
             long reach = C.logMicros(g, 1, i % 10 == 0 ? 400 * C.DAY : 100 * C.S);
             long s = t > LAST - reach || g.nextBoolean() && t >= reach ? t - reach : t + reach;
-            pair(f, p, s, t, el, parent);
+            pair(f, p, s, t, el, id, parent);
         }
         // The two ends of the range: the last instants usable for S1.
         Smooth.scan(f, p, 1, 3000, floor, id);
@@ -124,14 +124,15 @@ class SmoothBodiesTest {
         f.check(true);
     }
 
-    private static void pair(Smooth.Family f, Smooth.Path p, long s, long t, C.Elements el, C.Body parent) {
+    private static void pair(Smooth.Family f, Smooth.Path p, long s, long t, C.Elements el, String id,
+            C.Body parent) {
         if (s < 0 || t < 0 || s == t) {
             return;
         }
         double[] ps = p.at(s);
         double[] pt = p.at(t);
         double m = Math.abs(t - s) < 100 * C.S ? Smooth.shortDistance(ps, pt, s, t) : el.periapsis();
-        Smooth.s2(f, ps, pt, s, t, m, parent.mu(), 0, parent.minDistance(), () -> "body about " + parent.id());
+        Smooth.s2(f, ps, pt, s, t, m, CATALOG.orbitMu(id), 0, parent.minDistance(), () -> "body about " + parent.id());
     }
 
     @Test

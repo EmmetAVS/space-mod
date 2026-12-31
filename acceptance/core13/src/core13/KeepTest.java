@@ -192,17 +192,17 @@ class KeepTest {
         assertTrue(checked.get() > Work.count(100_000), "suite defect: " + checked);
     }
 
-    /** The catalog's Earth and Moon at instants over the whole clock. */
+    /** The catalog's Earth and Moon at instants over the whole clock: BODY-03 R2. */
     @Test
     void catalogStates() {
         var bad = new Cases.Failures();
         var checked = new AtomicLong();
         var now = new spacemod.bodies.BodyCatalog();
-        var before = new core13.earlier.bodies.BodyCatalog();
         long hop = spacemod.motion.HopCoast.HOP_MICROS;
         for (String id : new String[] {spacemod.bodies.BodyCatalog.EARTH, spacemod.bodies.BodyCatalog.MOON}) {
             double[] s = six(now.state(id, 0));
-            double mu = now.body(now.body(id).parentId()).mu();
+            double mu = now.orbitMu(id);
+            var epoch = now.state(id, spacemod.bodies.BodyCatalog.EPOCH_UT);
             double period = Ref.conic(s, mu).period().hi() * 1e6;
             double first = Rule.toPeriapsis(s, mu, 1) * 1e6;
             IntStream.range(0, Work.count(3_000_000)).parallel().forEach(i -> {
@@ -220,10 +220,11 @@ class KeepTest {
                     t = -t;
                 }
                 String was;
-                try {
-                    was = before.state(id, t).toString();
-                } catch (RuntimeException e) {
-                    return;     // not a state before this node either
+                if (spacemod.motion.ExactPropagation.propagate(epoch, mu, t - spacemod.bodies.BodyCatalog.EPOCH_UT)
+                        instanceof spacemod.orbit.PropagationResult.Success want) {
+                    was = want.state().toString();
+                } else {
+                    return;     // R2 names no state here
                 }
                 checked.incrementAndGet();
                 String is;
@@ -233,7 +234,7 @@ class KeepTest {
                     is = e.toString();
                 }
                 if (!was.equals(is)) {
-                    bad.add(id + " t=" + t + ": was " + was + ", now " + is);
+                    bad.add(id + " t=" + t + ": R2 gives " + was + ", catalog " + is);
                 }
             });
         }

@@ -524,7 +524,7 @@ public final class EventSearch {
                     }
                     Bound r = by.get();
                     double min = r.minDistance();
-                    accel += catalog.body(catalog.body(y).parentId()).mu() / (min * min)
+                    accel += catalog.orbitMu(y) / (min * min)
                             + r.otherAcceleration();
                     error += r.error();
                     if (side == 0) {

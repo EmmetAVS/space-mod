@@ -48,7 +48,7 @@ public final class SkyGameTests {
                     checkTurn(helper, BodyCatalog.EARTH, before.earth(), after.earth(),
                             2 * Math.PI * seconds / 86_164.0989);
                     checkTurn(helper, BodyCatalog.MOON, before.moon(), after.moon(),
-                            2 * Math.PI * seconds / 2_371_843.623348489);
+                            2 * Math.PI * seconds / 2_357_389.940933382);
                 }))
                 .thenExecute(s::close)
                 .thenSucceed();

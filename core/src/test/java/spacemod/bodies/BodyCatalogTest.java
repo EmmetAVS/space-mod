@@ -10,9 +10,12 @@ import static spacemod.bodies.BodyCatalog.MOON;
 import static spacemod.bodies.BodyCatalog.SUN;
 
 import java.util.List;
+import java.util.Random;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import spacemod.motion.ExactPropagation;
+import spacemod.orbit.PropagationResult;
 import spacemod.orbit.StateVector;
 import spacemod.orbit.Vector3;
 
@@ -23,18 +26,18 @@ class BodyCatalogTest {
 
     /** R4 as written, with angles in degrees and the true mean anomaly. */
     private record Expected(double a, double e, double i, double node, double argp, double m0,
-            double parentMu) {
+            double orbitMu) {
         double periodSeconds() {
-            return 2 * Math.PI * Math.sqrt(a * a * a / parentMu);
+            return 2 * Math.PI * Math.sqrt(a * a * a / orbitMu);
         }
     }
 
     private static Expected expected(String id) {
         return id.equals(EARTH)
                 ? new Expected(149_597_870_700.0, 0.0167086, 0, 0, 102.9372,
-                        100.46435 - 102.9372, 1.3271244e20)
+                        100.46435 - 102.9372, 1.3271244e20 + 3.98600435507e14)
                 : new Expected(384_400_000.0, 0.0549, 5.145, 125.08, 318.15, 135.27,
-                        3.98600435507e14);
+                        3.98600435507e14 + 4.902800118e12);
     }
 
     @Test
@@ -60,6 +63,35 @@ class BodyCatalogTest {
         }
         if (parent != null) {
             assertFalse(b.orbit().provenance().isBlank());
+        }
+    }
+
+    @Test
+    void orbitParameterIsTheSumOfBoth() {
+        assertEquals(4.03503235625e14, catalog.orbitMu(MOON));
+        assertEquals(1.3271244e20 + 3.98600435507e14, catalog.orbitMu(EARTH));
+        assertThrows(IllegalArgumentException.class, () -> catalog.orbitMu(SUN));
+        assertThrows(IllegalArgumentException.class, () -> catalog.orbitMu("nope"));
+        assertThrows(NullPointerException.class, () -> catalog.orbitMu(null));
+    }
+
+    /** BODY-03 R2: every instant is one span from the state at the epoch. */
+    @ParameterizedTest
+    @ValueSource(strings = {EARTH, MOON})
+    void statesAreExactPropagationFromTheEpochWithTheOrbitParameter(String id) {
+        StateVector anchor = catalog.state(id, EPOCH_UT);
+        Random random = new Random(1359);
+        for (int i = 0; i < 20_000; i++) {
+            long t = switch (i) {
+                case 0 -> Long.MAX_VALUE;
+                case 1 -> Long.MIN_VALUE;
+                default -> i % 2 == 0 ? random.nextLong()
+                        : random.nextLong(-2_592_000_000_000L, 2_592_000_000_000L);
+            };
+            PropagationResult expected =
+                    ExactPropagation.propagate(anchor, catalog.orbitMu(id), t - EPOCH_UT);
+            assertEquals(((PropagationResult.Success) expected).state(), catalog.state(id, t),
+                    "t = " + t);
         }
     }
 
@@ -118,12 +150,12 @@ class BodyCatalogTest {
                 Math.cos(node) * Math.cos(w) - Math.sin(node) * Math.sin(w) * Math.cos(i),
                 Math.sin(node) * Math.cos(w) + Math.cos(node) * Math.sin(w) * Math.cos(i),
                 Math.sin(w) * Math.sin(i));
-        Vector3 ecc = v.cross(h).scale(1 / x.parentMu).minus(r.scale(1 / r.norm()));
+        Vector3 ecc = v.cross(h).scale(1 / x.orbitMu).minus(r.scale(1 / r.norm()));
         assertClose(toPeri.scale(x.e), ecc, 1e-11);
-        double a = 1 / (2 / r.norm() - v.dot(v) / x.parentMu);
+        double a = 1 / (2 / r.norm() - v.dot(v) / x.orbitMu);
         assertEquals(x.a, a, 1e-11 * x.a);
         double eCosE = 1 - r.norm() / a;
-        double eSinE = r.dot(v) / Math.sqrt(x.parentMu * a);
+        double eSinE = r.dot(v) / Math.sqrt(x.orbitMu * a);
         double m = Math.atan2(eSinE, eCosE) - eSinE;
         assertEquals(0, Math.IEEEremainder(m - Math.toRadians(x.m0), 2 * Math.PI), 1e-10);
     }

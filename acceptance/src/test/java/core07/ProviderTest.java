@@ -747,7 +747,7 @@ final class ProviderTest {
         for (String body : new String[] {K.EARTH, K.MOON}) {
             Trajectory t = BodyTrajectories.of(K.CATALOG, body);
             String parent = K.CATALOG.body(body).parentId();
-            Segment expected = new Segment(0, Long.MAX_VALUE, parent, K.CATALOG.body(parent).mu(),
+            Segment expected = new Segment(0, Long.MAX_VALUE, parent, K.CATALOG.orbitMu(body),
                 BodyTrajectories.RAILS_MODEL, true, Segment.Cause.ANCHOR);
             assertEquals(0, t.start());
             assertEquals(expected, t.segment(0));

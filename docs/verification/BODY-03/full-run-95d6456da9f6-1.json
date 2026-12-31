@@ -1,0 +1,392 @@
+{
+ "node": "BODY-03",
+ "candidate": "95d6456da9f6ee41931486adacaa6067f4c59a6c",
+ "suites": "a28489d88cf5382f13999108229c1c0b45fcdc50",
+ "suite": "acceptance/BODY-03/v3",
+ "result": "pass",
+ "finished": "2026-12-30T13:10:42",
+ "seconds": 4453,
+ "environment": {
+  "os": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+  "machine": "arm64",
+  "cpus": 15,
+  "java": "temurin-21.jdk"
+ },
+ "steps": [
+  {
+   "id": "acceptance",
+   "definition": {
+    "cases": 10404,
+    "id": "acceptance",
+    "lane": "cpu",
+    "skipped": 2,
+    "task": ":acceptance:test"
+   },
+   "attempts": [
+    {
+     "started": "2026-12-30T11:57:16",
+     "seconds": 1297,
+     "load": 6.8,
+     "exit": 0,
+     "cases": 10424,
+     "failed": 0,
+     "errored": 0,
+     "skipped": 2
+    }
+   ]
+  },
+  {
+   "id": "core14Search",
+   "definition": {
+    "cases": 109,
+    "id": "core14Search",
+    "init": [
+     "acceptance/core14/core14.init.gradle"
+    ],
+    "lane": "cpu",
+    "task": ":acceptance:core14Search"
+   },
+   "attempts": [
+    {
+     "started": "2026-12-30T12:18:52",
+     "seconds": 363,
+     "load": 5.7,
+     "exit": 0,
+     "cases": 109,
+     "failed": 0,
+     "errored": 0,
+     "skipped": 0
+    }
+   ]
+  },
+  {
+   "id": "core13Test",
+   "definition": {
+    "cases": 25,
+    "id": "core13Test",
+    "init": [
+     "acceptance/core11/core11.init.gradle",
+     "acceptance/core13/core13.init.gradle",
+     "acceptance/core14/core14.init.gradle"
+    ],
+    "lane": "cpu",
+    "task": ":acceptance:core13Test"
+   },
+   "attempts": [
+    {
+     "started": "2026-12-30T12:24:56",
+     "seconds": 347,
+     "load": 27.3,
+     "exit": 0,
+     "cases": 25,
+     "failed": 0,
+     "errored": 0,
+     "skipped": 0
+    }
+   ]
+  },
+  {
+   "id": "core11Test",
+   "definition": {
+    "cases": 56,
+    "id": "core11Test",
+    "init": [
+     "acceptance/core11/core11.init.gradle",
+     "acceptance/core13/core13.init.gradle",
+     "acceptance/core14/core14.init.gradle"
+    ],
+    "lane": "cpu",
+    "task": ":acceptance:core11Test"
+   },
+   "attempts": [
+    {
+     "started": "2026-12-30T12:30:43",
+     "seconds": 112,
+     "load": 23.4,
+     "exit": 0,
+     "cases": 56,
+     "failed": 0,
+     "errored": 0,
+     "skipped": 0
+    }
+   ]
+  },
+  {
+   "id": "core11ModTest",
+   "definition": {
+    "cases": 4,
+    "id": "core11ModTest",
+    "init": [
+     "acceptance/core11/core11.init.gradle",
+     "acceptance/core13/core13.init.gradle",
+     "acceptance/core14/core14.init.gradle"
+    ],
+    "lane": "cpu",
+    "task": ":acceptance:core11ModTest"
+   },
+   "attempts": [
+    {
+     "started": "2026-12-30T12:32:35",
+     "seconds": 3,
+     "load": 8.4,
+     "exit": 0,
+     "cases": 4,
+     "failed": 0,
+     "errored": 0,
+     "skipped": 0
+    }
+   ]
+  },
+  {
+   "id": "core14Test",
+   "definition": {
+    "cases": 7,
+    "id": "core14Test",
+    "init": [
+     "acceptance/core11/core11.init.gradle",
+     "acceptance/core13/core13.init.gradle",
+     "acceptance/core14/core14.init.gradle"
+    ],
+    "lane": "cpu",
+    "task": ":acceptance:core14Test"
+   },
+   "attempts": [
+    {
+     "started": "2026-12-30T12:32:38",
+     "seconds": 86,
+     "load": 8.4,
+     "exit": 0,
+     "cases": 7,
+     "failed": 0,
+     "errored": 0,
+     "skipped": 0
+    }
+   ]
+  },
+  {
+   "id": "core14ModTest",
+   "definition": {
+    "cases": 2,
+    "id": "core14ModTest",
+    "init": [
+     "acceptance/core11/core11.init.gradle",
+     "acceptance/core13/core13.init.gradle",
+     "acceptance/core14/core14.init.gradle"
+    ],
+    "lane": "cpu",
+    "task": ":acceptance:core14ModTest"
+   },
+   "attempts": [
+    {
+     "started": "2026-12-30T12:34:04",
+     "seconds": 5,
+     "load": 13.8,
+     "exit": 0,
+     "cases": 2,
+     "failed": 0,
+     "errored": 0,
+     "skipped": 0
+    }
+   ]
+  },
+  {
+   "id": "region04Test",
+   "definition": {
+    "cases": 239,
+    "classes": 4,
+    "exclude": "r04.PerformanceTest",
+    "id": "region04Test",
+    "init": [
+     "acceptance/region04/region04.init.gradle"
+    ],
+    "jars": {
+     "region04.earlierJar": "acceptance/region04/build-earlier.sh"
+    },
+    "lane": "server",
+    "task": ":acceptance:region04Test"
+   },
+   "attempts": [
+    {
+     "started": "2026-12-30T11:57:16",
+     "seconds": 1607,
+     "load": 6.8,
+     "exit": 0,
+     "cases": 239,
+     "failed": 0,
+     "errored": 0,
+     "skipped": 0
+    }
+   ]
+  },
+  {
+   "id": "core14ServerTest",
+   "definition": {
+    "cases": 3,
+    "id": "core14ServerTest",
+    "init": [
+     "acceptance/persist01/persist01.init.gradle",
+     "acceptance/core14/core14.init.gradle"
+    ],
+    "jars": {
+     "persist01.earlierJar": "acceptance/persist01/build-earlier.sh",
+     "core14.approvedJar": "acceptance/core14/build-approved.sh"
+    },
+    "lane": "server",
+    "task": ":acceptance:core14ServerTest"
+   },
+   "attempts": [
+    {
+     "started": "2026-12-30T12:24:02",
+     "seconds": 230,
+     "load": 37.6,
+     "exit": 0,
+     "cases": 3,
+     "failed": 0,
+     "errored": 0,
+     "skipped": 0
+    }
+   ]
+  },
+  {
+   "id": "persist01Test",
+   "definition": {
+    "cases": 240,
+    "id": "persist01Test",
+    "init": [
+     "acceptance/persist01/persist01.init.gradle",
+     "acceptance/core14/core14.init.gradle"
+    ],
+    "jars": {
+     "persist01.earlierJar": "acceptance/persist01/build-earlier.sh",
+     "core14.approvedJar": "acceptance/core14/build-approved.sh"
+    },
+    "lane": "server",
+    "task": ":acceptance:persist01Test"
+   },
+   "attempts": [
+    {
+     "started": "2026-12-30T12:27:52",
+     "seconds": 2144,
+     "load": 19.8,
+     "exit": 0,
+     "cases": 240,
+     "failed": 0,
+     "errored": 0,
+     "skipped": 0
+    }
+   ]
+  },
+  {
+   "id": "region04Performance",
+   "definition": {
+    "cases": 1,
+    "id": "region04Performance",
+    "init": [
+     "acceptance/region04/region04.init.gradle"
+    ],
+    "jars": {
+     "region04.earlierJar": "acceptance/region04/build-earlier.sh"
+    },
+    "lane": "alone",
+    "only": "r04.PerformanceTest",
+    "task": ":acceptance:region04Test"
+   },
+   "attempts": [
+    {
+     "started": "2026-12-30T13:03:36",
+     "seconds": 64,
+     "load": 3.5,
+     "exit": 0,
+     "cases": 1,
+     "failed": 0,
+     "errored": 0,
+     "skipped": 0
+    }
+   ]
+  },
+  {
+   "id": "core14Performance",
+   "definition": {
+    "id": "core14Performance",
+    "init": [
+     "acceptance/core14/core14.init.gradle"
+    ],
+    "lane": "alone",
+    "task": ":acceptance:core14Performance"
+   },
+   "attempts": [
+    {
+     "started": "2026-12-30T13:04:40",
+     "seconds": 235,
+     "load": 2.9,
+     "exit": 0
+    }
+   ]
+  },
+  {
+   "id": "core11Performance",
+   "definition": {
+    "id": "core11Performance",
+    "init": [
+     "acceptance/core11/core11.init.gradle",
+     "acceptance/core14/core14.init.gradle"
+    ],
+    "lane": "alone",
+    "task": ":acceptance:core11Performance"
+   },
+   "attempts": [
+    {
+     "started": "2026-12-30T13:08:35",
+     "seconds": 94,
+     "load": 3.4,
+     "exit": 0
+    }
+   ]
+  },
+  {
+   "id": "performanceTest",
+   "definition": {
+    "cases": 15,
+    "id": "performanceTest",
+    "lane": "alone",
+    "task": ":acceptance:performanceTest"
+   },
+   "attempts": [
+    {
+     "started": "2026-12-30T13:10:09",
+     "seconds": 32,
+     "load": 2.2,
+     "exit": 0,
+     "cases": 15,
+     "failed": 0,
+     "errored": 0,
+     "skipped": 0
+    }
+   ]
+  },
+  {
+   "id": "body03Test",
+   "definition": {
+    "cases": 3,
+    "id": "body03Test",
+    "init": [
+     "acceptance/body03/body03.init.gradle"
+    ],
+    "lane": "cpu",
+    "task": ":acceptance:body03Test"
+   },
+   "attempts": [
+    {
+     "started": "2026-12-30T12:34:10",
+     "seconds": 6,
+     "load": 14.0,
+     "exit": 0,
+     "cases": 3,
+     "failed": 0,
+     "errored": 0,
+     "skipped": 0
+    }
+   ]
+  }
+ ]
+}
