@@ -18,7 +18,7 @@ After this work a node writes only its steps. `tools/session/session run REND-06
 
 - [x] (2026-12-30) Read the sessions of REGION-04 and REND-06 in full, and the launchers, recorders or guides of REND-05, WORLD-01, ASSY-01 and REGION-02 in part; prototype of the uncertain parts (`prototypes/PLAT-07/`); spec and plan drafted.
 - [x] (2026-12-30) Requester's review: every feature of the earlier sessions collected in `prototypes/PLAT-07/FEATURES.md`; windows that fit, use by agents and separation from the mod added; the separation tried in the prototype.
-- [ ] Milestone 1: a session runs without windows, on this mod and on a tiny other one.
+- [x] (2026-12-30) Milestone 1: a session runs without windows, on this mod (`sessions/example`) and on a tiny other one (`tools/session/tests/other-mod`). Much of Milestone 2 (recorder, summary, query) was written with it.
 - [ ] Milestone 2: the recording, its analysis, and the commands for agents.
 - [ ] Milestone 3: the windows. **Gate:** the requester plays `tour`, about five minutes.
 - [ ] Milestone 4: the other features that need no window.

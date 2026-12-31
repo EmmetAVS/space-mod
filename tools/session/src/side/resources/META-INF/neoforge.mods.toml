@@ -1,0 +1,22 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="All Rights Reserved"
+
+[[mods]]
+modId="session_project"
+version="1"
+displayName="The sessions of ${product}"
+
+[[dependencies.session_project]]
+modId="${product}"
+type="required"
+versionRange="[0,)"
+ordering="AFTER"
+side="BOTH"
+
+[[dependencies.session_project]]
+modId="session"
+type="required"
+versionRange="[0,)"
+ordering="AFTER"
+side="BOTH"

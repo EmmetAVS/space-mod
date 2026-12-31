@@ -1,0 +1,7 @@
+{
+  "mod": "tinymod",
+  "gradlew": "../../../../gradlew",
+  "versions": {"moddev": "2.0.150", "neoforge": "21.1.268"},
+  "sources": ["src/main/java"],
+  "resources": ["src/main/resources"]
+}

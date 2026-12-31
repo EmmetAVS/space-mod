@@ -1,0 +1,5 @@
+.gradle/
+.kotlin/
+build/
+tests/other-mod/sessions/runs/
+tests/other-mod/sessions/work/
