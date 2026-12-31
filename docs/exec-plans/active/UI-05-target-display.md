@@ -53,6 +53,10 @@ A pilot presses `]` to open a navigation computer: a screen listing the other sp
   Rationale: display only; it writes nothing.
   Date/Author: 2026-12-31, planning agent.
 
+- Decision: record the requester's later direction, and build none of it in UI-05 beyond keeping a target as a kind and an ID, so that other kinds can be added.
+  Rationale: the navigation computer is to become a block that players place. One interface is to choose people, craft, planets, asteroids, space stations and the like, as a tiered map (so that other star systems fit) with search. Players are to share beacons with individual players, and perhaps with everything carrying a tag; a beacon's small power cost may be a setting that can be turned off. A craft component is to detect what is visible without a beacon.
+  Date/Author: 2026-12-31, requester.
+
 ## Outcomes & Retrospective
 
 Not yet started.
