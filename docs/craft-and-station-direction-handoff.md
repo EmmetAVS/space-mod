@@ -28,6 +28,9 @@ Not worth planning in detail before DEPLOY-01's result: ASSY-02, CRAFT-02 to CRA
 
 ## Open, not yet raised as roadmap changes
 
+- Verification time: CORE-18's spec asks for five whole runs of `persist01Test` (about 37 minutes each) for one changed assertion, and its full run would have repeated every suite on unchanged code. The requester wanted the cause fixed, not an exemption. Since then the full run reuses passes with the same inputs, and planners must justify repeats and state long machine time. The matching wording of `docs/verification/README.md`, which this role may not edit, was given to the requester as a patch; check that it was applied.
+- REGION-05's full run is best started after CORE-18 is accepted: until then it contains the case that CORE-18 repairs.
+- Not tried: running `persist01Test` with several classes at once, as `region04Test` does. It needs measuring on an idle machine, for a verifier to do.
 - After DEPLOY-01: a decision record for the requester to approve, then the vision, architecture (§5, §14) and DR-001 decision 4 to match, then ASSY-02 and DEPLOY-02 revised.
 - No node executes a flight plan on an unloaded craft at normal speed; only TIME-04 does, under warp. Autonomous logistics needs one. For RMAP-1.
 - Suggested, not agreed: a Moon milestone with the placeholder craft before the one with a player's own craft (WORLD-05 would be split); light playtests with two or three new players; a short addition to PLANS.md's Decision Log for choices that are costly to reverse (strongest alternative, what would disprove the choice, cost of undoing it).
