@@ -43,7 +43,8 @@ MOCK_GRADLE = textwrap.dedent("""\
         sys.exit(plan.get("list", 0))
     task = props.get("fullRun.task")
     if not task:
-        print("> Task :mod:jar"); sys.exit(plan.get("prepare", 0))
+        missing = [p for p in plan.get("needs", []) if not Path(p).exists()]
+        print("> Task :mod:jar", missing); sys.exit(1 if missing else plan.get("prepare", 0))
     known = plan["testTasks"]
     results = Path("acceptance/build/test-results") / task.split(":")[-1]
     Path(props["fullRun.info"]).write_text(json.dumps(
@@ -462,6 +463,71 @@ class SelectionTest(FullRunCase):
         self.freeze(2, {"acceptance/old/build-old.sh": self.repo.git("show", "main:acceptance/old/build-old.sh") + "\n# x\n"})
         self.run_tool()
         self.assertEqual(self.ran(), [":acceptance:oldPerformance", ":acceptance:oldTest"], "all does not read it")
+
+
+class CombinedTest(FullRunCase):
+    """main gains code, and a suite that needs it, after the candidate."""
+
+    def setUp(self):
+        super().setUp()
+        self.repo.write("core/Other.java", "class Other {}\n")
+        self.repo.write("acceptance/src/OtherTest.java", "needs Other\n")
+        self.other = self.repo.commit("another node is accepted")
+        self.plan(needs=["core/Other.java", "core/V01.java", "acceptance/src/OtherTest.java", "acceptance/src/V01Test.java"])
+
+    def head_of(self, worktree):
+        return self.repo.git("rev-parse", "HEAD", cwd=worktree)
+
+    def evidence(self):
+        self.commit(self.author, {}, "V-01: record")
+        return self.report(f"Full run: {max(self.records(), key=lambda p: p.stat().st_mtime_ns).name}")
+
+    def test_the_candidate_is_tested_together_with_main(self):
+        self.assertIn("the two are tested together", self.run_tool())
+        [path] = self.records()
+        record = json.loads(path.read_text())
+        self.assertEqual((record["candidate"], record["main"]), (self.head, self.other))
+        self.assertEqual(self.head_of(self.ev), self.head, "the candidate is back afterwards")
+        self.assertFalse((self.ev / "core/Other.java").exists())
+        result = self.evidence()
+        self.assertEqual(result.status, "PASS", result.detail)
+
+    def test_also_with_the_frozen_suite_restored_and_after_merging_main_into_the_verifiers_branch(self):
+        self.repo.git("merge", "-q", "--no-edit", "main", cwd=self.author)
+        self.repo.git("restore", "--source=acceptance/V-01/v1", "--staged", "--worktree", "--", "acceptance", cwd=self.ev)
+        self.run_tool()
+        self.assertEqual(self.evidence().status, "PASS")
+
+    def test_a_failed_or_stopped_run_puts_the_candidate_back_and_can_be_continued(self):
+        self.plan(servers={"failed": 1})
+        self.run_tool(code=1)
+        self.assertEqual(self.head_of(self.ev), self.head)
+        self.plan()
+        self.run_tool()
+        self.assertEqual(self.ran(), [":acceptance:oldTest"], "passed steps are kept")
+
+    def test_uncommitted_suite_work_is_kept(self):
+        self.repo.write("acceptance/src/Probe.java", "a probe\n", base=self.ev)
+        self.assertIn("acceptance/src/Probe.java", self.run_tool(code=2))
+        self.assertEqual((self.ev / "acceptance/src/Probe.java").read_text(), "a probe\n")
+        self.assertEqual(self.head_of(self.ev), self.head)
+
+    def test_a_record_of_the_candidate_alone_does_not_count(self):
+        self.run_tool()
+        [path] = self.records()
+        record = json.loads(path.read_text())
+        del record["product"]
+        path.write_text(json.dumps(record))
+        self.assertIn("did not test the candidate together with", self.evidence().detail)
+
+    def test_the_run_on_main_after_acceptance_reuses_it(self):
+        self.run_tool()
+        self.assertEqual(self.evidence().status, "PASS")
+        self.repo.git("merge", "-q", "--no-edit", "node/V-01-x")
+        self.repo.git("merge", "-q", "--no-edit", "verify/V-01")
+        self.calls_file.write_text("")
+        self.tool("main")
+        self.assertEqual(self.ran(), [], "main is now exactly what was tested")
 
 
 class DoubledTest(FullRunCase):

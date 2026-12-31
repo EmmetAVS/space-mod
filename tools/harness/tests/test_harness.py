@@ -800,7 +800,9 @@ class WorkflowTest(unittest.TestCase):
         """What full-run writes where no steps are listed. test_full_run.py covers the runs themselves."""
         suites = full_run.suites_id(self.repo.root, full_run.merged_tree(self.repo.root, ref))
         return (f"full-run-{candidate[:12]}-1.json",
-                json.dumps({"candidate": candidate, "suites": suites, "result": "pass", "steps": []}))
+                json.dumps({"candidate": candidate, "suites": suites, "result": "pass", "steps": [],
+                            "main": self.repo.git("rev-parse", "main"),
+                            "product": full_run.product(self.repo.root, "main", candidate)}))
 
     def test_verified_node_iterates_through_repository_artifacts(self):
         r = self.repo

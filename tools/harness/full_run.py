@@ -77,6 +77,15 @@ def merged_tree(repo: Path, ref: str, main: str = MAIN) -> str:
     return proc.stdout.splitlines()[0]
 
 
+def product(repo: Path, main: str, head: str) -> str:
+    """What a full run of the candidate `head` tests: the candidate or, if `main` has other product code, the tree of the
+    two merged. Suites accepted since the candidate need the code they came with, and the merge is what accept adds."""
+    from invariants import administrative
+    merged = merged_tree(repo, head, main)
+    built = lambda tree: {p: b for p, b in _files(repo, tree).items() if not administrative(p) and not p.startswith(UNBUILT)}
+    return head if built(merged) == built(head) else merged
+
+
 def suites_id(repo: Path, tree: str) -> str:
     """Identifies the exact content of acceptance/ in `tree`."""
     return git(repo, "rev-parse", "--verify", "--quiet", f"{tree}:acceptance", check=False)
@@ -232,12 +241,13 @@ def earlier_passes(repo: Path, ref: str, candidate: str, suites: str, runner: st
                     got = ran.get(step["id"])
                     if not used or got is None or got["definition"] != definition(step):
                         continue
-                    if (step_inputs(repo, record["candidate"], record["suites"], used, steps, step)
+                    tested = product(repo, record["main"], record["candidate"]) if "product" in record else record["candidate"]
+                    if (step_inputs(repo, tested, record["suites"], used, steps, step)
                             == step_inputs(repo, candidate, suites, runner, steps, step)):
                         name = f"{NIGHTLY}:{path}" if where == NIGHTLY else path
                         found.setdefault(step["id"], []).append({"record": name, "attempt": got["attempts"][-1]})
-            except (ValueError, KeyError, TypeError, AttributeError):
-                continue  # not a record; it proves nothing
+            except (ValueError, KeyError, TypeError, AttributeError, HarnessError):
+                continue  # not a record, or of commits that no longer merge; it proves nothing
     passes = {}
     for step in steps:
         results = sorted(found.get(step["id"], []), key=lambda r: r["attempt"]["started"], reverse=True)
@@ -423,13 +433,16 @@ def evidence_problems(repo: Path, node_id: str, ref: str, report: str, head: str
             problems.append(f"acceptance/ on {ref} has changed since {frozen}")
         if record["candidate"] != head:
             problems.append(f"{name} is for candidate {record['candidate'][:12]}, not {head[:12]}")
+        tested = product(repo, main, head)
+        if record.get("product", head) != tested:
+            problems.append(f"{name} did not test the candidate together with {main[:12]}, whose code differs; run it again")
         if record["suites"] != suites_id(repo, tree):
             problems.append(f"{name} ran other acceptance suites than those {ref} brings to {MAIN}; run it again")
         steps = load_steps(repo, tree)
         needed = required_steps(repo, main, tree, head, steps)
         earlier = {}
         if any("reused" in s for s in results.values()):
-            earlier = earlier_passes(repo, ref, head, suites_id(repo, tree), record["runner"], record["environment"], steps)
+            earlier = earlier_passes(repo, ref, tested, suites_id(repo, tree), record["runner"], record["environment"], steps)
         for step in (s for s in steps if s["id"] in needed):
             got = results.get(step["id"])
             if got is None or got["definition"] != definition(step) or not got["attempts"]:
@@ -483,6 +496,14 @@ def install_suites(ev: Path, tree: str) -> None:
     if write:
         archive = subprocess.run(["git", "-C", str(ev), "archive", tree, "acceptance"], check=True, capture_output=True)
         subprocess.run(["tar", "-xf", "-", "-C", str(ev)], input=archive.stdout, check=True)
+
+
+def switch(ev: Path, commit: str) -> None:
+    """Check out another commit in the evaluation worktree. The suites there, which match no commit's, are put back to
+    those of its own commit first; install_suites() refuses if that would lose uncommitted work."""
+    git(ev, "reset", "--quiet", "--", "acceptance")
+    install_suites(ev, git(ev, "rev-parse", "HEAD^{tree}"))
+    git(ev, "checkout", "--quiet", "--detach", commit)
 
 
 def check_worktree(ev: Path, head: str, tree: str) -> None:
@@ -824,13 +845,30 @@ def run_node(repo: Path, node_id: str, check_only: bool, fresh: bool) -> int:
     ev, author = trees / f"eval-{node_id}", trees / f"verify-{node_id}"
     if not ev.is_dir():
         raise HarnessError(f"{ev} does not exist; space-agent {node_id} verifier creates it.")
-    if git(ev, "rev-parse", "HEAD") != head:
+    tested, combined = product(repo, main, head), head
+    if tested != head:
+        when = git(repo, "log", "-1", "--format=%cI", main)  # the same commit each time, so that a run can be continued
+        proc = subprocess.run(["git", "-C", str(repo), "commit-tree", tested, "-p", main, "-p", head, "-m",
+                               f"{node_id}: {head[:12]} combined with {MAIN}, for its full run"], check=True, text=True,
+                              capture_output=True, env={**os.environ, "GIT_AUTHOR_DATE": when, "GIT_COMMITTER_DATE": when})
+        combined = proc.stdout.strip()
+    if git(ev, "rev-parse", "HEAD") not in (head, combined):
         raise HarnessError(f"{ev} is not at the candidate. Run: git -C {ev} checkout --detach {head}")
     needed = required_steps(repo, main, tree, head, steps)
     with _machine_lock(repo):
-        record, shown = evaluate(repo, node_id, ref, ev, head, tree, steps, needed, check_only, fresh)
+        try:
+            if combined != head:
+                print(f"full-run: {MAIN} has changed code since the candidate {head[:12]}, so the two are tested together, "
+                      f"as commit {combined[:12]}.", flush=True)
+                if git(ev, "rev-parse", "HEAD") != combined:
+                    switch(ev, combined)
+            record, shown = evaluate(repo, node_id, ref, ev, combined, tree, steps, needed, check_only, fresh)
+        finally:
+            if combined != head and git(ev, "rev-parse", "HEAD") == combined:
+                switch(ev, head)
     if record is None:
         return 0
+    record.update(candidate=head, product=tested)
     records = author / "docs" / "verification" / node_id
     path = write_record(records if records.is_dir() else ev / "build" / "full-run", {**record, "main": main, "suite": suite})
     print(f"\n{shown}\n\nfull-run: {record['result']} in {record['seconds']} s. Record: {path}\n"
