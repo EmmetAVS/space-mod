@@ -15,7 +15,7 @@ import spacemod.time.UniverseClock;
 class BodyRotationTest {
     private static final BodyCatalog CATALOG = new BodyCatalog();
     private static final double EARTH_PERIOD = 86_400 / 1.00273781191135448;
-    private static final double MOON_PERIOD = 2_371_843.623348489;
+    private static final double MOON_PERIOD = 2_357_389.940933382;
     private static final double SUN_PERIOD = 25.38 * 86_400;
     private static final double TILT = Math.toRadians(23.439291111);
 

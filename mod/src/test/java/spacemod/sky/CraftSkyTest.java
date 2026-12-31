@@ -45,11 +45,11 @@ class CraftSkyTest {
     }
 
     private static SkyVector earthFromSun(long t) {
-        return elliptic(1.3271244e20, 149_597_870_700.0, 0.0167086, 0, 0, 102.9372, 100.46435 - 102.9372, t);
+        return elliptic(1.3271244e20 + 3.98600435507e14, 149_597_870_700.0, 0.0167086, 0, 0, 102.9372, 100.46435 - 102.9372, t);
     }
 
     private static SkyVector moonFromEarth(long t) {
-        return elliptic(3.98600435507e14, 384_400_000.0, 0.0549, 5.145, 125.08, 318.15, 135.27, t);
+        return elliptic(3.98600435507e14 + 4.902800118e12, 384_400_000.0, 0.0549, 5.145, 125.08, 318.15, 135.27, t);
     }
 
     private static void check(SkyScene scene, String id, SkyVector centre, double radius) {

@@ -1,0 +1,59 @@
+// BODY-03 R7: compares with core as on main when the spec was approved. An init script, so that no
+// shared build file changes:
+//
+//   ./gradlew -I acceptance/body03/body03.init.gradle :acceptance:body03Test
+
+def APPROVED = '5a9f2dc'
+
+gradle.projectsEvaluated {
+    def p = gradle.rootProject.findProject(':acceptance')
+    if (p == null) return
+    def root = gradle.rootProject.projectDir
+    def earlierDir = new File(p.layout.buildDirectory.get().asFile, 'body03/earlier')
+
+    // Taken from git, unread, with package spacemod moved to body03.earlier.
+    def earlier = p.tasks.register('body03Earlier') {
+        outputs.dir(earlierDir)
+        outputs.upToDateWhen { false }
+        doLast {
+            def git = { List<String> args ->
+                def proc = (['git', '-C', root.path] + args).execute()
+                def out = new ByteArrayOutputStream()
+                def err = new ByteArrayOutputStream()
+                proc.waitForProcessOutput(out, err)
+                if (proc.exitValue() != 0) throw new GradleException("git ${args}: ${err}")
+                out.toString('UTF-8')
+            }
+            def from = 'core/src/main/java/spacemod/'
+            p.delete(earlierDir)
+            git(['ls-tree', '-r', '--name-only', APPROVED, from]).readLines()
+                .findAll { it.endsWith('.java') && !it.contains('/cli/') }
+                .each { path ->
+                    def text = git(['show', "${APPROVED}:${path}".toString()]).replaceAll(/\bspacemod\./, 'body03.earlier.')
+                    def file = new File(earlierDir, 'body03/earlier/' + path.substring(from.length()))
+                    file.parentFile.mkdirs()
+                    file.setText(text, 'UTF-8')
+                }
+        }
+    }
+
+    def main = p.sourceSets.create('body03')
+    main.java.srcDirs = [new File(root, 'acceptance/body03/src'), earlierDir]
+    p.dependencies.add('body03Implementation', 'org.junit.jupiter:junit-jupiter:6.1.3')
+    p.dependencies.add('body03Implementation', p.dependencies.project(path: ':core'))
+    p.dependencies.add('body03RuntimeOnly', 'org.junit.platform:junit-platform-launcher:6.1.3')
+    p.tasks.named('compileBody03Java') {
+        dependsOn(earlier)
+        options.compilerArgs.add('-Xlint:-deprecation')
+    }
+    p.tasks.register('body03Test', org.gradle.api.tasks.testing.Test) {
+        testClassesDirs = main.output.classesDirs
+        classpath = main.runtimeClasspath
+        useJUnitPlatform()
+        outputs.upToDateWhen { false }
+        testLogging {
+            events('passed', 'failed', 'skipped')
+            exceptionFormat = 'full'
+        }
+    }
+}

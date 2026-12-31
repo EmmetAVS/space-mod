@@ -1,0 +1,4 @@
+{"steps": [
+  {"id": "body03Test", "task": ":acceptance:body03Test", "lane": "cpu", "cases": 3,
+   "init": ["acceptance/body03/body03.init.gradle"], "covers": ["BODY-03.MANIFEST.sha256"]}
+]}
