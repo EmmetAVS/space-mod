@@ -71,6 +71,7 @@ Verifier and implementer may work in parallel. Implementer commits candidates; v
 | `sa usage` | Inspect session/tier launch history |
 | `sa usage NODE` | Also tokens by model (lead vs scout), candidates and verifier verdicts |
 | `tools/harness/check-invariants NODE` | Diagnose acceptance checks without integrating |
+| `tools/harness/full-run main` | Run every suite on `main`; start it when you stop for the day after accepting nodes. A failure blocks acceptance until it is repaired |
 | `tools/harness/check-invariants roadmap` | Validate roadmap structure and ready list |
 
 Replace `NODE` with the actual ID. Default model tiers are selected from the roadmap. Launch a fresh session after permission or major instruction changes, rather than resuming an old conversation.
