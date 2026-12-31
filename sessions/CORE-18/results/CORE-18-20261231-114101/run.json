@@ -1,0 +1,157 @@
+{
+ "run": "CORE-18-20261231-114101",
+ "session": "CORE-18",
+ "title": "CORE-18: where a seated craft is, tick by tick, far from the Sun",
+ "started": "2026-12-31 11:41:01",
+ "base_wall_ms": 1798746061249,
+ "commit": "ffe49d6253237bd0e39c5e123e02572e172b4c23",
+ "changes": [
+  "?? sessions/CORE-18/"
+ ],
+ "players": [
+  "PlayerA"
+ ],
+ "simulated": [
+  "PlayerA"
+ ],
+ "mode": "headless",
+ "options": {
+  "step": 1,
+  "jobs": 1
+ },
+ "machine": {
+  "system": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+  "cores": 15,
+  "processor": "Apple M5 Pro",
+  "memory_bytes": "25769803776"
+ },
+ "programs": [
+  {
+   "program": "server",
+   "log": "logs/server-1.log",
+   "started": 3.5937,
+   "exit": 0,
+   "ended": 67.5084
+  }
+ ],
+ "steps": [
+  {
+   "number": 1,
+   "title": "3e12 m from the Sun, along an axis",
+   "seconds": 12,
+   "continues": false,
+   "watch": "Nothing to see: numbers only."
+  },
+  {
+   "number": 2,
+   "title": "3e12 m from the Sun, no axis",
+   "seconds": 12,
+   "continues": false,
+   "watch": "Nothing to see: numbers only."
+  },
+  {
+   "number": 3,
+   "title": "control: 1e10 m from the Sun",
+   "seconds": 12,
+   "continues": false,
+   "watch": "Nothing to see: numbers only."
+  }
+ ],
+ "chosen": [
+  1,
+  2,
+  3
+ ],
+ "shares": [],
+ "product": {
+  "commit": "ffe49d6253237bd0e39c5e123e02572e172b4c23",
+  "ref": null,
+  "patch_sha256": null
+ },
+ "mods": [],
+ "seed": 656537652,
+ "seconds": 67.5,
+ "channels": {
+  "server.clock": {
+   "t": "s",
+   "step": "",
+   "attempt": "",
+   "universe_us": "us"
+  },
+  "server.craft": {
+   "t": "s",
+   "step": "",
+   "attempt": "",
+   "name": "",
+   "body": "",
+   "ox": "m",
+   "oy": "m",
+   "oz": "m",
+   "vx": "m/s",
+   "vy": "m/s",
+   "vz": "m/s",
+   "x": "blocks",
+   "y": "blocks",
+   "z": "blocks",
+   "qx": "",
+   "qy": "",
+   "qz": "",
+   "qw": "",
+   "engine": "",
+   "thrusting": "",
+   "throttle": "",
+   "fuel": "kg",
+   "riders": "",
+   "region": ""
+  },
+  "server.entities": {
+   "t": "s",
+   "step": "",
+   "attempt": "",
+   "name": "",
+   "dimension": "",
+   "x": "blocks",
+   "y": "blocks",
+   "z": "blocks",
+   "vx": "blocks/tick",
+   "vy": "blocks/tick",
+   "vz": "blocks/tick",
+   "what": ""
+  },
+  "server.players": {
+   "t": "s",
+   "step": "",
+   "attempt": "",
+   "name": "",
+   "dimension": "",
+   "x": "blocks",
+   "y": "blocks",
+   "z": "blocks",
+   "yaw": "degrees",
+   "pitch": "degrees",
+   "riding": ""
+  },
+  "server.regions": {
+   "t": "s",
+   "step": "",
+   "attempt": "",
+   "region": "",
+   "anchor_x": "blocks",
+   "anchor_y": "blocks",
+   "anchor_z": "blocks",
+   "craft": "",
+   "players": "",
+   "structure": ""
+  },
+  "server.ticks": {
+   "t": "s",
+   "step": "",
+   "attempt": "",
+   "tick": "",
+   "game_time": "ticks",
+   "ms": "ms",
+   "frozen": "",
+   "sprinting": ""
+  }
+ }
+}
