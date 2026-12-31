@@ -134,6 +134,17 @@ class Recordings(unittest.TestCase):
             self.assertEqual(count, len(rows))
             self.assertGreater(count, 0)
 
+    def test_a_frame_with_nothing_in_it_is_seen(self):
+        rec = self.make()
+        rows = ["t,step,attempt,frame,thing,x,y,z"]
+        for i in range(0, 400, 2):
+            if i not in (100, 300, 302):
+                rows += [f"{1 + i / 100:.4f},1,1,{i},{name},0,0,{z}" for name, z in (("one", 5), ("two", 6))]
+        (rec.directory / "PlayerA.own.csv").write_text("\n".join(rows) + "\n")
+        found = [p for p in recording.Recording(rec.directory).presence() if p["channel"] == "PlayerA.own"]
+        self.assertEqual([("one", 2.0, 0.02), ("one", 4.0, 0.04), ("two", 2.0, 0.02), ("two", 4.0, 0.04)],
+                         sorted((p["thing"], round(p["t"], 3), round(p["gone_s"], 3)) for p in found))
+
     def test_there_and_back_are_two_jumps(self):
         rec = self.make()
         file = rec.directory / "PlayerA.drawn.csv"

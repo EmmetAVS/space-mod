@@ -128,7 +128,8 @@ class Recording:
                 yield channel, columns, columns.index(name)
 
     def moments(self, channel, columns, name):
-        """One entry for each frame or tick: (t, step, attempt, what places are measured from, {thing: place})."""
+        """One entry for each frame or tick: (t, step, attempt, what places are measured from, {thing: place},
+        {thing: what it sits in and its dimension}, the frame's number or the tick's time)."""
         group = columns.index("frame") if "frame" in columns else 0
         origin = columns.index("from") if "from" in columns else None
         riding = columns.index("riding") if "riding" in columns else None
@@ -140,7 +141,8 @@ class Recording:
             if key != last:
                 if now:
                     yield now
-                now = (float(row[0]), int(row[1]), int(row[2]), row[origin] if origin is not None else "", {}, {})
+                now = (float(row[0]), int(row[1]), int(row[2]), row[origin] if origin is not None else "", {}, {},
+                       row[group])
                 last = key
             try:
                 now[4][row[name]] = (float(row[x]), float(row[y]), float(row[z]))
@@ -382,9 +384,23 @@ def _jumps(channel, moments, server):
     return out
 
 
+def _with_empty(moments):
+    """A frame in which nothing at all was drawn has no row: the numbers of the frames tell that it was there."""
+    before, every = None, math.inf
+    for now in moments:
+        if before is not None and before[1:3] == now[1:3]:
+            gap = int(now[6]) - int(before[6])
+            if 0 < gap:
+                every = min(every, gap)
+            if gap >= 2 * every:
+                yield (before[0] + (now[0] - before[0]) * every / gap, *before[1:4], {}, {}, before[6])
+        yield now
+        before = now
+
+
 def _presence(channel, moments):
     out, gone, before = [], {}, None
-    for now in moments:
+    for now in _with_empty(moments):
         if before is None or before[1:3] != now[1:3]:
             gone, before = {}, now
             continue
@@ -848,7 +864,7 @@ def lag(rec, a, b, player, step=None):
         raise KeyError(f"{player} drew nothing in this run; there are {', '.join(rec.files())}")
     columns = list(rec.units(drawn))
     pictures = []
-    for t, s, _, origin, places, _ in rec.moments(drawn, columns, columns.index("thing")):
+    for t, s, _, origin, places, *_ in rec.moments(drawn, columns, columns.index("thing")):
         if step is not None and s != step:
             continue
         places = {**places, origin: (0.0, 0.0, 0.0)}
@@ -858,7 +874,7 @@ def lag(rec, a, b, player, step=None):
     for channel, names, index in rec.places():
         if not channel.startswith("server."):
             continue
-        for t, s, _, _, places, _ in rec.moments(channel, names, index):
+        for t, s, _, _, places, *_ in rec.moments(channel, names, index):
             if step is None or s == step:
                 for thing in (a, b):
                     if thing in places:

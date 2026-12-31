@@ -250,7 +250,9 @@ public final class Features extends Session {
 
         private static Entity find(Stage s, String type) {
             for (Entity entity : s.level(LEVEL).getAllEntities()) {
-                if (entity.getType().toString().endsWith(type)) {
+                // The step's own: animals also come by themselves, farther away.
+                if (entity.getType().toString().endsWith(type) && Math.abs(entity.getX()) < 10
+                        && Math.abs(entity.getZ()) < 10) {
                     return entity;
                 }
             }

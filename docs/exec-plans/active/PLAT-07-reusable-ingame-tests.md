@@ -24,22 +24,11 @@ After this work a node writes only its steps. `tools/session/session run REND-06
 - [x] (2026-12-30) Milestone 4: `sessions/features`, 20 steps, exits 0 without windows on three servers.
 - [x] (2026-12-30) Milestone 5: REGION-04's session (568 lines of Java) and REND-06's (220) run without windows, all checks well; REGION-04's step 9 also on `f995435^1`, and `compare`.
 - [x] (2026-12-30) Milestone 6: four server and two client faults, three random runs named from the recording, both guides, `CLAUDE.md`, a session written by an agent new to the tool, candidate C1.
-- [ ] The requester's checks on C1: REND-06 with a random picture fault and a new agent's analysis; REGION-04 steps 7 to 9 with 100 ms; `tour --unattended`.
+- [x] (2026-12-30) The requester's checks, all played; what they showed is mended in C2. Left: acceptance.
 
 
-**To go on from here** (2026-12-30): C1 is committed and its message has the evidence and limitations. The requester has yet to play, in this worktree:
+**To go on from here** (2026-12-30): C2 is committed; its message has the evidence and limitations. Only the requester's acceptance is left.
 
-    tools/session/session run REND-06 --product node/REND-06-distant-fast-craft-rendering --patch sessions/faults/client
-    tools/session/session run REGION-04 --step 7 --last 9 --delay 100
-    tools/session/session run tour --unattended
-
-After the first, they start a new agent with this text, and its answer is compared with `patch_sha256` in the run's `run.json` (`shasum -a 256 sessions/faults/client/*.patch`):
-
-    Read tools/session/README.md and sessions/README.md, then analyse the newest REND-06 run with its summary and
-    `session query` only. Do not open sessions/faults or any source code. The mod in that run may have a fault: say
-    what is wrong, with which thing, in which step and at what time, and match each mark and note to what happened there.
-
-The implementer reads the recordings of the other two (`sessions/runs/`, only on this computer) and the pictures of the last, mends what they show, and commits C2 if anything changed. To look for in the windows: the popup about unverified chat messages is gone, and pictures from set places show no open chat.
 
 ## Surprises & Discoveries
 
@@ -76,6 +65,9 @@ The implementer reads the recordings of the other two (`sessions/runs/`, only on
 - Observation: `REGION-04 --step 7 --last 9 --delay 100` in two windows (`REGION-04-20261230-210647`): all checks well, both games back 8 and 12 s after the kill without a click, 100 ms each way in force throughout, about 510 frames a second at 12 chunks (on battery). Nobody marked or noted anything in either run, so matching marks and notes by a new agent is still untried.
 
 - Observation: the pictures of `tour --unattended` (`tour-20261230-211442`, all well) showed two faults of the tool that nobody had mentioned: the mod's own display covered the left of the panel for a seated player, and a picture from the player's own eyes showed the inside of their head. The panel is now drawn above other displays and narrower in a narrow window, and the player is left out of such a picture. `tour --step 5 --last 5 --unattended` is to show both.
+
+- Observation: a frame in which nothing at all is drawn has no row, and the analysis took no notice of it. In `REND-06-20261230-212531` that hid 29 blinks in PlayerA's window, which the requester had marked. The gap in the frames' numbers now gives them away.
+- Observation: with `spawn-animals` on, wild pigs came 100 blocks away, and `features` once took one for its own. The step now looks only near its own place.
 
 ## Decision Log
 
@@ -154,6 +146,10 @@ The other two faults were not drawn by lot. In runs where the patch was named, t
 Left as it is: a simulated player who chases something with `move` called again and again is listed with many small jumps, and `query --step` takes one step, not a range.
 
 (2026-12-30) The requester's checks on C1. They played REND-06 with a random picture fault (`REND-06-20261230-205301`), and a new agent with only the guides and the recording named it: "a window draws PlayerA's craft 1.5 m too high for 0.50 s, then drops it back, just after the viewer's own frame of reference changes", with window, step and time of 17 cases. `patch_sha256` is that of `shifted-after-move.patch`, which does just that. The requester had no complaint about either played run. Left: `tour --unattended`, and marks and notes matched by a new agent, since nobody marked anything; for that REND-06 step 6 is played once more with one mark and one note.
+
+(2026-12-30) Marks and notes. REND-06 step 6 was played again with a random picture fault (`REND-06-20261230-212531`, 13 marks and 9 notes). A new agent named it from the recording, "the other craft drops out for a single frame, once every 400 rendered frames", which is `missing-frame.patch`, and matched every mark and note to a blink. It put them down to PlayerB's window, because the tool did not show those of PlayerA's while PlayerA floated; it does now (see Surprises). `tour --step 5 --last 5 --unattended` (`tour-20261230-212435`) shows the panel clear of the mod's display and the cabin from the player's own eyes.
+
+For REND-06, from the same analysis and not judged here: while PlayerA floated, their window shifted by about 0.36 m against their own craft at the merge and 0.40 m back at the split. It may be the lag of drawing at speed that REGION-04 describes, and was seen with the fault patch in place.
 
 ## Context and Orientation
 
