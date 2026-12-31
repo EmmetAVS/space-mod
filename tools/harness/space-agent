@@ -754,6 +754,9 @@ def integrate(repo: Path, node: Node, rm, args, tested: str | None) -> str | Non
         if tested is None:
             print(f"space-agent: {node.id} candidate {head} on {branch}:\n"
                   + "\n".join("    " + l for l in git(repo, "log", "-1", "--format=%B", head).splitlines()))
+        ref = f"verify/{node.id}" if resolve(repo, f"verify/{node.id}") else MAIN
+        for note in full_run.candidate_notes(repo, node.id, ref, head) if tested is None else []:
+            print(f"space-agent: note from the full run: {note}.")
         verify = f"verify/{node.id}" if node.level in ("V1", "V2") and resolve(repo, f"verify/{node.id}") else None
         plan_path = node.artifact("exec-plans/active/")
         done_path = plan_path.replace("/active/", "/completed/") if plan_path else None
@@ -869,7 +872,9 @@ def system_prompt(repo: Path, plan: Plan, tier: str, worker: str | None) -> str:
                 f"run tools/harness/full-run {n.id} in the background from this worktree: it runs your suite and "
                 "those your node's change can affect, unattended; the requester runs every suite on main apart from that. In "
                 "suites.json give each of your steps 'before', the code whose change makes later nodes run it, as narrow as "
-                "is honest, and lane 'alone' for timed ones. Commit its record and name it in the final report's 'Full run:' line; accept requires it. "
+                "is honest, and lane 'alone' for timed ones. Tests with a step of their own go in acceptance/<suite>/, not in "
+                "acceptance/src/test, whose tests the general steps already run. Explain each NOTE that full-run prints in the "
+                "report. Commit its record and name it in the final report's 'Full run:' line; accept requires it. "
                 "After a failure run it again: steps that passed are kept, and so are passes in committed records whose "
                 "inputs are the same, so commit every record. If your other checks will take the machine over an hour, tell "
                 "the requester how long and why before you start them.")

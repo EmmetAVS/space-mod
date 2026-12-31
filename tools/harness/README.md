@@ -323,6 +323,10 @@ The first is for the verifier's final evaluation of a V1 or V2 node ([policy §6
 - the steps whose `before` names a product file the node changed; all untimed ones if it changes a build file outside `core` and `mod`. Development tests do not count;
 - the steps that fail on `main` (below).
 
+**No test runs twice.** Tests with a step of their own belong in the suite's directory (`acceptance/<suite>/...`). Tests under `acceptance/src/test` run in the general steps (`acceptance`, `performanceTest`) and get no step of their own. After building, the command asks Gradle for each step's tests, without running any, and refuses a new step that shares tests with another. Doubles among accepted suites are only noted; `exclude` in `suites.json` removes them.
+
+**Notes on time.** The command prints a NOTE, and keeps it in the record, when a new step takes over 10 minutes or a step has become more than half as slow again and over 5 minutes slower. The report explains it, and `accept` shows it to the requester.
+
 **Every suite on `main`.** `full-run main` runs what the nodes left out, timed steps included, in `.claude/worktrees/nightly`, and commits its record to the branch `nightly`. Start it when you stop working: it keeps the Mac awake (leave the lid open and the power connected) and repeats nothing that has already passed with the same inputs. A step that fails there is needed for every acceptance until it passes in another `full-run main` or in the full run of an accepted node, so only a node that repairs it gets through. `accept` ends with a line about the last such run. This finds a fault in code that a node was not expected to affect up to a day later than a complete run before each acceptance would.
 
 **What it evaluates.** The candidate, checked out in `.claude/worktrees/eval-<ID>`, with `acceptance/` as `accept` will leave it on `main`: `main`'s suites merged with those of `verify/<ID>`. It installs that tree itself, so a suite accepted after the freeze is included. A suite that reaches `main` after the run does not void it. It does not overwrite text under `acceptance/` that is in no commit. It refuses to start if the candidate could not be accepted anyway (M0 to M2), if the suites changed since the frozen tag, or if they conflict with `main`.
@@ -411,7 +415,7 @@ This takes over four minutes in one process; test classes can run in parallel. T
 - **Backends (`test_backends.py`):** model resolution, generated OpenCode config and sandbox profiles, refused roles, failed preflights, switching, one session per worktree, and that no key is written or logged.
 - **Hosted logins (`test_opencode_auth.py`):** per-provider API-key authorization, which credential is lent, OAuth refresh, concurrent refreshes, cleanup, and that credential values stay out of logs and generated configuration.
 - **Checks:** M0, M1 and R1–R8.
-- **Full run (`test_full_run.py`, with a stand-in for Gradle):** which steps a node needs, runs on `main` and what a failure there blocks, lanes, resuming, which earlier passes are reused and which are not, stopping, what counts as not run, unlisted suites, refusals, and what `accept` refuses.
+- **Full run (`test_full_run.py`, with a stand-in for Gradle):** which steps a node needs, tests in two steps, notes on time, runs on `main` and what a failure there blocks, lanes, resuming, which earlier passes are reused and which are not, stopping, what counts as not run, unlisted suites, refusals, and what `accept` refuses.
 - **Held-out snapshots:** immutability and tamper detection.
 
 `ProfileConfigTest` checks the deny rules handed to Claude Code, using an approximation of its pattern matching. It shows the configuration is as intended, **not** that Claude Code enforces it.

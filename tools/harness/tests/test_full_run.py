@@ -33,6 +33,14 @@ MOCK_GRADLE = textwrap.dedent("""\
     props = dict(a[2:].split("=", 1) for a in args if a.startswith("-P"))
     with open(os.environ["MOCK_CALLS"], "a") as f:
         f.write(json.dumps({"args": args, "at": time.time()}) + "\\n")
+    if "fullRun.list" in props:
+        for t in args:
+            for cls, test in plan.get("tests", {}).get(t, [[t.split(":")[-1], "a()"]]) if t in plan["testTasks"] else []:
+                out = Path(props["fullRun.list"]) / t.split(":")[-1]
+                out.mkdir(exist_ok=True)
+                (out / ("TEST-%s-%s.xml" % (cls, test))).write_text(
+                    '<testsuite><testcase classname="%s" name="%s"><skipped/></testcase></testsuite>' % (cls, test))
+        sys.exit(plan.get("list", 0))
     task = props.get("fullRun.task")
     if not task:
         print("> Task :mod:jar"); sys.exit(plan.get("prepare", 0))
@@ -454,6 +462,66 @@ class SelectionTest(FullRunCase):
         self.freeze(2, {"acceptance/old/build-old.sh": self.repo.git("show", "main:acceptance/old/build-old.sh") + "\n# x\n"})
         self.run_tool()
         self.assertEqual(self.ran(), [":acceptance:oldPerformance", ":acceptance:oldTest"], "all does not read it")
+
+
+class DoubledTest(FullRunCase):
+    OWN = {"id": "v01Test", "task": ":acceptance:v01Test", "lane": "cpu", "cases": 5,
+           "init": ["acceptance/v01/v01.init.gradle"], "covers": ["V-01.MANIFEST.sha256"]}
+    TASKS = [":acceptance:test", ":acceptance:oldTest", ":acceptance:v01Test"]
+
+    def suite(self, shared, **more):
+        """V-01's suite with a step of its own, whose tests are also in the general step if `shared`."""
+        self.freeze(2, {"acceptance/V-01.MANIFEST.sha256": "x\n", "acceptance/v01/v01.init.gradle": "x\n",
+                        "docs/verification/V-01/suites.json": json.dumps({"steps": [self.OWN]})})
+        own = [["v01.CostTest", "cost(int)"], ["v01.CostTest", "other()"]]
+        self.plan(testTasks=self.TASKS, tests={":acceptance:v01Test": own,
+                                              ":acceptance:test": [["old.ATest", "a()"], *(own if shared else [])]}, **more)
+
+    def test_a_new_step_whose_tests_another_step_runs_is_refused_before_anything_runs(self):
+        self.suite(shared=True)
+        out = self.run_tool(code=2)
+        self.assertIn("2 tests are in both all and v01Test", out)
+        self.assertIn("belong in the suite's directory", out)
+        self.assertEqual(self.ran(), [])
+        self.plan(testTasks=self.TASKS)
+        self.run_tool()
+        self.assertIn(":acceptance:v01Test", self.ran())
+
+    def test_an_exclusion_in_the_listing_settles_it(self):
+        self.registry([{**STEPS[0], "exclude": "v01.*"}, *STEPS[1:]])
+        self.repo.commit("registry")
+        self.suite(shared=True)
+        self.run_tool()
+
+    def test_doubles_among_accepted_suites_are_noted_only(self):
+        self.plan(tests={t: [["old.ATest", "a()"]] for t in self.TASKS})
+        self.assertIn("NOTE: 1 tests run in both all and servers", self.tool("main"))
+
+    def test_a_run_goes_on_if_the_tests_cannot_be_listed(self):
+        self.suite(shared=False, list=1)
+        self.assertIn("could not list the tests of all", self.run_tool())
+        self.assertIn(":acceptance:v01Test", self.ran())
+
+    def test_selection_matches_as_gradle_does(self):
+        tests = {("a.CostTest", "x(int)"), ("a.CostTest$In", "y()"), ("a.b.Other", "z()"), ("ab.C", "z()")}
+        for step, left in (({"exclude": "a.*"}, {"ab.C"}), ({"only": "a.CostTest"}, {"a.CostTest", "a.CostTest$In"}),
+                           ({"only": "CostTest"}, {"a.CostTest", "a.CostTest$In"}), ({"only": "a.CostTest.x"}, {"a.CostTest"}),
+                           ({}, {"a.CostTest", "a.CostTest$In", "a.b.Other", "ab.C"})):
+            with self.subTest(step):
+                self.assertEqual({c for c, _ in full_run.selected(step, tests)}, left)
+
+    def test_slower_and_long_new_steps_are_noted_and_shown_at_acceptance(self):
+        self.run_tool()
+        self.commit(self.author, {}, "V-01: record")
+        result = lambda seconds, **more: {"attempts": [{"started": "9999", "seconds": seconds}], **more}
+        notes = full_run.cost_notes(self.repo.root, "verify/V-01", {"new": full_run.NEW, "short": full_run.NEW}, {
+            "timed": result(2084), "servers": result(200), "all": result(9000, reused="x"), "new": result(1200), "short": result(60)})
+        self.assertEqual(notes, ["timed took 35 min, 0 min the last time", "new is new and adds 20 min to every complete run"])
+        [path] = self.records()
+        path.write_text(json.dumps({**json.loads(path.read_text()), "notes": notes}))
+        self.assertEqual(self.report(f"Full run: {path.name}").status, "PASS")
+        proc, _ = self.repo.agent("V-01", "accept", "--dry-run")
+        self.assertIn("note from the full run: timed took 35 min", proc.stdout + proc.stderr)
 
 
 class ReuseTest(FullRunCase):

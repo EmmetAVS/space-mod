@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import fcntl
+import fnmatch
 import functools
 import hashlib
 import json
@@ -54,6 +55,7 @@ from harness_lib import (MAIN, HarnessError, field_value, get_node, git, git_ok,
 REGISTRY = "tools/harness/suites.json"
 LANES = ("cpu", "server", "alone")  # cpu and server run beside each other, one step at a time in each; then alone
 STEP_FIELDS = {"id", "task", "lane", "cases", "skipped", "init", "jars", "only", "exclude", "classes", "covers", "before"}
+NEW = "new or listed differently"
 NIGHTLY = "nightly"  # the branch with the records of `full-run main`, and the name of its worktree
 RECORD_NAME = re.compile(r"full-run-[0-9a-f]{12}-\d+\.json")
 UNBUILT = ("sessions/", "tools/session/", "prototypes/")  # in no build of the product; see step_inputs
@@ -314,7 +316,7 @@ def required_steps(repo: Path, main: str, tree: str, head: str, steps: list[dict
         timed = step["lane"] == "alone"
         hit = next((p for p in changed if p.startswith(tuple(step.get("before", [] if timed else [""])))), None)
         if before.get(step["id"]) != definition(step):
-            why[step["id"]] = "new or listed differently"
+            why[step["id"]] = NEW
         elif any(p in step.get("covers", []) or p.startswith(tuple(_suite_dirs(step) or "/")) for p in suites):
             why[step["id"]] = "its suite changes"
         elif common and not timed:
@@ -324,6 +326,58 @@ def required_steps(repo: Path, main: str, tree: str, head: str, steps: list[dict
         elif step["id"] in failing:
             why[step["id"]] = f"it fails on {MAIN} since {failing[step['id']]}"
     return why
+
+
+def selected(step: dict, tests: set[tuple[str, str]]) -> set[tuple[str, str]]:
+    """The (class, test) pairs that the step's 'only' and 'exclude' leave, matched as Gradle does."""
+    def match(pattern: str, name: tuple[str, str]) -> bool:
+        cls, test = name
+        if pattern[:1].isupper():  # Gradle then compares the class name without its package
+            cls = cls.rsplit(".", 1)[-1]
+        return any(fnmatch.fnmatchcase(text, pattern) for text in (cls, cls.split("$")[0], f"{cls}.{test.split('(')[0]}"))
+    return {t for t in tests if ("only" not in step or match(step["only"], t))
+            and ("exclude" not in step or not match(step["exclude"], t))}
+
+
+def doubled(tests: dict[str, set[tuple[str, str]]]) -> list[tuple[str, str, int]]:
+    """Pairs of steps that run the same tests, and how many."""
+    ids = sorted(tests)
+    return [(a, b, n) for i, a in enumerate(ids) for b in ids[i + 1:] if (n := len(tests[a] & tests[b]))]
+
+
+def cost_notes(repo: Path, ref: str, needed: dict[str, str], results: dict[str, dict]) -> list[str]:
+    """What the requester should know about the time of the steps that ran: new ones that are long, and old ones that
+    have become much slower than in the last committed full run that had them."""
+    before: dict[str, dict] = {}
+    for where in dict.fromkeys((MAIN, ref, NIGHTLY)):
+        for path in _records(repo, where):
+            try:
+                for s in json.loads(show(repo, where, path))["steps"]:
+                    if "reused" not in s and s["attempts"] and s["attempts"][-1]["started"] > before.get(s["id"], {"started": ""})["started"]:
+                        before[s["id"]] = s["attempts"][-1]
+            except (ValueError, KeyError, TypeError, AttributeError):
+                continue  # not a record
+    notes = []
+    for i, result in results.items():
+        if "reused" in result or not result["attempts"]:
+            continue
+        now, was = result["attempts"][-1]["seconds"], before.get(i, {}).get("seconds")
+        if was is not None and now > 1.5 * was and now - was > 300:
+            notes.append(f"{i} took {round(now / 60)} min, {round(was / 60)} min the last time")
+        elif was is None and needed.get(i) == NEW and now > 600:
+            notes.append(f"{i} is new and adds {round(now / 60)} min to every complete run")
+    return notes
+
+
+def candidate_notes(repo: Path, node_id: str, ref: str, head: str) -> list[str]:
+    """The notes in the newest full-run record of the candidate, for `accept` to show."""
+    newest: dict = {}
+    for name in ls_dir(repo, ref, f"docs/verification/{node_id}"):
+        if RECORD_NAME.fullmatch(name):
+            record = json.loads(show(repo, ref, f"docs/verification/{node_id}/{name}"))
+            if record.get("candidate") == head and record.get("finished", "") >= newest.get("finished", ""):
+                newest = record
+    return newest.get("notes", [])
 
 
 def main_status(repo: Path) -> str:
@@ -486,6 +540,8 @@ class Runner:
         self.stopping = False
         self.results: dict[str, dict] = {}
         self.jars: dict[str, str] = {}
+        self.test_tasks: set[str] = set()
+        self.notes: list[str] = []
         # The jar scripts take GRADLE as one word, so the options go into a script of their own.
         self.gradle = state / "gradle"
         base = os.environ.get("SPACE_MOD_GRADLE") or str(ev / "gradlew")
@@ -541,16 +597,55 @@ class Runner:
         args += [f"-P{prop}={jars[script]}" for prop, script in step.get("jars", {}).items()]
         return args
 
+    def groups(self) -> list[list[dict]]:
+        """The steps that Gradle can be asked about at once: those with the same scripts and jars."""
+        groups: dict[str, list[dict]] = {}
+        for step in self.steps:
+            groups.setdefault(json.dumps([step.get("init", []), step.get("jars", {})]), []).append(step)
+        return list(groups.values())
+
+    def check_doubled(self, refuse: bool) -> None:
+        """No test in two steps: suites share a source directory, so a suite's own tests can also be in a step that runs
+        everything there. For a new step that is refused before anything long; otherwise it is noted."""
+        tests: dict[str, set[tuple[str, str]]] = {}
+        for n, steps in enumerate(self.groups()):
+            steps = [s for s in steps if s["task"] in self.test_tasks]
+            if not steps:
+                continue
+            out, log = self.state / "list" / str(n), self.state / f"list-{n}.log"
+            shutil.rmtree(out, ignore_errors=True)
+            out.mkdir(parents=True)
+            args = [str(self.gradle), "--console=plain"]
+            for script in [*steps[0].get("init", []), str(HERE / "full-run-list.init.gradle")]:
+                args += ["-I", script]
+            args += [f"-P{prop}={self.jars.get(script, self.state / 'not-built.jar')}"
+                     for prop, script in steps[0].get("jars", {}).items()]
+            tasks = list(dict.fromkeys(s["task"] for s in steps))
+            if self.call([*args, f"-PfullRun.list={out}", *tasks], log, 600) != 0:
+                # This check saves time and proves nothing about the product, so a run goes on without it.
+                self.notes.append(f"could not list the tests of {', '.join(s['id'] for s in steps)} ({log.name}); tests may run twice")
+                continue
+            for step in steps:
+                found = {(case.get("classname", ""), case.get("name", ""))
+                         for path in (out / step["task"].split(":")[-1]).glob("TEST-*.xml")
+                         for case in ET.parse(path).getroot().iter("testcase")}
+                tests[step["id"]] = selected(step, found)
+        pairs = doubled(tests)
+        if new := [p for p in pairs if refuse and NEW in (self.needed.get(p[0]), self.needed.get(p[1]))]:
+            raise HarnessError("Some tests would run twice in every complete run:\n" + "\n".join(
+                f"  {n} tests are in both {a} and {b}" for a, b, n in new)
+                + "\nTests with a step of their own belong in the suite's directory (acceptance/<suite>/...), where the "
+                  "general steps do not see them. Tests under acceptance/src/test run in the general steps and get no "
+                  "step of their own. Move them, or drop the step (tools/harness/README.md, 'full-run').")
+        self.notes += [f"{n} tests run in both {a} and {b}" for a, b, n in pairs]
+
     def check_tasks(self) -> None:
         """Before anything long: Gradle knows every listed task, and every test task the suites define is listed."""
         info = self.state / "check.json"
         placeholder = self.state / "not-built.jar"  # some suites define their tasks only when a jar is named
         placeholder.touch()
-        groups: dict[str, list[dict]] = {}
-        for step in self.steps:
-            groups.setdefault(json.dumps([step.get("init", []), step.get("jars", {})]), []).append(step)
         defined: set[str] = set()
-        for steps in groups.values():
+        for steps in self.groups():
             jars = {script: str(placeholder) for script in steps[0].get("jars", {}).values()}
             info.unlink(missing_ok=True)
             log = self.state / "check.log"
@@ -558,6 +653,7 @@ class Runner:
             if self.call([*self.command(steps[0], info, jars), "--dry-run", *tasks], log, 600) != 0 or not info.exists():
                 raise HarnessError(f"Gradle cannot configure {', '.join(tasks)}:\n" + _tail(log))
             defined.update(json.loads(info.read_text())["testTasks"])
+        self.test_tasks = defined
         if unlisted := defined - {s["task"] for s in self.steps}:
             raise HarnessError(f"The suites define test tasks that no step runs: {', '.join(sorted(unlisted))}. List "
                                "them (tools/harness/README.md, 'full-run').")
@@ -625,6 +721,8 @@ class Runner:
         if not pending:
             return
         self.prepare(pending)
+        if NEW in self.needed.values() or set(self.needed.values()) == {"every suite"}:
+            self.check_doubled(refuse=NEW in self.needed.values())
         errors: list[BaseException] = []
 
         def lane(name: str) -> None:
@@ -819,14 +917,15 @@ def evaluate(repo: Path, node_id: str, ref: str, ev: Path, head: str, tree: str,
             raise
         check_worktree(ev, head, tree)
     wanted = [s for s in steps if s["id"] in needed]
+    notes = runner.notes + cost_notes(repo, ref, needed, runner.results)
     ok = all(r["attempts"] and not attempt_problem(s, r["attempts"][-1])
              for s in wanted for r in [runner.results[s["id"]]])
     record = {"node": node_id, "candidate": head, "suites": suites_id(repo, tree),
               "result": "pass" if ok else "fail", "finished": f"{datetime.now():%Y-%m-%dT%H:%M:%S}",
               "seconds": round(time.time() - started),
-              "runner": runner_id(repo), "environment": environment,
+              "runner": runner_id(repo), "environment": environment, "notes": notes,
               "steps": [runner.results[s["id"]] for s in wanted]}
-    return record, table(wanted, runner.results)
+    return record, table(wanted, runner.results) + "".join(f"\n\nNOTE: {n}." for n in notes)
 
 
 class _machine_lock:

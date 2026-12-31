@@ -1,10 +1,10 @@
 {
-  "_comment": "Steps of the full run (tools/harness/README.md, 'full-run'). Commands and case counts are those of the final verification reports. A new node lists its own steps in docs/verification/<ID>/suites.json, which reaches main when it is accepted. 'before' is the code whose change needs the step before acceptance; without it any change does, or for a timed step none. `full-run main` runs every step.",
+  "_comment": "Steps of the full run (tools/harness/README.md, 'full-run'). Commands and case counts are those of the final verification reports. A new node lists its own steps in docs/verification/<ID>/suites.json, which reaches main when it is accepted. 'before' is the code whose change needs the step before acceptance; without it any change does, or for a timed step none. `full-run main` runs every step. CORE-08's tests are excluded from the general steps because core08Test and core08Performance run them.",
   "exempt": {
     "CORE-17": "repairs persist01Test and core14ServerTest, without which no full run passed on main when the check was introduced"
   },
   "steps": [
-    {"id": "acceptance", "before": ["core/"], "task": ":acceptance:test", "lane": "cpu", "cases": 10404, "skipped": 2,
+    {"id": "acceptance", "before": ["core/"], "task": ":acceptance:test", "lane": "cpu", "exclude": "core08.*", "cases": 10404, "skipped": 2,
      "covers": ["MANIFEST.sha256", "CORE-03.MANIFEST.sha256", "CORE-06.MANIFEST.sha256", "CORE-07.MANIFEST.sha256"]},
     {"id": "core14Search", "before": ["core/"], "task": ":acceptance:core14Search", "lane": "cpu", "cases": 109,
      "init": ["acceptance/core14/core14.init.gradle"], "covers": ["CORE-14.MANIFEST.sha256"]},
@@ -40,6 +40,6 @@
      "init": ["acceptance/core14/core14.init.gradle"]},
     {"id": "core11Performance", "task": ":acceptance:core11Performance", "lane": "alone",
      "init": ["acceptance/core11/core11.init.gradle", "acceptance/core14/core14.init.gradle"]},
-    {"id": "performanceTest", "task": ":acceptance:performanceTest", "lane": "alone", "cases": 15}
+    {"id": "performanceTest", "task": ":acceptance:performanceTest", "lane": "alone", "exclude": "core08.*", "cases": 15}
   ]
 }
