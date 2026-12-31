@@ -8,7 +8,7 @@ Status: revised 2026-12-14 around playable vertical slices (see the [changelog](
 | [architecture.md](architecture.md) | System boundaries, constraints, hypotheses and open decisions. |
 | [decisions/DR-001](decisions/DR-001-revised-product-direction.md) | Established product decisions, open architecture hypotheses and deferred gameplay questions. |
 | **roadmap.md** (this file) | Which units of work exist, what each depends on, its status, verification level and model tiers. |
-| [roadmap-handoff.md](roadmap-handoff.md) | What the next roadmap session should know that this file does not show. No authority, and not a record of status. |
+| [craft-and-station-direction-handoff.md](craft-and-station-direction-handoff.md) | Handoff on the change of direction for craft and stations (DEPLOY-01, ASSY-02, Rescue): what the next roadmap session should know that this file does not show. No authority, and not a record of status. |
 | `docs/tasks/` | The requirements and acceptance criteria of one node, where it needs them (see [Artifacts by node type](#artifacts-by-node-type)). |
 | `docs/decisions/` | Design documents, decision records and research reports. |
 | [`docs/verification/`](verification/README.md) | Requirements change control and verification policy (canonical), and each node's verification records. |

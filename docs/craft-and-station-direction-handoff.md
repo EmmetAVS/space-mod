@@ -1,4 +1,4 @@
-# Handoff for roadmap sessions
+# Handoff: the new direction for craft and stations, and the path to Rescue
 
 A note for the next `space-agent roadmap` session, last updated 2026-12-31 after `b1bd7df`. [The roadmap](roadmap.md) is the only record of status and wins where this differs. Keep this current: rewrite it, rather than append, whenever a discussion settles something the roadmap does not show.
 
