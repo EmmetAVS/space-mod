@@ -18,3 +18,6 @@ Results, 2026-12-30, Apple M5 Pro, Temurin 21, in an agent's sandbox:
 | What does recording cost? | Clock, craft, players and regions in every tick: 34 µs a tick alone, 132 to 155 µs with four servers at once. |
 | How large are recordings? | 540 kB for those 1,200 ticks. Two things drawn in every frame at 120 frames/s for 10 minutes would be about 10 MB, and picking one second out of that takes Python 0.1 to 0.2 s. |
 | Can a client start here? | It is started correctly without Gradle and stops at the window, which the sandbox refuses. Everything that needs a window needs the requester. |
+| Can the tool be compiled without the mod and still run its sessions? | Yes. `src/tool` is a mod of its own that is compiled without the product. It finds `plat07.NamedSession`, which is in another mod and uses the product, by its name. |
+
+[FEATURES.md](FEATURES.md) lists what the earlier sessions could do.

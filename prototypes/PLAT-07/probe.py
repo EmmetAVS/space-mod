@@ -63,7 +63,7 @@ def server(name, label, rate, ticks):
     began = time.time_ns()
     with open(out / "console.log", "wb") as log:
         code = subprocess.run(command(name, "server", {
-            "plat07.output": out, "plat07.base": base, "plat07.rate": rate, "plat07.ticks": ticks}), cwd=out,
+            "plat07.session": "plat07.NamedSession", "plat07.output": out, "plat07.base": base, "plat07.rate": rate, "plat07.ticks": ticks}), cwd=out,
             stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, timeout=600).returncode
     seconds = (time.monotonic_ns() - base) / 1e9
     wall_ms, nanos = map(int, next(iter(list(csv.reader(open(out / "server.start.csv")))[1:])))

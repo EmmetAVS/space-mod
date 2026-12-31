@@ -2,7 +2,7 @@
 
 This ExecPlan is a living document. The sections `Progress`, `Surprises & Discoveries`, `Decision Log`, and `Outcomes & Retrospective` must be kept up to date as work proceeds. It must be maintained in accordance with `PLANS.md` in the repository root.
 
-Roadmap node: **PLAT-07** (`docs/roadmap.md`). The binding contract is `docs/tasks/PLAT-07-reusable-ingame-tests.md` as approved on `main`; where this plan differs from it, the spec wins. This plan restates its version of 2026-12-30.
+Roadmap node: **PLAT-07** (`docs/roadmap.md`). The binding contract is `docs/tasks/PLAT-07-reusable-ingame-tests.md` as approved on `main`; where this plan differs from it, the spec wins. This plan restates its version of 2026-12-30 after the requester's review.
 
 
 ## Purpose / Big Picture
@@ -10,18 +10,20 @@ Roadmap node: **PLAT-07** (`docs/roadmap.md`). The binding contract is `docs/tas
 
 Much of this mod can only be judged in the running game: does a craft jump when two regions merge, does the exhaust follow a turning ship. Seven nodes have each written their own program for that: start a server and two games, seat the players, say on screen what to watch, take their notes, record what happened. An eighth, REGION-05, is planned to write one more. Each copy was debugged again on the requester's time, and most recorded too little. In REND-06's last session the requester wrote "my position kind of just jumped for a second there ... it may have been when the regions merged", and nothing recorded could say what moved, or when.
 
-After this work a node writes only its steps. `tools/session/session run REND-06` does the rest and leaves one directory. An agent reads its short summary, asks for "everything around note 2", and sees the merge, its time and what jumped. The same session runs without windows in a few minutes, so an agent can find the session's own mistakes before the requester sits down to it.
+After this work a node writes only its steps. `tools/session/session run REND-06` does the rest and leaves one directory. An agent reads its short summary, asks for "everything around note 2", and sees the merge, its time and what jumped. The same session runs without windows in a few minutes, so an agent can find the session's own mistakes before the requester sits down to it. The windows fit themselves to the screen. The tool knows nothing of this mod: another mod uses it with a configuration of its own.
 
 
 ## Progress
 
 
 - [x] (2026-12-30) Read the sessions of REGION-04 and REND-06 in full, and the launchers, recorders or guides of REND-05, WORLD-01, ASSY-01 and REGION-02 in part; prototype of the uncertain parts (`prototypes/PLAT-07/`); spec and plan drafted.
-- [ ] Milestone 1: a session runs without windows, restarts included.
-- [ ] Milestone 2: the recording, its summary and its query.
-- [ ] Milestone 3: the windows. **Gate:** the requester's three-minute run of the example session.
-- [ ] Milestone 4: REGION-04's and REND-06's sessions on the tool.
-- [ ] Milestone 5: the faults, the guide, candidate.
+- [x] (2026-12-30) Requester's review: every feature of the earlier sessions collected in `prototypes/PLAT-07/FEATURES.md`; windows that fit, use by agents and separation from the mod added; the separation tried in the prototype.
+- [ ] Milestone 1: a session runs without windows, on this mod and on a tiny other one.
+- [ ] Milestone 2: the recording, its analysis, and the commands for agents.
+- [ ] Milestone 3: the windows. **Gate:** the requester plays `tour`, about five minutes.
+- [ ] Milestone 4: the other features that need no window.
+- [ ] Milestone 5: REGION-04's and REND-06's sessions on the tool.
+- [ ] Milestone 6: the faults, a new agent's try, the guides, candidate.
 
 
 ## Surprises & Discoveries
@@ -35,6 +37,10 @@ After this work a node writes only its steps. `tools/session/session run REND-06
   Evidence: with `eb3a20c`, from before regions existed, the regions channel ended with a caught `NoClassDefFoundError` and everything else was recorded. `CraftSetup` waits for the players' regions and needs the same care.
 - Observation: recording is cheap. Clock, craft, players and regions in every tick cost 34 µs a tick.
   Evidence: `prototypes/PLAT-07/README.md`, which also has sizes and query times.
+- Observation: a tool compiled without the mod can run a session that uses the mod. The two are separate mods in the game, and the tool finds the session's class by its name.
+  Evidence: `prototypes/PLAT-07/src/tool/` has no word of `spacemod`; the server logged "PLAT-07 split: universe time 0", which the session read from the mod.
+- Observation: the first plan had left out about a dozen things that earlier sessions did, among them faster time, blind comparison, the arrow to the thing to watch, prepared worlds and other mods. REGION-04's session, on which it was based, had needed none of them.
+  Evidence: `prototypes/PLAT-07/FEATURES.md`.
 - Observation: an agent's sandbox refuses the game's window. The client gets as far as its early loading window and hangs there without an error.
   Evidence: the log of `probe.py --client 45` ends with "Connection Invalid error for service com.apple.hiservices-xpcservice".
 - Observation: faults of earlier sessions that this tool must not repeat are listed under Context and Orientation, "What the earlier sessions learned".
@@ -47,8 +53,14 @@ After this work a node writes only its steps. `tools/session/session run REND-06
 - Decision: steps are Java classes compiled with the tool, not a script language or data files.
   Rationale: every existing session needs the mod's classes in its steps (craft entities, regions, inventories). A language of our own would need an extension for each.
   Date/Author: 2026-12-30 / planner.
-- Decision: the tool is a second mod in its own Gradle build in `tools/session/`, which compiles the product's sources unchanged, as REGION-04's session did.
-  Rationale: the product and the root build stay untouched, and nothing can slip into the mod jar.
+- Decision: the tool is a mod of its own in its own Gradle build in `tools/session/`. The add-on and the sessions are a second mod, in `sessions/`. The build compiles the product's sources unchanged, as REGION-04's session did.
+  Rationale: the product and the root build stay untouched, nothing can slip into the mod jar, and the tool cannot come to depend on this mod, because it is compiled without it.
+  Date/Author: 2026-12-30 / planner, on the requester's request.
+- Decision: the separation is a directory, a configuration file and an interface that the add-on implements. No library is published and no other loader or game version is supported.
+  Rationale: a copy of `tools/session/` is enough for another mod. More would be work for users who do not exist yet.
+  Date/Author: 2026-12-30 / planner.
+- Decision: every feature that an earlier session used is included, and those of later nodes that are cheap now or would change the design later. The rest is listed in `FEATURES.md` with the reason.
+  Rationale: the requester does not want the tool developed again.
   Date/Author: 2026-12-30 / planner.
 - Decision: the launcher is Python, starts the game itself, and uses Gradle only to build.
   Rationale: it gets real exit codes, can stop exactly what it started, and can run several servers at once. The harness is Python already.
@@ -68,15 +80,18 @@ After this work a node writes only its steps. `tools/session/session run REND-06
 - Decision: faults for the proof are patches to a copy of the product, picked at random, of which the recording holds only the hash.
   Rationale: the product stays unchanged, and whoever analyses the run cannot be led by knowing the answer.
   Date/Author: 2026-12-30 / planner.
-- Decision: no support yet for other mods, prepared worlds or a third player.
-  Rationale: no session on this tool needs them. A session's `session.json` is where they would go.
+- Decision: what a person does is asked for through one interface, `Hands`, with one implementation for simulated players and one that acts in a real client.
+  Rationale: a session is then written once for headless, unattended and played runs. What only a real client can do is recorded as not done.
+  Date/Author: 2026-12-30 / planner.
+- Decision: recommend the `advanced` tier for the implementer (`--tier advanced`); the roadmap says `standard`.
+  Rationale: the scope has grown much beyond the roadmap's row, and it spans a launcher, networking, client code that the agent cannot run, and an interface that others will write against.
   Date/Author: 2026-12-30 / planner.
 
 
 ## Outcomes & Retrospective
 
 
-(2026-12-30) Planning only. What an agent can run was tried in the prototype. The part in the game's windows was not and cannot be here, so Milestone 3 ends with a short run by the requester before anything is built on it.
+(2026-12-30) Planning only. What an agent can run was tried in the prototype. The part in the game's windows was not and cannot be here, so Milestone 3 ends with a run by the requester before anything is built on it.
 
 
 ## Context and Orientation
@@ -86,7 +101,7 @@ The repository holds a Minecraft mod for NeoForge 1.21.1 (a mod loader). `core/`
 
 The parts of the mod a session meets: a craft is `mod/src/main/java/spacemod/craft/CraftEntity.java`, an entity (a thing in the world) with a pose and four seats. Its lasting record is `universe/CraftRecord.java`, found through `universe/Universe.java`, with its orbit (`coast/CoastingOrbit.java`: `stateAt(micros)` gives position and velocity around a body in metres). `clock/WorldClock.java` is the universe time in microseconds. A region (`region/Region.java`, `region/RegionManager.java`) is a patch of the space dimension in which craft and players near each other are kept; regions merge, split and are recentred, and everything in them is then put elsewhere, which nobody should notice. The commands `/spacemod craft spawn|seat|unseat|orbit|spin|stop|set|remove|list|record`, `/spacemod region list` and `/spacemod structure list` drive and report all this.
 
-**What to build from.** `prototypes/REGION-04/session/` is the best of the seven and the starting point: `Session.java` (the phases of a step, the kill and the return), `Messages.java` (messages between server and clients), `FakeClient.java` (a player that the server plays itself through an in-memory connection), `client/SessionClient.java` (panel, keys, windows side by side, joining again), `client/FrameRecorder.java`, and `analyze.py` (things drawn off their course, things that appeared or vanished, frame rates). `prototypes/REGION-02/tools/delayproxy.py` is the delay proxy, with a control port. `prototypes/ASSY-01/tools/session.py` starts the server without Gradle and restarts it. `prototypes/PLAT-07/build.gradle.kts` has the build with a second product and the task `writeLaunch`. Copy and generalise; do not edit any of them.
+**What to build from.** `prototypes/REGION-04/session/` is the best of the seven and the starting point: `Session.java` (the phases of a step, the kill and the return), `Messages.java` (messages between server and clients), `FakeClient.java` (a player that the server plays itself through an in-memory connection), `client/SessionClient.java` (panel, keys, windows side by side, joining again), `client/FrameRecorder.java`, and `analyze.py` (things drawn off their course, things that appeared or vanished, frame rates). `prototypes/REGION-02/tools/delayproxy.py` is the delay proxy, with a control port. `prototypes/ASSY-01/tools/session.py` starts the server without Gradle and restarts it. `prototypes/PLAT-07/build.gradle.kts` has the build with a second product, the tool as a mod of its own, and the task `writeLaunch`. For single features: `prototypes/REND-05/.../client/SessionHud.java` (arrow, view that follows, names of keys), `prototypes/WORLD-01/.../client/Pictures.java` (pictures from set directions) and `tools/headless.py` (a kept world, several servers), `prototypes/ASSY-01/.../session/Session.java` (a step as a sequence), `census/` (counting) and `tools/fetch_mods.py`, `prototypes/REGION-02/tools/analyze.py` (`fit_delay`, for `lag`), and `prototypes/REND-05/tools/session.sh` (operators). Copy and generalise; do not edit any of them.
 
 **What the earlier sessions learned.** Keep each of these:
 
@@ -108,56 +123,81 @@ An agent session cannot open a window and cannot reach the network. Never say th
 ## Plan of Work
 
 
-**Milestone 1: a session runs without windows.** Create `tools/session/`:
+**Milestone 1: a session runs without windows.** Create the two sides:
 
-    session                 the command (Python, executable, standard library only)
-    launcher.py             building, starting, watching, restarting, stopping
-    recording.py            reading a recording: query, summary, compare      (Milestone 2)
-    delayproxy.py           the proxy                                         (Milestone 3)
-    build.gradle.kts, settings.gradle.kts, gradle.properties
-    src/main/java/session/...            what sessions use, on the server
-    src/main/java/session/client/...     panel, keys, frame recorder          (Milestone 3)
-    sessions/<name>/session.json, src/   one directory per session
-    tests/                  Python tests
-    README.md               the guide                                         (Milestone 5)
-    runs/, build/, work/    ignored by git
+    tools/session/                       the tool; the word "spacemod" does not occur in it
+        session                          the command (Python, executable, standard library only)
+        launcher.py  recording.py  delayproxy.py
+        build.gradle.kts  settings.gradle.kts  gradle.properties
+        src/main/java/session/...        what sessions use, on the server
+        src/main/java/session/client/... panel, keys, windows, frame recorder
+        tests/                           Python tests, and other-mod/ with its own project.json
+        README.md
+    sessions/                            the project side
+        project.json                     mod ID, source and resource directories, access transformer, values
+                                         for the mod's metadata, version catalog, add-on class
+        addon/src/                       this mod's channels, events, names and setups
+        example/  features/  tour/  REGION-04/  REND-06/     each: session.json, src/
+        faults/                          the patches of the proof
+        README.md
+        runs/  work/                     ignored by git
 
-The build takes `-Psession=<name>`, adds `sessions/<name>/src` to the tool's own sources, compiles against this worktree's product and runs with the one in `-Pproduct`, as the prototype does. Its build directory depends on both names, so that two runs do not disturb each other. Builds are done one at a time under a file lock. The Gradle environment is `run_environment` and `java_home` of `tools/harness/full_run.py`: import them, so that the tool works in a sandbox where `~/.gradle` cannot be written.
+`build.gradle.kts` reads `project.json`. It has these source sets: the tool, compiled without the product; the product of this worktree, for compiling; the product to run, which is the same or the one in `-Pproduct`; and the project side (add-on and one session), compiled against all of it. In the game the tool, the project side and the product are three mods. The launcher finds `project.json` in `sessions/` of the repository it stands in, or where `--project` says. The build directory depends on session and product, and builds are done one at a time under a file lock, so that two runs do not disturb each other. The Gradle environment for a sandbox (a copy of `~/.gradle` where it cannot be written, IPv4, the temporary directory) follows `run_environment` in `tools/harness/full_run.py`; write it again in the launcher, as the tool may not depend on the harness.
 
-The launcher makes the run's directory, gives every program the timeline's zero as `-Dsession.base=<time.monotonic_ns()>`, asks the system for free ports, starts each program in its own process group and watches them. It learns what the server wants from `events.jsonl`: before the server ends on purpose it writes an event `restart` (`kill` or `stop`); any other end before the event `session-end` is a failure. All programs are stopped in one `finally`, also on SIGINT and SIGTERM: first SIGTERM to the group, after 10 s SIGKILL.
+The launcher makes the run's directory, gives every program the timeline's zero as `-Dsession.base=<time.monotonic_ns()>`, asks the system for free ports, starts each program in its own process group and watches them. It learns what the server wants from `events.jsonl`: before the server ends on purpose it writes an event `restart` with how, and with the system properties for the next start. A step that lets the product kill the server at a point of its own (`-Dspacemod.region.haltAt=merge:moving`) says so first with a restart that sets the property, and then with `expectDeath()`. Any other end before the event `session-end` is a failure. All programs are stopped in one `finally`, also on SIGINT and SIGTERM: first SIGTERM to the group, after 10 s SIGKILL.
 
-The server side is one class, `Runner`, with the phases of REGION-04's `Session` (set up, settle, run, rate, restart, done), and `Stage`, which is all that a step sees. Move the setup of two craft out of it into the ready-made `CraftSetup`. Kept values and the next step's number go into a properties file in the run's directory before a restart. Simulated players are REGION-04's `FakeClient`; their client-side work (keeping pace beside a moving craft) does not exist, and a step can ask `stage.simulated()`. The option `--press step:attempt:tick:key` presses the session's keys in a headless run.
+The server side is one class, `Runner`, with the phases of REGION-04's `Session` (set up, settle, run, rate, restart, done), and `Stage`, which is all that a step sees. The setup of craft goes into the add-on as `CraftSetup`. Kept values and the next step's number go into a properties file in the run's directory before a restart. Simulated players are REGION-04's `FakeClient`, written against `Hands` and replaceable by a class of the session's. The option `--press step:attempt:tick:key` presses the session's keys in a headless run.
 
-Write `sessions/example/`: four steps of a few seconds, which are also the guide's example. Two craft approach; the server is stopped and goes on; a block is placed, the server is killed after a save and the block and a kept value are checked; a step with a note and a screenshot. Proof: the first three commands of Concrete Steps.
+Write `sessions/example/`: four steps of a few seconds, which are also the guide's example. Two craft approach; the server is stopped and goes on; a block is placed, the server is killed after a save and the block and a kept value are checked; a step with a note and a picture. Write `tests/other-mod/`: a mod with one item, its `project.json` without an add-on, and a session in which a player holds the item. Proof: both run, and `grep -ri spacemod tools/session` finds nothing.
 
-**Milestone 2: the recording.** On the server a `Recorder` writes the channels chosen by the session. The ready-made ones are `server.clock`, `server.craft`, `server.regions`, `server.players` and `server.entities`. Each runs inside a `try` that catches `LinkageError`, notes the channel as missing in this product and drops it. Compare each tick's regions, anchors and members with the last tick's and write the differences as events. Writers are flushed every second, at each step's end and before an intended kill.
+**Milestone 2: the recording, and the commands for agents.** On the server a `Recorder` writes the channels chosen by the session. The tool's are `server.ticks`, `server.players` and `server.entities`; the add-on's are `server.clock`, `server.craft` and `server.regions`. Each runs inside a `try` that catches `LinkageError`, notes the channel as missing in this product and drops it. The add-on compares each tick's regions, anchors and members with the last tick's and writes the differences as events. Writers are flushed every second, at each step's end and before an intended kill. Refused movement comes from the server's log ("moved wrongly", "moved too quickly"), read by a log appender, so that it becomes an event with its time.
 
 `run.json` is the description: commit, changes, product, patch hash, machine, options, steps, and for each channel its columns with units. The server and client write their channels' part of it as they open them (one small JSON file each, merged by the launcher). Every program also writes its wall clock beside its monotonic one at its start; the launcher warns in the summary if they disagree by more than 20 ms.
 
-`recording.py` has the query, the summary and the comparison. Take "off its course" (the median of the last 8 velocities foretells the next place, more than 0.5 m away is a jump), "appeared or vanished" and the frame rates from REGION-04's `analyze.py`. When every thing in a frame jumps by the same amount, say that the viewer jumped, not each thing. A note comes later than what it is about: REND-06's requester typed four about one jump over 20 s. So a note is listed with the events from 10 s before its chat was opened until it was sent, a mark with those within 3 s. Proof: unit tests on small recordings written by the tests, and a headless run of the example whose summary and queries are read and found right.
+`recording.py` has the query, the summary, the comparison and the lag. Take "off its course" (the median of the last 8 velocities foretells the next place, more than 0.5 m away is a jump), "appeared or vanished" and the frame rates from REGION-04's `analyze.py`. When every thing in a frame jumps by the same amount, say that the viewer jumped, not each thing. A note comes later than what it is about: REND-06's requester typed four about one jump over 20 s. So a note is listed with the events from 10 s before its chat was opened until it was sent, a mark with those within 3 s.
 
-**Milestone 3: the windows.** Bring over the panel, keys, windows side by side and joining again. Add screenshots (`Screenshot.takeScreenshot` on the render thread, written by another thread), the time at which the chat was opened (`ScreenEvent.Opening` with a `ChatScreen`), and the frame recorder with its two channels `<player>.frames` and `<player>.drawn`. A mark by one player is sent to the server, which tells both clients to take a picture. The client's own values come from the class that `session.json` names under `client`; it is loaded only on a client. Write how long recording took into each row of `frames`. Bring over the proxy, with random ports and its log as the channel `network`.
+`session new` copies a template that runs as it is. `session check` runs only the compiler and starts the session's class in a plain JVM far enough to list its steps; if a class needs the game for that, it says so and stops at compiling. Errors of a running step name the step, the first line of the stack trace that is in the session's code, and the answer of a refused command. `session send` talks to the server through a socket on 127.0.0.1 whose port and random key stand in the run's directory; it takes one line, a server command or a key, and gives the answer back. `run --stay` waits after the last step for `session send <run> stop`.
 
-Without a window, check what can be: run a `data` run of the build (NeoForge's data generation, which loads the mod with its client classes and opens no window; WORLD-01's `audit` run did this) and see that the tool's client classes load and register. Then commit and stop: ask the requester to run `tools/session/session run example` (about three minutes) and to press each key, mark, type a note and watch the games come back after the kill. Go on when the recording shows all of it. If something fails, fix it and ask for this short run again; do not move on to the long sessions with an unproven client.
+Proof: unit tests on small recordings written by the tests; a headless run of the example whose summary and queries are read and found right; and `session send` during a run with `--stay`.
 
-**Milestone 4: the two sessions.** `sessions/REGION-04/` holds the ten steps of `prototypes/REGION-04/session/.../Steps.java`, their checks, and the values that only they need. `regionsSeen()` becomes a question to the tool's region events, if both sessions can use it, or else a value of the session. The baseline part goes: it is `run REGION-04 --step 9 --product f995435^1` followed by `compare`. `sessions/REND-06/` holds the six steps, `watch` texts and orbits of `Session.java` on `node/REND-06-distant-fast-craft-rendering` (read it with `git show`), with the 25 s halt of step 3 as a use of `Stage`. Its own value, once a frame in the client: for each craft REND-06 draws from its state, where it is drawn, whether it is hidden, and its apparent length in pixels. That branch keeps the list in the package-private `ClientCraftViews.plan()`. Read it by reflection, as `main` does not have the class, and let the value be missing there. Add a comment that REND-06 can replace the reflection once it is merged.
+**Milestone 3: the windows.** Bring over the panel, keys and joining again. On its first tick a client finds the monitor its window is on, by the window's position (`glfwGetWindowMonitor` answers only for full screen), asks GLFW for its usable area, and places itself by its number among the windows (from `-Dsession.window=1/2`). Work the places out in one function without Minecraft that is tested with several displays, among them a notebook's 1512 × 982 and a wide 3440 × 1440: one window takes the whole area, two take half the width each at three quarters of that in height or the whole area if lower, three and four a grid. Take the title bar's height from `glfwGetWindowFrameSize`, not as a constant. Do it once, so that the requester can move a window, and not in full screen.
+
+Add: the zoom; `point` (arrow, distance, sparks) and `follow`; `{throttle_up}` in a text shown as the bound key; the rating's own question and time; operators and the command `/session`; `t` on the panel; the time at which the chat was opened (`ScreenEvent.Opening` with a `ChatScreen`). Pictures are taken with `Screenshot.takeScreenshot` on the render thread and written by another one, on request, at marks in every window, and in rounds of set places and directions with the panel hidden (a camera entity through `Minecraft.setCameraEntity`). For the seconds before a mark, keep the last ones at quarter size in memory, at a few a second, only if the session asks.
+
+The frame recorder has the channels `<player>.frames`, `<player>.drawn` and `<player>.input`, and the client's events: entities that join and leave, `EntityMountEvent`, dimension, screens, `PlaySoundEvent`, disconnects. The tool asks the add-on where a thing is drawn and what a view is relative to; without an add-on it is the entity's own place at the frame's partial tick. Own client values come from the class that `session.json` names under `client`, loaded only on a client. Write how long recording took into each row of `frames`. Bring over the proxy, with random ports and its log as the channel `network`. For traffic by kind of message, put a handler into the connection's pipeline on the server; it is off by default.
+
+Without a window, check what can be: a `data` run of the build (NeoForge's data generation, which loads mods with their client classes and opens no window; WORLD-01's `audit` run did this) shows whether the client classes load and register. Then write `sessions/tour/`, five minutes that show everything of the spec's R4 and the pictures of R5 once, commit, and stop: ask the requester to run `tools/session/session run tour`. Go on when they have seen all of it and the recording shows it. If something fails, fix it and ask for only the steps concerned (`--step`). Do not build the long sessions on an unproven client.
+
+**Milestone 4: the other features that need no window.** Sequences (`Step.sequence`), variants and blind groups, faster time (`requestGameToSprint`, ended before a marked stretch begins), a player who leaves and comes back, `Hands` in a real client and `--unattended`, counting, kept worlds and `--world`, other mods with their SHA-256, `--jobs`, `--profile` (`-XX:StartFlightRecording`), `session keep`. A kept world is known by a hash of the code that makes it and lives in `sessions/work/worlds/`. `--jobs` starts one run for each share, keeps steps together that go on from each other, and joins the recordings: each share is a directory in the run's, and the steps' numbers stay the session's.
+
+Write `sessions/features/`, which uses each of these headless and checks it by itself. For the test with a second mod, install the one from `tests/other-mod/`, so that nothing is downloaded. The network is not reachable in an agent's sandbox; test the download with a server on 127.0.0.1. `--unattended` can only be seen by the requester: it goes with the final checks.
+
+**Milestone 5: the two sessions.** `sessions/REGION-04/` holds the ten steps of `prototypes/REGION-04/session/.../Steps.java`, their checks, and the values that only they need. `regionsSeen()` becomes a question to the add-on's region events. The baseline part goes: it is `run REGION-04 --step 9 --product f995435^1` followed by `compare`. `sessions/REND-06/` holds the six steps, `watch` texts and orbits of `Session.java` on `node/REND-06-distant-fast-craft-rendering` (read it with `git show`), with the 25 s halt of step 3 as a use of `Stage`. Its own value, once a frame in the client: for each craft REND-06 draws from its state, where it is drawn, whether it is hidden, and its apparent length in pixels. That branch keeps the list in the package-private `ClientCraftViews.plan()`. Read it by reflection, as `main` does not have the class, and let the value be missing there. Add a comment that REND-06 can replace the reflection once it is merged.
 
 Proof: both run headless and exit 0, REND-06's with `--product node/REND-06-distant-fast-craft-rendering`; REGION-04's also with `--product f995435^1 --step 9`.
 
-If either session needs code that is not a step, a check or a value, the tool lacks something: add it to the tool. `wc -l` of both directories goes into the candidate's message beside the 2,195 lines of REGION-04's.
+If either session needs code that is not a step, a check or a value, the tool or the add-on lacks something: add it there. `wc -l` of both directories goes into the candidate's message beside the 2,195 lines of REGION-04's.
 
-**Milestone 5: proof, guide, candidate.** `--patch` copies the product to the run's work directory and applies the patch there with `patch -p1`. Write the patches in `tools/session/faults/server/` (at least three, for example: a recentring puts loose items 0.6 m off; a split loses 0.05 m/s of a craft's velocity; a restart loses the last block placed) and `tools/session/faults/client/` (at least two, against REND-06's branch, for example: a craft is drawn one tick late after its region changes; one frame in 400 leaves a craft out). Each must break only what it says. Check first that each patch compiles and that the session's own automatic checks do not name it outright.
+**Milestone 6: proof, guides, candidate.** `--patch` copies the product to the run's work directory and applies the patch there with `patch -p1`. Write the patches in `sessions/faults/server/` (at least three, for example: a recentring puts loose items 0.6 m off; a split loses 0.05 m/s of a craft's velocity; a restart loses the last block placed) and `sessions/faults/client/` (at least two, against REND-06's branch, for example: a craft is drawn one tick late after its region changes; one frame in 400 leaves a craft out). Each must break only what it says. Check first that each patch compiles and that the session's own automatic checks do not name it outright.
 
-Then three headless runs with `--patch tools/session/faults/server`, each analysed with the summary and the query alone before its hash is compared (`shasum -a 256`). Write down for each what was said and which commands showed it. If a fault cannot be found, the recording or the summary lacks something: improve them for every session, not for this fault.
+Then three headless runs with `--patch sessions/faults/server`, each analysed with the summary and the query alone before its hash is compared (`shasum -a 256`). Write down for each what was said and which commands showed it. If a fault cannot be found, the recording or the summary lacks something: improve them for every session, not for this fault.
 
-Write `tools/session/README.md`: writing, running, analysing, the format. Keep it under 250 lines. Replace nothing in `CLAUDE.md`; add under "Build and verification":
+Write `tools/session/README.md` (writing, running, analysing, the format, every method of `Stage`, use for another mod) and `sessions/README.md` (the add-on). Put a list of short recipes first: an agent copies more than it reads. Then have an agent that has not seen this work write a session, as the spec's criterion 7 asks. If this session may not start one, ask the requester to start `claude` in this worktree with this text:
 
-    - Checks in the running game: write a session for `tools/session/`
-      (its README is the guide) with only your steps and values. Do not
-      write a launcher, simulated players, an overlay or a recorder of
-      your own. Run it with `--headless` before asking the requester to
-      play it, and start the analysis from the run's `summary.md`.
-      Acceptance suites do not use this tool.
+    Read tools/session/README.md and sessions/README.md and nothing else of tools/ or prototypes/. Write a
+    session "trial" for these checks and run it headless until it exits 0: (1) two craft 100 m apart close at
+    1 m/s and stop 20 m apart; (2) a player gets up, throws an item and picks it up again; (3) a block placed
+    beside a craft is still there after the server is killed; (4) the frame time at render distance 8 and 24.
+    Say what you had to guess or look up elsewhere.
+
+Mend the guide where it had to guess, and remove `sessions/trial`. Add to `CLAUDE.md` under "Build and verification", replacing nothing:
+
+    - Checks in the running game: write a session in `sessions/` for
+      `tools/session/` (its README is the guide) with only your steps and
+      values. Do not write a launcher, simulated players, an overlay or a
+      recorder of your own. Run it with `--headless` before asking the
+      requester to play it, and start the analysis from the run's
+      `summary.md`. Acceptance suites do not use this tool.
 
 Commit `PLAT-07: candidate C1` with the evidence and the requester's exact commands.
 
@@ -178,31 +218,36 @@ After Milestone 1:
     tools/session/session run example --headless ; echo $?                  # 0
     tools/session/session run example --headless --press 1:1:20:mark,1:1:30:pause,1:1:40:repeat,2:1:10:skip
     tools/session/session run example --headless --step 3                   # begins at the step that kills
+    grep -ril spacemod tools/session                                        # nothing
 
 From Milestone 2 on:
 
     python3 -m unittest discover -s tools/session/tests
-    tools/session/session query tools/session/runs/<run>
-    tools/session/session query tools/session/runs/<run> server.craft --around "mark 1" --within 1 --columns t,id,x,vx
-    tools/session/session query tools/session/runs/<run> --around "note 1"
+    tools/session/session query sessions/runs/<run>
+    tools/session/session query sessions/runs/<run> server.craft --around "mark 1" --within 1 --columns t,id,x,vx
+    tools/session/session query sessions/runs/<run> --around "note 1"
+    tools/session/session send sessions/runs/<run> "spacemod craft list"    # during a run with --stay
 
-From Milestone 4 on; the first three can run at the same time:
+From Milestone 5 on; the first four can run at the same time:
 
-    tools/session/session run REGION-04 --headless --rate 60
+    tools/session/session run features --headless --jobs 3
+    tools/session/session run REGION-04 --headless --rate 60 --jobs 3
     tools/session/session run REND-06 --headless --rate 100 --product node/REND-06-distant-fast-craft-rendering
     tools/session/session run REGION-04 --headless --step 9 --product f995435^1
-    tools/session/session compare tools/session/runs/<run> tools/session/runs/<run>
+    tools/session/session compare sessions/runs/<run> sessions/runs/<run>
 
 Before the candidate:
 
     ./gradlew build --offline --no-daemon
     git diff --stat main -- core mod settings.gradle.kts prototypes ':!prototypes/PLAT-07'    # empty
-    unzip -l mod/build/libs/*.jar | grep -c 'session/'                                        # 0
+    unzip -l mod/build/libs/*.jar | grep -c ' session/'                                       # 0
 
 The requester's commands, in a normal terminal:
 
-    tools/session/session run REND-06 --product node/REND-06-distant-fast-craft-rendering --patch tools/session/faults/client
+    tools/session/session run tour
+    tools/session/session run REND-06 --product node/REND-06-distant-fast-craft-rendering --patch sessions/faults/client
     tools/session/session run REGION-04 --step 7 --last 9 --delay 100
+    tools/session/session run tour --unattended
 
 A summary begins like this (figures invented):
 
@@ -219,7 +264,7 @@ A summary begins like this (figures invented):
 ## Validation and Acceptance
 
 
-The spec's "Acceptance criteria" are the definition. In short: the Python tests pass; the example, REGION-04 and REND-06 run headless with exit status 0; a failing check, a throwing step and a dying server each give 1 and leave nothing running; three random server faults are named from the recording alone; the build passes and the product is untouched. To test for programs left running, let the tests start a stand-in for the game that writes its process number, and see that it is gone. Then the requester plays REND-06's session with a random picture fault, and an agent that has only the recording and the guide names it.
+The spec's "Acceptance criteria" are the definition. In short: the Python tests pass; `example`, `features`, REGION-04 and REND-06 run headless with exit status 0, and so does the session on the tiny other mod; a failing check, a throwing step and a dying server each give 1 and leave nothing running; three random server faults are named from the recording alone; an agent new to the tool writes a working session from the guides; the build passes and the product is untouched. To test for programs left running, let the tests start a stand-in for the game that writes its process number, and see that it is gone. Then the requester sees the windows fit and plays REND-06's session with a random picture fault, and an agent that has only the recording and the guide names it.
 
 Write in the candidate's message what no test covered: everything drawn in a window was seen only in the requester's runs.
 
@@ -227,7 +272,7 @@ Write in the candidate's message what no test covered: everything drawn in a win
 ## Idempotence and Recovery
 
 
-Every run makes a new directory and a new world and touches nothing else outside `tools/session/work` and `build`, which can be deleted at any time. A run that was broken off is repeated with `--step N`. Runs are kept until someone deletes them; the guide says that they can be. Nothing in the repository depends on them. A patch is applied only to a copy.
+Every run makes a new directory and a new world and touches nothing else outside `sessions/work` and the tool's `build`, which can be deleted at any time; kept worlds are then made again. A run that was broken off is repeated with `--step N`. Runs are kept until someone deletes them; the guide says that they can be. Nothing in the repository depends on them. A patch is applied only to a copy.
 
 The server writes its tick number to a small file every second, also while a step waits or time is frozen. If that number stands still for two minutes in a headless run, or a step takes more than twice its longest time and a minute, the launcher ends the run and keeps the server's thread dump (`SIGQUIT` before `SIGTERM`) in its log.
 
@@ -235,7 +280,7 @@ The server writes its tick number to a small file every second, also while a ste
 ## Artifacts and Notes
 
 
-`prototypes/PLAT-07/README.md` has the measurements of planning. A headless minute of game time costs 20 s with its start and stop, so REGION-04's 12 minutes at three times the speed are about 4 to 5 minutes. Run it beside other work, not in front of it.
+`prototypes/PLAT-07/README.md` has the measurements of planning. A headless minute of game time costs 20 s with its start and stop, so REGION-04's 12 minutes at three times the speed are about 4 to 5 minutes, and less with `--jobs`. Run it beside other work, not in front of it.
 
 
 ## Interfaces and Dependencies
@@ -248,6 +293,7 @@ In `tools/session/src/main/java/session/`:
     public abstract class Session {
         public abstract List<Step> steps();
         public void record(Recording r) {}        // channels, how often, own values
+        public void makeWorld(Stage s) {}         // if session.json asks for a kept world
     }
 
     public abstract class Step {
@@ -256,49 +302,70 @@ In `tools/session/src/main/java/session/`:
         protected boolean continues();            // goes on from the step before
         protected void begin(Stage s);            // time still stands
         protected void tick(Stage s, int t);      // each tick that passes, from 0
-        protected void simulate(Stage s, int t);  // headless only: what a person would do
+        protected void act(Stage s, int t);       // headless and unattended: what a person would do
         protected int ticksLeft(int t);           // default: seconds * 20 - t
         protected void end(Stage s);              // the checks
+        protected Rating rating();                // OPTIONAL (8 s), NONE, or a question with its time
+        static Step sequence(String title, Act... acts);   // say, pause, run, until(condition, seconds, otherwise)
+        static List<Step> variants(boolean blind, Step... steps);
     }
 
     public interface Setup { boolean ready(Stage s, int t); }    // called each tick until true
-    CraftSetup.perPlayer().orbit("PlayerA", "earth circular 400").orbit("PlayerB", "earth state ...").yaw("PlayerA", 180)
 
     public final class Stage {
-        MinecraftServer server();  ServerLevel space();  ServerPlayer player(String name);
+        MinecraftServer server();  ServerLevel level(String id);  ServerPlayer player(String name);
         String command(String line);              // throws if the command refuses
-        CraftEntity craft(String player);         // the one CraftSetup gave them, or null
-        void text(String now);                    // shown below the step's watch text
+        Hands hands(String player);               // look, key, use, attack, drop, sneak, move
+        void text(String now);                    // shown below the step's watch text; {name} is a bound key
+        void point(String player, Target at);  void follow(String player, Target at);
         void check(String what, boolean fine, String detail);
-        void event(String kind, String detail);  void mark(String why);  void screenshot(String label);
+        void event(String kind, String detail);  void mark(String why);
+        void picture(String label);  void pictures(String label, List<View> views);
         void delay(int ms, int jitter);  void view(int distance, boolean uncapped);  void freeze(boolean on);
+        void fast(int ticks);                     // as fast as the server can
+        Count count(String level, BoundingBox box);        // blocks, items, contents; equal, or a list of differences
+        void leave(String player, int ticks);     // disconnects them; they come back by themselves
         void keep(String key, String value);  String kept(String key);
-        void restart(Restart how);                // STOP or KILL; the next step goes on after it
-        boolean simulated();
+        void restart(Restart how, Map<String, String> properties);   // STOP or KILL; the next step goes on after it
+        void expectDeath();                       // the product ends the server itself
+        boolean simulated(String player);
     }
 
     public final class Recording {
-        Recording clock(int everyTicks);  Recording craft(int everyTicks);  Recording regions(int everyTicks);
-        Recording players(int everyTicks);  Recording entities(int everyTicks, Predicate<Entity> which);
-        Recording frames(int everyFrames);  Recording drawn(int everyFrames);
+        Recording ticks(int every);  Recording players(int every);  Recording entities(int every, Predicate<Entity> which);
+        Recording frames(int every);  Recording drawn(int every);  Recording input(boolean on);
+        Recording messages(boolean on);  Recording picturesBeforeMarks(double seconds, int perSecond);
+        Recording channel(String name, int every);         // one of the add-on's
         Recording value(String channel, int everyTicks, List<Column> columns, BiConsumer<Stage, Row> write);
     }
     public record Column(String name, String unit) {}
 
-By default a session records the clock, craft, regions and players in every tick and the frames and drawn places in every frame. In `session.client`, `ClientValues` has the same `value` method per frame, for the class named under `client` in `session.json`:
+    public interface AddOn {                      // all optional
+        void channels(Recording r);  void events(Stage s);          // called each tick
+        String name(Entity e);                    // "craft B", or null for the tool's own name
+    }
+    public interface ClientAddOn { Vec3 drawn(Entity e, float partialTick);  Entity viewpoint(LocalPlayer p); }
+
+In `sessions/addon/src/`: `SpaceMod implements AddOn`, `SpaceModClient implements ClientAddOn`, and
+
+    CraftSetup.perPlayer().orbit("PlayerA", "earth circular 400").orbit("PlayerB", "earth state ...").yaw("PlayerA", 180)
+    CraftSetup.craft(s, "PlayerA")                // their CraftEntity, or null
+
+By default a session records ticks, players and the add-on's channels in every tick, and the frames, drawn places and input in every frame. In `session.client`, `ClientValues` has the same `value` method per frame, for the class named under `client` in `session.json`, a method `time(name, code)`, and one that gets the finished picture every so many frames:
 
     {"title": "Distant and fast craft", "session": "rend06.Rend06", "client": "rend06.Drawn",
-     "players": ["PlayerA", "PlayerB"], "options": {"key_key.spacemod.yaw_left": "key.keyboard.left"}}
+     "players": ["PlayerA", "PlayerB"], "simulated": [], "world": "flat", "mods": [],
+     "options": {"key_key.spacemod.yaw_left": "key.keyboard.left"}}
 
 The recording:
 
     summary.md  run.json  events.jsonl
-    server.clock.csv  server.craft.csv  server.regions.csv  server.players.csv  ...
-    PlayerA.frames.csv  PlayerA.drawn.csv  ...  network.csv
-    screenshots/<t>-<player>-<step>-<label>.png
-    logs/  world and game directories under work/<run>/
+    server.ticks.csv  server.players.csv  server.clock.csv  server.craft.csv  server.regions.csv  ...
+    PlayerA.frames.csv  PlayerA.drawn.csv  PlayerA.input.csv  ...  network.csv
+    pictures/<t>-<player>-<step>-<label>.png
+    logs/  world and game directories under sessions/work/<run>/
 
-An event: `{"t": 431.2, "step": 6, "attempt": 1, "kind": "note", "who": "PlayerA", "text": "...", "opened": 426.85}`. Kinds: `step-begin`, `step-end` (with outcome, checks, ratings), `check`, `mark`, `note`, `rating`, `key`, `region`, `screenshot`, `delay`, `restart`, `error`, `session-end`, and a session's own.
+An event: `{"t": 431.2, "step": 6, "attempt": 1, "kind": "note", "who": "PlayerA", "text": "...", "opened": 426.85}`. Kinds: `step-begin`, `step-end` (with outcome, checks, ratings), `check`, `mark`, `note`, `rating`, `key`, `not-done`, `entity`, `seat`, `dimension`, `screen`, `sound`, `refused-movement`, `disconnect`, `picture`, `delay`, `restart`, `error`, `session-end`, the add-on's (`region`), and a session's own.
 
 The names and signatures may change during the work; the guide describes what there is in the end.
 
@@ -306,3 +373,4 @@ The names and signatures may change during the work; the guide describes what th
 ---
 
 Plan note (2026-12-30): first version.
+Plan note (2026-12-30): after the requester's review: windows that fit the screen, the features of all earlier sessions, commands for agents, and the tool separated from this mod. Milestones, layout and interfaces changed accordingly; the spec was revised with them.

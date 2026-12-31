@@ -24,14 +24,18 @@ fun SourceSetContainer.product(set: String, from: Directory) = create(set) {
 val current = sourceSets.product("current", here)
 val run = if (other == null) current else sourceSets.product("run", layout.projectDirectory.dir(other))
 
+// Compiled without the product, as the tool must be.
+val tool = sourceSets.create("tool")
+
 dependencies {
+    implementation(tool.output)
     compileOnly(current.output)
     runtimeOnly(run.output)
 }
 
 neoForge {
     version = libs.versions.neoforge.get()
-    setOf(current, run).forEach { addModdingDependenciesTo(it) }
+    setOf(current, run, tool).forEach { addModdingDependenciesTo(it) }
     accessTransformers.from(here.file("mod/src/main/resources/META-INF/accesstransformer.cfg"))
     runs {
         create("server") {
@@ -42,6 +46,7 @@ neoForge {
     }
     mods {
         create("spacemod") { sourceSet(run) }
+        create("plat07tool") { sourceSet(tool) }
         create("plat07") { sourceSet(sourceSets.main.get()) }
     }
 }
@@ -58,7 +63,7 @@ for (set in setOf(current, run)) {
 
 // What the launcher needs to start the game itself, without Gradle.
 tasks.register("writeLaunch") {
-    dependsOn("classes", run.classesTaskName, "prepareServerRun", "prepareClientRun")
+    dependsOn("classes", tool.classesTaskName, run.classesTaskName, "prepareServerRun", "prepareClientRun")
     val runs = mapOf("server" to tasks.named<JavaExec>("runServer"), "client" to tasks.named<JavaExec>("runClient"))
     val out = layout.buildDirectory.dir("launch")
     doLast {
