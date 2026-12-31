@@ -34,6 +34,9 @@ public final class NavigationHud {
     private static final int LABEL = 0xFFB3C3D1;
     private static final int VALUE = 0xFFF4F8FB;
 
+    /** Where this frame's card ends on the right, or 0 if none was drawn. */
+    private static int cardRight;
+
     private static CraftEntity seatedCraft;
     private static NavigationPanel panel;
     private static Optional<FlightTelemetry> flight = Optional.empty();
@@ -57,6 +60,10 @@ public final class NavigationHud {
         flight = Optional.empty();
     }
 
+    static int cardRight() {
+        return cardRight;
+    }
+
     @SubscribeEvent
     static void register(RegisterGuiLayersEvent event) {
         event.registerAbove(VanillaGuiLayers.HOTBAR,
@@ -65,6 +72,7 @@ public final class NavigationHud {
 
     private static void render(GuiGraphics graphics, DeltaTracker deltaTracker) {
         Minecraft minecraft = Minecraft.getInstance();
+        cardRight = 0;
         if (seatedCraft == null || seatedCraft.isRemoved() || minecraft.player == null || minecraft.level == null
                 || minecraft.level.dimension() != SpaceDimension.KEY || minecraft.player.getVehicle() != seatedCraft
                 || minecraft.options.hideGui || minecraft.getDebugOverlay().showDebugScreen()) {
@@ -159,6 +167,7 @@ public final class NavigationHud {
         float scale = Math.min(1, Math.min((graphics.guiWidth() - 2f * MARGIN) / width,
                 (graphics.guiHeight() - 2f * MARGIN) / height));
         graphics.pose().scale(scale, scale, 1);
+        cardRight = MARGIN + (int) Math.ceil(width * scale);
         graphics.fill(0, 0, width, height, BACKGROUND);
         graphics.fill(0, 0, width, 1, ACCENT);
         graphics.fill(0, 1, 1, height, BORDER);
