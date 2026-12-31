@@ -72,6 +72,9 @@ The implementer reads the recordings of the other two (`sessions/runs/`, only on
 - Observation: with `spawn-animals=false` Minecraft also discards every animal that exists, one tick after it is summoned. The guide says so.
 - Observation: a craft pair 110 m apart begins in one region; 150 m begins in two.
 
+- Observation: in REND-06's played run (`REND-06-20261230-205301`) the summary listed 641 jumps, most of them the two fast passes: a frame shown 5 ms early or late is 1.5 m at 300 m/s. A picture's thing may now be up to 20 ms ahead or behind along its way; to the side the limit is as before. The same run gives 84.
+- Observation: `REGION-04 --step 7 --last 9 --delay 100` in two windows (`REGION-04-20261230-210647`): all checks well, both games back 8 and 12 s after the kill without a click, 100 ms each way in force throughout, about 510 frames a second at 12 chunks (on battery). Nobody marked or noted anything in either run, so matching marks and notes by a new agent is still untried.
+
 ## Decision Log
 
 

@@ -12,6 +12,7 @@ import statistics
 
 JUMP = 0.5       # m: how far a thing may be drawn from where its last movement leads
 FAST = 0.15      # the same as a part of its movement in one frame, for fast things, whose frames' times are not exact
+LATE = 0.02  # s; a picture shows its things a little earlier or later than its time says, along their way
 APART = 0.1      # m: how far one thing may be from the others that were moved together with it on the server
 NEAR_MARK = 3.0  # s around a mark
 BEFORE_NOTE = 10.0  # s before a note's chat was opened
@@ -293,6 +294,16 @@ def _minus(a, b):
     return tuple(p - q for p, q in zip(a, b))
 
 
+def _sideways(off, usual, late):
+    """What is left of a distance without up to `late` seconds of the usual movement, ahead or behind."""
+    speed = math.hypot(*usual)
+    if not speed:
+        return math.hypot(*off)
+    along = sum(a * b for a, b in zip(off, usual)) / speed
+    excused = max(-late * speed, min(late * speed, along))
+    return math.hypot(*(a - excused * b / speed for a, b in zip(off, usual)))
+
+
 def _jumps(channel, moments, server):
     out = []
     history = collections.defaultdict(lambda: collections.deque(maxlen=8))
@@ -310,7 +321,7 @@ def _jumps(channel, moments, server):
             history.clear()
             before = now
             continue
-        off, moved = {}, {}
+        off, moved, usually = {}, {}, {}
         for thing, place in now[4].items():
             old = before[4].get(thing)
             if old is None or before[5][thing] != now[5][thing]:
@@ -321,9 +332,11 @@ def _jumps(channel, moments, server):
             if len(past) == past.maxlen:
                 usual = tuple(statistics.median(v[i] for v in past) for i in range(3))
                 off[thing] = tuple(d * step for d in _minus(velocity, usual))
+                usually[thing] = usual
                 moved[thing] = math.sqrt(sum(v * v for v in usual)) * step
             past.append(velocity)
-        broke = {t: v for t, v in off.items() if math.hypot(*v) > max(JUMP, FAST * moved[t])}
+        broke = {t: v for t, v in off.items() if _sideways(v, usually[t], 0 if server else LATE)
+                 > max(JUMP, FAST * moved[t])}
         still = {}
         for thing, (rate, entry) in going.items():
             v = tuple(d / step for d in broke.get(thing, (0, 0, 0)))
@@ -681,6 +694,14 @@ def table(rec, name):
         return ["t", "step", "attempt", "result", "what", "detail"], [
             [c["t"], a["step"], a["attempt"], c["result"], c["what"], c.get("detail", "")]
             for a in rec.attempts() for c in a["checks"]]
+    if name == "marks":
+        return ["t", "step", "attempt", "who", "what"], [
+            [e["t"], e.get("step"), e.get("attempt"), e.get("who") or e.get("by"), e.get("text", "")]
+            for e in rec.events if e.get("kind") == "mark"]
+    if name == "notes":
+        return ["t", "step", "attempt", "who", "opened", "what"], [
+            [e["t"], e.get("step"), e.get("attempt"), e.get("who") or e.get("by"), e.get("opened"), e.get("text", "")]
+            for e in rec.events if e.get("kind") == "note"]
     if name == "rates":
         return ["t", "step", "attempt", "player", "fps", "slowest_fps", "longest_ms", "memory_mb"], [
             [a["begin"], a["step"], a["attempt"], p, *(round(v, 1) for v in r.values())]
@@ -732,7 +753,7 @@ def query(rec, channel, *, columns=None, step=None, attempt=None, since=None, un
         rows = rec.rows(channel, since, until, step, attempt)
     else:
         raise KeyError(f"there is no channel {channel}; there are {', '.join(rec.files())}, and events, jumps, presence,"
-                       " steps, checks, rates, logs, problems")
+                       " steps, checks, marks, notes, rates, logs, problems")
     tests = [(_index(names, c, channel), f) for c, f in map(_test, where)]
     if tests:
         rows = (r for r in rows if all(f(r[i]) for i, f in tests))

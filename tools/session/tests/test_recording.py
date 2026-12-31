@@ -117,6 +117,23 @@ class Recordings(unittest.TestCase):
         found = [j for j in recording.Recording(rec.directory).jumps() if j["channel"] == "server.things"]
         self.assertEqual([("mover", True, 1.0)], [(j["thing"], j.get("goes_on"), round(j["off"], 2)) for j in found])
 
+    def test_uneven_frames_are_no_jumps_of_a_fast_thing_but_sideways_is(self):
+        rec = self.make()
+        rows = ["t,step,attempt,frame,thing,x,y,z,from"]
+        for i in range(400):
+            t = 1 + i / 100
+            x = 300 * (t + (0.004 if i % 7 == 0 else 0))  # drawn up to 4 ms late: 1.2 m
+            rows.append(f"{t:.4f},1,1,{i},fast,{x:.3f},{1.5 if i >= 200 else 0},0,viewer")
+        (rec.directory / "PlayerA.own.csv").write_text("\n".join(rows) + "\n")
+        found = [j for j in recording.Recording(rec.directory).jumps() if j["channel"] == "PlayerA.own"]
+        self.assertEqual([3.0], [round(j["t"], 2) for j in found])
+
+    def test_marks_and_notes_are_tables(self):
+        for name in ("marks", "notes"):
+            _, rows, count = recording.query(self.make(), name)
+            self.assertEqual(count, len(rows))
+            self.assertGreater(count, 0)
+
     def test_there_and_back_are_two_jumps(self):
         rec = self.make()
         file = rec.directory / "PlayerA.drawn.csv"
