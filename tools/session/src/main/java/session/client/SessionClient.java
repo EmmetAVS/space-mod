@@ -14,6 +14,7 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.toasts.SystemToast;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.ConnectScreen;
 import net.minecraft.client.gui.screens.DisconnectedScreen;
@@ -39,6 +40,7 @@ import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
+import net.neoforged.neoforge.client.event.ToastAddEvent;
 import net.neoforged.neoforge.client.event.ViewportEvent;
 import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 import org.joml.Vector3f;
@@ -132,6 +134,14 @@ public final class SessionClient {
     static void register(RegisterKeyMappingsEvent event) {
         for (KeyMapping mapping : new KeyMapping[] {PAUSE, REPEAT, SKIP, MARK, ZOOM}) {
             event.register(mapping);
+        }
+    }
+
+    /** "Chat messages can't be verified", at every joining of a server without accounts, would cover the panel. */
+    @SubscribeEvent
+    static void toast(ToastAddEvent event) {
+        if (Out.on() && event.getToast().getToken() == SystemToast.SystemToastId.UNSECURE_SERVER_WARNING) {
+            event.setCanceled(true);
         }
     }
 

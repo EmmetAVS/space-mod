@@ -1,0 +1,10 @@
+{
+  "title": "Everything the tool does without a window",
+  "session": "features.Features",
+  "players": ["PlayerA", "PlayerB"],
+  "world": "kept",
+  "mods": [{"directory": "second-mod"}],
+  "viewDistance": 5,
+  "server": {"spawn-animals": "true"},
+  "press": "11:1:5:mark,11:1:8:pause,11:1:10:note=a note without a keyboard,11:1:20:repeat,11:2:5:rate4,12:1:10:skip"
+}

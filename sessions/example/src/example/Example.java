@@ -31,9 +31,7 @@ public final class Example extends Session {
     }
 
     private static Setup beside(double metres, double speed) {
-        return CraftSetup.perPlayer().orbit("PlayerA", "earth state 6771008.8 0 0 0 0 7672.6")
-                .orbit("PlayerB", "earth state 6771023.8 " + metres + " 0 0 " + speed + " 7672.6")
-                .yaw("PlayerA", 180); // B is along astronomical +Y, which is -Z in the game
+        return CraftSetup.pair(15, metres, speed);
     }
 
     private static final class Approach extends Step {

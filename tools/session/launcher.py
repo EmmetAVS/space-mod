@@ -838,6 +838,10 @@ def run(project, name, options, say):
                 "options": {k: v for k, v in vars(options).items() if v not in (None, False, "") and k in (
                     "step", "last", "delay", "jitter", "rate", "jobs", "press", "world", "stay", "profile")},
                 "machine": machine(), "programs": [], "steps": [], "chosen": [], "shares": []}
+    # Keys that the session itself wants pressed when nobody can.
+    press = options.press or (session.get("press", "") if options.headless else "")
+    if press:
+        describe["options"]["press"] = press
     runs, problem, status = [], None, 1
     awake = None
     try:
@@ -875,7 +879,7 @@ def run(project, name, options, say):
             sub = "" if len(parts) == 1 else f"share-{i + 1}"
             runs.append(Run(directory / sub, work / sub, session, launches, env, base, addon=addon, steps=part,
                             headless=options.headless, unattended=options.unattended, delay=options.delay,
-                            jitter=options.jitter, rate=options.rate, press=options.press, stay=options.stay,
+                            jitter=options.jitter, rate=options.rate, press=press, stay=options.stay,
                             profile=options.profile, seed=seed, mods=mods, world=world, say=say))
         describe["shares"] = [r.directory.name for r in runs] if len(runs) > 1 else []
         write_json(directory / "run.json", describe)

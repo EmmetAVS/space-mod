@@ -24,6 +24,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
+import net.neoforged.neoforge.client.event.ScreenEvent;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL30;
 import session.Messages;
@@ -125,6 +126,14 @@ final class Pictures {
         minecraft.setCameraEntity(camera);
         ticks = 0;
         frames = 0;
+    }
+
+    /** An open chat or menu is not part of what the picture is of; it is back with the player's own view. */
+    @SubscribeEvent
+    static void screen(ScreenEvent.Render.Pre event) {
+        if (camera != null) {
+            event.setCanceled(true);
+        }
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)

@@ -98,6 +98,9 @@ final class Runner {
     private boolean uncapped;
     private String panelRating = "";
     private Restart restart;
+    /** The step that asked for the restart has ended; one asked for in begin waits for the first tick. */
+    private boolean leaving;
+    private int sprint;
     private Map<String, String> restartProperties = Map.of();
     private boolean deathExpected;
     private int marks;
@@ -172,6 +175,8 @@ final class Runner {
         Out.label(number, attempts.merge(number, 1, Integer::sum));
         setup = null;
         restart = null;
+        leaving = false;
+        sprint = 0;
         finishing = false;
         deathExpected = false;
         text = "";
@@ -195,6 +200,7 @@ final class Runner {
         phase = next;
         ticks = 0;
         applyFreeze();
+        startSprint();
     }
 
     private void applyFreeze() {
@@ -276,7 +282,7 @@ final class Runner {
             Traffic.write();
         }
         Out.flushSometimes();
-        if (restart != null) {
+        if (leaving) {
             endServer();
             return;
         }
@@ -392,6 +398,7 @@ final class Runner {
             }
             step.end(stage);
             if (restart != null) {
+                leaving = true;
                 writeEnd("done");
             } else {
                 panelRating = step.rating().question();
@@ -549,6 +556,7 @@ final class Runner {
             Runtime.getRuntime().halt(17);
         }
         restart = null;
+        leaving = false;
         phase = Phase.LEAVE;
         server.halt(false);
     }
@@ -629,8 +637,15 @@ final class Runner {
     }
 
     void fast(int howMany) {
-        if (!server.tickRateManager().isFrozen()) {
-            server.tickRateManager().requestGameToSprint(howMany);
+        sprint = howMany;
+        startSprint();
+    }
+
+    /** Time still stands while a step begins, so what is asked for there waits until it runs. */
+    private void startSprint() {
+        if (sprint > 0 && phase == Phase.RUN && !server.tickRateManager().isFrozen()) {
+            server.tickRateManager().requestGameToSprint(sprint);
+            sprint = 0;
         }
     }
 
@@ -644,7 +659,8 @@ final class Runner {
         }
         try (Socket proxy = new Socket(InetAddress.getByName("127.0.0.1"), Integer.parseInt(port))) {
             proxy.getOutputStream().write(("delay " + ms + " " + jitter + "\n").getBytes(StandardCharsets.UTF_8));
-            proxy.getInputStream().read();
+            // To the end of the line: closing before that would break the connection off.
+            for (int c; (c = proxy.getInputStream().read()) >= 0 && c != '\n';) { }
         } catch (IOException e) {
             throw new IllegalStateException("the delay cannot be changed: " + e);
         }

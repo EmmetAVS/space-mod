@@ -8,6 +8,7 @@ import java.util.Map;
 import net.minecraft.client.Camera;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
@@ -93,6 +94,12 @@ final class FrameRecorder {
         return ADD_ON;
     }
 
+    static Entity viewpoint() {
+        LocalPlayer player = Minecraft.getInstance().player;
+        Entity from = ADD_ON.viewpoint(player);
+        return from != null ? from : player.getVehicle() != null ? player.getVehicle() : player;
+    }
+
     /** Where this frame draws something. */
     static Vec3 drawn(Entity entity, float partial) {
         try {
@@ -141,8 +148,7 @@ final class FrameRecorder {
         }
         last = now;
         if (config.drawn() > 0 && frame % config.drawn() == 0) {
-            Entity from = ADD_ON.viewpoint(minecraft.player);
-            from = from != null ? from : ridden != null ? ridden : minecraft.player;
+            Entity from = viewpoint();
             Vec3 origin = drawn(from, partial);
             String name = Names.of(from);
             Row row = row(PLAYER + ".drawn", DRAWN, t);

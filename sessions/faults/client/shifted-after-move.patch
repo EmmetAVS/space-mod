@@ -1,0 +1,31 @@
+--- a/mod/src/main/java/spacemod/client/craft/ClientCraftViews.java
++++ b/mod/src/main/java/spacemod/client/craft/ClientCraftViews.java
+@@ -44,6 +44,8 @@
+     private static List<FramePlan.Drawn> plan = List.of();
+     private static final Standing STANDING = new Standing();
+     private static Set<CraftEntity> placed = new HashSet<>();
++    private static spacemod.craft.math.Vec lastPoint;
++    private static long movedAt = Long.MIN_VALUE / 2;
+ 
+     @SubscribeEvent
+     static void onSetup(FMLClientSetupEvent event) {
+@@ -99,6 +101,19 @@
+                     own == null ? null : own.pose(partial).position(), floating, t);
+         }
+         plan = FramePlan.plan(ENTITIES.keySet(), own == null ? null : own.craftId(), TABLE, view, t);
++        if (view != null) {
++            if (lastPoint != null && Math.abs(view.nativePoint().x() - lastPoint.x())
++                    + Math.abs(view.nativePoint().z() - lastPoint.z()) > 10) {
++                movedAt = System.nanoTime();
++            }
++            lastPoint = view.nativePoint();
++        }
++        if (System.nanoTime() - movedAt < 500_000_000L) {
++            plan = plan.stream().map(drawn -> drawn.source() != Chooser.Source.STATE ? drawn
++                    : new FramePlan.Drawn(drawn.id(), drawn.source(), new spacemod.craft.math.Vec(drawn.centre().x(),
++                            drawn.centre().y() + 1.5, drawn.centre().z()), drawn.rotation(), drawn.hidden(),
++                            drawn.engine())).toList();
++        }
+         Set<CraftEntity> now = new HashSet<>();
+         for (FramePlan.Drawn drawn : plan) {
+             CraftEntity craft = ENTITIES.get(drawn.id());

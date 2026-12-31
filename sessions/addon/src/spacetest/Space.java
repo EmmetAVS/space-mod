@@ -30,6 +30,10 @@ public final class Space {
         return null;
     }
 
+    public static boolean exists(Stage s, String id) {
+        return Universe.of(s.server()).crafts().stream().anyMatch(craft -> brief(craft.id()).equals(id));
+    }
+
     static CraftRecord record(Stage s, String id) {
         for (CraftRecord craft : Universe.of(s.server()).crafts()) {
             if (brief(craft.id()).equals(id)) {

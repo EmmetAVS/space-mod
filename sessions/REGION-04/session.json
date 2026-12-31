@@ -1,0 +1,7 @@
+{
+  "title": "REGION-04: craft, players and blocks in moving regions",
+  "session": "region04.Region04",
+  "players": ["PlayerA", "PlayerB"],
+  "viewDistance": 5,
+  "renderDistance": 12
+}

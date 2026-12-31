@@ -122,6 +122,14 @@ class Proxy:
             writer.close()
 
     async def _control(self, reader, writer):
+        try:
+            await self._obey(reader, writer)
+        except (ConnectionError, OSError):
+            pass  # whoever asked does not wait for the answer
+        finally:
+            writer.close()
+
+    async def _obey(self, reader, writer):
         while line := await reader.readline():
             words = line.split()
             try:
@@ -132,4 +140,3 @@ class Proxy:
             except ValueError:
                 writer.write(b"error: expected delay <ms> <jitter ms>\n")
             await writer.drain()
-        writer.close()

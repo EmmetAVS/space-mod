@@ -3,6 +3,7 @@ package spacetest;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -24,6 +25,16 @@ public final class CraftSetup implements Setup {
 
     public static CraftSetup perPlayer() {
         return new CraftSetup();
+    }
+
+    /**
+     * PlayerA's craft on a circular orbit 400 km up and PlayerB's beside it: {@code up} metres away from the Earth and
+     * {@code ahead} metres along the game's -Z, along which it moves at {@code speed} (m/s). A's nose points at it.
+     */
+    public static CraftSetup pair(double up, double ahead, double speed) {
+        return perPlayer().orbit("PlayerA", "earth state 6771008.8 0 0 0 0 7672.6")
+                .orbit("PlayerB", String.format(Locale.ROOT, "earth state %s %s 0 0 %s 7672.6", 6771008.8 + up, ahead,
+                        speed)).yaw("PlayerA", 180);
     }
 
     /** As the command {@code /spacemod craft orbit <craft> ...} takes it: {@code earth circular 400}, or a state. */

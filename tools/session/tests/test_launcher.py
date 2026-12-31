@@ -156,6 +156,19 @@ class Delays(unittest.TestCase):
             self.assertLessEqual(at, max(previous, i / 1000 + 0.18))
             previous = at
 
+    def test_whoever_changes_the_delay_need_not_wait_for_the_answer(self):
+        proxy = delayproxy.Proxy(1, ["A"], 0, 0).start()
+        self.addCleanup(proxy.stop)
+        wrong = []
+        proxy.loop.call_soon_threadsafe(proxy.loop.set_exception_handler, lambda loop, what: wrong.append(what))
+        for _ in range(20):
+            with socket.create_connection(("127.0.0.1", proxy.control)) as c:
+                c.sendall(b"delay 7 0\n")
+                c.recv(1)
+        time.sleep(0.2)
+        self.assertEqual(7, proxy.delay_ms)
+        self.assertEqual([], wrong)
+
     def test_forwarding_counting_and_changing_the_delay(self):
         echo = socket.create_server(("127.0.0.1", 0))
         self.addCleanup(echo.close)

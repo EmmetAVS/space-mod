@@ -35,7 +35,8 @@ public final class SpaceClientAddOn implements ClientAddOn {
 
     @Override
     public void values(ClientValues v) {
-        v.value("craft", 1, List.of("name", "x blocks", "y blocks", "z blocks", "qx", "qy", "qz", "qw", "engine",
+        // Places in Minecraft, which change when a region is moved; where it is seen is in the channel "drawn".
+        v.value("craft", 1, List.of("name", "level_x blocks", "level_y blocks", "level_z blocks", "qx", "qy", "qz", "qw", "engine",
                 "thrusting", "throttle"), (partial, row) -> {
             for (Entity entity : Minecraft.getInstance().level.entitiesForRendering()) {
                 if (entity instanceof CraftEntity craft) {

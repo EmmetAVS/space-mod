@@ -1,0 +1,12 @@
+--- a/mod/src/main/java/spacemod/region/RegionManager.java
++++ b/mod/src/main/java/spacemod/region/RegionManager.java
+@@ -1085,6 +1085,9 @@
+         transfer.run(chunks, target != null, target == null ? null : target.structure());
+         commit.run();
+         for (CraftRecord craft : party.craft) {
++            if (kind == Kind.MERGE) {
++                craft.setFuelKg(Math.max(0, craft.fuelKg() - 5));
++            }
+             if (target != null && craft.orbit() != null) {
+                 craftIn.put(craft.id(), target);
+             }

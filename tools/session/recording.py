@@ -19,12 +19,12 @@ LINES = 200
 ROWS = 200
 PREFIX = ("t", "step", "attempt")
 # Said by the session itself or too common to help near a mark.
-QUIET = {"program", "key", "mark", "note", "rating", "name", "picture", "check", "join", "staying", "session-end"}
+QUIET = {"program", "key", "mark", "note", "rating", "name", "picture", "check", "join", "staying", "session-end", "window"}
 
 
 # What the game says in every development run, and nobody can do anything about.
 USUAL = re.compile(r"Ambiguity between arguments|^Assets URL|Failed sysctl call|yggdrasil public key|No key layers in|"
-                   r"OFFLINE/INSECURE MODE|no attempt to authenticate|While this makes the game possible|To change this, "
+                   r"LanServerPinger: Operation not permitted|OFFLINE/INSECURE MODE|no attempt to authenticate|While this makes the game possible|To change this, "
                    r"set \"online-mode\"|Couldn't load server icon|Can't keep up|Failed to load properties|"
                    r"Configuration file .* is not correct|Reference map .* could not be read|@Mixin target .* was loaded|"
                    r"Unable to parse .* mod version|^\*+$|server.properties")
@@ -39,7 +39,13 @@ class Recording:
         self.about = json.loads(file.read_text()) if file.is_file() else {}
         shares = sorted(p.parent for p in self.directory.glob("share-*/events.jsonl"))
         self.parts = shares or [self.directory]
-        self.events = sorted((e for part in self.parts for e in _events(part / "events.jsonl")), key=lambda e: e["t"])
+        self.events, self.share = [], {}  # {step: the share it was played in}
+        for i, part in enumerate(self.parts):
+            for e in _events(part / "events.jsonl"):
+                self.events.append(e)
+                if e.get("step"):
+                    self.share[e["step"]] = i
+        self.events.sort(key=lambda e: e["t"])
         self.labels = {e["thing"]: e["label"] for e in self.events if e.get("kind") == "name"}
         self._derived = {}
 
@@ -150,6 +156,10 @@ class Recording:
             out = []
             for channel, columns, name in self.places():
                 out += _jumps(channel, self.moments(channel, columns, name), channel.startswith("server."))
+            # Whoever sits in something goes with it, and that is said of the thing.
+            carried = {(j["t"], t) for j in out for t in j.get("things") or [j["thing"]]}
+            out = [j for j in out if not j.pop("riding") or not all(
+                (j["t"], r) in carried for r in j["ridden"])]
             self._derived["jumps"] = sorted(out, key=lambda j: j["t"])
         return self._derived["jumps"]
 
@@ -212,19 +222,28 @@ class Recording:
         e = found[number - 1]
         return e.get("opened", e["t"]), e["t"], e
 
-    def timeline(self, since, until):
+    def together(self, step):
+        """Whether another step was played by the same server as this one; each share has one of its own."""
+        mine = self.share.get(step)
+        return lambda other: mine is None or self.share.get(other, mine) == mine
+
+    def timeline(self, since, until, step=None):
         """What happened between two times: the events that say something, and the jumps and vanishings."""
+        mine = self.together(step)
         out = [(e["t"], say(self, e), e.get("kind")) for e in self.events
-               if since <= e["t"] <= until and e.get("kind") not in QUIET]
-        out += [(j["t"], say_jump(self, j), "jump") for j in self.jumps() if since <= j["t"] <= until]
+               if since <= e["t"] <= until and mine(e.get("step")) and e.get("kind") not in QUIET
+               and not (e.get("kind") == "screen" and e.get("text") == "ChatScreen")]
+        out += [(j["t"], say_jump(self, j), "jump") for j in self.jumps()
+                if since <= j["t"] <= until and mine(j["step"])]
         out += [(p["t"], say_presence(self, p), "presence") for p in self.presence()
-                if since <= p["t"] <= until and not p["thing"].startswith("item")]
+                if since <= p["t"] <= until and mine(p["step"]) and not p["thing"].startswith("item")]
         # The same thing said by the server and by several clients at once is said once.
         seen, short = {}, []
         for t, text, kind in sorted(out, key=lambda x: x[0]):
-            if text in seen and t - seen[text] < 1:
+            same = re.sub(r"-?\d[\d.]*", "#", text) if kind == "refused-movement" else text
+            if same in seen and t - seen[same] < 1:
                 continue
-            seen[text] = t
+            seen[same] = t
             short.append((t, text, kind))
         return short
 
@@ -238,7 +257,8 @@ class Recording:
                 with open(file, errors="replace") as f:
                     for line in f:
                         m = re.match(r"\[([\d:.]+)\] \[[^\]]*/(WARN|ERROR|FATAL)\] (?:\[[^\]]*\]:? ?)*(.*)", line)
-                        if m and not USUAL.search(m.group(3)):
+                        # Refused movement is an event already.
+                        if m and not re.search(r"moved (too quickly|wrongly)!", m.group(3)) and not USUAL.search(m.group(3)):
                             key = (m.group(2), re.sub(r"[0-9a-f]{8}-[0-9a-f-]{27}|\d+", "#", m.group(3))[:120])
                             one = found.setdefault(key, [0, m.group(1), m.group(3).strip()[:160],
                                                          str(file.relative_to(self.directory))])
@@ -276,9 +296,11 @@ def _minus(a, b):
 def _jumps(channel, moments, server):
     out = []
     history = collections.defaultdict(lambda: collections.deque(maxlen=8))
+    going = {}  # what left its course and goes on that way, which is one event: {thing: (how far off a second, entry)}
     before = None
     for now in moments:
         if before is None or before[1:4] != now[1:4]:
+            going.clear()
             history.clear()  # another step, or measured from another place
             before = now
             continue
@@ -302,6 +324,15 @@ def _jumps(channel, moments, server):
                 moved[thing] = math.sqrt(sum(v * v for v in usual)) * step
             past.append(velocity)
         broke = {t: v for t, v in off.items() if math.hypot(*v) > max(JUMP, FAST * moved[t])}
+        still = {}
+        for thing, (rate, entry) in going.items():
+            v = tuple(d / step for d in broke.get(thing, (0, 0, 0)))
+            size, was = math.hypot(*v), math.hypot(*rate)
+            if size and size < 1.3 * was and sum(a * b for a, b in zip(v, rate)) > 0.9 * size * was:
+                still[thing] = (v, entry)
+                entry["goes_on"] = True
+                del broke[thing], off[thing]
+        first = len(out)
         base = {"t": now[0], "step": now[1], "attempt": now[2], "channel": channel}
         groups = []  # things that were moved by the same way at once
         for thing, v in broke.items():
@@ -328,6 +359,12 @@ def _jumps(channel, moments, server):
                 for thing in things:
                     out.append({**base, "thing": thing, "off": math.hypot(*v), "way": v, "with": 1,
                                 **({"beside": _distance(v, main[0])} if beside else {})})
+        for entry in out[first:]:
+            ridden = [now[5][t][0] for t in entry.get("things") or [entry["thing"]] if t in now[5]]
+            entry.update(ridden=ridden, riding=bool(ridden) and all(ridden))
+            for thing in entry.get("things") or (broke if entry["thing"] == "everything" else [entry["thing"]]):
+                still[thing] = (tuple(d / step for d in broke[thing]), entry)
+        going = still
         before = now
     return out
 
@@ -398,6 +435,9 @@ def say_jump(rec, j):
     if "beside" in j:
         return (f"{rec.label(j['thing'])} was put {number(j['beside'])} m beside its place when the things around it "
                 f"were moved together, {where}")
+    if j.get("goes_on"):
+        return (f"{rec.label(j['thing'])} left its course and went on otherwise, {off} m off in the first "
+                f"{'tick' if j['channel'].startswith('server.') else 'frame'}, {where} ({j['channel']})")
     return f"{rec.label(j['thing'])} jumped {off} m off its course {where} ({j['channel']})"
 
 
@@ -562,7 +602,7 @@ def _marks(rec, run):
         else:
             head += f", {e.get('who')}" + (f": {e['text']}" if e.get("text") else "")
             since, until = e["t"] - NEAR_MARK, e["t"] + NEAR_MARK
-        near = rec.timeline(since, until)
+        near = rec.timeline(since, until, e["step"])
         if len(near) > each:  # what says most first, but told in its order
             begins = next((t for t, _, k in reversed(near) if k == "step-begin" and t <= e["t"]), -math.inf)
             weight = {"jump": 0, "error": 0, "presence": 1, "refused-movement": 1, "entity": 3, "sound": 4, "log": 3}
@@ -587,9 +627,22 @@ def _own_events(rec, run):
     known = QUIET | {"step-begin", "step-end", "error", "log", "missing", "reveal", "entity", "sound", "screen",
                      "disconnect", "restart", "restart-cancelled", "server-ended", "seat", "delay", "back", "dimension"}
     kinds = collections.defaultdict(list)
+    begins = {(a["step"], a["attempt"]): a["begin"] for a in rec.attempts()}
+    seen, setups = {}, 0
     for e in rec.events:
-        if e.get("kind") not in known:
-            kinds[e["kind"]].append(e)
+        if e.get("kind") in known:
+            continue
+        if e["kind"] == "refused-movement":  # said every tick, and in setups by everybody who is put elsewhere
+            begin = begins.get((e.get("step"), e.get("attempt", 1)))
+            who = (e.get("text") or "").split(" moved ")[0]
+            if begin is None or e["t"] < begin:
+                setups += 1
+                continue
+            if e["t"] - seen.get(who, -math.inf) < 1:
+                seen[who] = e["t"]
+                continue
+            seen[who] = e["t"]
+        kinds[e["kind"]].append(e)
     if not kinds:
         return []
     out = ["", "## Events", ""]
@@ -598,6 +651,8 @@ def _own_events(rec, run):
         most = max(4, min(12, room // len(kinds)))
         out += _shorten([f"- step {e['step']}, t {number(e['t'])}: {say(rec, e)}" for e in events], most,
                         f"session query {run} events --where kind={kind} --limit 0")
+    if setups:
+        out.append(f"- Movement was also refused {setups} times while steps were set up.")
     return out
 
 
@@ -744,10 +799,13 @@ def state_near(rec, text, within):
             (begin - NEAR_MARK, stop + NEAR_MARK)
     else:
         since, until = begin - within, stop + within
-    state = {}
+    state, step = {}, e.get("step") if e else None
+    mine = rec.together(step)
     for channel in rec.files():
         nearest, best = [], 2.0
         for row in rec.rows(channel, begin - best, begin + best):
+            if not (row[1].isdigit() and mine(int(row[1]))):
+                continue
             off = abs(float(row[0]) - begin)
             if off < best - 0.003:
                 nearest, best = [row], off
@@ -755,7 +813,7 @@ def state_near(rec, text, within):
                 nearest.append(row)
         if nearest:
             state[channel] = (list(rec.units(channel)), nearest)
-    return rec.timeline(since, until), state
+    return rec.timeline(since, until, step), state
 
 
 # Lag.

@@ -39,6 +39,7 @@ public final class SpaceAddOn implements AddOn {
     private static final List<Integer> COUNTS = new ArrayList<>();
     private final Map<String, Seen> regions = new HashMap<>();
     private final Map<UUID, CoastingOrbit> orbits = new HashMap<>();
+    private final Set<UUID> burning = new HashSet<>();
     private final Map<UUID, Quat> rotations = new HashMap<>();
     private final Map<UUID, Double> turns = new HashMap<>();
     private long clock;
@@ -124,6 +125,7 @@ public final class SpaceAddOn implements AddOn {
         COUNTS.clear();
         orbits.clear();
         rotations.clear();
+        burning.clear();
         turns.clear();
         regions.clear();
         regions.putAll(look(s));
@@ -198,7 +200,14 @@ public final class SpaceAddOn implements AddOn {
             boolean burning = craft.entity() instanceof CraftEntity entity
                     && entity.flightTelemetry().map(f -> f.thrusting() || f.engineEnabled() && f.throttle() > 0)
                             .orElse(false);
-            if (before != null && orbit != null && before != orbit && !burning
+            // The tick in which the engine goes off still has some of its thrust.
+            boolean burnt = burning || this.burning.contains(craft.id());
+            if (burning) {
+                this.burning.add(craft.id());
+            } else {
+                this.burning.remove(craft.id());
+            }
+            if (before != null && orbit != null && before != orbit && !burnt
                     && before.stateAt(now) instanceof CoastingOrbit.At foretold
                     && orbit.stateAt(now) instanceof CoastingOrbit.At found
                     && foretold.state().body().equals(found.state().body())) {

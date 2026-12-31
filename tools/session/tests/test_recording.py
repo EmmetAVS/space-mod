@@ -106,6 +106,36 @@ class Recordings(unittest.TestCase):
         self.assertEqual(["everything"], [j["thing"] for j in found])
         self.assertAlmostEqual(2.0, found[0]["off"], delta=0.05)
 
+    def test_a_change_of_course_is_said_once(self):
+        rec = self.make()
+        rows = ["t,step,attempt,name,x,y,z"]
+        x = 0.0
+        for i in range(100):
+            x += 0.1 if i < 50 else 1.1
+            rows += [f"{1 + i / 20:.4f},1,1,still,0,0,0", f"{1 + i / 20:.4f},1,1,mover,{x:.4f},0,0"]
+        (rec.directory / "server.things.csv").write_text("\n".join(rows) + "\n")
+        found = [j for j in recording.Recording(rec.directory).jumps() if j["channel"] == "server.things"]
+        self.assertEqual([("mover", True, 1.0)], [(j["thing"], j.get("goes_on"), round(j["off"], 2)) for j in found])
+
+    def test_there_and_back_are_two_jumps(self):
+        rec = self.make()
+        file = rec.directory / "PlayerA.drawn.csv"
+        lines = file.read_text().splitlines()
+        i = next(i for i, l in enumerate(lines) if l.startswith("6.0") and ",stone," in l)
+        lines[i] = lines[i].replace(",stone,3,", ",stone,4,")
+        file.write_text("\n".join(lines) + "\n")
+        self.assertEqual(["stone", "stone"], [j["thing"] for j in recording.Recording(rec.directory).jumps()])
+
+    def test_refused_movement_is_not_a_flood(self):
+        rec = self.make()
+        with open(rec.directory / "events.jsonl", "a") as f:
+            for i in range(40):
+                f.write(json.dumps({"t": (0.5 if i < 20 else 4) + i / 100, "step": 1, "attempt": 1, "by": "server",
+                                    "kind": "refused-movement", "text": f"PlayerA moved too quickly! {i},0,0"}) + "\n")
+        text, _ = recording.summary(recording.Recording(rec.directory))
+        self.assertEqual(1, text.split("## Events")[1].count("moved too quickly"))
+        self.assertRegex(text, r"refused \d+ times while steps were set up")
+
     def test_a_thing_missing_for_some_frames(self):
         found = [p for p in self.make(gone=(5.0, 5.05)).presence()]
         self.assertEqual([("mover", "was missing")], [(p["thing"], p["what"]) for p in found])
@@ -171,6 +201,29 @@ class Recordings(unittest.TestCase):
         text, _ = recording.summary(recording.Recording(rec.directory))
         self.assertLessEqual(len(text.splitlines()), 200)
         self.assertRegex(text, r"\.\.\. and \d+ more: `session query run problems --limit 0`")
+
+    def test_a_rider_goes_with_what_they_sit_in(self):
+        rec = self.make()
+        craft, players = ["t,step,attempt,name,x,y,z"], ["t,step,attempt,name,x,y,z,riding"]
+        for i in range(60):
+            t, x = 1 + i / 20, 0 if i < 40 else 7
+            craft += [f"{t:.4f},1,1,cart,{x},0,0", f"{t:.4f},1,1,other,0,0,0"]
+            players += [f"{t:.4f},1,1,PlayerA,{x},1,0,cart", f"{t:.4f},1,1,PlayerB,{x},1,0,"]
+        (rec.directory / "server.things.csv").write_text("\n".join(craft) + "\n")
+        (rec.directory / "server.players.csv").write_text("\n".join(players) + "\n")
+        found = recording.Recording(rec.directory).jumps()
+        self.assertEqual(1, sum(j["thing"] == "cart" for j in found))
+        self.assertEqual([], [j for j in found if j["thing"] == "PlayerA"])
+
+    def test_a_mark_has_only_what_its_own_server_did(self):
+        write(self.home / "all" / "share-1")
+        write(self.home / "all" / "share-2")
+        file = self.home / "all/share-2/events.jsonl"
+        file.write_text(file.read_text().replace('"step": 1', '"step": 2').replace("r1", "r2"))
+        text, _ = recording.summary(recording.Recording(self.home / "all"))
+        block = text[text.index("**mark 1**"):text.index("**mark 2**")]
+        self.assertIn("region r1", block)
+        self.assertNotIn("region r2", block)
 
     def test_shares_are_read_as_one_run(self):
         write(self.home / "all" / "share-1")
