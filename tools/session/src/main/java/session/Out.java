@@ -107,6 +107,16 @@ public final class Out {
         }
     }
 
+    /** Rows of a channel, all with the time {@code t}. A column is a name, or a name and its unit after a space. */
+    public static Row rows(String channel, List<String> columns, double t) {
+        Table table;
+        synchronized (TABLES) {
+            table = TABLES.get(channel);
+        }
+        Table found = table != null ? table : table(channel, columns.stream().map(Column::of).toList());
+        return values -> found.writeAt(t, values);
+    }
+
     /** Called often; writes what there is to the disk once a second, so that a crash loses little. */
     public static void flushSometimes() {
         if (System.nanoTime() - flushed > 900_000_000L) {

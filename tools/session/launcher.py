@@ -308,10 +308,10 @@ def build(project, name, product_name, product_directory, into, log):
             for kind in ("server", "client", "clientData")}
 
 
-def run_child(command, env, output, timeout=1800):
+def run_child(command, env, output, timeout=1800, cwd=None):
     """A child in its own process group, which ends with this program."""
     child = subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
-                             start_new_session=True)
+                             start_new_session=True, cwd=cwd)
     try:
         return child.wait(timeout)
     finally:
@@ -354,7 +354,8 @@ def command(launch, properties, extra=(), memory="2G"):
 def list_steps(project, session, launch, work, seed, env):
     """The session's steps, from a plain Java if its class allows that, or else from the game itself."""
     done = subprocess.run([launch["java"], f"-Dsession.seed={seed}", "-cp", launch["classpath"], "session.Plan",
-                           session["session"]], capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL)
+                           session["session"]], capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL,
+                          cwd=ensure(work))  # the game's logging makes its files where it is started
     for line in done.stdout.splitlines():
         if line.startswith("STEPS "):
             return json.loads(line[6:]), None
@@ -564,7 +565,8 @@ class Run:
             elif kind == "cannot-start":
                 self.cannot_start = e.get("text", "") + (f" at {e['at']}" if e.get("at") else "")
             elif kind == "step-begin":
-                self.say(f"step {e['step']}: {e['title']} ({e['seconds']} s)")
+                # Whoever plays also sees the terminal.
+                self.say(f"step {e['step']}: {e.get('blind') or e['title']} ({e['seconds']} s)")
             elif kind in ("error", "check") and (kind == "error" or e.get("result") == "FAILED"):
                 self.say(f"  {'FAILED' if kind == 'check' else 'error'} step {e['step']}: "
                          f"{e.get('what') or e.get('text')}"
@@ -949,3 +951,25 @@ def write_json(file, value):
     partial = file.with_suffix(".partial")
     partial.write_text(json.dumps(value, indent=1, ensure_ascii=False) + "\n")
     partial.replace(file)
+
+
+def load_client(project, session, launches, work, env):
+    """Loads the client classes in a run of the data generator, which opens no window. Returns what is wrong, or None."""
+    directory = ensure(work / "client-data")
+    addon = project.config.get("addon", {})
+    properties = {"session.checkClient": "true", "session.class": session["session"]}
+    if addon.get("client"):
+        properties["session.addon.client"] = addon["client"]
+    if session.get("client"):
+        properties["session.client"] = session["client"]
+    log = work / "client-data.log"
+    with open(log, "wb") as output:
+        try:
+            run_child(command(launches["clientData"], properties), env, output, 300, directory)
+        except subprocess.TimeoutExpired:
+            return "the data generator did not end within 5 minutes"
+    text = log.read_text(errors="replace")
+    if "Session: the client classes load" in text:
+        return None
+    lines = [l for l in text.splitlines() if "Exception" in l or "Error" in l or "error" in l]
+    return "\n".join(l[:300] for l in lines[:8]) or text[-800:]

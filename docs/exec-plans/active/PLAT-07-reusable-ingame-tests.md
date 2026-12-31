@@ -19,8 +19,8 @@ After this work a node writes only its steps. `tools/session/session run REND-06
 - [x] (2026-12-30) Read the sessions of REGION-04 and REND-06 in full, and the launchers, recorders or guides of REND-05, WORLD-01, ASSY-01 and REGION-02 in part; prototype of the uncertain parts (`prototypes/PLAT-07/`); spec and plan drafted.
 - [x] (2026-12-30) Requester's review: every feature of the earlier sessions collected in `prototypes/PLAT-07/FEATURES.md`; windows that fit, use by agents and separation from the mod added; the separation tried in the prototype.
 - [x] (2026-12-30) Milestone 1: a session runs without windows, on this mod (`sessions/example`) and on a tiny other one (`tools/session/tests/other-mod`). Much of Milestone 2 (recorder, summary, query) was written with it.
-- [ ] Milestone 2: the recording, its analysis, and the commands for agents.
-- [ ] Milestone 3: the windows. **Gate:** the requester plays `tour`, about five minutes.
+- [ ] Milestone 2: the recording, its analysis, and the commands for agents. Done: channels, events, summary, query, lag, compare, `new`, `check`, the Python tests (`tools/session/tests`, with a stand-in for the game and the tiny mod in the real one). Left: try `send`, `--stay` and `keep` on a real run.
+- [ ] Milestone 3: the windows. **Gate:** the requester plays `tour`, about five minutes. (2026-12-30) Written; the client classes load (`session check tour --client`) and `tour` passes headless. No window has been opened yet.
 - [ ] Milestone 4: the other features that need no window.
 - [ ] Milestone 5: REGION-04's and REND-06's sessions on the tool.
 - [ ] Milestone 6: the faults, a new agent's try, the guides, candidate.
@@ -46,6 +46,10 @@ After this work a node writes only its steps. `tools/session/session run REND-06
 - Observation: faults of earlier sessions that this tool must not repeat are listed under Context and Orientation, "What the earlier sessions learned".
   Evidence: the scripts and code of REGION-04's, REND-05's and WORLD-01's sessions, and REND-06's ExecPlan.
 
+
+- Observation: the first headless run of the example failed its check "the craft came closer", and `query --around` showed why without a look at the code: `server.clock` stood still and `server.ticks` said frozen throughout the step. The setup's freeze outlived the setup.
+  Evidence: run `example-20261230-181033`; the runner now ends the setup's freeze when the step begins.
+- Observation: anything of the game that is started without a working directory of its own leaves `logs/` and `config/` in the repository. The launcher gives every program one.
 
 ## Decision Log
 
@@ -87,6 +91,16 @@ After this work a node writes only its steps. `tools/session/session run REND-06
   Rationale: the scope has grown much beyond the roadmap's row, and it spans a launcher, networking, client code that the agent cannot run, and an interface that others will write against.
   Date/Author: 2026-12-30 / planner.
 
+
+- Decision: Every row of one server tick has the same `t`.
+  Rationale: positions from several channels can then be set against each other exactly, which `lag` needs.
+  Date: 2026-12-30.
+- Decision: A blind group's names are left out of the launcher's output too, not only of the panel.
+  Rationale: whoever plays also sees the terminal.
+  Date: 2026-12-30.
+- Decision: The three ways to fail of the spec's criterion 3 are a session on the tiny mod (`broken`), run by `test_game.py`.
+  Rationale: they are the tool's behaviour, and `features` must exit 0.
+  Date: 2026-12-30.
 
 ## Outcomes & Retrospective
 

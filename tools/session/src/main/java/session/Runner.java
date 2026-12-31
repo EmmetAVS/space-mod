@@ -341,7 +341,8 @@ final class Runner {
                 // So that the clients have caught up and the requester has read what to watch.
                 if (t >= (headless ? 10 : 80)) {
                     began = Out.now();
-                    Out.event("step-begin", "title", step.title, "seconds", step.seconds);
+                    Out.event("step-begin", "title", step.title, "seconds", step.seconds,
+                            "blind", step.group != null && step.group.blind ? letter(step) : null);
                     record(true);
                     frozen = false; // The setup's freeze ends here; the step may ask for its own.
                     addOn("beginning", () -> Names.addOn().begin(stage));
