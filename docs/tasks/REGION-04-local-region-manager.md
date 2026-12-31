@@ -1,5 +1,7 @@
 # REGION-04: Local-region manager
 
+> **Superseded in part by [REGION-05](REGION-05-floating-player-positions.md), in force once that node is `done`:** R4, first bullet, "A floating player's and a thing's state changes by at most 1 cm and 1 cm/s", for a floating player: the state is the one at the player's time (R3), and at a structure's first block REGION-05 R6 applies; R5, first bullet, "A floating player in a region has the state that their Minecraft position and movement correspond to", as far as the time goes: it is the player's time, not the clock (REGION-05 R1); R5, "Keeping pace", "One limit: if server ticks are up to 300 ms late just before a transfer that changes the velocity of the region's origin by at most 1.33 m/s, the player may be up to 0.2 m off"; CR-1, part (b), the offset of a floating player after late server ticks; R7, first bullet, "No craft, player or thing moves in Minecraft because of it by more than 1 mm": it holds for craft and things as REGION-05 R6 states, and for floating players R6 gives 1 cm; R9, `time` in what `region player` prints, for a floating player: the player's time (REGION-05 R1).
+
 Roadmap node: **REGION-04** in [the roadmap](../roadmap.md), which holds this node's status, dependencies and artifacts. Node type: `impl`.
 
 Verification level: V1
