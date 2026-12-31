@@ -42,7 +42,6 @@ import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.client.event.ToastAddEvent;
 import net.neoforged.neoforge.client.event.ViewportEvent;
-import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 import org.joml.Vector3f;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.glfw.GLFW;
@@ -356,8 +355,8 @@ public final class SessionClient {
 
     @SubscribeEvent
     static void register(RegisterGuiLayersEvent event) {
-        event.registerAbove(VanillaGuiLayers.HOTBAR, ResourceLocation.fromNamespaceAndPath(SessionMod.ID, "panel"),
-                SessionClient::render);
+        // Above what the mod under test draws, too.
+        event.registerAboveAll(ResourceLocation.fromNamespaceAndPath(SessionMod.ID, "panel"), SessionClient::render);
     }
 
     private static void render(GuiGraphics graphics, DeltaTracker delta) {
@@ -391,11 +390,25 @@ public final class SessionClient {
         if (noteTicks > 0) {
             add(font, lines, colours, note, 0xFF80FF80);
         }
-        int left = graphics.guiWidth() - WIDTH - PADDING;
-        graphics.fill(left - PADDING, 0, graphics.guiWidth(), 2 * PADDING + 10 * lines.size(), 0xA0000000);
+        float scale = scale(minecraft.getWindow().getWidth(), minecraft.getWindow().getGuiScale());
+        graphics.pose().pushPose();
+        graphics.pose().translate(graphics.guiWidth(), 0, 0);
+        graphics.pose().scale(scale, scale, 1);
+        int left = -WIDTH - PADDING;
+        graphics.fill(left - PADDING, 0, 0, 2 * PADDING + 10 * lines.size(), 0xA0000000);
         for (int i = 0; i < lines.size(); i++) {
             graphics.drawString(font, lines.get(i), left, PADDING + 10 * i, colours.get(i), false);
         }
+        graphics.pose().popPose();
+    }
+
+    /**
+     * Of the panel, as a part of the game's own scale. It leaves the left of a narrow window to the mod's displays:
+     * at most 0.42 of the width, but no letter is smaller than two pixels a dot. In whole pixels, so that it is sharp.
+     */
+    private static float scale(int width, double guiScale) {
+        int dots = Math.max(2, (int) (0.42 * width / (WIDTH + 2 * PADDING)));
+        return (float) (Math.min(dots, guiScale) / guiScale);
     }
 
     private static String name(KeyMapping mapping) {

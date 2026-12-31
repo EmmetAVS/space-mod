@@ -24,6 +24,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
+import net.neoforged.neoforge.client.event.RenderPlayerEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL30;
@@ -132,6 +133,15 @@ final class Pictures {
     @SubscribeEvent
     static void screen(ScreenEvent.Render.Pre event) {
         if (camera != null) {
+            event.setCanceled(true);
+        }
+    }
+
+    /** From the player's own eyes the game would otherwise draw the inside of their head. */
+    @SubscribeEvent
+    static void player(RenderPlayerEvent.Pre event) {
+        if (camera != null && !ROUND.isEmpty() && ROUND.peek().view.place() == null
+                && event.getEntity() == Minecraft.getInstance().player) {
             event.setCanceled(true);
         }
     }

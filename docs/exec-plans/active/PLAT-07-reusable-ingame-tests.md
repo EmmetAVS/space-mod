@@ -75,6 +75,8 @@ The implementer reads the recordings of the other two (`sessions/runs/`, only on
 - Observation: in REND-06's played run (`REND-06-20261230-205301`) the summary listed 641 jumps, most of them the two fast passes: a frame shown 5 ms early or late is 1.5 m at 300 m/s. A picture's thing may now be up to 20 ms ahead or behind along its way; to the side the limit is as before. The same run gives 84.
 - Observation: `REGION-04 --step 7 --last 9 --delay 100` in two windows (`REGION-04-20261230-210647`): all checks well, both games back 8 and 12 s after the kill without a click, 100 ms each way in force throughout, about 510 frames a second at 12 chunks (on battery). Nobody marked or noted anything in either run, so matching marks and notes by a new agent is still untried.
 
+- Observation: the pictures of `tour --unattended` (`tour-20261230-211442`, all well) showed two faults of the tool that nobody had mentioned: the mod's own display covered the left of the panel for a seated player, and a picture from the player's own eyes showed the inside of their head. The panel is now drawn above other displays and narrower in a narrow window, and the player is left out of such a picture. `tour --step 5 --last 5 --unattended` is to show both.
+
 ## Decision Log
 
 
