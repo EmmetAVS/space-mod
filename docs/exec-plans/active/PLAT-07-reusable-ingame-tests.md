@@ -151,6 +151,8 @@ The other two faults were not drawn by lot. In runs where the patch was named, t
 
 Left as it is: a simulated player who chases something with `move` called again and again is listed with many small jumps, and `query --step` takes one step, not a range.
 
+(2026-12-30) The requester's checks on C1. They played REND-06 with a random picture fault (`REND-06-20261230-205301`), and a new agent with only the guides and the recording named it: "a window draws PlayerA's craft 1.5 m too high for 0.50 s, then drops it back, just after the viewer's own frame of reference changes", with window, step and time of 17 cases. `patch_sha256` is that of `shifted-after-move.patch`, which does just that. The requester had no complaint about either played run. Left: `tour --unattended`, and marks and notes matched by a new agent, since nobody marked anything; for that REND-06 step 6 is played once more with one mark and one note.
+
 ## Context and Orientation
 
 
