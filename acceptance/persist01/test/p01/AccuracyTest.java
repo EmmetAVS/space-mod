@@ -147,7 +147,9 @@ class AccuracyTest {
             assertTrue(g.record(c).stateGuaranteed());
             g.forceload(8, 8);
             s.ticks(20);
-            g.joinAndSeat("Alice", c, 0);
+            // The craft is not loaded. 3e12 m out its place changes by millimetres from tick to tick.
+            g.join("Alice");
+            g.seatUnloadedPlacedWithinOneTick("Alice", c, 0);
             g.burn("Alice", c, 10);
             Rec burnt = g.record(c);
             assertTrue(burnt.anchorTime() > 0 && burnt.fuel() < 200, "the burn moved the anchor");

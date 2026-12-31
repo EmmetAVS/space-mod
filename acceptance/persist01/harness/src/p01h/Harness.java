@@ -79,6 +79,11 @@ public final class Harness {
 
     private record Waiting(String id, long until) {}
 
+    /** A craft to be read at each of the next ticks, until {@code count} readings are taken. */
+    private record Trace(String id, UUID craft, int count, List<Map<String, Object>> readings) {}
+
+    private final List<Trace> traces = new ArrayList<>();
+
     private static final class Bot {
         ServerPlayer player;
         EmbeddedChannel channel;
@@ -137,6 +142,7 @@ public final class Harness {
         for (String[] request : due) {
             handle(event.getServer(), request[0]);
         }
+        traces.removeIf(t -> read(event.getServer(), t));
         for (Bot bot : bots.values()) {
             drain(bot);
             act(bot);
@@ -148,6 +154,31 @@ public final class Harness {
             emit(map("id", w.id(), "ok", true, "tick", ticks));
             return true;
         });
+    }
+
+    /** Takes one reading; answers and returns true when there are enough. */
+    private boolean read(MinecraftServer server, Trace trace) {
+        try {
+            // Record, clock and entities together, in this one tick.
+            List<double[]> at = new ArrayList<>();
+            for (CraftEntity c : craftEntities(server)) {
+                if (trace.craft().equals(c.craftId())) {
+                    at.add(new double[] {c.getX(), c.getY(), c.getZ()});
+                }
+            }
+            trace.readings().add(map("tick", ticks,
+                    "record", run(server, server.createCommandSourceStack(), "spacemod craft record " + trace.craft()),
+                    "clock", run(server, server.createCommandSourceStack(), "spacemod clock"),
+                    "entities", at));
+            if (trace.readings().size() < trace.count()) {
+                return false;
+            }
+            emit(map("id", trace.id(), "ok", true, "tick", ticks, "readings", trace.readings()));
+        } catch (Throwable t) {
+            t.printStackTrace();
+            emit(map("id", trace.id(), "ok", false, "error", t.toString(), "tick", ticks));
+        }
+        return true;
     }
 
     /**
@@ -217,6 +248,11 @@ public final class Harness {
         try {
             if (op.equals("wait")) {
                 waiting.add(new Waiting(id, ticks + Long.parseLong(rest)));
+                return;
+            }
+            if (op.equals("trace")) {
+                String[] a = rest.split(" ");
+                traces.add(new Trace(id, UUID.fromString(a[0]), Integer.parseInt(a[1]), new ArrayList<>()));
                 return;
             }
             Map<String, Object> result = dispatch(server, op, rest);

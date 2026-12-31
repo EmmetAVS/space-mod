@@ -1,0 +1,4 @@
+{
+  "_comment": "CORE-18 adds no suite and no step. It changes the PERSIST-01 suite (acceptance/PERSIST-01/v7), which the step persist01Test in tools/harness/suites.json runs, with the same 240 cases.",
+  "steps": []
+}

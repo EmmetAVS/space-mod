@@ -276,6 +276,23 @@ public final class Server implements AutoCloseable {
         return new Result(success, out);
     }
 
+    /** A craft's record, the clock and its craft entities' positions, all read in one server tick. */
+    public record Reading(long tick, Result record, Result clock, List<double[]> entities) {}
+
+    /** Readings of a craft at {@code count} server ticks in a row. */
+    public List<Reading> trace(String craft, int count) {
+        List<Reading> out = new ArrayList<>();
+        for (JsonElement element : request("trace", craft, count).getAsJsonArray("readings")) {
+            JsonObject o = element.getAsJsonObject();
+            List<double[]> entities = new ArrayList<>();
+            o.getAsJsonArray("entities").forEach(e -> entities.add(Game.doubles(e)));
+            out.add(new Reading(o.get("tick").getAsLong(),
+                    result("spacemod craft record " + craft, o.getAsJsonObject("record")),
+                    result("spacemod clock", o.getAsJsonObject("clock")), entities));
+        }
+        return out;
+    }
+
     /** Runs a command as the console. */
     public Result run(String command) {
         return result(command, request("run", command));
