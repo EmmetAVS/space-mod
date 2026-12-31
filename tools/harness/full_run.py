@@ -1,11 +1,16 @@
-"""Run every accepted acceptance suite against a node's candidate, and record the result.
+"""Run the acceptance suites that a node's acceptance needs, or every suite on main, and record the result.
 
-    full-run NODE-ID [--check] [--fresh]
+    full-run NODE-ID [--check] [--fresh]    # before acceptance: the node's own suites and those its change can affect
+    full-run main [--check] [--fresh]       # every suite, for the requester to start when the machine is free
 
-For the verifier's final evaluation (docs/verification/README.md §6). It evaluates the node branch's head in
+The first is for the verifier's final evaluation (docs/verification/README.md §6). It evaluates the node branch's head in
 .claude/worktrees/eval-<ID>, with acceptance/ as it will be on main once the node is accepted: main's suites
 merged with those of verify/<ID>. The steps are listed in tools/harness/suites.json and, for suites added since,
-in docs/verification/<ID>/suites.json. It refuses to start while a suite is not listed.
+in docs/verification/<ID>/suites.json. It refuses to start while a suite is not listed. Which steps a node needs is
+worked out by required_steps(), and again by `accept`.
+
+`full-run main` evaluates main's head in .claude/worktrees/nightly and commits its record to the branch `nightly`. A
+step that fails there is needed for every acceptance until it passes again.
 
 Run it again after an interruption or a failure: steps that passed on the same candidate, suites and command are
 kept, and every attempt stays in the record. A step that passed in an earlier committed full run, of any node, is not
@@ -44,11 +49,12 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from harness_lib import (MAIN, HarnessError, field_value, get_node, git, git_ok, load_roadmap, ls_dir,  # noqa: E402
-                         main_checkout, node_branches, resolve, show)
+                         main_checkout, node_branches, resolve, show, worktree_paths)
 
 REGISTRY = "tools/harness/suites.json"
 LANES = ("cpu", "server", "alone")  # cpu and server run beside each other, one step at a time in each; then alone
-STEP_FIELDS = {"id", "task", "lane", "cases", "skipped", "init", "jars", "only", "exclude", "classes", "covers"}
+STEP_FIELDS = {"id", "task", "lane", "cases", "skipped", "init", "jars", "only", "exclude", "classes", "covers", "before"}
+NIGHTLY = "nightly"  # the branch with the records of `full-run main`, and the name of its worktree
 RECORD_NAME = re.compile(r"full-run-[0-9a-f]{12}-\d+\.json")
 UNBUILT = ("sessions/", "tools/session/", "prototypes/")  # in no build of the product; see step_inputs
 STEP_TIMEOUT = 4 * 3600  # seconds; a hung step must not hold an unattended run for ever
@@ -56,11 +62,11 @@ STEP_TIMEOUT = 4 * 3600  # seconds; a hung step must not hold an unattended run 
 
 # ------------------------------------------------------------------ what has to run
 
-def merged_tree(repo: Path, ref: str) -> str:
-    """The tree of main after merging `ref`, as accept will leave it."""
-    if ref == MAIN:
-        return git(repo, "rev-parse", f"{MAIN}^{{tree}}")
-    proc = subprocess.run(["git", "-C", str(repo), "merge-tree", "--write-tree", "--name-only", MAIN, ref],
+def merged_tree(repo: Path, ref: str, main: str = MAIN) -> str:
+    """The tree of `main` after merging `ref`, as accept will leave it."""
+    if ref == main:
+        return git(repo, "rev-parse", f"{main}^{{tree}}")
+    proc = subprocess.run(["git", "-C", str(repo), "merge-tree", "--write-tree", "--name-only", main, ref],
                           capture_output=True, text=True)
     if proc.returncode != 0:
         files = [l for l in proc.stdout.split("\n\n")[0].splitlines()[1:] if l]
@@ -128,8 +134,8 @@ def load_steps(repo: Path, tree: str) -> list[dict]:
 
 
 def definition(step: dict) -> dict:
-    """What makes a result reusable: everything but which manifests the step stands for."""
-    return {k: v for k, v in sorted(step.items()) if k != "covers"}
+    """What makes a result reusable: everything but which manifests the step stands for and when it is needed."""
+    return {k: v for k, v in sorted(step.items()) if k not in ("covers", "before")}
 
 
 def attempt_problem(step: dict, attempt: dict) -> str | None:
@@ -205,14 +211,13 @@ def _machine(environment: dict) -> tuple:
 
 
 def earlier_passes(repo: Path, ref: str, candidate: str, suites: str, runner: str, environment: dict,
-                   steps: list[dict]) -> dict[str, dict]:
-    """For each step whose newest result with the same inputs, in a full run committed on main or `ref`, is a pass:
-    that attempt and its record. A newer failure on the same inputs is never hidden behind an older pass."""
-    newest: dict[str, dict] = {}
-    for where in dict.fromkeys((MAIN, ref)):
-        for path in git(repo, "ls-tree", "-r", "--name-only", where, "--", "docs/verification/").splitlines():
-            if not RECORD_NAME.fullmatch(Path(path).name):
-                continue
+                   steps: list[dict]) -> dict[str, list[dict]]:
+    """For each step whose newest result with the same inputs, in a full run committed on main, `ref` or `nightly`, is a
+    pass: its passes with those inputs and their records, newest first. A newer failure is never hidden behind an older
+    pass."""
+    found: dict[str, list[dict]] = {}
+    for where in dict.fromkeys((MAIN, ref, NIGHTLY)):
+        for path in _records(repo, where):
             try:
                 record = json.loads(show(repo, where, path))
                 ran = {s["id"]: s for s in record["steps"] if s["attempts"] and "reused" not in s}
@@ -223,17 +228,29 @@ def earlier_passes(repo: Path, ref: str, candidate: str, suites: str, runner: st
                 used = record.get("runner") or runner_id(repo, record["candidate"])
                 for step in steps:
                     got = ran.get(step["id"])
-                    if (not used or got is None or got["definition"] != definition(step)
-                            or newest.get(step["id"], {"attempt": {"started": ""}})["attempt"]["started"]
-                            >= got["attempts"][-1]["started"]):
+                    if not used or got is None or got["definition"] != definition(step):
                         continue
                     if (step_inputs(repo, record["candidate"], record["suites"], used, steps, step)
                             == step_inputs(repo, candidate, suites, runner, steps, step)):
-                        newest[step["id"]] = {"record": path, "attempt": got["attempts"][-1]}
+                        name = f"{NIGHTLY}:{path}" if where == NIGHTLY else path
+                        found.setdefault(step["id"], []).append({"record": name, "attempt": got["attempts"][-1]})
             except (ValueError, KeyError, TypeError, AttributeError):
                 continue  # not a record; it proves nothing
-    by_id = {s["id"]: s for s in steps}
-    return {i: found for i, found in newest.items() if not attempt_problem(by_id[i], found["attempt"])}
+    passes = {}
+    for step in steps:
+        results = sorted(found.get(step["id"], []), key=lambda r: r["attempt"]["started"], reverse=True)
+        if results and not attempt_problem(step, results[0]["attempt"]):
+            passes[step["id"]] = [r for r in results if not attempt_problem(step, r["attempt"])]
+    return passes
+
+
+def _records(repo: Path, where: str) -> list[str]:
+    """The full-run records committed on a branch: on `nightly` at its root, elsewhere beside the nodes' reports."""
+    if not resolve(repo, where):
+        return []
+    under = [] if where == NIGHTLY else ["--", "docs/verification/"]
+    return [p for p in git(repo, "ls-tree", "-r", "--name-only", where, *under).splitlines()
+            if RECORD_NAME.fullmatch(Path(p).name)]
 
 
 def runner_id(repo: Path, ref: str | None = None) -> str:
@@ -241,6 +258,83 @@ def runner_id(repo: Path, ref: str | None = None) -> str:
     if ref is None:
         return git(HERE, "hash-object", "--no-filters", str(HERE / "full-run.init.gradle"))
     return git(repo, "rev-parse", "--verify", "--quiet", f"{ref}:tools/harness/full-run.init.gradle", check=False)
+
+
+# ------------------------------------------------------------------ which steps acceptance needs
+
+def main_runs(repo: Path) -> list[dict]:
+    """The records of `full-run main`, oldest first."""
+    return sorted((json.loads(show(repo, NIGHTLY, p)) for p in _records(repo, NIGHTLY)), key=lambda r: r["finished"])
+
+
+def failing_on_main(repo: Path) -> dict[str, str]:
+    """Step -> when it failed, for steps that failed in the last `full-run main` that had them and have not passed in
+    an accepted node's full run since."""
+    failing: dict[str, str] = {}
+    for record in main_runs(repo):
+        for step in record["steps"]:
+            if not step["attempts"] or attempt_problem(step["definition"], step["attempts"][-1]):
+                failing[step["id"]] = record["finished"]
+            else:
+                failing.pop(step["id"], None)
+    for path in _records(repo, MAIN) if failing else []:
+        try:
+            for step in json.loads(show(repo, MAIN, path))["steps"]:
+                last = step["attempts"][-1] if step["attempts"] else None
+                if last and last["started"] > failing.get(step["id"], "~") and not attempt_problem(step["definition"], last):
+                    del failing[step["id"]]
+        except (ValueError, KeyError, TypeError, AttributeError):
+            continue  # not a record; it proves nothing
+    return failing
+
+
+def required_steps(repo: Path, main: str, tree: str, head: str, steps: list[dict]) -> dict[str, str]:
+    """Step -> why it must pass before `head` is accepted. `full-run main` runs the others afterwards.
+
+    Needed are the suites the node adds or changes (all, for a file they share), those that the changed files need according to the listing
+    ('before'), and those that fail on main. A step without 'before' is needed for any change of the product, except a
+    timed one.
+    """
+    from invariants import administrative
+    changed = [p for p in git(repo, "diff", "--no-renames", "--name-only", git(repo, "merge-base", main, head), head).splitlines()
+               if not administrative(p) and not p.startswith((*UNBUILT, "core/src/test/", "mod/src/test/"))]
+    # What is in neither project (the wrapper, versions, settings) can affect everything.
+    shared = next((p for p in changed if not p.startswith(("core/", "mod/"))), None)
+    before = {s["id"]: definition(s) for s in load_steps(repo, merged_tree(repo, main, main))}
+    # Suites that changed: by their scripts' directory or their checksums. Unlike step_inputs() this does not suspect
+    # every file that a step could read, since `full-run main` runs what is left out.
+    old, new = (_files(repo, suites_id(repo, t)) if suites_id(repo, t) else {} for t in (main, tree))
+    suites = [p for p in sorted({*old, *new}) if old.get(p) != new.get(p)]
+    dirs = tuple(set().union(*(_suite_dirs(s) for s in steps)))
+    common = next((p for p in suites if not p.startswith(dirs or "/") and not p.endswith((".md", "MANIFEST.sha256"))
+                   and not re.match(r"src/test/(java|resources)/[^/]+/", p)), None)
+    failing = failing_on_main(repo)
+    why = {}
+    for step in steps:
+        timed = step["lane"] == "alone"
+        hit = next((p for p in changed if p.startswith(tuple(step.get("before", [] if timed else [""])))), None)
+        if before.get(step["id"]) != definition(step):
+            why[step["id"]] = "new or listed differently"
+        elif any(p in step.get("covers", []) or p.startswith(tuple(_suite_dirs(step) or "/")) for p in suites):
+            why[step["id"]] = "its suite changes"
+        elif common and not timed:
+            why[step["id"]] = f"acceptance/{common} changes"
+        elif hit or shared and not timed:
+            why[step["id"]] = f"{hit or shared} changes"
+        elif step["id"] in failing:
+            why[step["id"]] = f"it fails on {MAIN} since {failing[step['id']]}"
+    return why
+
+
+def main_status(repo: Path) -> str:
+    """One line for the requester about the last complete run on main."""
+    runs = main_runs(repo)
+    if not runs:
+        return f"Every suite has not yet run on {MAIN}: start tools/harness/full-run main when you stop for the day."
+    last, failing = runs[-1], failing_on_main(repo)
+    since = git(repo, "rev-list", "--count", "--grep=^roadmap: .* done$", f"{last['candidate']}..{MAIN}", check=False)
+    return (f"Last run of every suite on {MAIN}: {last['finished']}, {last['result']}; {since or '?'} nodes accepted since."
+            + (f" STILL FAILING, and needed for every acceptance: {', '.join(sorted(failing))}." if failing else ""))
 
 
 # ------------------------------------------------------------------ evidence for accept
@@ -262,21 +356,31 @@ def evidence_problems(repo: Path, node_id: str, ref: str, report: str, head: str
     try:
         record = json.loads(text)
         results = {s["id"]: s for s in record["steps"]}
-        tree = merged_tree(repo, ref)
         problems = []
+        # Judged against the main it ran with: suites accepted since are run by `full-run main`, not again by every node.
+        main = record.get("main") or resolve(repo, MAIN)
+        if not git_ok(repo, "merge-base", "--is-ancestor", main, MAIN):
+            return [f"{name} names {main[:12]}, which is no commit of {MAIN}"]
+        written = git(repo, "log", "-1", "--format=%H", ref, "--", path)
+        tree = merged_tree(repo, written, main)
+        frozen = (field_value(report, "Suite revision") or "").split(" ")[0]
+        if resolve(repo, f"refs/tags/{frozen}") and (
+                suites_id(repo, merged_tree(repo, ref)) != suites_id(repo, merged_tree(repo, f"refs/tags/{frozen}"))):
+            problems.append(f"acceptance/ on {ref} has changed since {frozen}")
         if record["candidate"] != head:
             problems.append(f"{name} is for candidate {record['candidate'][:12]}, not {head[:12]}")
         if record["suites"] != suites_id(repo, tree):
-            problems.append(f"{name} ran other acceptance suites than those {MAIN} will have; run it again")
+            problems.append(f"{name} ran other acceptance suites than those {ref} brings to {MAIN}; run it again")
         steps = load_steps(repo, tree)
+        needed = required_steps(repo, main, tree, head, steps)
         earlier = {}
         if any("reused" in s for s in results.values()):
             earlier = earlier_passes(repo, ref, head, suites_id(repo, tree), record["runner"], record["environment"], steps)
-        for step in steps:
+        for step in (s for s in steps if s["id"] in needed):
             got = results.get(step["id"])
             if got is None or got["definition"] != definition(step) or not got["attempts"]:
-                problems.append(f"{name}: {step['id']} did not run as now listed")
-            elif "reused" in got and earlier.get(step["id"]) != {"record": got["reused"], "attempt": got["attempts"][-1]}:
+                problems.append(f"{name}: {step['id']} did not run as now listed ({needed[step['id']]})")
+            elif "reused" in got and {"record": got["reused"], "attempt": got["attempts"][-1]} not in earlier.get(step["id"], []):
                 problems.append(f"{name}: {step['id']}: the earlier pass in {got['reused']} does not count here; run it again")
             elif why := attempt_problem(step, got["attempts"][-1]):
                 problems.append(f"{name}: {step['id']}: {why}")
@@ -374,8 +478,8 @@ def run_environment(work: Path) -> dict[str, str]:
 
 
 class Runner:
-    def __init__(self, ev: Path, state: Path, work: Path, steps: list[dict]):
-        self.ev, self.state, self.steps = ev, state, steps
+    def __init__(self, ev: Path, state: Path, work: Path, steps: list[dict], needed: dict[str, str]):
+        self.ev, self.state, self.steps, self.needed = ev, state, steps, needed
         self.env = run_environment(work)
         self.guard = threading.Lock()
         self.children: set[subprocess.Popen] = set()
@@ -498,11 +602,11 @@ class Runner:
         self.say(f"{step['id']}: {'FAILED: ' + why if why else 'passed'} ({_counts(attempt)}, {round(seconds)} s"
                  + (f", the machine slept {attempt['slept']} s" if "slept" in attempt else "") + ")")
 
-    def run(self, fresh: bool, earlier: dict[str, dict]) -> None:
+    def run(self, fresh: bool, earlier: dict[str, list[dict]]) -> None:
         saved = self.state / "state.json"
         old = json.loads(saved.read_text()) if saved.exists() else {}
         pending = []
-        for step in self.steps:
+        for step in (s for s in self.steps if s["id"] in self.needed):
             kept = old.get(step["id"])
             if not kept or kept["definition"] != definition(step):
                 kept = {"id": step["id"], "definition": definition(step), "attempts": []}
@@ -510,8 +614,8 @@ class Runner:
             if fresh:
                 kept.pop("reused", None)
             elif not kept["attempts"] and (found := earlier.get(step["id"])):
-                kept.update(attempts=[found["attempt"]], reused=found["record"])
-                self.say(f"{step['id']}: passed with the same inputs in {found['record']}; not run again")
+                kept.update(attempts=[found[0]["attempt"]], reused=found[0]["record"])
+                self.say(f"{step['id']}: passed with the same inputs in {found[0]['record']}; not run again")
                 continue
             if fresh or not kept["attempts"] or attempt_problem(step, kept["attempts"][-1]):
                 pending.append(step)
@@ -609,12 +713,13 @@ def run_node(repo: Path, node_id: str, check_only: bool, fresh: bool) -> int:
     if stale := [r for r in check_node(repo, node_id) if r.status == "FAIL" and r.check in ("M0", "M1", "M2")]:
         raise HarnessError("This candidate could not be accepted, so a full run would be wasted:\n" + "\n".join(
             f"  {r.check} {r.title}: {r.detail}\n    Next: {r.fix}" for r in stale))
-    tree = merged_tree(repo, ref)
+    main = resolve(repo, MAIN)
+    tree = merged_tree(repo, ref, main)
     steps = load_steps(repo, tree)
     suite = (field_value(show(repo, ref, f"docs/verification/{node_id}/suite.md"), "Suite revision") or "").split(" ")[0]
     if not suite or not resolve(repo, f"refs/tags/{suite}"):
         raise HarnessError(f"docs/verification/{node_id}/suite.md on {ref} names no frozen suite tag. Freeze first.")
-    if suites_id(repo, merged_tree(repo, f"refs/tags/{suite}")) != suites_id(repo, tree):
+    if suites_id(repo, merged_tree(repo, f"refs/tags/{suite}", main)) != suites_id(repo, tree):
         raise HarnessError(f"acceptance/ on {ref} has changed since {suite}. Freeze a new version first.")
 
     trees = repo / ".claude" / "worktrees"
@@ -623,9 +728,66 @@ def run_node(repo: Path, node_id: str, check_only: bool, fresh: bool) -> int:
         raise HarnessError(f"{ev} does not exist; space-agent {node_id} verifier creates it.")
     if git(ev, "rev-parse", "HEAD") != head:
         raise HarnessError(f"{ev} is not at the candidate. Run: git -C {ev} checkout --detach {head}")
+    needed = required_steps(repo, main, tree, head, steps)
+    with _machine_lock(repo):
+        record, shown = evaluate(repo, node_id, ref, ev, head, tree, steps, needed, check_only, fresh)
+    if record is None:
+        return 0
+    records = author / "docs" / "verification" / node_id
+    path = write_record(records if records.is_dir() else ev / "build" / "full-run", {**record, "main": main, "suite": suite})
+    print(f"\n{shown}\n\nfull-run: {record['result']} in {record['seconds']} s. Record: {path}\n"
+          f"Commit it with the report, which names it: 'Full run: {path.name}'")
+    return 0 if record["result"] == "pass" else 1
+
+
+def run_main(repo: Path, check_only: bool, fresh: bool) -> int:
+    """Every suite on main's head, in a worktree of its own."""
+    ev = repo / ".claude" / "worktrees" / NIGHTLY
+    with _machine_lock(repo):
+        head = resolve(repo, MAIN)
+        if ev.resolve() not in worktree_paths(repo):
+            git(repo, "worktree", "add", "--detach", str(ev), head)
+        elif git(ev, "rev-parse", "HEAD") != head:
+            git(ev, "checkout", "--quiet", "--detach", head)
+        tree = merged_tree(repo, MAIN)
+        steps = load_steps(repo, tree)
+        record, shown = evaluate(repo, MAIN, MAIN, ev, head, tree, steps, dict.fromkeys((s["id"] for s in steps), "every suite"),
+                                 check_only, fresh)
+    if record is None:
+        return 0
+    name = publish_main_run(repo, record)
+    print(f"\n{shown}\n\nfull-run: {record['result']} in {record['seconds']} s. Record: {name} on branch {NIGHTLY}\n"
+          + main_status(repo))
+    if sys.platform == "darwin" and sys.stdout.isatty():
+        subprocess.run(["osascript", "-e", f'display notification "Every suite on main: {record["result"]}" '
+                                           'with title "space-mod"'], capture_output=True)
+    return 0 if record["result"] == "pass" else 1
+
+
+def publish_main_run(repo: Path, record: dict) -> str:
+    """Commit the record to the branch `nightly`, which holds nothing else and is checked out nowhere."""
+    tip = resolve(repo, NIGHTLY)
+    entries = git(repo, "ls-tree", tip).splitlines() if tip else []
+    n = 1
+    while (name := f"full-run-{record['candidate'][:12]}-{n}.json") in {e.split("\t")[1] for e in entries}:
+        n += 1
+
+    def feed(text: str, *args: str) -> str:
+        return subprocess.run(["git", "-C", str(repo), *args], input=text, check=True, capture_output=True, text=True).stdout.strip()
+
+    blob = feed(json.dumps(record, indent=1) + "\n", "hash-object", "-w", "--stdin")
+    tree = feed("\n".join([*entries, f"100644 blob {blob}\t{name}"]) + "\n", "mktree")
+    commit = git(repo, "commit-tree", tree, *(["-p", tip] if tip else []), "-m", f"full run of {record['candidate'][:12]}: {record['result']}")
+    git(repo, "update-ref", f"refs/heads/{NIGHTLY}", commit, tip or "0" * 40)
+    return name
+
+
+def evaluate(repo: Path, node_id: str, ref: str, ev: Path, head: str, tree: str, steps: list[dict], needed: dict[str, str],
+             check_only: bool, fresh: bool) -> tuple[dict | None, str]:
+    """Run the needed steps in `ev`: the record and its table, or no record after a check."""
     state = ev / "build" / "full-run" / f"{head[:12]}-{suites_id(repo, tree)[:12]}"
     state.mkdir(parents=True, exist_ok=True)
-    with (state.parent / "lock").open("w") as own, _machine_lock(repo):
+    with (state.parent / "lock").open("w") as own:
         try:
             fcntl.flock(own, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
@@ -633,9 +795,12 @@ def run_node(repo: Path, node_id: str, check_only: bool, fresh: bool) -> int:
         install_suites(ev, tree)
         check_worktree(ev, head, tree)
         work = Path(tempfile.gettempdir()) / "space-mod-full-run" / state.name
-        runner = Runner(ev, state, work, steps)
-        print(f"full-run: {node_id} candidate {head[:12]}, suites {suites_id(repo, tree)[:12]}, {len(steps)} steps. "
-              f"Logs: {state}", flush=True)
+        runner = Runner(ev, state, work, steps, needed)
+        print(f"full-run: {node_id} candidate {head[:12]}, suites {suites_id(repo, tree)[:12]}. Logs: {state}\n"
+              f"{len(needed)} of {len(steps)} steps are needed:", flush=True)
+        if node_id != MAIN:
+            print("\n".join(f"  {i}: {reason}" for i, reason in needed.items()) + "\nLeft to `full-run main`: "
+                  + (", ".join(s["id"] for s in steps if s["id"] not in needed) or "none"), flush=True)
         if sys.platform == "darwin" and shutil.which("caffeinate"):
             subprocess.Popen(["caffeinate", "-is", "-w", str(os.getpid())], stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL)
@@ -646,25 +811,22 @@ def run_node(repo: Path, node_id: str, check_only: bool, fresh: bool) -> int:
             runner.check_tasks()
             if check_only:
                 print("full-run: every suite is listed and Gradle knows every task. Nothing was run.")
-                return 0
+                return None, ""
             runner.run(fresh, {} if fresh else earlier_passes(repo, ref, head, suites_id(repo, tree), runner_id(repo),
                                                               environment, steps))
         except BaseException:
             runner.stop()
             raise
         check_worktree(ev, head, tree)
+    wanted = [s for s in steps if s["id"] in needed]
     ok = all(r["attempts"] and not attempt_problem(s, r["attempts"][-1])
-             for s in steps for r in [runner.results[s["id"]]])
-    record = {"node": node_id, "candidate": head, "suites": suites_id(repo, tree), "suite": suite,
+             for s in wanted for r in [runner.results[s["id"]]])
+    record = {"node": node_id, "candidate": head, "suites": suites_id(repo, tree),
               "result": "pass" if ok else "fail", "finished": f"{datetime.now():%Y-%m-%dT%H:%M:%S}",
               "seconds": round(time.time() - started),
               "runner": runner_id(repo), "environment": environment,
-              "steps": [runner.results[s["id"]] for s in steps]}
-    records = author / "docs" / "verification" / node_id
-    path = write_record(records if records.is_dir() else state, record)
-    print(f"\n{table(steps, runner.results)}\n\nfull-run: {record['result']} in {record['seconds']} s. Record: {path}\n"
-          f"Commit it with the report, which names it: 'Full run: {path.name}'")
-    return 0 if ok else 1
+              "steps": [runner.results[s["id"]] for s in wanted]}
+    return record, table(wanted, runner.results)
 
 
 class _machine_lock:
@@ -695,13 +857,16 @@ class _machine_lock:
 
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="full-run", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("node", help="a V1 or V2 node with a submitted candidate, such as BODY-03")
+    ap.add_argument("node", help="a V1 or V2 node with a submitted candidate, such as BODY-03; or main, for every suite")
     ap.add_argument("--check", action="store_true", help="check the listing and the tasks, run nothing")
     ap.add_argument("--fresh", action="store_true", help="run every step again, reusing nothing")
     args = ap.parse_args(argv)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))  # so that a stopped run stops its Gradle builds
     try:
-        return run_node(main_checkout(Path.cwd()), args.node, args.check, args.fresh)
+        repo = main_checkout(Path.cwd())
+        if args.node == MAIN:
+            return run_main(repo, args.check, args.fresh)
+        return run_node(repo, args.node, args.check, args.fresh)
     except HarnessError as e:
         print(f"full-run: {e}", file=sys.stderr)
         return 2

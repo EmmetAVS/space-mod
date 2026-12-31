@@ -159,8 +159,9 @@ def records_ref(repo: Path, node_id: str) -> str:
     return f"verify/{node_id}" if resolve(repo, f"verify/{node_id}") else MAIN
 
 
-def integration_problems(repo: Path, head: str) -> list[str]:
-    """What merging the candidate into main would change about what was built, tested or verified."""
+def integration(repo: Path, head: str) -> tuple[list[str], list[str]]:
+    """What prevents merging the candidate into main, and the files that can affect its build or behaviour and that main
+    changes. `accept` builds and tests the combination first if there are any of the latter."""
     base = git(repo, "merge-base", MAIN, head)
     touched = set(git(repo, "diff", "--name-only", base, head).splitlines())
     has_code = any(not administrative(p) for p in touched)
@@ -168,12 +169,12 @@ def integration_problems(repo: Path, head: str) -> list[str]:
                           capture_output=True, text=True)
     if proc.returncode != 0:
         files = [l for l in proc.stdout.splitlines()[1:] if l and not l.startswith(("Auto-merging", "CONFLICT"))]
-        return [f"merging it with {MAIN} conflicts in: {', '.join(files[:8]) or '(see git merge-tree)'}"]
+        return [f"merging it with {MAIN} conflicts in: {', '.join(files[:8]) or '(see git merge-tree)'}"], []
     merged = proc.stdout.splitlines()[0]
     differs = git(repo, "diff", "--name-only", head, merged).splitlines()
-    stale = [p for p in differs if p in touched or (has_code and not administrative(p))]
-    return [f"{MAIN} changes files the candidate lacks or changed itself: " + ", ".join(stale[:8])
-            + (" ..." if len(stale) > 8 else "")] if stale else []
+    both = [p for p in differs if p in touched and administrative(p)]
+    return ([f"{MAIN} also changes documents that the candidate changed: {', '.join(both[:8])}"] if both else [],
+            [p for p in differs if has_code and not administrative(p)])
 
 
 def check_node(repo: Path, node_id: str, stage: str = "acceptance", branch: str | None = None) -> list[Result]:
@@ -235,13 +236,16 @@ def check_node(repo: Path, node_id: str, stage: str = "acceptance", branch: str 
                         "commit: the implementer has not submitted it.")
     if current and not git_ok(repo, "merge-base", "--is-ancestor", current, head):
         problems.append(f"The candidate does not contain the current contract revision {current[:12]}.")
-    problems += integration_problems(repo, head)
+    conflicts, moved = integration(repo, head)
+    problems += conflicts
     renew = (f"space-agent {node_id} implementer (merges {MAIN}; the session reruns the tests and commits a new "
              "candidate)" + (f", then space-agent {node_id} verifier for a new final evaluation"
                              if node.level in ("V1", "V2") else ""))
     out.append(Result("FAIL", "M2", "The branch head is a candidate, current with main and the contract",
                       "\n".join(problems), renew)
-               if problems else Result("PASS", "M2", f"Candidate {head[:12]} is current ('{subject}')"))
+               if problems else Result("PASS", "M2", f"Candidate {head[:12]} is current ('{subject}')",
+                                                 f"{MAIN} has changed since ({', '.join(moved[:5])}{' ...' if len(moved) > 5 else ''}); "
+                                                 "accept builds and tests the combination first." if moved else ""))
 
     # M3: independent verification evidence for exactly this candidate (V1 and V2).
     ref = records_ref(repo, node_id)
