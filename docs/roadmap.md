@@ -300,7 +300,6 @@ flowchart TD
         CRAFT_07["CRAFT-07 Recipes & progression"]
         IND_01{{"IND-01 Resource & interop semantics"}}
         IND_02["IND-02 Standalone machinery"]
-        IND_03{{"IND-03 Flight computer design"}}
         IND_04["IND-04 Flight computer"]
         PLAT_04["PLAT-04 Optional-mod test matrix"]
         INT_01["INT-01 CC: Tweaked"]
@@ -584,10 +583,8 @@ flowchart TD
     RMAP_2 --> IND_02
     IND_01 --> IND_02
     SYS_02 --> IND_02
-    RMAP_2 --> IND_03
-    CORE_08 --> IND_03
     RMAP_2 --> IND_04
-    IND_03 --> IND_04
+    CORE_08 --> IND_04
     CRAFT_04 --> IND_04
     RMAP_2 --> PLAT_04
     PLAT_02 --> PLAT_04
@@ -668,7 +665,7 @@ flowchart TD
     REGION_04 --> REND_13
     REND_10 --> REND_14
 
-    class ORB_01,ORB_03,ORB_04,SAT_01,SYS_01,SYS_02,SYS_03,SYS_04,CRAFT_07,IND_01,IND_02,IND_03,IND_04,PLAT_04,INT_01,INT_02,INT_03,INT_04,INT_05,INT_06,API_01,PLAT_05,DATA_01,SOL_01,SOL_02,SOL_03,SOL_04,SOL_05,SOL_06,STAR_01,STAR_02,STAR_03 coarse
+    class ORB_01,ORB_03,ORB_04,SAT_01,SYS_01,SYS_02,SYS_03,SYS_04,CRAFT_07,IND_01,IND_02,IND_04,PLAT_04,INT_01,INT_02,INT_03,INT_04,INT_05,INT_06,API_01,PLAT_05,DATA_01,SOL_01,SOL_02,SOL_03,SOL_04,SOL_05,SOL_06,STAR_01,STAR_02,STAR_03 coarse
     class CORE_01,PLAT_01,PLAT_02,CORE_02,SPACE_01,SPACE_02,VEH_01,VEH_02,REND_04,DEMO_1,PLAT_03,CORE_03,BODY_01,BODY_02,CORE_06,FLY_01,CTRL_01,CTRL_02,UI_02,REND_07,REND_10,REND_12,DEMO_2,REGION_01,VEH_03,VEH_04,REGION_02,REND_05,REGION_03,PERSIST_01,REGION_04,CORE_04,CORE_11,CORE_12,CORE_13,CORE_17,CORE_07,PLAT_06,PLAT_07,ASSY_01,CORE_14,CORE_08,RMAP_5,BODY_03,WORLD_01 done
     class REGION_05,CORE_18,UI_05,DEPLOY_01 inprogress
     class REND_06,ASSY_02 blocked
@@ -805,7 +802,7 @@ Columns: **Type** and **Coarse** as above; **Depends on** lists every direct dep
 | ID | Node | Type | Coarse | Depends on | Status | Level | Tiers (plan / exec / verify) | Done when | Artifacts |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | RMAP-1 | Detail orbital infrastructure and survival systems | roadmap | no | DEMO-4, DEMO-5 | not-started | — | — | Coarse ORB, SAT and SYS nodes replaced or confirmed; changelog updated. |  |
-| ORB-01 | Navigation computer: one place to find, choose and follow any destination, with the rendezvous tools (relative motion, target tracking) | impl | yes | RMAP-1, CORE-08, UI-03 | not-started | — | provisional | To be defined by RMAP-1, as one node, because players use it as one thing. Requester's direction: (1) the computer is a block that players place; (2) one interface, grown from UI-05's list and UI-03's map, chooses any destination: players, craft, stations, bodies, and later asteroids and other star systems. It is arranged in tiers and can be searched; (3) what it knows about is limited: players share beacons with chosen players, possibly with everything carrying a tag, at a small power cost that a setting can turn off; a craft component detects what is visible without a beacon. Until then UI-05 finds everything. Programming it is IND-03 and IND-04. |  |
+| ORB-01 | Navigation computer: one place to find, choose and follow any destination, with the rendezvous tools (relative motion, target tracking) | impl | yes | RMAP-1, CORE-08, UI-03 | not-started | — | provisional | To be defined by RMAP-1, as one node, because players use it as one thing. Requester's direction: (1) the computer is a block that players place; (2) one interface, grown from UI-05's list and UI-03's map, chooses any destination: players, craft, stations, bodies, and later asteroids and other star systems. It is arranged in tiers and can be searched; (3) what it knows about is limited: players share beacons with chosen players, possibly with everything carrying a tag, at a small power cost that a setting can turn off; a craft component detects what is visible without a beacon. Until then UI-05 finds everything. Programming it is IND-04. |  |
 | ORB-03 | Docking: attachment points, alignment and velocity checks, snapping, persistent attachment keeping craft identities | impl | yes | RMAP-1, REGION-04, DEPLOY-02 | not-started | — | provisional | To be defined by RMAP-1. |  |
 | ORB-04 | Station construction and growth | impl | yes | RMAP-1, DEPLOY-02 | not-started | — | provisional | To be defined by RMAP-1. |  |
 | SAT-01 | Satellite release and retrieval (uncrewed persistent craft); payload functions later | impl | yes | RMAP-1, PERSIST-01, ASSY-02 | not-started | — | provisional | To be defined by RMAP-1. |  |
@@ -823,8 +820,7 @@ Columns: **Type** and **Coarse** as above; **Depends on** lists every direct dep
 | CRAFT-07 | Survival recipes and placeholder progression | impl | yes | RMAP-2, CRAFT-03, CRAFT-04 | not-started | — | provisional | To be defined by RMAP-2. |  |
 | IND-01 | Resource and interoperability semantics (units, simulate/commit, tags, capability translation, optional-integration isolation) | design | yes | RMAP-2 | not-started | — | provisional | To be defined by RMAP-2. |  |
 | IND-02 | Standalone machinery (propellant production, power, manufacturing, storage) | impl | yes | RMAP-2, IND-01, SYS-02 | not-started | — | provisional | To be defined by RMAP-2. |  |
-| IND-03 | Programmable flight computer design | design | yes | RMAP-2, CORE-08 | not-started | — | provisional | To be defined by RMAP-2. |  |
-| IND-04 | Programmable flight computer | impl | yes | RMAP-2, IND-03, CRAFT-04 | not-started | — | provisional | To be defined by RMAP-2. |  |
+| IND-04 | Programmable flight computer, its design included | impl | yes | RMAP-2, CORE-08, CRAFT-04 | not-started | — | provisional | To be defined by RMAP-2. |  |
 | PLAT-04 | Optional-mod test matrix (game tests with and without representative mods) | impl | yes | RMAP-2, PLAT-02 | not-started | — | provisional | To be defined by RMAP-2. |  |
 | INT-01 | CC: Tweaked integration (optional) | impl | yes | RMAP-2, IND-04, IND-01 | not-started | — | provisional | To be defined by RMAP-2. |  |
 | INT-02 | Create integration (optional) | impl | yes | RMAP-2, IND-01, PLAT-04 | not-started | — | provisional | To be defined by RMAP-2. |  |
@@ -863,7 +859,7 @@ Columns: **Type** and **Coarse** as above; **Depends on** lists every direct dep
 
 ## Superseded nodes
 
-These nodes were removed in the 2026-12-14 revision. They have no status and their IDs are not reused. Their history stays in git.
+These nodes were removed, most of them in the 2026-12-14 revision. They have no status and their IDs are not reused. Their history stays in git.
 
 | Former ID | Former node | Why | Replaced by |
 | --- | --- | --- | --- |
@@ -896,6 +892,7 @@ These nodes were removed in the 2026-12-14 revision. They have no status and the
 | REND-02 | Sky rendering | As REND-01. | REND-04 |
 | REND-03 | Observing other craft at a distance | Moved forward into the encounter phase. | REND-05, REND-06 |
 | ORB-02 | Docking and merge/split design | Docking is a simple attachment relationship, designed when needed. | ORB-03 |
+| IND-03 | Programmable flight computer design | One feature; designed as part of building it (rule 8, 2026-12-31). | IND-04 |
 
 ## Ready and active
 
@@ -970,3 +967,4 @@ Generated from the tables by the launcher; `check-invariants roadmap` (R8) check
 - 2026-12-31: New: REGION-06 (precise places within a region far from a body, phase 3, V1, after REGION-04) on the requester's request, from the evidence of CORE-18's planning. SOL-01 now depends on it, so it is done before solar-system bodies exist; RMAP-3 keeps that ordering if it replaces SOL-01. CORE-08 and CORE-18 do not depend on it. No existing status, level or tier changed.
 - 2026-12-31: DEPLOY-01 rescoped on the requester's direction, after a review of how craft and stations physically exist: from deploying into an anchored region to whether people can work aboard a craft under thrust, and whether separately launched craft can meet, touch and join. The regions of REGION-04 are kept. A craft at rest in its own region is tried first; Sable is tried only if needed, because it would be a complex dependency whose defects the project does not control. Plan tier advanced to frontier, since the result is costly to reverse once ASSY-02 has saved player-built craft. ASSY-02 now depends on DEPLOY-01 and is `blocked`, resuming at `planning`: its draft retires a craft's ID on disassembly and refuses the space dimension. The discussion of how structures are started in empty space moves unchanged from DEPLOY-01 to DEPLOY-02, whose scope is revised from the result. ORB-03, ORB-04 and REND-08 already wait for DEPLOY-01 through DEPLOY-02, and REND-13 directly. The vision and DR-001 are unchanged until the requester approves the record DEPLOY-01 proposes. New: UI-05 (target display) and DEMO-7 (rescue), phase 3; no other node depends on them.
 - 2026-12-31: ORB-01 widened from rendezvous tools to the whole navigation computer (the block, one interface for every destination, and detection by beacons and sensors) on the requester's request, instead of three new nodes, from UI-05's planning. UI-03 now depends on UI-05 and puts its map in the same interface, so that two are not built. Added rule 8 (few, coherent nodes), also on the requester's request. No status, level or tier changed.
+- 2026-12-31: IND-03 merged into IND-04 under rule 8 on the requester's request; IND-04 takes over its dependency on CORE-08. No status, level or tier changed.
