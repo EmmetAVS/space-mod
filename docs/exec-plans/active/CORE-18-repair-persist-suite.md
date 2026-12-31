@@ -16,8 +16,8 @@ The independent tests of saving and loading spacecraft, run as the Gradle task `
 ## Progress
 
 - [x] (2026-12-31) Planning: cause established with the session `sessions/CORE-18/`; spec and this plan drafted.
-- [ ] Requester approves (`space-agent CORE-18 approve`).
-- [ ] Implementation session: confirm that the branch changes nothing under `mod/` or `core/`, re-run the session, run `./gradlew build`, commit `CORE-18: candidate C1`.
+- [x] (2026-12-31) Requester approves (`space-agent CORE-18 approve`).
+- [x] (2026-12-31) Implementation session: merged `main` at `b64fa7128c`; the branch differs from it only under `docs/` and `sessions/CORE-18/`; the session gave the expected pattern; the build passed; candidate C1 committed.
 - [ ] Verification session: change the case, freeze, evaluate and report (the verifier works from the spec only and does not read this plan).
 - [ ] Requester accepts (`space-agent CORE-18 accept`).
 
@@ -33,6 +33,8 @@ The independent tests of saving and loading spacecraft, run as the Gradle task `
   Evidence: `mod/src/main/java/spacemod/coast/Placement.java`, `MAX_APOAPSIS`.
 - Observation: `craft seat` refuses a player who is not in the space dimension, so the session moves the player 2,000 blocks away within it, rather than out of it, before orbiting the craft.
   Evidence: first run of the session, `Refused: PlayerA is not in the craft's dimension`.
+- Observation: in the implementation session's sandbox `./gradlew build` found no Java runtime. The project wrapper works there with `JAVA_HOME` set to JDK 21 and `GRADLE_USER_HOME` set to the copy of the Gradle home that the session tool makes, so the unpacked Gradle binary of "Concrete Steps" is not needed once a session has run.
+  Evidence: `BUILD SUCCESSFUL`, 16 of 16 tasks executed, with `GRADLE_USER_HOME=$PWD/sessions/work/gradle-home` and `-Djava.io.tmpdir=$TMPDIR`.
 
 ## Decision Log
 
@@ -51,7 +53,7 @@ The independent tests of saving and loading spacecraft, run as the Gradle task `
 
 ## Outcomes & Retrospective
 
-Planning found the cause; nothing has been repaired yet.
+Planning found the cause. Candidate C1 (2026-12-31) repeats the evidence on current code and changes no product code, as the spec requires: all five "same clock value" checks passed at 0.000000 mm, and "record a tick old" failed only in steps 2 and 5 (225 and 236 of 241 ticks). `./gradlew build` passed with 695 `core` and 154 `mod` tests. The case itself is still unrepaired until the verification session changes it.
 
 ## Context and Orientation
 
