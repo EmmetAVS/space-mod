@@ -1,12 +1,12 @@
 {
- "run": "CORE-18-20261231-114101",
+ "run": "CORE-18-20261231-114518",
  "session": "CORE-18",
  "title": "CORE-18: where a seated craft is, tick by tick, far from the Sun",
- "started": "2026-12-31 11:41:01",
- "base_wall_ms": 1798746061249,
- "commit": "ffe49d6253237bd0e39c5e123e02572e172b4c23",
+ "started": "2026-12-31 11:45:18",
+ "base_wall_ms": 1798746318175,
+ "commit": "8b82f493e368f8705f48a61680a14ba4b45b18b6",
  "changes": [
-  "?? sessions/CORE-18/"
+  "M sessions/CORE-18/src/core18/Core18.java"
  ],
  "players": [
   "PlayerA"
@@ -29,9 +29,9 @@
   {
    "program": "server",
    "log": "logs/server-1.log",
-   "started": 3.5937,
+   "started": 4.2019,
    "exit": 0,
-   "ended": 67.5084
+   "ended": 105.5403
   }
  ],
  "steps": [
@@ -55,22 +55,38 @@
    "seconds": 12,
    "continues": false,
    "watch": "Nothing to see: numbers only."
+  },
+  {
+   "number": 4,
+   "title": "1.5e11 m from the Sun (the Earth's distance), no axis",
+   "seconds": 12,
+   "continues": false,
+   "watch": "Nothing to see: numbers only."
+  },
+  {
+   "number": 5,
+   "title": "1.2e13 m from the Sun, no axis",
+   "seconds": 12,
+   "continues": false,
+   "watch": "Nothing to see: numbers only."
   }
  ],
  "chosen": [
   1,
   2,
-  3
+  3,
+  4,
+  5
  ],
  "shares": [],
  "product": {
-  "commit": "ffe49d6253237bd0e39c5e123e02572e172b4c23",
+  "commit": "8b82f493e368f8705f48a61680a14ba4b45b18b6",
   "ref": null,
   "patch_sha256": null
  },
  "mods": [],
- "seed": 656537652,
- "seconds": 67.5,
+ "seed": 1490949757,
+ "seconds": 105.5,
  "channels": {
   "server.clock": {
    "t": "s",

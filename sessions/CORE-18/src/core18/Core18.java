@@ -38,11 +38,19 @@ public final class Core18 extends Session {
         return List.of(
                 new At("3e12 m from the Sun, along an axis",
                         new StateVector(new Vector3(far, 0, 0), new Vector3(0, speed, 0))),
-                new At("3e12 m from the Sun, no axis",
-                        new StateVector(new Vector3(2.1e12, 1.9e12, 0.95e12),
-                                new Vector3(-speed * 0.67, speed * 0.74, 0))),
+                new At("3e12 m from the Sun, no axis", tilted(far)),
                 new At("control: 1e10 m from the Sun",
-                        new StateVector(new Vector3(near, 0, 0), new Vector3(0, Math.sqrt(MU_SUN / near), 0))));
+                        new StateVector(new Vector3(near, 0, 0), new Vector3(0, Math.sqrt(MU_SUN / near), 0))),
+                new At("1.5e11 m from the Sun (the Earth's distance), no axis", tilted(1.496e11)),
+                new At("1.2e13 m from the Sun, no axis", tilted(1.2e13)));
+    }
+
+    /** A circular orbit of about this radius, on no coordinate axis. */
+    private static StateVector tilted(double radius) {
+        double speed = Math.sqrt(MU_SUN / radius);
+        double k = radius / 3e12;
+        return new StateVector(new Vector3(2.1e12 * k, 1.9e12 * k, 0.95e12 * k),
+                new Vector3(-speed * 0.67, speed * 0.74, 0));
     }
 
     private static final class At extends Step {

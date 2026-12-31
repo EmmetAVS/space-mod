@@ -27,6 +27,8 @@ The independent tests of saving and loading spacecraft, run as the Gradle task `
   Evidence: the run kept in `sessions/CORE-18/results/`: on 241 ticks, entity against `craft record` at the same clock value 0.000000 mm; against the record of the tick before, over 1 mm on 225 ticks, up to 7.972 mm.
 - Observation: whether the jitter shows depends on the orbit's numbers, not only on the distance. A craft on a coordinate axis at 3×10¹² m showed none in 241 ticks; one at the same distance off the axes showed it on most ticks.
   Evidence: the same run, steps 1 and 2.
+- Observation: the movement of a lone craft against its own region grows in proportion to its distance from the Sun: 0.36 mm a tick at 1.5×10¹¹ m, 7.97 mm at 3×10¹² m, 31.8 mm at 1.2×10¹³ m. It is a weakness of the mod, though no requirement forbids it. Whether it can be seen on a screen has not been tried.
+  Evidence: the same run, steps 4, 2 and 5.
 - Observation: `/spacemod craft orbit` cannot place a craft 3×10¹² m from the Sun, because it refuses an orbit that reaches beyond 10¹² m. The session calls `RegionManager.placeInOrbit`, which the command calls after its checks.
   Evidence: `mod/src/main/java/spacemod/coast/Placement.java`, `MAX_APOAPSIS`.
 - Observation: `craft seat` refuses a player who is not in the space dimension, so the session moves the player 2,000 blocks away within it, rather than out of it, before orbiting the craft.
@@ -41,7 +43,7 @@ The independent tests of saving and loading spacecraft, run as the Gradle task `
   Rationale: comparing with the current value alone would also pass today and be stricter than the old case, but it would require more of the mod than R3 does, which is the fault being repaired. The requester approves this knowingly: the case accepts one more position than before.
   Date/Author: 2026-12-31, planning agent.
 - Decision: the millimetre movement itself is not changed in this node.
-  Rationale: no requirement forbids it, the node only allows a product change if R3 is exceeded, and a change under `mod` would force a new candidate of CORE-08. The spec lists it as out of scope so that the requester can see it.
+  Rationale: the case has to change whether or not the movement is removed, because it compares two clock values and a craft that moves against its region, as most may, is then elsewhere. Besides, no requirement forbids the movement, the node only allows a product change if R3 is exceeded, and a change under `mod` would force a new candidate of CORE-08. The spec lists it as out of scope so that the requester can see it.
   Date/Author: 2026-12-31, planning agent.
 - Decision: the evidence is a session in `sessions/CORE-18/`, committed with its results.
   Rationale: it shows the cause through the mod's own commands, without reading `acceptance/`, and can be re-run if `main` changes.
@@ -65,7 +67,7 @@ The verification agent does the repair on its own branch `verify/CORE-18`. Accep
 
 ## Plan of Work
 
-There is one milestone for the implementation agent, the candidate. Confirm that the branch differs from `main` only under `docs/` and `sessions/`. Because other nodes may have changed how craft are placed since planning (REGION-05 changes regions), re-run the session and confirm the same pattern: the checks named "same clock value" pass in all three steps, and "record a tick old" fails in step 2. That failure is expected; it is the comparison the old case makes. If a "same clock value" check fails instead, the mod now breaks R3: stop, record it here, and tell the requester that the spec's "Cause" no longer holds. Then run the build and commit an empty candidate that reports it. There is no product code to write and no development test to add, because the mod behaves as required.
+There is one milestone for the implementation agent, the candidate. Confirm that the branch differs from `main` only under `docs/` and `sessions/`. Because other nodes may have changed how craft are placed since planning (REGION-05 changes regions), re-run the session and confirm the same pattern: the checks named "same clock value" pass in all five steps, and "record a tick old" fails in steps 2 and 5. Those failures are expected; it is the comparison the old case makes. If a "same clock value" check fails instead, the mod now breaks R3: stop, record it here, and tell the requester that the spec's "Cause" no longer holds. Then run the build and commit an empty candidate that reports it. There is no product code to write and no development test to add, because the mod behaves as required.
 
 Later sessions may find a verification report on `verify/CORE-18`. If it reports a failure caused by the suite, the verifier corrects it; do nothing. If it reports a failure with a cause in the mod (spec R3), do not change code. Record it under `Surprises & Discoveries`, commit, and tell the requester that the spec needs a revision before the mod can be changed.
 
@@ -79,10 +81,11 @@ Expect only paths under `docs/` and `sessions/CORE-18/`. Then:
 
     tools/session/session run CORE-18 --headless
 
-It takes a few minutes the first time and about a minute after. It works inside the sandbox. It ends with exit status 1 and one problem:
+It takes a few minutes the first time and about a minute after. It works inside the sandbox. It ends with exit status 1 and two problems:
 
     FAILED step 2: record a tick old: within 1 mm (225 of 241 over; worst 7.972 mm)
-    Result: FAILED, 1 problem(s)
+    FAILED step 5: record a tick old: within 1 mm (236 of 241 over; worst 31.810 mm)
+    Result: FAILED, 2 problem(s)
 
 The counts and distances may differ a little; the steps that fail may not. `tools/session/session query last checks` lists all checks. Then:
 
@@ -112,7 +115,11 @@ Results of the session on `main` at `ffe49d6253`:
     step 1 (3e12 m, on an axis):   same clock value 0 of 241 over; a tick old 0 of 241 over
     step 2 (3e12 m, off the axes): same clock value 0 of 241 over; a tick old 225 of 241 over, worst 7.972 mm
     step 3 (1e10 m, control):      same clock value 0 of 241 over; a tick old 0 of 241 over, worst 0.004 mm
+    step 4 (1.5e11 m):             same clock value 0 of 241 over; a tick old 0 of 241 over, worst 0.358 mm
+    step 5 (1.2e13 m):             same clock value 0 of 241 over; a tick old 236 of 241 over, worst 31.810 mm
 
 ## Interfaces and Dependencies
 
 No interface changes. The session uses the session tool in `tools/session/` and the helpers in `sessions/addon/`. The build uses the project's Gradle wrapper and JDK 21.
+
+Revision 2026-12-31: added distances of 1.5×10¹¹ m and 1.2×10¹³ m to the session, at the requester's question whether the plan holds up in the long term, and recorded that the movement grows with distance.

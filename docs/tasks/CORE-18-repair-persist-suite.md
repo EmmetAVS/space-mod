@@ -30,7 +30,14 @@ Measured on `main` at `ffe49d6253`, on 241 consecutive ticks of a craft 3×10¹�
 | the position recomputed from `craft record`'s `state` and `region record`'s `anchor` and `origin` at c | 0 of 241 | 0.000000 mm |
 | `position` of `craft record` one tick before c, as the case does | 225 of 241 | 7.972 mm |
 
-The case's failing distances, 1.2 to 7.8 mm, are of that size. At 10¹⁰ m from the Sun the same comparison stays within 0.004 mm.
+The case's failing distances, 1.2 to 7.8 mm, are of that size. At every distance tried, the entity was at the position of the current clock value to 0.000000 mm. What grows with the distance from the Sun is the movement from one tick to the next (largest seen, craft off the coordinate axes):
+
+| Distance from the Sun | Movement in one tick |
+| --- | --- |
+| 10¹⁰ m | 0.004 mm |
+| 1.5×10¹¹ m (the Earth's) | 0.36 mm |
+| 3×10¹² m | 7.97 mm |
+| 1.2×10¹³ m | 31.8 mm |
 
 ## Who does what
 
@@ -88,7 +95,7 @@ The final report of CORE-18's verification agent shows all of the following on t
 ## Out of scope
 
 - Product code, development tests and build files.
-- That a craft far from the Sun moves by millimetres from tick to tick against its region. R3 as written allows it. A requirement against it would be a change of REGION-04, for another node.
+- That a craft far from the Sun moves from tick to tick against its region, by the amounts under "Cause". R3 allows it only because it measures against the same rounded state. This node does not make it acceptable: preventing it takes a new requirement and a change under `mod` or `core`, for a node of its own.
 - Other cases and other suites.
 
 ## Change history
