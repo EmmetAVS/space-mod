@@ -1,0 +1,12 @@
+// Loaded last by tools/harness/full-run when it lists which tests a step would run. Every test task reports its tests
+// without running any, not even their set-up, to a directory of its own under fullRun.list. Separate from
+// full-run.init.gradle because that file is part of what makes an earlier result reusable.
+gradle.taskGraph.whenReady {
+    def directory = new File(gradle.startParameter.projectProperties['fullRun.list'])
+    gradle.rootProject.project(':acceptance').tasks.withType(Test).each {
+        it.dryRun = true
+        it.ignoreFailures = true
+        it.outputs.upToDateWhen { false }
+        it.reports.junitXml.outputLocation = new File(directory, it.name)
+    }
+}

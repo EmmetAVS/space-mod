@@ -42,6 +42,7 @@ import spacemod.region.Halt.Kind;
 import spacemod.region.Halt.Step;
 import spacemod.region.Transfer.Mover;
 import spacemod.space.SpaceDimension;
+import spacemod.target.Targets;
 import spacemod.universe.CraftRecord;
 import spacemod.universe.LeftGroup;
 import spacemod.universe.Location;
@@ -311,6 +312,7 @@ public final class RegionManager {
         CraftPresence.tick(server, this);
         keepLoaded();
         RegionMessage.send(this, space);
+        Targets.tick(server, this);
     }
 
     /** After the space dimension has ticked. */

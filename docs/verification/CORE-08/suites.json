@@ -1,0 +1,10 @@
+{"steps": [
+  {"id": "core08Test", "task": ":acceptance:core08Test", "lane": "cpu", "cases": 212,
+   "init": ["acceptance/core08/core08.init.gradle"], "covers": ["CORE-08.MANIFEST.sha256"],
+   "before": ["core/src/main/java/spacemod/plan/", "core/src/main/java/spacemod/orbit/ExactState.java",
+              "core/src/main/java/spacemod/orbit/PreciseState.java"]},
+  {"id": "core08Performance", "task": ":acceptance:core08Performance", "lane": "alone", "cases": 6,
+   "init": ["acceptance/core08/core08.init.gradle"],
+   "before": ["core/src/main/java/spacemod/plan/", "core/src/main/java/spacemod/orbit/ExactState.java",
+              "core/src/main/java/spacemod/orbit/PreciseState.java"]}
+]}

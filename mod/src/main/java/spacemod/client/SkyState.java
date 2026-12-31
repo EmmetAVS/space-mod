@@ -79,6 +79,11 @@ public final class SkyState {
         return CLOCK.at(1.0f);
     }
 
+    /** The universe time of the frame {@code partialTick} of the way through this client tick. */
+    static long timeAt(float partialTick) {
+        return CLOCK.at(partialTick);
+    }
+
     // Before the player moves, who keeps pace with what is drawn at the end of the tick.
     @SubscribeEvent
     static void onTick(ClientTickEvent.Pre event) {

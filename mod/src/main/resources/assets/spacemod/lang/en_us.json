@@ -8,5 +8,6 @@
   "key.spacemod.roll_right": "Roll right",
   "key.spacemod.throttle_up": "Increase throttle",
   "key.spacemod.throttle_down": "Decrease throttle",
-  "key.spacemod.engine": "Toggle main engine"
+  "key.spacemod.engine": "Toggle main engine",
+  "key.spacemod.navigation_computer": "Navigation computer"
 }

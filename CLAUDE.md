@@ -64,6 +64,9 @@ only record of each node's status.
 - Do not put status lines in task specs, design documents or decision
   records; name the node ID and point to the roadmap instead.
 - Keep the node tables and the Mermaid graph in sync and acyclic.
+- Keep nodes few and coherent: widen an unstarted node that overlaps, or
+  that players would see as the same feature, instead of adding one
+  (rule 8 in the roadmap).
 
 Which artifacts a node needs depends on its type; see "Artifacts by
 node type" in the roadmap. In short:
