@@ -311,7 +311,7 @@ Decide each conflict from what each side changed and why. A path the node never 
 
     full-run NODE-ID            # every accepted suite and the node's own, on the node branch's head
     full-run NODE-ID --check    # only check that every suite is listed and that Gradle knows the tasks
-    full-run NODE-ID --fresh    # run every step again, also those that passed
+    full-run NODE-ID --fresh    # run every step again, reusing nothing
 
 For the verifier's final evaluation of a V1 or V2 node ([policy §6](../../docs/verification/README.md#6-workflow-for-v1-and-v2-nodes)). Run it in the background from the verifier's worktree; it needs nobody until it ends.
 
@@ -326,6 +326,14 @@ For the verifier's final evaluation of a V1 or V2 node ([policy §6](../../docs/
 - In a sandbox where `~/.gradle` is read-only it uses a copy. `JAVA_HOME` and `GRADLE_USER_HOME` are respected if set, and `JAVA_TOOL_OPTIONS` is only added to.
 
 **Running it again** after a failure or an interruption repeats only the steps that have not passed on the same candidate, the same suites and the same listing. Logs and state are in `build/full-run/` of the evaluation worktree.
+
+**Earlier passes that still count.** A step is not run again if a full run committed on `main` or `verify/<ID>`, for any node, already ran it with the same inputs and its newest such result is a pass. The inputs are:
+
+- the product: every file of the candidate except those M2 calls administrative, and except `sessions/`, `tools/session/` and `prototypes/`, which no build of the product reads;
+- the suites: everything under `acceptance/` except documentation, other suites' checksums, and the directories of other suites. A suite's directory is one that holds a listed step's `init` or `jars` scripts. It counts after all as soon as a file the step can read mentions its name, and so do the three directories above;
+- the step's listing, the runner's own Gradle script, the JDK, the processor type and their number.
+
+So correcting one suite repeats the steps that read it, and a candidate without product changes repeats nothing. Any change of `core` or `mod` repeats every step. When in doubt a file counts, which only costs a run. A newer failure with the same inputs is never passed over for an older pass. The record names the run that each reused result comes from (`reused`), and M3 works the comparison out again instead of believing it.
 
 **The record** is `docs/verification/<ID>/full-run-<candidate>-<n>.json` in the verifier's worktree: for each step every attempt, with case counts, duration, load and time the machine slept. The command prints the table for the report. The verifier commits the record and adds `Full run: <file name>` to the final report. M3 works from the recorded numbers and the steps listed at that time, not from the word `pass`.
 
@@ -392,7 +400,7 @@ This takes over four minutes in one process; test classes can run in parallel. T
 - **Backends (`test_backends.py`):** model resolution, generated OpenCode config and sandbox profiles, refused roles, failed preflights, switching, one session per worktree, and that no key is written or logged.
 - **Hosted logins (`test_opencode_auth.py`):** per-provider API-key authorization, which credential is lent, OAuth refresh, concurrent refreshes, cleanup, and that credential values stay out of logs and generated configuration.
 - **Checks:** M0, M1 and R1–R8.
-- **Full run (`test_full_run.py`, with a stand-in for Gradle):** lanes, resuming, stopping, what counts as not run, unlisted suites, refusals, and what `accept` refuses.
+- **Full run (`test_full_run.py`, with a stand-in for Gradle):** lanes, resuming, which earlier passes are reused and which are not, stopping, what counts as not run, unlisted suites, refusals, and what `accept` refuses.
 - **Held-out snapshots:** immutability and tamper detection.
 
 `ProfileConfigTest` checks the deny rules handed to Claude Code, using an approximation of its pattern matching. It shows the configuration is as intended, **not** that Claude Code enforces it.

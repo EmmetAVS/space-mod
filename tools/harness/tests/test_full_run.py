@@ -332,6 +332,93 @@ class RefusalTest(FullRunCase):
         self.assertFalse(probe.exists())
 
 
+class ReuseTest(FullRunCase):
+    """A step is run again only when something it depends on has changed."""
+
+    def setUp(self):
+        super().setUp()
+        self.run_tool()
+        self.commit(self.author, {}, "V-01: the first run's record")
+
+    def again(self, code=0):
+        """A full run whose record is committed; the tasks it ran."""
+        self.run_tool(code=code)
+        ran = self.ran()
+        self.commit(self.author, {}, "V-01: record")
+        return ran
+
+    def latest(self):
+        return max(self.records(), key=lambda p: p.stat().st_mtime_ns)
+
+    def new_candidate(self, files):
+        self.head = self.candidate(2, files)
+        self.repo.git("checkout", "-q", "--detach", self.head, cwd=self.ev)
+
+    def test_a_corrected_suite_repeats_only_the_steps_that_read_it(self):
+        self.freeze(2, {"acceptance/old/old.init.gradle": "corrected\n"})
+        self.assertEqual(self.again(), [":acceptance:oldPerformance", ":acceptance:oldTest"])
+        record = json.loads(self.latest().read_text())
+        self.assertEqual([s["id"] for s in record["steps"] if "reused" in s], ["all"])
+        report = f"Full run: {self.latest().name}"
+        self.commit(self.author, {"docs/verification/V-01/R001.md":
+                                  f"Verdict: pass\nFinal evaluation: yes\nCandidate: {self.head}\nContract revision: "
+                                  f"{self.contract}\nSuite revision: acceptance/V-01/v2\n{report}\n"}, "V-01: R001")
+        self.assertEqual(self.m3().status, "PASS", self.m3().detail)
+
+    def test_a_candidate_without_product_changes_repeats_nothing(self):
+        self.new_candidate({"sessions/a.json": "{}\n", "docs/notes.md": "x\n"})
+        self.assertEqual(self.again(), [])
+        self.assertEqual(self.report(f"Full run: {self.latest().name}").status, "PASS")
+
+    def test_any_product_change_repeats_everything(self):
+        self.new_candidate({"core/V01.java": "class V01 { int x; }\n"})
+        self.assertEqual(len(self.again()), 3)
+
+    def test_a_shared_suite_file_repeats_everything(self):
+        self.freeze(2, {"acceptance/build.gradle.kts": "shared\n"})
+        self.assertEqual(len(self.again()), 3)
+
+    def test_a_suite_directory_that_a_shared_file_names_counts_for_every_step(self):
+        self.freeze(2, {"acceptance/build.gradle.kts": "srcDir(\"old/src\")\n"})
+        self.again()
+        self.freeze(3, {"acceptance/old/old.init.gradle": "corrected\n"})
+        self.assertEqual(len(self.again()), 3)
+
+    def test_a_directory_outside_the_build_counts_once_a_suite_names_it(self):
+        self.freeze(2, {"acceptance/src/V01Test.java": "read(\"sessions/a.json\")\n"})
+        self.again()
+        self.new_candidate({"sessions/a.json": "{}\n"})
+        self.assertEqual(len(self.again()), 3)
+
+    def test_a_newer_failure_on_the_same_inputs_is_not_hidden(self):
+        self.freeze(2, {"acceptance/old/old.init.gradle": "other\n"})
+        self.plan(all={"failed": 1})
+        self.run_tool("--fresh", code=1)
+        self.commit(self.author, {}, "V-01: a failure")
+        self.plan()
+        self.new_candidate({"docs/notes.md": "x\n"})
+        self.assertIn(":acceptance:test", self.again())
+
+    def test_fresh_and_another_machine_reuse_nothing(self):
+        self.new_candidate({"docs/notes.md": "x\n"})
+        self.run_tool("--fresh")
+        self.assertEqual(len(self.ran()), 3)
+        self.new_candidate({"docs/notes.md": "y\n"})
+        self.env["JAVA_HOME"] = "/jdk/22/Contents/Home"
+        self.run_tool()
+        self.assertEqual(len(self.ran()), 3)
+
+    def test_accept_works_the_comparison_out_itself(self):
+        self.new_candidate({"core/V01.java": "class V01 { int x; }\n"})
+        self.again()
+        path = self.latest()
+        [source] = set(self.records()) - {path}
+        record, first = json.loads(path.read_text()), json.loads(source.read_text())
+        record["steps"][0] = {**first["steps"][0], "reused": f"docs/verification/V-01/{source.name}"}
+        path.write_text(json.dumps(record))
+        self.assertIn("does not count here", self.report(f"Full run: {path.name}").detail)
+
+
 class EvidenceTest(FullRunCase):
     def test_accept_refuses_a_final_report_without_a_passing_full_run(self):
         self.run_tool()

@@ -8,11 +8,13 @@ merged with those of verify/<ID>. The steps are listed in tools/harness/suites.j
 in docs/verification/<ID>/suites.json. It refuses to start while a suite is not listed.
 
 Run it again after an interruption or a failure: steps that passed on the same candidate, suites and command are
-kept, and every attempt stays in the record. The record is written next to the node's reports; the final report
+kept, and every attempt stays in the record. A step that passed in an earlier committed full run, of any node, is not
+run again either while everything it depends on is the same: the product's files, the suite files it can read, its
+command and the machine. The record names that run, and `accept` works the comparison out again. The record is written next to the node's reports; the final report
 names it in a 'Full run:' line, and `accept` checks it (M3).
 
     --check   check the listing and that Gradle knows every task, then stop
-    --fresh   run every step again
+    --fresh   run every step again, reusing nothing
 
 Exit status: 0 every step passed, 1 a step failed or did not run, 2 refused or usage error.
 """
@@ -21,6 +23,8 @@ from __future__ import annotations
 
 import argparse
 import fcntl
+import functools
+import hashlib
 import json
 import os
 import platform
@@ -46,6 +50,7 @@ REGISTRY = "tools/harness/suites.json"
 LANES = ("cpu", "server", "alone")  # cpu and server run beside each other, one step at a time in each; then alone
 STEP_FIELDS = {"id", "task", "lane", "cases", "skipped", "init", "jars", "only", "exclude", "classes", "covers"}
 RECORD_NAME = re.compile(r"full-run-[0-9a-f]{12}-\d+\.json")
+UNBUILT = ("sessions/", "tools/session/", "prototypes/")  # in no build of the product; see step_inputs
 STEP_TIMEOUT = 4 * 3600  # seconds; a hung step must not hold an unattended run for ever
 
 
@@ -142,6 +147,102 @@ def attempt_problem(step: dict, attempt: dict) -> str | None:
     return None
 
 
+# ------------------------------------------------------------------ earlier passes that still count
+
+@functools.lru_cache(maxsize=None)
+def _files(repo: Path, tree: str) -> dict[str, str]:
+    """Path -> blob of every file in `tree`."""
+    lines = git(repo, "ls-tree", "-r", tree).splitlines()
+    return {path: meta.split()[2] for meta, path in (l.split("\t", 1) for l in lines)}
+
+
+@functools.lru_cache(maxsize=None)
+def _mentioning(repo: Path, tree: str, text: str) -> frozenset[str]:
+    """The files of `tree` that contain `text`."""
+    proc = subprocess.run(["git", "-C", str(repo), "grep", "-l", "-I", "-F", "-e", text, tree],
+                          capture_output=True, text=True)
+    if proc.returncode > 1:
+        raise HarnessError(f"git grep failed: {proc.stderr.strip()}")
+    return frozenset(l.split(":", 1)[1] for l in proc.stdout.splitlines())
+
+
+def _suite_dirs(step: dict) -> set[str]:
+    """The directories of acceptance/ that the step's own scripts are in."""
+    scripts = [*step.get("init", []), *step.get("jars", {}).values()]
+    return {Path(s).parts[1] + "/" for s in scripts if len(Path(s).parts) > 2}
+
+
+def step_inputs(repo: Path, candidate: str, suites: str, runner: str, steps: list[dict], step: dict) -> str:
+    """Identifies everything the result of `step` depends on. When in doubt a file counts, which only costs a run.
+
+    Product: every file of the candidate that can affect a build (as for check M2), without UNBUILT.
+    Suites: everything under acceptance/ except another suite's directory (one that a listed step's scripts are in)
+    that no file this step can read mentions by name, documentation, and the checksums of other suites.
+    """
+    from invariants import administrative
+    files = _files(repo, suites)
+    others = set().union(*(_suite_dirs(s) for s in steps)) - _suite_dirs(step)
+
+    def read(path: str) -> bool:
+        if path.endswith("MANIFEST.sha256") and "/" not in path:
+            return path in step.get("covers", [])
+        return not path.endswith(".md") and not path.startswith(tuple(others))
+
+    while more := {d for d in others if any(read(f) for f in _mentioning(repo, suites, d[:-1]))}:
+        others -= more
+    product = _files(repo, candidate)
+    build = [f for f in product if f.endswith((".gradle", ".kts", ".properties")) and not f.startswith(UNBUILT)
+             and not administrative(f)]
+    unbuilt = tuple(d for d in UNBUILT if not any(read(f) for f in _mentioning(repo, suites, d))
+                    and not _mentioning(repo, candidate, d) & set(build))
+    parts = [definition(step), runner, sorted((f, b) for f, b in files.items() if read(f)),
+             sorted((f, b) for f, b in product.items() if not administrative(f) and not f.startswith(unbuilt))]
+    return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
+
+
+def _machine(environment: dict) -> tuple:
+    return tuple(environment.get(k) for k in ("machine", "cpus", "java"))
+
+
+def earlier_passes(repo: Path, ref: str, candidate: str, suites: str, runner: str, environment: dict,
+                   steps: list[dict]) -> dict[str, dict]:
+    """For each step whose newest result with the same inputs, in a full run committed on main or `ref`, is a pass:
+    that attempt and its record. A newer failure on the same inputs is never hidden behind an older pass."""
+    newest: dict[str, dict] = {}
+    for where in dict.fromkeys((MAIN, ref)):
+        for path in git(repo, "ls-tree", "-r", "--name-only", where, "--", "docs/verification/").splitlines():
+            if not RECORD_NAME.fullmatch(Path(path).name):
+                continue
+            try:
+                record = json.loads(show(repo, where, path))
+                ran = {s["id"]: s for s in record["steps"] if s["attempts"] and "reused" not in s}
+                if _machine(record["environment"]) != _machine(environment) or not all(
+                        git_ok(repo, "cat-file", "-e", record[k]) for k in ("candidate", "suites")):
+                    continue
+                # Records from before the field: the runner's script was the candidate's.
+                used = record.get("runner") or runner_id(repo, record["candidate"])
+                for step in steps:
+                    got = ran.get(step["id"])
+                    if (not used or got is None or got["definition"] != definition(step)
+                            or newest.get(step["id"], {"attempt": {"started": ""}})["attempt"]["started"]
+                            >= got["attempts"][-1]["started"]):
+                        continue
+                    if (step_inputs(repo, record["candidate"], record["suites"], used, steps, step)
+                            == step_inputs(repo, candidate, suites, runner, steps, step)):
+                        newest[step["id"]] = {"record": path, "attempt": got["attempts"][-1]}
+            except (ValueError, KeyError, TypeError, AttributeError):
+                continue  # not a record; it proves nothing
+    by_id = {s["id"]: s for s in steps}
+    return {i: found for i, found in newest.items() if not attempt_problem(by_id[i], found["attempt"])}
+
+
+def runner_id(repo: Path, ref: str | None = None) -> str:
+    """The Gradle script every step is run with: the one beside this file, or that of a commit."""
+    if ref is None:
+        return git(HERE, "hash-object", "--no-filters", str(HERE / "full-run.init.gradle"))
+    return git(repo, "rev-parse", "--verify", "--quiet", f"{ref}:tools/harness/full-run.init.gradle", check=False)
+
+
 # ------------------------------------------------------------------ evidence for accept
 
 def exemption(repo: Path, node_id: str) -> str | None:
@@ -167,10 +268,16 @@ def evidence_problems(repo: Path, node_id: str, ref: str, report: str, head: str
             problems.append(f"{name} is for candidate {record['candidate'][:12]}, not {head[:12]}")
         if record["suites"] != suites_id(repo, tree):
             problems.append(f"{name} ran other acceptance suites than those {MAIN} will have; run it again")
-        for step in load_steps(repo, tree):
+        steps = load_steps(repo, tree)
+        earlier = {}
+        if any("reused" in s for s in results.values()):
+            earlier = earlier_passes(repo, ref, head, suites_id(repo, tree), record["runner"], record["environment"], steps)
+        for step in steps:
             got = results.get(step["id"])
             if got is None or got["definition"] != definition(step) or not got["attempts"]:
                 problems.append(f"{name}: {step['id']} did not run as now listed")
+            elif "reused" in got and earlier.get(step["id"]) != {"record": got["reused"], "attempt": got["attempts"][-1]}:
+                problems.append(f"{name}: {step['id']}: the earlier pass in {got['reused']} does not count here; run it again")
             elif why := attempt_problem(step, got["attempts"][-1]):
                 problems.append(f"{name}: {step['id']}: {why}")
         if record["result"] != "pass" and not problems:
@@ -391,7 +498,7 @@ class Runner:
         self.say(f"{step['id']}: {'FAILED: ' + why if why else 'passed'} ({_counts(attempt)}, {round(seconds)} s"
                  + (f", the machine slept {attempt['slept']} s" if "slept" in attempt else "") + ")")
 
-    def run(self, fresh: bool) -> None:
+    def run(self, fresh: bool, earlier: dict[str, dict]) -> None:
         saved = self.state / "state.json"
         old = json.loads(saved.read_text()) if saved.exists() else {}
         pending = []
@@ -400,10 +507,17 @@ class Runner:
             if not kept or kept["definition"] != definition(step):
                 kept = {"id": step["id"], "definition": definition(step), "attempts": []}
             self.results[step["id"]] = kept
+            if fresh:
+                kept.pop("reused", None)
+            elif not kept["attempts"] and (found := earlier.get(step["id"])):
+                kept.update(attempts=[found["attempt"]], reused=found["record"])
+                self.say(f"{step['id']}: passed with the same inputs in {found['record']}; not run again")
+                continue
             if fresh or not kept["attempts"] or attempt_problem(step, kept["attempts"][-1]):
                 pending.append(step)
             else:
                 self.say(f"{step['id']}: passed before on this candidate and these suites; not run again")
+        self.save()
         if not pending:
             return
         self.prepare(pending)
@@ -467,8 +581,9 @@ def table(steps: list[dict], results: dict[str, dict]) -> str:
         tries = results[step["id"]]["attempts"]
         last = tries[-1] if tries else {"error": "not run"}
         cells = [str(last.get(k, "—")) for k in ("cases", "failed", "errored", "skipped")]
+        reused = results[step["id"]].get("reused")
         rows.append(f"| `{step['id']}` | {' | '.join(cells)} | {last.get('seconds', 0)} s | {len(tries)} | "
-                    f"{attempt_problem(step, last) or 'pass'} |")
+                    f"{attempt_problem(step, last) or 'pass'}{f', reused from {reused}' if reused else ''} |")
     return "\n".join(rows)
 
 
@@ -525,12 +640,15 @@ def run_node(repo: Path, node_id: str, check_only: bool, fresh: bool) -> int:
             subprocess.Popen(["caffeinate", "-is", "-w", str(os.getpid())], stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL)
         started = time.time()
+        environment = {"os": platform.platform(), "machine": platform.machine(), "cpus": os.cpu_count(),
+                       "java": Path(runner.env["JAVA_HOME"]).parent.parent.name}
         try:
             runner.check_tasks()
             if check_only:
                 print("full-run: every suite is listed and Gradle knows every task. Nothing was run.")
                 return 0
-            runner.run(fresh)
+            runner.run(fresh, {} if fresh else earlier_passes(repo, ref, head, suites_id(repo, tree), runner_id(repo),
+                                                              environment, steps))
         except BaseException:
             runner.stop()
             raise
@@ -540,8 +658,7 @@ def run_node(repo: Path, node_id: str, check_only: bool, fresh: bool) -> int:
     record = {"node": node_id, "candidate": head, "suites": suites_id(repo, tree), "suite": suite,
               "result": "pass" if ok else "fail", "finished": f"{datetime.now():%Y-%m-%dT%H:%M:%S}",
               "seconds": round(time.time() - started),
-              "environment": {"os": platform.platform(), "machine": platform.machine(), "cpus": os.cpu_count(),
-                              "java": Path(runner.env["JAVA_HOME"]).parent.parent.name},
+              "runner": runner_id(repo), "environment": environment,
               "steps": [runner.results[s["id"]] for s in steps]}
     records = author / "docs" / "verification" / node_id
     path = write_record(records if records.is_dir() else state, record)
@@ -580,7 +697,7 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="full-run", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("node", help="a V1 or V2 node with a submitted candidate, such as BODY-03")
     ap.add_argument("--check", action="store_true", help="check the listing and the tasks, run nothing")
-    ap.add_argument("--fresh", action="store_true", help="run every step again, also those that passed")
+    ap.add_argument("--fresh", action="store_true", help="run every step again, reusing nothing")
     args = ap.parse_args(argv)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))  # so that a stopped run stops its Gradle builds
     try:

@@ -827,10 +827,16 @@ def system_prompt(repo: Path, plan: Plan, tier: str, worker: str | None) -> str:
                 "'full-run'). While iterating, run only the suites relevant to the change. For the final evaluation only, "
                 f"run tools/harness/full-run {n.id} in the background from this worktree: it runs every accepted suite and "
                 "yours, unattended. Commit its record and name it in the final report's 'Full run:' line; accept requires it. "
-                "After a failure run it again: steps that passed are kept.")
+                "After a failure run it again: steps that passed are kept, and so are passes in committed records whose "
+                "inputs are the same, so commit every record. If your other checks will take the machine over an hour, tell "
+                "the requester how long and why before you start them.")
     role = {
         "planner": "Draft or revise the task spec and the ExecPlan on this branch, commit, and stop; the requester "
-                   f"approves with space-agent {n.id} approve.",
+                   f"approves with space-agent {n.id} approve. Keep the evidence a spec asks for in proportion to what "
+                   "the node changes: prefer a check that shows the cause or behaviour directly to repeated runs. Where a "
+                   "failure comes and goes and only repeats can show it, repeat the smallest class or step that does, and "
+                   "say why that many. If verification will take the machine over an hour besides the full run, say so in "
+                   "the spec and when you stop, so that the requester approves the time knowingly.",
         "implementer": "Work and commit on this branch. When the work meets the approved spec, run the development "
                        f"tests and commit '{n.id}: candidate C<n>' (an empty commit is fine) whose message states the "
                        "contract revision, the test commands and results, significant decisions and limitations; "
