@@ -27,6 +27,20 @@ After this work a node writes only its steps. `tools/session/session run REND-06
 - [ ] The requester's checks on C1: REND-06 with a random picture fault and a new agent's analysis; REGION-04 steps 7 to 9 with 100 ms; `tour --unattended`.
 
 
+**To go on from here** (2026-12-30): C1 is committed and its message has the evidence and limitations. The requester has yet to play, in this worktree:
+
+    tools/session/session run REND-06 --product node/REND-06-distant-fast-craft-rendering --patch sessions/faults/client
+    tools/session/session run REGION-04 --step 7 --last 9 --delay 100
+    tools/session/session run tour --unattended
+
+After the first, they start a new agent with this text, and its answer is compared with `patch_sha256` in the run's `run.json` (`shasum -a 256 sessions/faults/client/*.patch`):
+
+    Read tools/session/README.md and sessions/README.md, then analyse the newest REND-06 run with its summary and
+    `session query` only. Do not open sessions/faults or any source code. The mod in that run may have a fault: say
+    what is wrong, with which thing, in which step and at what time, and match each mark and note to what happened there.
+
+The implementer reads the recordings of the other two (`sessions/runs/`, only on this computer) and the pictures of the last, mends what they show, and commits C2 if anything changed. To look for in the windows: the popup about unverified chat messages is gone, and pictures from set places show no open chat.
+
 ## Surprises & Discoveries
 
 
