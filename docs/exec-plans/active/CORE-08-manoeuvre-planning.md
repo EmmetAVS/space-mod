@@ -56,7 +56,9 @@ The result can be seen in tests. A craft in a 400 km orbit asks for a rendezvous
 - [x] (2026-12-30) `main` merged (WORLD-01: prototypes and documents; nothing in `core` or `mod`). C8 checks on the merged head: `./gradlew --offline build :core:slowTest --rerun-tasks --continue` passes (764 core, 22 slow and 154 mod tests). The search outside its range took 84 s at most (limit 240 s); it took 210 s during C7 under heavier load.
 - [x] (2026-12-30) Report R005 on C8: fail (F10, R5's reason for a huge change; F11, R8's limits missing from the page). Both fixed with regression tests. Candidate C9.
 - [x] (2026-12-30) C9 checks: `./gradlew --offline build :core:slowTest --rerun-tasks --continue` passes all 769 core and 22 slow tests; one of 154 mod tests failed because the sandbox lets `ImageIO` write no cache file in the system temporary folder, and `:mod:build --rerun-tasks` with `-Djava.io.tmpdir=$TMPDIR` passes all 154. Load about 9 (Apple M5 Pro): search at most 76.6 s in its range and 111.4 s outside it.
-- [ ] Independent verification of C9, and `accept`.
+- [x] (2026-12-30) Report R006 on C9: incomplete, no requirement found violated. `main` gained BODY-03 during the full run, so C9 could no longer be accepted.
+- [x] (2026-12-30) `main` merged (BODY-03, PLAT-07). C10 has no change to CORE-08's code, tests or user page since C9. `./gradlew --offline --no-daemon build :core:slowTest --rerun-tasks --continue` passes (773 core, 22 slow and 154 mod tests). Load 4 at the start (Apple M5 Pro): search at most 72.3 s in its range and 81.7 s outside it.
+- [ ] Independent verification of C10, and `accept`.
 
 ## Surprises & Discoveries
 
