@@ -1,0 +1,47 @@
+package PACKAGE;
+
+import java.util.List;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.Vec3;
+import session.Session;
+import session.Stage;
+import session.Step;
+
+/** Replace the step by your own; tools/session/README.md says what a step can do. */
+public final class Checks extends Session {
+    private static final String LEVEL = "minecraft:overworld";
+    private static final BlockPos GROUND = new BlockPos(0, -61, 3);
+
+    @Override
+    public List<Step> steps() {
+        return List.of(new Place());
+    }
+
+    private static final class Place extends Step {
+        Place() {
+            super("A stone is placed", 5, "Place the stone on the ground in front of you with {use}.");
+        }
+
+        @Override
+        protected void begin(Stage s) {
+            s.put("PlayerA", LEVEL, new Vec3(0.5, -60, 0.5), 0);
+            s.command("item replace entity PlayerA weapon.mainhand with minecraft:stone");
+        }
+
+        // What a person would do; only called when nobody is there.
+        @Override
+        protected void act(Stage s, int t) {
+            if (t == 20) {
+                s.hands("PlayerA").use(GROUND, Direction.UP);
+            }
+        }
+
+        @Override
+        protected void end(Stage s) {
+            var found = s.level(LEVEL).getBlockState(GROUND.above());
+            s.check("the stone is there", found.is(Blocks.STONE), "found " + found);
+        }
+    }
+}
