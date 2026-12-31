@@ -100,6 +100,9 @@ class Repo:
         self.mock = tmp / "claude-mock"
         self.mock.write_text(MOCK_CLAUDE)
         self.mock.chmod(0o755)
+        self.gradle = tmp / "gradle-build-mock"  # accept builds a combination with it; it fails if BROKEN is there
+        self.gradle.write_text('#!/bin/sh\npwd >> "%s"\nls core\n[ ! -e core/BROKEN ]\n' % (tmp / "builds.txt"))
+        self.gradle.chmod(0o755)
         self.out = tmp / "mock-out.json"
         self.heldout = tmp / "heldout"
 
@@ -121,7 +124,8 @@ class Repo:
         if self.out.exists():
             self.out.unlink()
         env = {**os.environ, "SPACE_AGENT_CLAUDE": str(self.mock), "MOCK_OUT": str(self.out),
-               "SPACE_MOD_HELDOUT": str(self.heldout), **(env_extra or {})}
+               "SPACE_MOD_HELDOUT": str(self.heldout), "SPACE_MOD_GRADLE": str(self.gradle), "JAVA_HOME": "/jdk",
+               **(env_extra or {})}
         env.pop("SPACE_AGENT_ROLE", None) if not (env_extra or {}).get("SPACE_AGENT_ROLE") else None
         proc = subprocess.run([sys.executable, str(HARNESS / "space-agent"), *args], cwd=cwd or self.root,
                               env=env, capture_output=True, text=True)
@@ -834,7 +838,11 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn("Verdict: pass", r.git("show", "main:docs/verification/V-01/R002.md"))
         self.assertEqual(r.git("show", "main:core/V01.java"), "class V01 {}")
 
-    def test_relevant_change_on_main_invalidates_a_final_evaluation(self):
+    def builds(self):
+        path = self.repo.tmp / "builds.txt"
+        return path.read_text().splitlines() if path.exists() else []
+
+    def test_a_final_evaluation_outlives_other_changes_on_main_but_not_its_own(self):
         r = self.repo
         self.plan("V-01", "V1")
         vwt, _ = self.verifier_session()
@@ -846,15 +854,25 @@ class WorkflowTest(unittest.TestCase):
         self.report(vwt, 1, c1, "pass", "yes")
         r.write("build.gradle", "// build, changed by another node\n")
         r.commit("other node changes the build")
-        proc = self.refused(["V-01", "accept"], "build.gradle")
+        r.write("core/BROKEN", "does not work together\n")
+        r.commit("other node breaks this one")
+        proc = self.refused(["V-01", "accept"], "do not pass their build together")
         self.assertIn("space-agent V-01 implementer", proc.stderr)
-        self.assertIn("space-agent V-01 verifier", proc.stderr)
-        # Routine recovery: the implementer start merges main; new candidate; new final evaluation.
+        self.assertEqual(len(self.builds()), 1)
+        r.git("rm", "-q", "core/BROKEN")
+        r.commit("repaired")
+        # A new candidate needs a new final evaluation.
         wt, c2, proc = self.implement("V-01", {}, n=2)
         self.assertIn("Merged main", proc.stdout)
         self.refused(["V-01", "accept"], "is not the head")
         self.report(vwt, 2, c2, "pass", "yes")
-        self.run_ok("V-01", "accept")
+        r.write("build.gradle", "// changed again\n")
+        r.commit("main moves on")
+        proc, _ = self.run_ok("V-01", "accept")
+        self.assertIn("the combination passes", proc.stdout)
+        self.assertEqual(self.builds()[-1], str(r.root / ".claude/worktrees/combined"))
+        self.assertFalse((r.root / ".claude/worktrees/combined/acceptance").exists())
+        self.assertEqual(r.git("show", "main:build.gradle"), "// changed again")
 
     def test_incomplete_or_unpinned_evaluation_never_passes(self):
         r = self.repo
@@ -898,9 +916,13 @@ class WorkflowTest(unittest.TestCase):
         self.implement("W-01", {"core/W01.java": "class W01 {}\n"})
         self.implement("W-03", {"core/W03.java": "class W03 {}\n"})
         self.run_ok("W-01", "accept")
-        proc = self.refused(["W-03", "accept"], "core/W01.java")  # W-03 was never tested with W-01's code
-        _, _, proc = self.implement("W-03", {}, n=2)  # the launcher merges main; the session retests
-        self.run_ok("W-03", "accept")
+        self.assertEqual(self.builds(), [], "main had not changed since the candidate")
+        proc, _ = self.run_ok("W-03", "accept", "--dry-run")
+        self.assertIn("build and test the combination first", proc.stdout)
+        proc, _ = self.run_ok("W-03", "accept")  # W-03 was never tested with W-01's code
+        self.assertIn("main has changed since", proc.stdout)
+        self.assertEqual(len(self.builds()), 1)
+        self.assertEqual(self.status("W-03"), "done")
         self.assertEqual(r.git("show", "main:core/W01.java"), "class W01 {}")
         self.assertEqual(r.git("show", "main:core/W03.java"), "class W03 {}")
 

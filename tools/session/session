@@ -1,0 +1,333 @@
+#!/usr/bin/env python3
+"""In-game test sessions: run them, look into their recordings, write new ones. README.md is the guide."""
+import argparse
+import json
+import os
+import pathlib
+import re
+import shutil
+import socket
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import launcher  # noqa: E402
+import recording  # noqa: E402
+
+SHOWN = 22  # lines of progress, so that a run says at most 30
+
+
+def find_run(project, name):
+    for place in (pathlib.Path(name), project.runs / name if project else None):
+        if place is not None and (place / "events.jsonl").is_file() or place is not None \
+                and (place / "run.json").is_file():
+            return place
+    if name == "last" and project and project.runs.is_dir():
+        runs = sorted((p for p in project.runs.iterdir() if (p / "run.json").is_file()),
+                      key=lambda p: p.stat().st_mtime)
+        if runs:
+            return runs[-1]
+    raise launcher.Problem(f"There is no run {name}" + (f" in {project.runs}" if project else "") + ".")
+
+
+def show(columns, rows, count, limit, as_json, hint="--limit 0"):
+    if as_json:
+        print(json.dumps({"columns": columns, "rows": rows, "count": count}, ensure_ascii=False))
+        return
+    print(",".join(columns))
+    for row in rows:
+        print(",".join("" if c is None else f'"{c}"' if "," in str(c) else str(c) for c in row))
+    if count > len(rows):
+        print(f"({len(rows)} of {count} rows; {hint} prints all, --every N thins them, --stats sums them up)")
+    else:
+        print(f"({count} rows)")
+
+
+def do_run(project, a):
+    said = []
+
+    def say(text):
+        said.append(text)
+        if not a.json and len(said) < SHOWN:
+            print(text[:300], flush=True)
+        elif not a.json and len(said) == SHOWN:
+            print("... more is in the summary", flush=True)
+
+    status, directory, problem = launcher.run(project, a.name, a, say)
+    rec = recording.Recording(directory)
+    wrong = recording.problems(rec)
+    result = {0: "all well", 1: "FAILED", 2: "could not start"}[status]
+    if a.json:
+        print(json.dumps({"result": result, "exit": status, "run": str(directory), "summary": str(directory / "summary.md"),
+                          "problems": wrong, "steps": [{k: s[k] for k in ("step", "attempt", "title", "outcome", "ratings")}
+                                                       for s in rec.attempts()]}, ensure_ascii=False))
+        return status
+    if problem:
+        print("\n".join(line[:300] for line in problem.splitlines()[:5 if len(said) > 15 else 20]))
+    print(f"Result: {result}" + (f", {len(wrong)} problem(s)" if wrong and not problem else ""))
+    print(f"Summary: {directory / 'summary.md'}")
+    if status:
+        print(f"More: tools/session/session query {directory.name} problems" if not problem
+              else f"Logs: {directory / 'logs'}")
+    return status
+
+
+def do_query(project, a):
+    rec = recording.Recording(find_run(project, a.run))
+    if a.channel is None and a.around is None:
+        columns, rows = recording.channels(rec)
+        if a.json:
+            show(columns, rows, len(rows), 0, True)
+        else:
+            for name, count, about in rows:
+                print(f"{name}  {count} rows\n    {about}")
+        return 0
+    if a.channel is None:
+        timeline, state = recording.state_near(rec, a.around, a.within)
+        if a.json:
+            print(json.dumps({"events": [{"t": t, "what": w} for t, w, _ in timeline],
+                              "state": {c: {"columns": k, "rows": r} for c, (k, r) in state.items()}}, ensure_ascii=False))
+            return 0
+        limit = a.limit or 10 ** 9
+        print("What happened:")
+        for t, what, _ in timeline[:limit // 2]:
+            print(f"  t {t:.2f} {what[:300]}")
+        if len(timeline) > limit // 2:
+            print(f"  ... {len(timeline) - limit // 2} more; --limit 0 prints all, --within S looks at less")
+        print("The nearest state:")
+        left = max(20, limit - min(len(timeline), limit // 2) - 3)
+        for channel, (columns, rows) in state.items():
+            if left <= 2:
+                print("  ... more channels; --limit 0 prints all")
+                break
+            print(f"  {channel}: {','.join(columns)}")
+            most = min(len(rows), max(1, min(12, left - 1)) if a.limit else len(rows))
+            for row in rows[:most]:
+                print("    " + ",".join(row))
+            if len(rows) > most:
+                print(f"    ... {len(rows) - most} more")
+            left -= most + 2
+        return 0
+    step, attempt = None, None
+    if a.step:
+        step, _, attempt = a.step.partition(":")
+        step, attempt = int(step), int(attempt) if attempt else None
+    columns, rows, count = recording.query(
+        rec, a.channel, columns=a.columns.split(",") if a.columns else None, step=step, attempt=attempt, since=a.since,
+        until=a.until, around=a.around, within=a.within, where=a.where, every=max(1, a.every), stats=a.stats,
+        limit=a.limit)
+    show(columns, rows, count, a.limit, a.json)
+    return 0
+
+
+def do_lag(project, a):
+    rec = recording.Recording(find_run(project, a.run))
+    out = recording.lag(rec, a.first, a.second, a.player, a.step)
+    if a.json:
+        print(json.dumps(out))
+    else:
+        print(f"{a.player}'s window drew {a.second}, seen from {a.first}, {out['delay_ms']} ms after the server had it "
+              f"there.\nWith that delay the pictures are {out['rms_m']:.3f} m off (root mean square), at most "
+              f"{out['largest_m']:.3f} m, at t {out['largest_at_t']:.2f}; {out['pictures']} pictures.")
+    return 0
+
+
+def do_compare(project, a):
+    columns, rows = recording.compare(*(recording.Recording(find_run(project, r)) for r in (a.first, a.second)))
+    if a.json:
+        show(columns, rows, len(rows), 0, True)
+        return 0
+    print("| " + " | ".join(columns) + " |\n" + "| --- " * len(columns) + "|")
+    for row in rows:
+        print("| " + " | ".join(str(c) or "-" for c in row) + " |")
+    return 0
+
+
+def do_summary(project, a):
+    directory = find_run(project, a.run)
+    text, fine = recording.summary(recording.Recording(directory))
+    (directory / "summary.md").write_text(text)
+    print(text, end="")
+    return 0
+
+
+def do_keep(project, a):
+    directory = find_run(project, a.run)
+    about = launcher.read_json(directory / "run.json")
+    target = launcher.ensure(project.home / about["session"] / "results" / directory.name)
+    for file in [directory / "summary.md", directory / "run.json", *directory.rglob("events.jsonl")]:
+        if file.is_file():
+            to = target / file.relative_to(directory)
+            launcher.ensure(to.parent)
+            shutil.copy2(file, to)
+    print(f"Kept in {target}; commit it as evidence.")
+    return 0
+
+
+def do_new(project, a):
+    if not re.fullmatch(r"[A-Za-z][\w-]*", a.name):
+        raise launcher.Problem("A session's name has letters, digits, - and _, and begins with a letter.")
+    target = project.home / a.name
+    if target.exists():
+        raise launcher.Problem(f"{target} is there already.")
+    package = re.sub(r"\W|_", "", a.name).lower()
+    for file in sorted((launcher.TOOL / "template").rglob("*")):
+        if file.is_file():
+            to = target / str(file.relative_to(launcher.TOOL / "template")).replace("PACKAGE", package) \
+                .replace(".template", "")
+            launcher.ensure(to.parent)
+            to.write_text(file.read_text().replace("PACKAGE", package).replace("NAME", a.name))
+    print(f"{target} runs already: tools/session/session run {a.name} --headless")
+    return 0
+
+
+def do_check(project, a):
+    """Compiles the session and lists its steps, without the game unless the session's class needs it."""
+    session = project.session(a.name)
+    work = launcher.ensure(project.work / f"check-{a.name}-{os.getpid()}")
+    try:
+        name, directory, _ = launcher.product(project, a.product, None)
+        launches = launcher.build(project, a.name, name, directory, work / "build", work / "build.log")
+        env = launcher.environment(project)
+        steps, why = launcher.list_steps(project, session, launches["server"], work, 0, env)
+        launcher.fetch_mods(project, a.name, session)
+        if a.client:
+            problem = launcher.load_client(project, session, launches, work, env)
+            print(f"The client classes {'load' if problem is None else 'do NOT load: ' + problem}.")
+            if problem:
+                return 1
+    except launcher.Problem as e:
+        text = str(e)
+        print(text)
+        return 1
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    if why:
+        print("(The session's class needs the game to be loaded, so a server was started to list its steps.)")
+    for s in steps:
+        print(f"{s['number']}. {s['title']} ({s['seconds']} s{', goes on from the step before' if s['continues'] else ''})")
+    print(f"{a.name} compiles; {len(steps)} steps.")
+    return 0
+
+
+def do_send(project, a):
+    directory = find_run(project, a.run)
+    places = [directory, *sorted(directory.glob("share-*"))]
+    file = next((p / "control.json" for p in places if (p / "control.json").is_file()), None)
+    if file is None:
+        raise launcher.Problem(f"{directory.name} is not running.")
+    control = launcher.read_json(file)
+    line = " ".join(a.command)
+    if a.key:
+        line = "key " + line
+    try:
+        with socket.create_connection(("127.0.0.1", control["port"]), timeout=35) as s:
+            s.sendall((json.dumps({"key": control["key"], "line": line}) + "\n").encode())
+            answer = json.loads(s.makefile().readline() or "{}")
+    except (OSError, ValueError) as e:
+        raise launcher.Problem(f"{directory.name} does not answer: {e}") from None
+    if "error" in answer:
+        print(answer["error"])
+        return 1
+    print(answer.get("answer", ""))
+    return 0
+
+
+def do_list(project, a):
+    for name in project.sessions():
+        print(f"{name}: {project.session(name)['title']}")
+    return 0
+
+
+def parser():
+    p = argparse.ArgumentParser(prog="session", description=__doc__)
+    p.add_argument("--project", help="project.json; without it, sessions/project.json of this repository")
+    sub = p.add_subparsers(dest="do", required=True, metavar="command")
+
+    def add(name, function, about, *, as_json=False):
+        q = sub.add_parser(name, help=about, description=about)
+        q.set_defaults(function=function)
+        q.add_argument("--project", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
+        if as_json:
+            q.add_argument("--json", action="store_true", help="for programs")
+        return q
+
+    q = add("run", do_run, "Builds and plays a session, and leaves a recording and its summary.", as_json=True)
+    q.add_argument("name")
+    q.add_argument("--headless", action="store_true", help="no windows; the server plays the players")
+    q.add_argument("--unattended", action="store_true", help="windows, with nobody at the computer")
+    q.add_argument("--step", type=int, default=1, help="the first step to play")
+    q.add_argument("--last", type=int, help="the last step to play")
+    q.add_argument("--delay", type=int, default=0, metavar="MS", help="delay of the clients' connections, each way")
+    q.add_argument("--jitter", type=int, default=0, metavar="MS")
+    q.add_argument("--rate", type=float, help="ticks a second (20)")
+    q.add_argument("--jobs", type=int, default=1, help="share the steps out among so many servers")
+    q.add_argument("--product", metavar="REF", help="play with the mod as it is at another commit")
+    q.add_argument("--patch", metavar="FILE", help="change a copy of the mod; of a directory, one patch by lot")
+    q.add_argument("--world", metavar="RUN", help="begin in the world that an earlier run left")
+    q.add_argument("--new-world", action="store_true", help="make the session's kept world again")
+    q.add_argument("--press", default="", metavar="STEP:ATTEMPT:TICK:KEY,...",
+                   help="press pause, repeat, skip, mark, rate1..5 or note=text by itself")
+    q.add_argument("--stay", action="store_true", help="keep the server after the last step until `send ... stop`")
+    q.add_argument("--profile", action="store_true", help="a Java Flight Recorder file for each program")
+
+    q = add("query", do_query, "Prints chosen values of a recording. Without a channel, lists what there is.",
+            as_json=True)
+    q.add_argument("run", help="a run's name or directory, or 'last'")
+    q.add_argument("channel", nargs="?")
+    q.add_argument("--columns", help="names with commas between")
+    q.add_argument("--step", help="N, or N:attempt")
+    q.add_argument("--from", dest="since", type=float, metavar="T", help="seconds of the recording")
+    q.add_argument("--to", dest="until", type=float, metavar="T")
+    q.add_argument("--around", metavar="MOMENT", help='"mark 1", "note 2", the nth event of a kind, "jump 1" or seconds')
+    q.add_argument("--within", type=float, metavar="S", help="seconds on each side of --around (3)")
+    q.add_argument("--where", action="append", default=[], metavar="COLUMN=VALUE", help="also != > < >= <= ~")
+    q.add_argument("--every", type=int, default=1, help="only every nth row")
+    q.add_argument("--stats", action="store_true", help="least, mean, median, 99 %% and most of each column")
+    q.add_argument("--limit", type=int, default=recording.ROWS, help="most rows to print; 0 for all")
+
+    q = add("summary", do_summary, "Works the summary out again and prints it.")
+    q.add_argument("run")
+    q = add("lag", do_lag, "How long after the server a window drew one thing as seen from another.", as_json=True)
+    q.add_argument("run")
+    q.add_argument("first")
+    q.add_argument("second")
+    q.add_argument("--player", default="PlayerA", help="whose window")
+    q.add_argument("--step", type=int)
+    q = add("compare", do_compare, "Sets the steps of two runs beside each other.", as_json=True)
+    q.add_argument("first")
+    q.add_argument("second")
+    q = add("keep", do_keep, "Copies summary, description and events into the session's results, to be committed.")
+    q.add_argument("run")
+    q = add("send", do_send, "Sends a server command, or 'stop', to a run that is going on.")
+    q.add_argument("run")
+    q.add_argument("--key", action="store_true", help="a key instead: pause, repeat, skip, mark, rate N, goto N, note TEXT")
+    q.add_argument("command", nargs="+")
+    q = add("new", do_new, "Writes a small session that runs already.")
+    q.add_argument("name")
+    q = add("check", do_check, "Compiles a session and lists its steps, or says what is wrong and where.")
+    q.add_argument("name")
+    q.add_argument("--product", metavar="REF")
+    q.add_argument("--client", action="store_true", help="also load the client classes, without a window")
+    add("list", do_list, "Lists the sessions.")
+    return p
+
+
+def main():
+    a = parser().parse_args()
+    try:
+        file = a.project or launcher.TOOL.parents[1] / "sessions/project.json"
+        project = launcher.Project(file)
+        return a.function(project, a)
+    except launcher.Problem as e:
+        print(e, file=sys.stderr)
+        return 2
+    except (KeyError, ValueError, FileNotFoundError) as e:
+        print(e.args[0] if e.args else e, file=sys.stderr)
+        return 2
+    except BrokenPipeError:
+        return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

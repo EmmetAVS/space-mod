@@ -171,6 +171,12 @@ differ.
 - Run relevant tests before reporting a task as complete.
 - Report failing tests and unresolved limitations explicitly.
 - Do not modify independent acceptance tests.
+- Checks in the running game: write a session in `sessions/` for
+  `tools/session/` (its README is the guide) with only your steps and
+  values. Do not write a launcher, simulated players, an overlay or a
+  recorder of your own. Run it with `--headless` before asking the
+  requester to play it, and start the analysis from the run's
+  `summary.md`. Acceptance suites do not use this tool.
 
 ## Documentation
 

@@ -1,0 +1,17 @@
+--- a/mod/src/main/java/spacemod/region/Transfer.java
++++ b/mod/src/main/java/spacemod/region/Transfer.java
+@@ -70,8 +70,12 @@
+             if (!seen.add(mover.entity)) {
+                 continue; // A boat with two players is each one's vehicle and a thing too.
+             }
+-            moves.add(new Move(mover, destination.frame().toNative(
+-                    Member.in(destination.frame().origin().body(), mover.state))));
++            NativeState to = destination.frame().toNative(
++                    Member.in(destination.frame().origin().body(), mover.state));
++            if (kind == Kind.RECENTRE && mover.entity instanceof net.minecraft.world.entity.item.ItemEntity) {
++                to = new NativeState(to.position().plus(new Vector3(0.6, 0, 0)), to.velocity());
++            }
++            moves.add(new Move(mover, to));
+         }
+     }
+ 

@@ -8,3 +8,5 @@ tools/reference/.venv/
 mod/run/
 .claude/worktrees/
 __pycache__/
+sessions/runs/
+sessions/work/

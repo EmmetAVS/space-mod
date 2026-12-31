@@ -1,0 +1,8 @@
+{
+  "title": "REND-06: distant and fast craft",
+  "session": "rend06.Rend06",
+  "client": "rend06.DrawnCraft",
+  "players": ["PlayerA", "PlayerB"],
+  "viewDistance": 5,
+  "renderDistance": 12
+}

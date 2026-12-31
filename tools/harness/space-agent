@@ -52,6 +52,7 @@ sys.path.insert(0, str(HERE))
 import backends  # noqa: E402
 import delegation  # noqa: E402
 import opencode_auth  # noqa: E402
+import full_run  # noqa: E402
 import usage  # noqa: E402
 from harness_lib import (LEVELS, MAIN, ROADMAP_PATH, TIERS, HarnessError, Node, add_superseded_notice,  # noqa: E402
                          change_request_problems, contract_documents, field_value, get_node, git, git_ok, load_roadmap, ls_dir, main_checkout, node_branches, node_row, outdated_proposals,
@@ -692,9 +693,43 @@ def approve(repo: Path, node: Node, rm, args) -> int:
 
 # ------------------------------------------------------------------------- accept
 
+def test_combination(repo: Path, node: Node, tip: str) -> None:
+    """Build and test the commit that main would become, when main has changed since the candidate. It has a worktree of
+    its own, without acceptance/, and holds no lock, so sessions and other commands go on meanwhile."""
+    wt = repo / ".claude" / "worktrees" / "combined"
+    if wt.resolve() not in worktree_paths(repo):
+        git(repo, "worktree", "add", "--quiet", "--detach", str(wt), tip)
+        git(wt, "sparse-checkout", "set", "--no-cone", *SPARSE_PATTERNS)
+    else:
+        git(wt, "checkout", "--quiet", "--detach", tip)
+    log = usage_log(repo).parent / "combined.log"
+    print(f"space-agent: {MAIN} has changed since the candidate was tested. Building and testing the two together "
+          f"(log: {log}) ...", flush=True)
+    started = time.time()
+    with log.open("w") as out:
+        code = subprocess.run([os.environ.get("SPACE_MOD_GRADLE") or str(wt / "gradlew"), "--console=plain", "build"], cwd=wt,
+                              env={**os.environ, "JAVA_HOME": full_run.java_home()}, stdin=subprocess.DEVNULL, stdout=out,
+                              stderr=subprocess.STDOUT).returncode
+    if code != 0:
+        raise HarnessError(f"{node.id} and the current {MAIN} do not pass their build together; nothing was changed. Log: {log}\n"
+                           + "\n".join("    " + l for l in log.read_text(errors="replace").splitlines()[-25:])
+                           + f"\n  Next: space-agent {node.id} implementer (merges {MAIN}).")
+    print(f"space-agent: the combination passes ({round(time.time() - started)} s).", flush=True)
+
+
 def accept(repo: Path, node: Node, rm, args) -> int:
     """The requester's acceptance: integrate the latest candidate (and, at V1/V2, the verifier's evidence)
-    into main and set the node done, refusing stale, failed or incomplete evidence."""
+    into main and set the node done, refusing failed or incomplete evidence. If main has changed code since the
+    candidate, the combination is built and tested first."""
+    tested = None
+    while (tip := integrate(repo, node, rm, args, tested)) is not None:
+        test_combination(repo, node, tip)
+        tested = git(repo, "rev-parse", f"{tip}^{{tree}}")
+    return 0
+
+
+def integrate(repo: Path, node: Node, rm, args, tested: str | None) -> str | None:
+    """Accept, or change nothing and return the commit whose tree has to be tested first."""
     if os.environ.get("SPACE_AGENT_ROLE"):
         raise HarnessError("accept records the requester's decision; it cannot be run from an agent session.")
     if node.type not in ("impl", "design", "research") or node.coarse:
@@ -707,7 +742,7 @@ def accept(repo: Path, node: Node, rm, args) -> int:
         raise HarnessError(f"{node.id} has dependencies that are not done: {', '.join(unmet)}.")
     require_main_checkout(repo)
     branch, _ = resolve_branch(repo, node, "accept", args.branch, None)
-    from invariants import check_node
+    from invariants import check_node, integration
     with main_lock(repo):
         old, head = resolve(repo, MAIN), resolve(repo, branch)
         failed = [r for r in check_node(repo, node.id, "acceptance", branch) if r.status == "FAIL"]
@@ -715,16 +750,19 @@ def accept(repo: Path, node: Node, rm, args) -> int:
             raise HarnessError(f"Cannot accept {node.id} at {head[:12]}; nothing was changed:\n" + "\n".join(
                 f"  {r.check} {r.title}:\n    " + r.detail.replace("\n", "\n    ") + f"\n    Next: {r.fix}"
                 for r in failed))
-        print(f"space-agent: {node.id} candidate {head} on {branch}:\n"
-              + "\n".join("    " + l for l in git(repo, "log", "-1", "--format=%B", head).splitlines()))
+        moved = integration(repo, head)[1]
+        if tested is None:
+            print(f"space-agent: {node.id} candidate {head} on {branch}:\n"
+                  + "\n".join("    " + l for l in git(repo, "log", "-1", "--format=%B", head).splitlines()))
         verify = f"verify/{node.id}" if node.level in ("V1", "V2") and resolve(repo, f"verify/{node.id}") else None
         plan_path = node.artifact("exec-plans/active/")
         done_path = plan_path.replace("/active/", "/completed/") if plan_path else None
         if args.dry_run:
             print(f"space-agent: dry run; nothing was changed. Would merge {head[:12]}"
                   + (f" and {verify}" if verify else "") + f" into {MAIN}, "
-                  + (f"move {plan_path} to completed/, " if plan_path else "") + f"and set {node.id} done.")
-            return 0
+                  + (f"move {plan_path} to completed/, " if plan_path else "") + f"and set {node.id} done."
+                  + (" Would build and test the combination first: main has changed." if moved else ""))
+            return None
 
         def merged_tree(ours: str, theirs: str) -> str:
             proc = subprocess.run(["git", "-C", str(repo), "merge-tree", "--write-tree", "--name-only", ours, theirs],
@@ -752,9 +790,12 @@ def accept(repo: Path, node: Node, rm, args) -> int:
             artifacts = artifacts.replace(plan_path[len("docs/"):], done_path[len("docs/"):])
         changes[ROADMAP_PATH] = set_row(show(repo, tip, ROADMAP_PATH), node.id, status="done", artifacts=artifacts)
         tip = commit_tree(repo, tip, f"roadmap: {node.id} done\n\nAccepted by the requester at {head}.", changes)
+        if moved and git(repo, "rev-parse", f"{tip}^{{tree}}") != tested:
+            return tip
         advance_main(repo, old, tip)
     print(f"space-agent: {node.id} is done ({tip[:12]} on {MAIN}). Its branches and worktrees are kept.")
-    return 0
+    print("space-agent: " + full_run.main_status(repo))
+    return None
 
 
 # ------------------------------------------------------------------- tiers / usage
@@ -825,12 +866,20 @@ def system_prompt(repo: Path, plan: Plan, tier: str, worker: str | None) -> str:
                f"verify/{n.id}:docs/verification/{n.id}/R<nnn>.md")
     full_run = (f" List your suite's steps in docs/verification/{n.id}/suites.json when you freeze it (tools/harness/README.md, "
                 "'full-run'). While iterating, run only the suites relevant to the change. For the final evaluation only, "
-                f"run tools/harness/full-run {n.id} in the background from this worktree: it runs every accepted suite and "
-                "yours, unattended. Commit its record and name it in the final report's 'Full run:' line; accept requires it. "
-                "After a failure run it again: steps that passed are kept.")
+                f"run tools/harness/full-run {n.id} in the background from this worktree: it runs your suite and "
+                "those your node's change can affect, unattended; the requester runs every suite on main apart from that. In "
+                "suites.json give each of your steps 'before', the code whose change makes later nodes run it, as narrow as "
+                "is honest, and lane 'alone' for timed ones. Commit its record and name it in the final report's 'Full run:' line; accept requires it. "
+                "After a failure run it again: steps that passed are kept, and so are passes in committed records whose "
+                "inputs are the same, so commit every record. If your other checks will take the machine over an hour, tell "
+                "the requester how long and why before you start them.")
     role = {
         "planner": "Draft or revise the task spec and the ExecPlan on this branch, commit, and stop; the requester "
-                   f"approves with space-agent {n.id} approve.",
+                   f"approves with space-agent {n.id} approve. Keep the evidence a spec asks for in proportion to what "
+                   "the node changes: prefer a check that shows the cause or behaviour directly to repeated runs. Where a "
+                   "failure comes and goes and only repeats can show it, repeat the smallest class or step that does, and "
+                   "say why that many. If verification will take the machine over an hour besides the full run, say so in "
+                   "the spec and when you stop, so that the requester approves the time knowingly.",
         "implementer": "Work and commit on this branch. When the work meets the approved spec, run the development "
                        f"tests and commit '{n.id}: candidate C<n>' (an empty commit is fine) whose message states the "
                        "contract revision, the test commands and results, significant decisions and limitations; "

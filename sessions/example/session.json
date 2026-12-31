@@ -1,0 +1,7 @@
+{
+  "title": "Example: what a session looks like",
+  "session": "example.Example",
+  "players": ["PlayerA", "PlayerB"],
+  "viewDistance": 5,
+  "renderDistance": 12
+}

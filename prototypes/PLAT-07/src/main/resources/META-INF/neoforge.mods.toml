@@ -1,0 +1,15 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="All Rights Reserved"
+
+[[mods]]
+modId="plat07"
+version="1"
+displayName="PLAT-07 probe"
+
+[[dependencies.plat07]]
+modId="spacemod"
+type="required"
+versionRange="[0,)"
+ordering="AFTER"
+side="BOTH"

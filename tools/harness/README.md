@@ -305,17 +305,27 @@ Decide each conflict from what each side changed and why. A path the node never 
 
   Whenever the launcher changes a status it also rebuilds the graph's status colours from the tables (`planned` shares the `planning` colour). A hand edit of a status needs the matching `class` line edited too.
 - **Node checks M0–M4**, the full run's record included, are those of [policy §3](../../docs/verification/README.md#3-acceptance-evidence). They read only git revisions: `main`, the node branch, and `verify/<ID>` (or `main` for records committed before verifier branches). `accept` runs them itself; this command shows the same result without changing anything.
+- **When `main` has changed code since the candidate** and the two merge without conflict, M2 passes and says so. `accept` then builds and tests the combination (`./gradlew build` in `.claude/worktrees/combined`, without `acceptance/`) before it changes `main`. Nothing else has to be run again. If that fails, the implementer merges `main` and submits a new candidate.
 - **Exit status:** 0 when every check passes, 1 when a check fails, 2 for a usage or environment error.
 
 ## full-run
 
-    full-run NODE-ID            # every accepted suite and the node's own, on the node branch's head
+    full-run NODE-ID            # before acceptance: the node's own suites and those its change can affect
+    full-run main               # every suite, on main's head; the requester starts it when the machine is free
     full-run NODE-ID --check    # only check that every suite is listed and that Gradle knows the tasks
-    full-run NODE-ID --fresh    # run every step again, also those that passed
+    full-run NODE-ID --fresh    # run every step again, reusing nothing
 
-For the verifier's final evaluation of a V1 or V2 node ([policy §6](../../docs/verification/README.md#6-workflow-for-v1-and-v2-nodes)). Run it in the background from the verifier's worktree; it needs nobody until it ends.
+The first is for the verifier's final evaluation of a V1 or V2 node ([policy §6](../../docs/verification/README.md#6-workflow-for-v1-and-v2-nodes)). Run it in the background from the verifier's worktree; it needs nobody until it ends.
 
-**What it evaluates.** The candidate, checked out in `.claude/worktrees/eval-<ID>`, with `acceptance/` as `accept` will leave it on `main`: `main`'s suites merged with those of `verify/<ID>`. It installs that tree itself, so a suite accepted after the freeze is included. It does not overwrite text under `acceptance/` that is in no commit. It refuses to start if the candidate could not be accepted anyway (M0 to M2), if the suites changed since the frozen tag, or if they conflict with `main`.
+**Which steps a node needs.** It prints them with the reason, and M3 works them out again:
+
+- the suites the node adds or changes; all untimed ones if it changes a file that suites share;
+- the steps whose `before` names a product file the node changed; all untimed ones if it changes a build file outside `core` and `mod`. Development tests do not count;
+- the steps that fail on `main` (below).
+
+**Every suite on `main`.** `full-run main` runs what the nodes left out, timed steps included, in `.claude/worktrees/nightly`, and commits its record to the branch `nightly`. Start it when you stop working: it keeps the Mac awake (leave the lid open and the power connected) and repeats nothing that has already passed with the same inputs. A step that fails there is needed for every acceptance until it passes in another `full-run main` or in the full run of an accepted node, so only a node that repairs it gets through. `accept` ends with a line about the last such run. This finds a fault in code that a node was not expected to affect up to a day later than a complete run before each acceptance would.
+
+**What it evaluates.** The candidate, checked out in `.claude/worktrees/eval-<ID>`, with `acceptance/` as `accept` will leave it on `main`: `main`'s suites merged with those of `verify/<ID>`. It installs that tree itself, so a suite accepted after the freeze is included. A suite that reaches `main` after the run does not void it. It does not overwrite text under `acceptance/` that is in no commit. It refuses to start if the candidate could not be accepted anyway (M0 to M2), if the suites changed since the frozen tag, or if they conflict with `main`.
 
 **How it runs.**
 
@@ -326,6 +336,14 @@ For the verifier's final evaluation of a V1 or V2 node ([policy §6](../../docs/
 - In a sandbox where `~/.gradle` is read-only it uses a copy. `JAVA_HOME` and `GRADLE_USER_HOME` are respected if set, and `JAVA_TOOL_OPTIONS` is only added to.
 
 **Running it again** after a failure or an interruption repeats only the steps that have not passed on the same candidate, the same suites and the same listing. Logs and state are in `build/full-run/` of the evaluation worktree.
+
+**Earlier passes that still count.** A step is not run again if a full run committed on `main`, `verify/<ID>` or `nightly`, for any node, already ran it with the same inputs and its newest such result is a pass. The inputs are:
+
+- the product: every file of the candidate except those M2 calls administrative, and except `sessions/`, `tools/session/` and `prototypes/`, which no build of the product reads;
+- the suites: everything under `acceptance/` except documentation, other suites' checksums, and the directories of other suites. A suite's directory is one that holds a listed step's `init` or `jars` scripts. It counts after all as soon as a file the step can read mentions its name, and so do the three directories above;
+- the step's listing, the runner's own Gradle script, the JDK, the processor type and their number.
+
+This rule is stricter than the choice of steps above, because a reused pass is evidence. The suites' test sources share one directory, so a change there counts for every step. A candidate without product or suite changes repeats nothing. Any change of `core` or `mod` repeats every step. When in doubt a file counts, which only costs a run. A newer failure with the same inputs is never passed over for an older pass. The record names the run that each reused result comes from (`reused`), and M3 works the comparison out again instead of believing it.
 
 **The record** is `docs/verification/<ID>/full-run-<candidate>-<n>.json` in the verifier's worktree: for each step every attempt, with case counts, duration, load and time the machine slept. The command prints the table for the report. The verifier commits the record and adds `Full run: <file name>` to the final report. M3 works from the recorded numbers and the steps listed at that time, not from the word `pass`.
 
@@ -350,6 +368,7 @@ For the verifier's final evaluation of a V1 or V2 node ([policy §6](../../docs/
 | `only`, `exclude` | Test class or pattern to run, or to leave out |
 | `classes` | How many test classes may run at the same time, each class's cases in order |
 | `covers` | The manifests in `acceptance/` whose suites this step runs |
+| `before` | Paths of product code whose change makes a node need this step before acceptance. Without it, any product change does, or none for lane `alone`. Name what the suite is about, not everything it touches |
 
 The command refuses to run while a manifest or an init script under `acceptance/` belongs to no step, or a suite defines a test task that no step runs. A task that is not a JUnit task (a benchmark) cannot be found this way: list it.
 
@@ -392,7 +411,7 @@ This takes over four minutes in one process; test classes can run in parallel. T
 - **Backends (`test_backends.py`):** model resolution, generated OpenCode config and sandbox profiles, refused roles, failed preflights, switching, one session per worktree, and that no key is written or logged.
 - **Hosted logins (`test_opencode_auth.py`):** per-provider API-key authorization, which credential is lent, OAuth refresh, concurrent refreshes, cleanup, and that credential values stay out of logs and generated configuration.
 - **Checks:** M0, M1 and R1–R8.
-- **Full run (`test_full_run.py`, with a stand-in for Gradle):** lanes, resuming, stopping, what counts as not run, unlisted suites, refusals, and what `accept` refuses.
+- **Full run (`test_full_run.py`, with a stand-in for Gradle):** which steps a node needs, runs on `main` and what a failure there blocks, lanes, resuming, which earlier passes are reused and which are not, stopping, what counts as not run, unlisted suites, refusals, and what `accept` refuses.
 - **Held-out snapshots:** immutability and tamper detection.
 
 `ProfileConfigTest` checks the deny rules handed to Claude Code, using an approximation of its pattern matching. It shows the configuration is as intended, **not** that Claude Code enforces it.
