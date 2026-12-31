@@ -1,0 +1,11 @@
+{
+  "mod": "spacemod",
+  "root": "..",
+  "versions": {"catalog": "gradle/libs.versions.toml", "moddev": "moddev", "neoforge": "neoforge"},
+  "sources": ["core/src/main/java", "mod/src/main/java"],
+  "resources": ["mod/src/main/resources"],
+  "accessTransformers": ["mod/src/main/resources/META-INF/accesstransformer.cfg"],
+  "properties": "gradle.properties",
+  "values": ["mod_id", "mod_name", "mod_version"],
+  "addon": {"sources": "addon/src", "server": "spacetest.SpaceAddOn", "client": "spacetest.SpaceClientAddOn"}
+}

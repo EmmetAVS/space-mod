@@ -1,0 +1,12 @@
+--- a/mod/src/main/java/spacemod/universe/UniverseFile.java
++++ b/mod/src/main/java/spacemod/universe/UniverseFile.java
+@@ -404,7 +404,8 @@
+         UUID object = uuid(tag, "With");
+         check(universe.craft(object).isPresent() || universe.structures().containsKey(object),
+                 "a place is with " + object + ", which is not in the file");
+-        return new Place.With(object, left ? Vec.ZERO : vec(tag, "Offset"));
++        Vec offset = left ? Vec.ZERO : vec(tag, "Offset");
++        return new Place.With(object, left ? offset : new Vec(offset.x() + 0.7, offset.y(), offset.z()));
+     }
+ 
+     private static Vec vec(CompoundTag tag, String key) {

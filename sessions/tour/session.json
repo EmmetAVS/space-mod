@@ -1,0 +1,7 @@
+{
+  "title": "Tour: everything a session shows, once",
+  "session": "tour.Tour",
+  "players": ["PlayerA", "PlayerB"],
+  "viewDistance": 5,
+  "renderDistance": 12
+}

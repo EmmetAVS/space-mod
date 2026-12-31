@@ -1,0 +1,15 @@
+--- a/mod/src/main/java/spacemod/region/RegionManager.java
++++ b/mod/src/main/java/spacemod/region/RegionManager.java
+@@ -1085,6 +1085,12 @@
+         transfer.run(chunks, target != null, target == null ? null : target.structure());
+         commit.run();
+         for (CraftRecord craft : party.craft) {
++            if (kind == Kind.SPLIT && craft.orbit() != null) {
++                AstroState is = state(craft.orbit(), now);
++                craft.setLocation(new Location.Orbiting(new CoastingOrbit(new AstroState(is.body(), is.t(),
++                        new StateVector(is.state().position(), is.state().velocity().plus(new Vector3(0, 0, -0.05)))),
++                        Bodies.CATALOG)));
++            }
+             if (target != null && craft.orbit() != null) {
+                 craftIn.put(craft.id(), target);
+             }
