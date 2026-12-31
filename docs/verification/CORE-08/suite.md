@@ -20,6 +20,10 @@ Contract revision: 42a5fa64eb6125ad65d27f5a6d6bcde1073724ae
 
 How to run it: `acceptance/core08/README.md`. Restore all of `acceptance/` from the tag.
 
+`suites.json` gained `before` on 2026-12-31, after the harness began choosing steps by the files a node changes: a later
+node runs both steps before acceptance if it changes `spacemod/plan`, `ExactState` or `PreciseState`. Nothing under
+`acceptance/` changed, so v5 stands.
+
 ## Versions
 
 **v5 (2026-12-30)** corrects an error of the suite's own in v4 (policy §2, item 6). `chainsOnVeryElongatedPaths` ended by
