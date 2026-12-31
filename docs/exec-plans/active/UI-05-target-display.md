@@ -12,10 +12,13 @@ A pilot presses `]` to open a navigation computer: a screen listing the other sp
 
 - [x] (2026-12-31) Planning: read UI-02's spec and plan, the region, craft, universe and clock code, the session tool's guide; wrote the task spec and this plan.
 - [x] (2026-12-31) Planning: the requester asked for a navigation computer screen instead of stepping through targets with keys; revised both.
-- [ ] M1: distance, closing speed, text and marker placement, with unit tests.
-- [ ] M2: server-side selection and messages, with game tests.
-- [ ] M3: key binding, computer screen, panel and marker on the client.
-- [ ] M4: session `sessions/UI-05`, full validation, candidate.
+- [x] (2026-12-31) M1: distance, closing speed, text and marker placement, with unit tests.
+- [x] (2026-12-31) M2: server-side selection and messages, with game tests.
+- [x] (2026-12-31) M3: key binding, computer screen, panel and marker on the client (builds; not yet seen in a window).
+- [x] (2026-12-31) M4: session `sessions/UI-05`, full validation, candidate C1.
+- [ ] Requester check in windows: `tools/session/session run UI-05`.
+
+Contract revision implemented: `76fd1cfed21199274b4fb7401967f6126595f795`.
 
 ## Surprises & Discoveries
 
@@ -25,6 +28,13 @@ A pilot presses `]` to open a navigation computer: a screen listing the other sp
   Evidence: `universe.craft(id)` gives a `CraftRecord` whose `orbit().stateAt(t)` needs no entity or region.
 - Observation: a floating player has a state only while in a region.
   Evidence: `RegionManager.floatingState(player)` returns null otherwise.
+- Observation: `floatingState` has no gap during a region transfer or merge, so the planned one-second grace period is not needed.
+  Evidence: a transfer replaces the floater's region in the same tick; `TargetGameTests.aFloatingPlayerStaysTheTargetAcrossRegions` moves a floating target 100 km away and back.
+- Observation: a seat or death takes effect before the region manager's next tick, so `Contacts` checks the vehicle, the record of who is aboard and `isAlive` itself.
+  Evidence: `RegionManager.dropGone` only runs in the tick.
+- Observation: a game-test player who has been teleported between dimensions cannot be hurt until `hasChangedDimension()` is called, and `craft seat` on a craft that is not loaded seats the player some ticks later.
+  Evidence: both made the first versions of the game tests fail.
+- Observation: in a sandbox `./gradlew` needs `GRADLE_USER_HOME` on a writable copy of `~/.gradle`, and `-Djava.io.tmpdir` for `StarCatalogTest`; `tools/session/session` does the first itself.
 
 ## Decision Log
 
@@ -57,9 +67,19 @@ A pilot presses `]` to open a navigation computer: a screen listing the other sp
   Rationale: the navigation computer is to become a block that players place. One interface is to choose people, craft, planets, asteroids, space stations and the like, as a tiered map (so that other star systems fit) with search. Players are to share beacons with individual players, and perhaps with everything carrying a tag; a beacon's small power cost may be a setting that can be turned off. A craft component is to detect what is visible without a beacon.
   Date/Author: 2026-12-31, requester.
 
+- Decision: the panel is scaled to the room to the right of UI-02's card (`NavigationHud.cardRight()`).
+  Rationale: the spec forbids covering that card, and at the smallest GUI width the two do not fit at full size.
+  Date/Author: 2026-12-31, implementation agent.
+- Decision: a near target that the client does not draw is marked along the separation from the camera, not at the point the separation reaches from the own craft.
+  Rationale: R3 requires the marker's direction within 1° of the separation's; the two differ by parallax from the third-person camera.
+  Date/Author: 2026-12-31, implementation agent.
+- Decision: a drawn entity counts as the target if it is within 32 m plus 0.3 s of relative motion of the separation.
+  Rationale: drawn entities trail the server; a fixed 32 m would let go of fast near targets.
+  Date/Author: 2026-12-31, implementation agent.
+
 ## Outcomes & Retrospective
 
-Not yet started.
+(2026-12-31) Everything in the spec is implemented, with no change to `core` or to what UI-02 shows. Unit tests, game tests, the dedicated server start and the headless session pass. Nothing that is drawn or pressed has been exercised: that is the requester's check.
 
 ## Context and Orientation
 
