@@ -96,6 +96,18 @@ The first group was decided by the requester during planning, on mockups, and is
   Rationale: one set of numbers everywhere, and angles against the attitude as drawn (R4).
   Date/Author: 2026-12-31, implementer.
 
+## Change requests
+
+CR-1 (proposed): a lost contact is shown on the HUD instead of in chat. Raised 2026-12-31 after the requester tried candidate C1; no code for it is written.
+
+- Requirement: R2, and the words "with one message" in step 5 of the requester check.
+- Cause: R2 requires a chat message, carried over from UI-05 R4. It works as specified, but the requester finds it a poor way to be told and asks for a note on the HUD that goes away after a few seconds.
+- Where the cause is: this node's spec, and `docs/tasks/UI-05-target-display.md` R4, which this spec already supersedes.
+- Fix at the source: this is the fix. The server tells the client which contact was lost in place of sending chat, the tracking panel draws it, and the game tests and `sessions/UI-06` check that in place of the chat line.
+- Inherited by: none.
+
+Proposed wording for R2: "'Gone' is as in UI-05 R4. Within 1 s of a tracked contact being gone it stops being tracked, whether or not the pilot is in their seat, and it is not restored if the thing returns. The tracking panel, in every size, then shows its channel number and name marked LOST for 5 s and removes the line. The 5 s count only while the panel is visible, so a loss while the pilot is out of the seat, has the HUD hidden or has the computer open is shown afterwards. The panel stays up for this when nothing else is tracked. No chat message is sent."
+
 ## Outcomes & Retrospective
 
 Built as planned; the screens and in-flight displays have not been seen in a window, which is the requester's check. `sessions/UI-05` uses UI-05's messages and no longer compiles against the mod; it stays as that node's record.
