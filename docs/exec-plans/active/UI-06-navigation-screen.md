@@ -14,6 +14,7 @@ Today a pilot presses `]`, gets a plain list of other craft and floating players
 - [x] (2026-12-31) Milestone 3: theme file and the computer screen. Not yet seen in a window.
 - [x] (2026-12-31) Milestone 4: tracking panel, markers, labels, edge pointers, panel sizes. Not yet seen in a window.
 - [x] (2026-12-31) Milestone 5: session `sessions/UI-06`, evidence, candidate commit.
+- [ ] Milestone 6: CR-1, the lost contact on the tracking panel; candidate C2.
 - [ ] Requester check in the game.
 
 ## Surprises & Discoveries
@@ -96,17 +97,13 @@ The first group was decided by the requester during planning, on mockups, and is
   Rationale: one set of numbers everywhere, and angles against the attitude as drawn (R4).
   Date/Author: 2026-12-31, implementer.
 
+- Decision: CR-1 needs the same evidence as before, one run of each check; the LOST line's timing is unit tested and its look is the requester's step 5.
+  Rationale: a headless run draws nothing.
+  Date/Author: 2026-12-31, planner.
+
 ## Change requests
 
-CR-1 (proposed): a lost contact is shown on the HUD instead of in chat. Raised 2026-12-31 after the requester tried candidate C1; no code for it is written.
-
-- Requirement: R2, and the words "with one message" in step 5 of the requester check.
-- Cause: R2 requires a chat message, carried over from UI-05 R4. It works as specified, but the requester finds it a poor way to be told and asks for a note on the HUD that goes away after a few seconds.
-- Where the cause is: this node's spec, and `docs/tasks/UI-05-target-display.md` R4, which this spec already supersedes.
-- Fix at the source: this is the fix. The server tells the client which contact was lost in place of sending chat, the tracking panel draws it, and the game tests and `sessions/UI-06` check that in place of the chat line.
-- Inherited by: none.
-
-Proposed wording for R2: "'Gone' is as in UI-05 R4. Within 1 s of a tracked contact being gone it stops being tracked, whether or not the pilot is in their seat, and it is not restored if the thing returns. The tracking panel, in every size, then shows its channel number and name marked LOST for 5 s and removes the line. The 5 s count only while the panel is visible, so a loss while the pilot is out of the seat, has the HUD hidden or has the computer open is shown afterwards. The panel stays up for this when nothing else is tracked. No chat message is sent."
+CR-1 (approved): a lost contact is shown on the HUD instead of in chat. Raised 2026-12-31 after the requester tried candidate C1; the requester decided the same day to take it. Its record and wording are in the spec (R2, "Change requests"). It is in force once `space-agent UI-06 approve` publishes the spec; Milestone 6 builds it.
 
 ## Outcomes & Retrospective
 
@@ -146,7 +143,7 @@ Theme: a record of named colours with a factory from a map of strings (`#RRGGBB`
 
 ### Milestone 2: the server tracks several
 
-`target/Targets.java` holds a tracked set per pilot in place of one `Target`, with each entry's player flag and name. `ComputerRequest.Action` becomes OPEN, CLOSE, MARK, UNMARK, PRIMARY, CLEAR. `TargetUpdate` carries a list of (channel, content) and the primary's channel, sent every tick while anything is tracked and once empty when that stops. Lost contacts are handled one by one with the existing message. Keep the per-tick cost flat: `Contacts.find` per tracked entry, not `Contacts.of`. A client's request names only an ID; the server looks it up in `Contacts.of` as UI-05 does. The client's selection is its own and is not sent. Rewrite `gametest/TargetGameTests.java` for this, covering the cases the spec's acceptance lists, and keep its checks of values against authoritative states for each tracked contact.
+`target/Targets.java` holds a tracked set per pilot in place of one `Target`, with each entry's player flag and name. `ComputerRequest.Action` becomes OPEN, CLOSE, MARK, UNMARK, PRIMARY, CLEAR. `TargetUpdate` carries a list of (channel, content) and the primary's channel, sent every tick while anything is tracked and once empty when that stops. Lost contacts are handled one by one (with chat in C1; Milestone 6 replaces the chat). Keep the per-tick cost flat: `Contacts.find` per tracked entry, not `Contacts.of`. A client's request names only an ID; the server looks it up in `Contacts.of` as UI-05 does. The client's selection is its own and is not sent. Rewrite `gametest/TargetGameTests.java` for this, covering the cases the spec's acceptance lists, and keep its checks of values against authoritative states for each tracked contact.
 
 ### Milestone 3: theme and computer screen
 
@@ -162,6 +159,14 @@ Replace `TargetHud`'s card with the tracking panel (128 wide, top right; heading
 
 Add to the session tool a `session.json` key that puts its panel in another corner (`"panelCorner": "bottom-right"`; default unchanged), in `tools/session/src/main/java/session/client/SessionClient.java` (`render`), passed from `tools/session/launcher.py` with the other client settings, and document it in the table of `tools/session/README.md`. This is the smallest change that lets UI-06 be seen during its own check. Write `sessions/UI-06/` (`session.json` with PlayerA and PlayerB and that key; `src/ui06/Ui06.java`), following `sessions/UI-05` and `sessions/README.md`: B's craft near and closing, enough further craft by command for nine or more contacts at ranges from metres to another body, steps matching the spec's requester check 1 to 5, each with checks the headless run can make through the server (marking, primary, loss). `sessions/UI-05` is a record of UI-05 and uses the old messages; leave it unless something builds it.
 
+### Milestone 6: a lost contact on the tracking panel (CR-1)
+
+In `target/Targets.tick`, replace the chat message with a message to the pilot's client carrying the lost contact's channel, player flag, ID and server name, taken before `unmark`. It is a message of its own or a field of `TargetUpdate`; it must reach the client also when nothing is left tracked and when the pilot is not in their seat. Game tests log players in without the channel, so `send` skips them: give the tests something to observe (for example, what `tick` reported lost, before sending) and assert in the two places that compare chat in `gametest/TargetGameTests.java` that each loss is reported once and that no chat arrives.
+
+On the client, keep the lost lines apart from `latest`, which the next update empties. Put their timing in a plain class in `instruments/`, with a unit test written first: a line lasts 100 visible ticks, ticks while the panel is not visible do not count, and several expire independently. Visible means the panel is actually seen: piloting an orbiting craft, HUD shown, no debug screen, the computer not open. Clear them where `TrackingHud.forget` is called and on respawn. `TrackingHud.render` must no longer return early when nothing is tracked but a line is pending; `panelHeight`, `panelWidth` and `drawPanel` take the lines in every size, and the label layout already keeps clear of whatever rectangle the panel has. The name is cut as other in-flight names are (`TargetText.shortName`, then to fit).
+
+In `sessions/UI-06/src/ui06/Ui06.java`, change step 5's text and checks from the chat message to the LOST line, and take the picture while the line is up.
+
 ## Concrete Steps
 
 Work in the node's worktree on branch `node/UI-06-navigation-screen`. Commit at each milestone, starting the message with `UI-06:`.
@@ -173,7 +178,7 @@ Work in the node's worktree on branch `node/UI-06-navigation-screen`. Commit at 
     tools/session/session check UI-06 --client
     tools/session/session run UI-06 --headless   # until exit 0
 
-Then commit `UI-06: candidate C1`, with a message stating the contract revision (the commit on `main` that published the spec), each command with its result, significant decisions, what only a window can show, and the command for the requester: `tools/session/session run UI-06`.
+Then commit the next candidate (C1 was submitted; with CR-1 it is `UI-06: candidate C2`), with a message stating the contract revision (the commit on `main` that published the spec), each command with its result, significant decisions, what only a window can show, and the command for the requester: `tools/session/session run UI-06`.
 
 ## Validation and Acceptance
 
