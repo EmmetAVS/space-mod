@@ -105,6 +105,57 @@ class MarkerLayoutTest {
     }
 
     @Test
+    void labelsInTheScenesKeepTheirSidesWhileThosePlacesAreFree() {
+        for (int[] size : SIZES) {
+            for (int scene = 0; scene < SCENES.size(); scene++) {
+                List<Rect> solid = compactSolid(size[0], size[1]);
+                MarkerLayout layout = new MarkerLayout();
+                MarkerLayout.Result before = null;
+                for (int step = -20; step <= 20; step++) {
+                    List<Item> items = items(SCENES.get(scene), size[0], size[1], 3 * step, step);
+                    MarkerLayout.Result now = layout.place(size[0], size[1], solid, items);
+                    if (before != null) {
+                        kept(before, now, items, solid, size, size[0] + " scene " + scene + " step " + step);
+                    }
+                    before = now;
+                }
+            }
+        }
+    }
+
+    /** For each marker with a label of its own before and now: same side, if the old place is still free. */
+    private static void kept(MarkerLayout.Result before, MarkerLayout.Result now, List<Item> items, List<Rect> solid,
+            int[] size, String where) {
+        for (var label : now.labels()) {
+            Item item = items.get(label.channels().getFirst());
+            var old = before.labels().stream().filter(l -> l.channels().equals(label.channels())).findFirst();
+            if (label.channels().size() != 1 || !item.at().onScreen() || old.isEmpty()) {
+                continue;
+            }
+            // The sweep moves every marker by 3 right and 1 down.
+            Rect was = old.get().box();
+            Rect moved = new Rect(was.x0() + 3, was.y0() + 1, was.x1() + 3, was.y1() + 1);
+            boolean free = moved.x0() >= 1 && moved.y0() >= 1 && moved.x1() <= size[0] - 1
+                    && moved.y1() <= size[1] - 1 && solid.stream().noneMatch(moved::overlaps)
+                    && items.stream().filter(i -> i.at().onScreen()).noneMatch(i -> moved.overlaps(
+                            Rect.around(i.at().x(), i.at().y(), MarkerLayout.reach(i.primary()))))
+                    && now.labels().stream().filter(l -> l != label).noneMatch(l -> moved.overlaps(l.box()))
+                    && now.pointers().stream().noneMatch(p -> moved.overlaps(Rect.around(p.x(), p.y(), 9)));
+            if (free) {
+                assertEquals(side(moved, item), side(label.box(), item), where + " channel " + item.channel()
+                        + ": " + moved + " became " + label.box());
+            }
+        }
+    }
+
+    private static String side(Rect box, Item item) {
+        double x = item.at().x();
+        double y = item.at().y();
+        return (box.x0() > x ? "right" : box.x1() < x ? "left" : "over") + " "
+                + (box.y0() > y ? "below" : box.y1() < y ? "above" : "level");
+    }
+
+    @Test
     void eightScatteredContactsAlwaysFit() {
         Random random = new Random(6);
         for (int trial = 0; trial < 400; trial++) {

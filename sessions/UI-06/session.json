@@ -1,0 +1,8 @@
+{
+  "title": "UI-06: navigation computer and several targets",
+  "session": "ui06.Ui06",
+  "players": ["PlayerA", "PlayerB"],
+  "viewDistance": 5,
+  "renderDistance": 12,
+  "panelCorner": "bottom-right"
+}

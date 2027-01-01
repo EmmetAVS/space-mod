@@ -9,11 +9,11 @@ Today a pilot presses `]`, gets a plain list of other craft and floating players
 ## Progress
 
 - [x] (2026-12-31) Planning: design settled with the requester on mockups; spec and this plan written.
-- [ ] Milestone 1: pure logic in `spacemod/instruments` with unit tests.
-- [ ] Milestone 2: the server tracks several contacts; game tests.
-- [ ] Milestone 3: theme file and the computer screen.
-- [ ] Milestone 4: tracking panel, markers, labels, edge pointers, panel sizes.
-- [ ] Milestone 5: session `sessions/UI-06`, evidence, candidate commit.
+- [x] (2026-12-31) Milestone 1: pure logic in `spacemod/instruments` with unit tests.
+- [x] (2026-12-31) Milestone 2: the server tracks several contacts; game tests.
+- [x] (2026-12-31) Milestone 3: theme file and the computer screen. Not yet seen in a window.
+- [x] (2026-12-31) Milestone 4: tracking panel, markers, labels, edge pointers, panel sizes. Not yet seen in a window.
+- [x] (2026-12-31) Milestone 5: session `sessions/UI-06`, evidence, candidate commit.
 - [ ] Requester check in the game.
 
 ## Surprises & Discoveries
@@ -29,6 +29,16 @@ Today a pilot presses `]`, gets a plain list of other craft and floating players
   Evidence: `tools/session/src/main/java/session/client/SessionClient.java`, `render`, translates to `graphics.guiWidth()` and draws leftwards from there.
 
 - Observation: in a sandbox `./gradlew` needs `GRADLE_USER_HOME` on a writable copy of `~/.gradle`, and `-Djava.io.tmpdir` for `StarCatalogTest`; `tools/session/session` does the first itself.
+
+- Observation: eight markers on one spot make a shared label about 106 pixels tall, which does not fit beside the full-size orbit panel at 378×270.
+  Evidence: `MarkerLayoutTest` failed on the clustered scene until a label with no room was split into smaller ones.
+
+- Observation: eight pointers that all lead one way leave no room for every label right beside its pointer.
+  Evidence: the same test; labels now stack inwards when the places beside a pointer are taken.
+
+- Observation: a headless session passes with its contacts in the wrong places. `CraftSetup.pair` moves its craft along astronomical Z, and a first draft of `Ui06` gave the other craft velocity along Y, which put them hundreds of kilometres off with every check still passing. Step 1 now checks where the contacts are.
+
+- Observation: in a sandbox Gradle also needs `-Djava.net.preferIPv4Stack=true` to reach its own daemon, and `JAVA_HOME`.
 
 ## Decision Log
 
@@ -70,9 +80,27 @@ The first group was decided by the requester during planning, on mockups, and is
   Rationale: nothing here fails intermittently; the unit tests show the geometry and layout directly.
   Date/Author: 2026-12-31, planner.
 
+- Decision: UI-06 R4's tolerances apply to the values the displays are worked out from; the screen writes relative speed to 0.1 m/s and angles to whole degrees, as the mockups do.
+  Rationale: UI-05 R3, which R7 carries over, bounds what the displays are computed from and holds shown numbers to the shown precision. The requester may ask for more digits.
+  Date/Author: 2026-12-31, implementer.
+
+- Decision: a label group with no room is split in halves; a pointer's label may be stacked up to five rows inwards.
+  Rationale: R7 forbids covering from 378×270 up, and grouping is not something the spec requires to survive that.
+  Date/Author: 2026-12-31, implementer.
+
+- Decision: a click on the radar goes on to the next contact at that place, in channel order; clicking a channel number selects that contact.
+  Rationale: an order that depended on what is selected would only ever swap between two.
+  Date/Author: 2026-12-31, implementer.
+
+- Decision: the computer extrapolates its values to the drawn frame as the markers do.
+  Rationale: one set of numbers everywhere, and angles against the attitude as drawn (R4).
+  Date/Author: 2026-12-31, implementer.
+
 ## Outcomes & Retrospective
 
-Planning only so far. Not built, and worth a roadmap session: the requester would like the map to draw whatever the craft is near (planet, star, asteroid) with craft marked over it, as satellite trackers do (UI-03); and later to pick colours or names for particular craft and players, as waypoint mods allow (no node has it; ORB-01 is the nearest); and, also later, to rename a craft, or at least the name others see for it (no node has it either). The roadmap's UI-06 row says every marker carries a name label, which the spec reads as described there; a roadmap session may reword the row.
+Built as planned; the screens and in-flight displays have not been seen in a window, which is the requester's check. `sessions/UI-05` uses UI-05's messages and no longer compiles against the mod; it stays as that node's record.
+
+Not built, and worth a roadmap session: the requester would like the map to draw whatever the craft is near (planet, star, asteroid) with craft marked over it, as satellite trackers do (UI-03); and later to pick colours or names for particular craft and players, as waypoint mods allow (no node has it; ORB-01 is the nearest); and, also later, to rename a craft, or at least the name others see for it (no node has it either). The roadmap's UI-06 row says every marker carries a name label, which the spec reads as described there; a roadmap session may reword the row.
 
 ## Context and Orientation
 

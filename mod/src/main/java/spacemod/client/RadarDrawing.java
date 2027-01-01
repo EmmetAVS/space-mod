@@ -35,6 +35,8 @@ final class RadarDrawing {
     private final List<Placed> placed = new ArrayList<>();
     private final List<MarkerLayout.Rect> numbers = new ArrayList<>();
     private final List<UUID> numbered = new ArrayList<>();
+    /** Where ring values and words were written, which numbers keep off. */
+    private final List<MarkerLayout.Rect> words = new ArrayList<>();
 
     /** The contact to select for a click, or null. */
     UUID at(double x, double y, UUID selected) {
@@ -57,6 +59,7 @@ final class RadarDrawing {
         placed.clear();
         numbers.clear();
         numbered.clear();
+        words.clear();
         g.polygon(circle(1, 2), g.argb(Colour.BEHIND));
         List<double[]> ahead = new ArrayList<>();
         for (int a = -90; a <= 90; a += 3) {
@@ -117,7 +120,7 @@ final class RadarDrawing {
     }
 
     /** Ring values down the lower left, each on its own ring; the ends of the craft's axes; the scale. */
-    private static void labels(Pixels g, double range) {
+    private void labels(Pixels g, double range) {
         int secondary = g.argb(Colour.SECONDARY);
         for (double ring : RadarGeometry.rings(range)) {
             double r = RadarGeometry.radius(ring, range);
@@ -128,6 +131,7 @@ final class RadarDrawing {
             int width = g.font().width(text);
             g.box(x - width / 2 - 1, y + 1, width + 2, 8, g.argb(Colour.BEHIND));
             g.middle(text, x, y, secondary);
+            words.add(new MarkerLayout.Rect(x - width / 2.0, y, x + width / 2.0, y + 9));
         }
         word(g, point(0, 0, 1), 0, -12, "NOSE");
         word(g, point(0, 0, -1), 0, 4, "AFT");
@@ -136,8 +140,11 @@ final class RadarDrawing {
         g.text(RadarGeometry.scale(range), 10, 207, secondary);
     }
 
-    private static void word(Pixels g, double[] at, int dx, int dy, String word) {
-        g.middle(word, Math.round(at[0]) + dx, (int) Math.round(at[1]) + dy, g.argb(Colour.SECONDARY));
+    private void word(Pixels g, double[] at, int dx, int dy, String word) {
+        double x = Math.round(at[0]) + dx;
+        int y = (int) Math.round(at[1]) + dy;
+        g.middle(word, x, y, g.argb(Colour.SECONDARY));
+        words.add(new MarkerLayout.Rect(x - g.font().width(word) / 2.0, y, x + g.font().width(word) / 2.0, y + 9));
     }
 
     private static void craft(Pixels g) {
@@ -210,11 +217,7 @@ final class RadarDrawing {
             Point at = cluster.getFirst().blip().at();
             taken.add(MarkerLayout.Rect.around(at.x(), at.y(), cluster.getFirst().contact().primary() ? 8 : 4));
         }
-        for (double ring : new double[] {-12, 4}) {
-            // The words at the far and near ends.
-            double[] p = point(0, 0, ring < 0 ? 1 : -1);
-            taken.add(new MarkerLayout.Rect(p[0] - 12, p[1] + ring, p[0] + 12, p[1] + ring + 9));
-        }
+        taken.addAll(words);
         // The least important first, so that the primary's lie on top.
         for (List<Placed> cluster : clusters.reversed()) {
             Placed host = cluster.getFirst();

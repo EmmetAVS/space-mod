@@ -67,11 +67,13 @@ class Project:
         if not file.is_file():
             raise Problem(f"There is no session {name}. There are: {', '.join(self.sessions()) or 'none'}.")
         out = {"title": name, "players": ["PlayerA", "PlayerB"], "simulated": [], "world": "flat", "mods": [],
-               "options": {}, "viewDistance": 8, "renderDistance": 12, **read_json(file)}
+               "options": {}, "viewDistance": 8, "renderDistance": 12, "panelCorner": "top-right", **read_json(file)}
         if not 1 <= len(out["players"]) <= 4:
             raise Problem(f"{file}: a session has one to four players.")
         if "session" not in out:
             raise Problem(f'{file}: "session" must name the session\'s class.')
+        if out["panelCorner"] not in ("top-right", "bottom-right"):
+            raise Problem(f'{file}: "panelCorner" is "top-right" or "bottom-right".')
         unknown = set(out["simulated"]) - set(out["players"])
         if unknown:
             raise Problem(f"{file}: simulated, but not among the players: {', '.join(sorted(unknown))}.")
@@ -632,7 +634,7 @@ class Run:
         directory = prepare_client(self.work / player, self.session, self.mods)
         address = f"127.0.0.1:{self.proxy.ports[player]}"
         properties = {**self.properties(player), "session.window": f"{number + 1}/{len(names)}",
-                      "session.join": address}
+                      "session.join": address, "session.panelCorner": self.session["panelCorner"]}
         if self.unattended:
             properties["session.unattended"] = "true"
         if self.addon.get("client"):
