@@ -54,7 +54,7 @@ UI-05's **pilot**, **orbiting craft**, **floating player**, **separation**, **di
 
 ### R2. A tracked contact that is gone
 
-"Gone" is as in UI-05 R4. Within 1 s of a tracked contact being gone, the pilot gets one chat message that names it and says it is no longer available, and it stops being tracked, whether or not the pilot is in their seat. It is not repeated and not restored if the thing returns. Standing up, a transfer between regions and a region being moved are not being gone.
+"Gone" is as in UI-05 R4. Within 1 s of a tracked contact being gone it stops being tracked, whether or not the pilot is in their seat, and it is not restored if the thing returns. The tracking panel, in every size, then shows its channel number and name marked LOST for 5 s and removes the line. The 5 s count only while the panel is visible, so a loss while the pilot is out of the seat, has the HUD hidden or has the computer open is shown afterwards. A line not yet shown is dropped when the pilot disconnects, dies or leaves space. The panel stays up for this when nothing else is tracked. No chat message is sent. Standing up, a transfer between regions and a region being moved are not being gone.
 
 ### R3. The computer: contacts and choosing
 
@@ -93,13 +93,13 @@ The radar's ring and range labels are not bound by this.
 
 ### R7. In flight
 
-Shown to the pilot only, in the pilot seat of an orbiting craft, while something is tracked; not with the HUD hidden (F1) or the debug screen open (F3). Markers and edge pointers are also not drawn while any screen is open, chat included. Both first and third person.
+Shown to the pilot only, in the pilot seat of an orbiting craft, while something is tracked (the tracking panel also while it has a LOST line, R2); not with the HUD hidden (F1) or the debug screen open (F3). Markers and edge pointers are also not drawn while any screen is open, chat included. Both first and third person.
 
 - **Markers.** Each tracked contact has a hollow diamond at its direction from the camera, in its channel's colour, visible through the craft's own hull. The primary's is larger and bracketed.
 - **Labels.** Each marker has a label with its channel number and distance. The primary's also has its name and closing speed. Another's also has its name while the crosshair is on or within 16 GUI pixels of its marker. Markers close together share one label with a line for each, the primary first.
 - **Edge pointers.** A contact outside the view or behind has, instead, a pointer at the screen's edge that points the way to turn to within 22.5°, with its channel number and distance beside it (the primary also its name).
 - **Layout.** At window sizes of 378×270 GUI pixels and larger, with 8 tracked, no label or pointer covers another, a marker, a panel or the hotbar. Where a smaller screen leaves no room, the primary's is placed first. A label stays on the same side of its marker while that place stays free.
-- **Tracking panel.** Top right: the number in use of 8, and a row per tracked contact with its number, name and distance, the primary's row set apart and also showing closing speed. It does not cover the orbit panel.
+- **Tracking panel.** Top right: the number in use of 8, and a row per tracked contact with its number, name and distance, the primary's row set apart and also showing closing speed. LOST lines (R2) are told apart from the rows of tracked contacts and are not counted in the number in use. It does not cover the orbit panel.
 - Untracked contacts are not drawn over the world.
 
 UI-05 R3 (agreement with the authoritative state, delay, and markers on what is drawn) holds for every tracked contact.
@@ -112,7 +112,7 @@ UI-05 R3 (agreement with the authoritative state, delay, and markers on what is 
 - **Orbit panel, minimised:** altitude and speed on one line, and for the pilot a second line with throttle and engine state only while the engine is on.
 - **Orbit panel, full:** UI-02's panel with everything it shows now.
 - Where there is no orbit or state, every size says so as UI-02 R4 requires.
-- **Tracking panel:** compact and full are the same (R7); minimised is one line with the primary's number, distance and closing speed.
+- **Tracking panel:** compact and full are the same (R7); minimised is one line with the primary's number, distance and closing speed, with any LOST lines (R2) beside it.
 - Compact and minimised panels do not cover the crosshair at window sizes of 320×240 GUI pixels and larger.
 
 ### R9. Appearance and themes
@@ -150,8 +150,8 @@ V0: the candidate's development tests and evidence, plus the requester's check. 
 
 On the candidate:
 
-- `./gradlew build` passes, with unit tests of: channel and primary rules (R1); the formats of R6 at their boundaries; bearing, elevation and off nose for known attitudes; where the radar puts contacts for each range, above, below, behind and beyond range; label and pointer layout for 8 tracked contacts at 378×270 and 427×240 with nothing overlapping, and steady as the view sweeps (R7); the panel sizes and what each shows (R8); the default theme's file against R9's table, and the fallback.
-- `./gradlew :mod:runGameTestServer` passes, with game tests for: marking several, unmarking, the ninth, the primary passing on; what a client may not mark; values for several tracked contacts against the authoritative states (UI-05 R3), near, beyond loaded chunks, about another body and floating; each way of being gone that a test server can produce (R2); the set kept across standing up.
+- `./gradlew build` passes, with unit tests of: channel and primary rules (R1); the formats of R6 at their boundaries; bearing, elevation and off nose for known attitudes; where the radar puts contacts for each range, above, below, behind and beyond range; label and pointer layout for 8 tracked contacts at 378×270 and 427×240 with nothing overlapping, and steady as the view sweeps (R7); the panel sizes and what each shows (R8); how long a LOST line stays, counting only while the panel is visible (R2); the default theme's file against R9's table, and the fallback.
+- `./gradlew :mod:runGameTestServer` passes, with game tests for: marking several, unmarking, the ninth, the primary passing on; what a client may not mark; values for several tracked contacts against the authoritative states (UI-05 R3), near, beyond loaded chunks, about another body and floating; each way of being gone that a test server can produce, each telling the pilot's client once and sending no chat message (R2); the set kept across standing up.
 - `./gradlew :mod:runServer -PsmokeStop` exits 0.
 - A session `sessions/UI-06` runs headless with exit 0. In it the session tool's own panel does not cover the displays.
 
@@ -161,7 +161,7 @@ Requester check, with two players in windows (`tools/session/session run UI-06`,
 2. A turns the craft and opens the computer again: the radar has turned with it.
 3. In flight, with several tracked near and far: every marker can be told apart, labels are readable against stars and against Earth and do not jump or pile up, edge pointers lead to their contacts, and the tracking panel agrees.
 4. `[` steps through the three sizes; nothing important is covered in compact or minimised.
-5. F1, F3, chat and the computer hide the markers; B leaving removes only B, with one message.
+5. F1, F3, chat and the computer hide the markers; B leaving removes only B, with one LOST line on the tracking panel that goes after a few seconds, and no chat message.
 6. Then, outside the session (`./gradlew :mod:runClient`): the size chosen with `[` is still chosen after closing and reopening the game.
 
 ## Known limitations accepted by this spec
@@ -173,8 +173,19 @@ Requester check, with two players in windows (`tools/session/session run UI-06`,
 - What is tracked is lost when the server restarts.
 - UI-05's limitations on who can be found and on markers showing through planets stand.
 
+## Change requests
+
+### CR-1: a lost contact is shown on the HUD instead of in chat
+
+- Requirement: R2
+- Cause: R2 required a chat message, carried over from UI-05 R4. It worked as specified in candidate C1, but the requester, trying it in the game, found chat a poor way to be told and asked for a note on the HUD that goes away after a few seconds.
+- Where the cause is: this spec's R2 (node UI-06), and `docs/tasks/UI-05-target-display.md` R4, which this spec already supersedes.
+- Fix at the source: this is the fix. The server tells the client which contact was lost in place of sending chat, the tracking panel draws it, and the game tests and `sessions/UI-06` check that in place of the chat line.
+- Inherited by: none
+
 ## Change history
 
 | Date | Change | Reason |
 | --- | --- | --- |
 | 2026-12-31 | First version. | Planning, with the design settled with the requester on mockups. |
+| 2026-12-31 | CR-1: R2 shows a lost contact on the tracking panel in place of a chat message; R7, R8 and the acceptance criteria follow. | The requester found the chat message a poor way to be told after trying candidate C1. |
