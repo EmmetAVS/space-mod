@@ -1,0 +1,79 @@
+{
+ "node": "CORE-18",
+ "candidate": "534cf737f32bd7d7e4887ec215f690e874fd673d",
+ "suites": "ee7c5bddc370c877d3984898579fc941099e1d39",
+ "result": "pass",
+ "finished": "2026-12-31T16:34:10",
+ "seconds": 2358,
+ "runner": "91355af985c2fef2a3bea618eaacf535fa8128ff",
+ "environment": {
+  "os": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+  "machine": "arm64",
+  "cpus": 15,
+  "java": "temurin-21.jdk"
+ },
+ "notes": [],
+ "steps": [
+  {
+   "id": "core14ServerTest",
+   "definition": {
+    "cases": 3,
+    "id": "core14ServerTest",
+    "init": [
+     "acceptance/persist01/persist01.init.gradle",
+     "acceptance/core14/core14.init.gradle"
+    ],
+    "jars": {
+     "persist01.earlierJar": "acceptance/persist01/build-earlier.sh",
+     "core14.approvedJar": "acceptance/core14/build-approved.sh"
+    },
+    "lane": "server",
+    "task": ":acceptance:core14ServerTest"
+   },
+   "attempts": [
+    {
+     "started": "2026-12-31T15:55:32",
+     "seconds": 184,
+     "load": 3.9,
+     "exit": 0,
+     "cases": 3,
+     "failed": 0,
+     "errored": 0,
+     "skipped": 0
+    }
+   ]
+  },
+  {
+   "id": "persist01Test",
+   "definition": {
+    "cases": 240,
+    "id": "persist01Test",
+    "init": [
+     "acceptance/persist01/persist01.init.gradle",
+     "acceptance/core14/core14.init.gradle"
+    ],
+    "jars": {
+     "persist01.earlierJar": "acceptance/persist01/build-earlier.sh",
+     "core14.approvedJar": "acceptance/core14/build-approved.sh"
+    },
+    "lane": "server",
+    "task": ":acceptance:persist01Test"
+   },
+   "attempts": [
+    {
+     "started": "2026-12-31T15:58:36",
+     "seconds": 2134,
+     "load": 2.7,
+     "exit": 0,
+     "cases": 240,
+     "failed": 0,
+     "errored": 0,
+     "skipped": 0
+    }
+   ]
+  }
+ ],
+ "product": "3b2f9bfcccc9726961e22de3c9320d8d76a0e889",
+ "main": "e2db2bdc8394a7740e9a23c4f38e3bf1b78d59ae",
+ "suite": "acceptance/CORE-18/v1"
+}
