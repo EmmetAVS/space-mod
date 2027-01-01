@@ -72,7 +72,7 @@ The first group was decided by the requester during planning, on mockups, and is
 
 ## Outcomes & Retrospective
 
-Planning only so far. Not built, and worth a roadmap session: the requester would like the map to draw whatever the craft is near (planet, star, asteroid) with craft marked over it, as satellite trackers do (UI-03); and later to pick colours or names for particular craft and players, as waypoint mods allow (no node has it; ORB-01 is the nearest). The roadmap's UI-06 row says every marker carries a name label, which the spec reads as described there; a roadmap session may reword the row.
+Planning only so far. Not built, and worth a roadmap session: the requester would like the map to draw whatever the craft is near (planet, star, asteroid) with craft marked over it, as satellite trackers do (UI-03); and later to pick colours or names for particular craft and players, as waypoint mods allow (no node has it; ORB-01 is the nearest); and, also later, to rename a craft, or at least the name others see for it (no node has it either). The roadmap's UI-06 row says every marker carries a name label, which the spec reads as described there; a roadmap session may reword the row.
 
 ## Context and Orientation
 
@@ -151,4 +151,4 @@ The closest pair of channel colours under simulated colour-blindness is channels
 
 ## Interfaces and Dependencies
 
-No new dependency. In `instruments/` (no Minecraft imports), provide: a tracked set with `mark`, `unmark`, `primary`, `clear`; the distance and closing formats; craft-relative direction; radar projection; label and pointer layout; panel size; theme. In `target/`, `ComputerRequest` and `TargetUpdate` as above, registered under the same registrar version scheme as today. On the client, the screen, a radar drawing class, the in-flight layer, the theme loader and the two key bindings. Names are the implementer's.
+No new dependency. Renaming craft is not part of this node, but the requester wants it eventually, so take the name the computer, panel and markers show for a contact from the one the server sends (`Contacts`, which uses `TargetText.craftName`), and do not build it again on the client from the ID; cutting the leading word `Craft` in flight must then leave any other name alone. In `instruments/` (no Minecraft imports), provide: a tracked set with `mark`, `unmark`, `primary`, `clear`; the distance and closing formats; craft-relative direction; radar projection; label and pointer layout; panel size; theme. In `target/`, `ComputerRequest` and `TargetUpdate` as above, registered under the same registrar version scheme as today. On the client, the screen, a radar drawing class, the in-flight layer, the theme loader and the two key bindings. Names are the implementer's.
