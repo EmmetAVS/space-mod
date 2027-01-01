@@ -20,6 +20,7 @@ public final class SpaceMod {
     public SpaceMod(IEventBus modBus, ModContainer container) {
         CraftEntities.register(modBus);
         container.registerConfig(ModConfig.Type.SERVER, SpaceConfig.SPEC);
+        container.registerConfig(ModConfig.Type.CLIENT, InstrumentConfig.SPEC);
         LOG.info("Space Mod loaded");
         if (Boolean.getBoolean("spacemod.smoke.autostop")) {
             NeoForge.EVENT_BUS.addListener(

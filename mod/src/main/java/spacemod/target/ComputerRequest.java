@@ -18,11 +18,11 @@ import spacemod.SpaceMod;
  * What a pilot does at the navigation computer.
  *
  * @param entityId of the craft they pilot
- * @param target for {@link Action#SELECT}
+ * @param target for {@link Action#MARK}, {@link Action#UNMARK} and {@link Action#PRIMARY}
  */
 public record ComputerRequest(int entityId, Action action, Optional<UUID> target) implements CustomPacketPayload {
     public enum Action {
-        OPEN, CLOSE, SELECT, CLEAR
+        OPEN, CLOSE, MARK, UNMARK, PRIMARY, CLEAR
     }
 
     public static final Type<ComputerRequest> TYPE =
