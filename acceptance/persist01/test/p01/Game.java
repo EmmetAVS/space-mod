@@ -200,8 +200,12 @@ public final class Game {
 
     /** The universe time, from {@code /spacemod clock}. */
     public long clock() {
-        Matcher m = Pattern.compile("Universe time: (\\d+) ").matcher(s.ok("spacemod clock").text());
-        assertTrue(m.find());
+        return clockIn(s.ok("spacemod clock"));
+    }
+
+    private static long clockIn(Server.Result clock) {
+        Matcher m = Pattern.compile("Universe time: (\\d+) ").matcher(clock.text());
+        assertTrue(m.find(), clock.text());
         return Long.parseLong(m.group(1));
     }
 
@@ -265,6 +269,21 @@ public final class Game {
      * seated within 100 ticks. This is how such a craft is brought into the world.
      */
     public void seatUnloaded(String name, String craft, int seat) {
+        seatByCommand(name, craft, seat);
+        await("craft " + craft + " in its region", 20, () -> inPlace(craft, record(craft)));
+    }
+
+    /**
+     * {@link #seatUnloaded}, with the place in the region judged as REGION-04 R3 states it (CORE-18 R1): at a
+     * clock value no more than one tick old. {@code record} and the entity, read one tick apart, can differ by
+     * millimetres far from the Sun though the mod is right at each.
+     */
+    public void seatUnloadedPlacedWithinOneTick(String name, String craft, int seat) {
+        seatByCommand(name, craft, seat);
+        awaitPlacedWithinOneTick(craft);
+    }
+
+    private void seatByCommand(String name, String craft, int seat) {
         // VEH-02 R2: seat is refused for a player outside the craft's dimension. Far from every craft.
         if (!SPACE.equals(player(name).dimension())) {
             tp(name, 3000, 300, 3000);
@@ -274,7 +293,46 @@ public final class Game {
         assertEquals("seat" + seat, aboard(record(craft), name), "aboard at once");
         await(name + " seated in " + craft, 100, () -> craft.equals(player(name).craft()));
         assertSeated(name, craft, seat);
-        await("craft " + craft + " in its region", 20, () -> inPlace(craft, record(craft)));
+    }
+
+    /** One server tick: the universe time advances by this many microseconds (PLAT-03 R4). */
+    private static final long TICK_MICROS = 50_000;
+
+    /**
+     * At some server tick within 20, the one craft entity, read at clock value c, is within 1 mm of the position
+     * that record gives at c, or of the one it gives at c less one tick.
+     */
+    private void awaitPlacedWithinOneTick(String craft) {
+        List<Server.Reading> readings = s.trace(craft, 21);
+        List<String> seen = new ArrayList<>();
+        Rec before = null;
+        for (Server.Reading reading : readings) {
+            long clock = clockIn(reading.clock());
+            assertTrue(reading.record().success(), "record " + craft + " failed: " + reading.record().text());
+            Rec now = Rec.parse(reading.record().lines());
+            double current = Double.NaN;
+            double previous = Double.NaN;
+            if (reading.entities().size() == 1) {
+                double[] entity = reading.entities().get(0);
+                current = distanceAt(entity, now, clock);
+                previous = distanceAt(entity, before, clock - TICK_MICROS);
+                if (current <= PLACE || previous <= PLACE) {
+                    return;
+                }
+            }
+            seen.add("clock " + clock + ": " + reading.entities().size() + " entities, " + current + " m from "
+                    + "record at this clock value, " + previous + " m from record one tick before");
+            before = now;
+        }
+        throw new AssertionError("not within 20 ticks: craft " + craft + " in its region\n" + String.join("\n", seen));
+    }
+
+    /** How far the entity is from the record's position, if it has one and is of that clock value; else NaN. */
+    private static double distanceAt(double[] entity, Rec record, long clock) {
+        if (record == null || record.time() != clock || record.values().get("position").equals("none")) {
+            return Double.NaN;
+        }
+        return distance(entity, record.position());
     }
 
     public void assertSeated(String name, String craft, int seat) {
