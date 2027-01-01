@@ -14,7 +14,7 @@ Today a pilot presses `]`, gets a plain list of other craft and floating players
 - [x] (2026-12-31) Milestone 3: theme file and the computer screen. Not yet seen in a window.
 - [x] (2026-12-31) Milestone 4: tracking panel, markers, labels, edge pointers, panel sizes. Not yet seen in a window.
 - [x] (2026-12-31) Milestone 5: session `sessions/UI-06`, evidence, candidate commit.
-- [ ] Milestone 6: CR-1, the lost contact on the tracking panel; candidate C2.
+- [x] (2026-12-31) Milestone 6: CR-1, the lost contact on the tracking panel; candidate C2. The line has not been seen in a window.
 - [ ] Requester check in the game.
 
 ## Surprises & Discoveries
@@ -100,6 +100,10 @@ The first group was decided by the requester during planning, on mockups, and is
 - Decision: CR-1 needs the same evidence as before, one run of each check; the LOST line's timing is unit tested and its look is the requester's step 5.
   Rationale: a headless run draws nothing.
   Date/Author: 2026-12-31, planner.
+
+- Decision: CR-1's LOST line counts while no screen but chat is open; it has a message of its own (`ContactLost`), and `Targets.onLost` is what tests observe. In the minimised size the lines are stacked under the primary's.
+  Rationale: other screens cover or blur the panel, so a line is never used up unseen; eight lines side by side would not fit a small window.
+  Date/Author: 2026-12-31, implementer.
 
 ## Change requests
 

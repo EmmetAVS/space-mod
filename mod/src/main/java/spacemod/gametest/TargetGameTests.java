@@ -5,9 +5,11 @@ import static spacemod.gametest.TestSupport.server;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -31,6 +33,7 @@ import spacemod.orbit.StateVector;
 import spacemod.orbit.Vector3;
 import spacemod.region.RegionManager;
 import spacemod.target.ComputerRequest;
+import spacemod.target.ContactLost;
 import spacemod.target.TargetUpdate;
 import spacemod.target.Targets;
 import spacemod.universe.CraftRecord;
@@ -196,15 +199,16 @@ public final class TargetGameTests {
                     ships.isPrimary(craft[9]);
                     TargetUpdate update = ships.update(s.player);
                     check(helper, update.primary() == 1 && update.tracked().size() == 7, "" + update);
-                    messages(s.player);
+                    losses(s.player);
                     s.ok(s.operator(), "remove " + craft[9]);
                 }))
                 .thenIdle(2)
                 .thenExecute(s.step(() -> {
-                    // One gone: told of that one alone, and its channel freed.
-                    List<String> said = messages(s.player);
-                    check(helper, said.equals(List.of("Target lost: Craft " + brief(craft[9])
-                            + " is no longer available")), "told " + said);
+                    // One gone: told of that one alone, with the channel it had, which is free again.
+                    List<ContactLost> lost = LOST.remove(s.player.getUUID());
+                    check(helper, List.of(new ContactLost(1, "Craft " + brief(craft[9]))).equals(lost),
+                            "told " + lost);
+                    check(helper, !chatted(s.player), "told in chat");
                     check(helper, ships.channels().equals(List.of(0, 2, 3, 5, 6, 7)), "" + ships.channels());
                     ships.isPrimary(craft[1]);
                     check(helper, ships.act(ComputerRequest.Action.CLEAR, null)
@@ -277,7 +281,7 @@ public final class TargetGameTests {
                 .thenExecute(s.step(() -> {
                     ships.agrees(craft[0], ships.content(s.player).orElseThrow(),
                             ships.regions.floatingState(floating[0]));
-                    check(helper, messages(s.player).isEmpty(), "told of a loss");
+                    check(helper, losses(s.player).isEmpty() && !chatted(s.player), "told of a loss");
                     s.close();
                 }))
                 .thenSucceed();
@@ -352,7 +356,7 @@ public final class TargetGameTests {
                 .thenIdle(5)
                 .thenExecute(s.step(() -> {
                     check(helper, ships.content(s.player).orElseThrow().id().equals(craft[1]), "not shown again");
-                    check(helper, messages(s.player).isEmpty(), "told of a loss");
+                    check(helper, losses(s.player).isEmpty() && !chatted(s.player), "told of a loss");
                     ships.only(floating[0].getUUID());
                     s.say("craft unseat " + s.player.getScoreboardName());
                 }))
@@ -423,7 +427,7 @@ public final class TargetGameTests {
                 .thenIdle(2)
                 .thenExecute(s.step(() -> {
                     check(helper, Targets.tracked(s.player).isEmpty(), "kept by the dead");
-                    check(helper, messages(s.player).isEmpty(), "told of a loss");
+                    check(helper, losses(s.player).isEmpty() && !chatted(s.player), "told of a loss");
                     s.close();
                 }))
                 .thenSucceed();
@@ -520,9 +524,9 @@ public final class TargetGameTests {
             losses++;
             check(s.helper, Targets.tracked(s.player).isEmpty() && content(s.player).isEmpty(),
                     "loss " + losses + ": " + name + " is still tracked, seated " + s.player.getVehicle() + " tracked " + Targets.tracked(s.player));
-            List<String> said = messages(s.player);
-            check(s.helper, said.equals(List.of("Target lost: " + name + " is no longer available")),
-                    "about " + name + " the pilot was told " + said);
+            List<String> told = losses(s.player);
+            check(s.helper, told.equals(List.of(name)), "about " + name + " the pilot was told " + told);
+            check(s.helper, !chatted(s.player), "told in chat of " + name);
         }
 
         /** Puts a player back into the space dimension where a craft is. */
@@ -565,18 +569,30 @@ public final class TargetGameTests {
         }
     }
 
-    /** What the player has been told in chat since the last call. */
-    private static List<String> messages(ServerPlayer player) {
+    /** What each pilot has been told is gone. */
+    private static final Map<UUID, List<ContactLost>> LOST = new ConcurrentHashMap<>();
+
+    static {
+        Targets.onLost = (pilot, lost) -> LOST.computeIfAbsent(pilot, id -> new ArrayList<>()).add(lost);
+    }
+
+    /** The names the player's client has been told are gone since the last call. */
+    private static List<String> losses(ServerPlayer player) {
+        List<ContactLost> lost = LOST.remove(player.getUUID());
+        return lost == null ? List.of() : lost.stream().map(ContactLost::name).toList();
+    }
+
+    /** Whether any chat about a target or a loss has reached the player. */
+    private static boolean chatted(ServerPlayer player) {
         var channel = TestSupport.CHANNELS.get(player.getUUID());
         channel.runPendingTasks();
-        List<String> said = new ArrayList<>();
+        boolean any = false;
         for (Object message; (message = channel.readOutbound()) != null;) {
-            if (message instanceof ClientboundSystemChatPacket chat
-                    && chat.content().getString().startsWith("Target")) {
-                said.add(chat.content().getString());
-            }
+            any |= message instanceof ClientboundSystemChatPacket chat
+                    && (chat.content().getString().startsWith("Target")
+                            || chat.content().getString().contains("no longer available"));
         }
-        return said;
+        return any;
     }
 
     private static TargetUpdate.Content entry(GameTestHelper helper, List<TargetUpdate.Content> list, UUID id) {

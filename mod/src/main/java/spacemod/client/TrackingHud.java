@@ -8,6 +8,7 @@ import java.util.UUID;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
@@ -27,6 +28,7 @@ import spacemod.SpaceMod;
 import spacemod.client.craft.PilotKeys;
 import spacemod.craft.CraftEntity;
 import spacemod.craft.math.Vec;
+import spacemod.instruments.LostLines;
 import spacemod.instruments.MarkerLayout;
 import spacemod.instruments.PanelSize;
 import spacemod.instruments.ScreenMarker;
@@ -36,6 +38,7 @@ import spacemod.instruments.Theme.Colour;
 import spacemod.instruments.TrackedSet;
 import spacemod.orbit.Vector3;
 import spacemod.space.SpaceDimension;
+import spacemod.target.ContactLost;
 import spacemod.target.TargetUpdate;
 
 /** The pilot's markers and tracking panel (UI-06 R7), from what the server last sent. */
@@ -50,15 +53,18 @@ public final class TrackingHud {
     /** Seconds by which drawn entities may trail behind, at the contact's speed. */
     private static final double DRAWN_LAG = 0.3;
     private static final double LOOKED_AT = 16;
+    private static final String LOST_MARK = "LOST";
 
     private static final TargetUpdate NOTHING = new TargetUpdate(List.of(), -1);
     private static TargetUpdate latest = NOTHING;
     private static MarkerLayout layout = new MarkerLayout();
+    private static final LostLines LOST = new LostLines();
     private static Matrix4f projection;
     private static Vec3 camera;
 
     static {
         TargetUpdate.onReceived = message -> latest = message;
+        ContactLost.onReceived = message -> LOST.add(message.channel(), message.name());
     }
 
     /** One line of a label: with its channel's number if {@code channel} is not -1. */
@@ -88,6 +94,14 @@ public final class TrackingHud {
     private static void forget() {
         latest = NOTHING;
         layout = new MarkerLayout();
+        LOST.clear();
+    }
+
+    /** Whether the panel is there to be seen, which the computer and other screens but chat cover. */
+    private static boolean seen(Minecraft minecraft) {
+        return PilotKeys.pilotedCraft(minecraft.player) != null && !minecraft.options.hideGui
+                && !minecraft.getDebugOverlay().showDebugScreen()
+                && (minecraft.screen == null || minecraft.screen instanceof ChatScreen);
     }
 
     @SubscribeEvent
@@ -95,7 +109,17 @@ public final class TrackingHud {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level == null || minecraft.level.dimension() != SpaceDimension.KEY) {
             forget();
+        } else if (minecraft.player == null || !minecraft.player.isAlive()) {
+            LOST.clear();
+        } else {
+            LOST.tick(seen(minecraft));
         }
+    }
+
+    // A respawn, should it come before a tick has seen the death.
+    @SubscribeEvent
+    static void onRespawn(ClientPlayerNetworkEvent.Clone event) {
+        LOST.clear();
     }
 
     @SubscribeEvent
@@ -121,7 +145,7 @@ public final class TrackingHud {
     private static void render(GuiGraphics graphics, DeltaTracker deltaTracker) {
         Minecraft minecraft = Minecraft.getInstance();
         CraftEntity craft = PilotKeys.pilotedCraft(minecraft.player);
-        if (latest.tracked().isEmpty() || craft == null || minecraft.options.hideGui
+        if (latest.tracked().isEmpty() && LOST.lines().isEmpty() || craft == null || minecraft.options.hideGui
                 || minecraft.getDebugOverlay().showDebugScreen()) {
             return;
         }
@@ -133,7 +157,7 @@ public final class TrackingHud {
         graphics.drawManaged(() -> {
             PanelSize size = InstrumentConfig.SIZE.get();
             MarkerLayout.Rect panel = panelBounds(pixels, size, separations);
-            if (minecraft.screen == null && projection != null) {
+            if (minecraft.screen == null && projection != null && !latest.tracked().isEmpty()) {
                 drawMarkers(pixels, craft, separations, panel, partial);
             }
             drawPanel(pixels, size, separations, panel);
@@ -154,18 +178,45 @@ public final class TrackingHud {
         return latest.tracked().stream().filter(t -> t.channel() == latest.primary()).findFirst().orElse(null);
     }
 
+    /** A LOST line's chip, name and mark, uncut. */
+    private static int lostWidth(Pixels pixels, LostLines.Line line) {
+        return 4 + 9 + 4 + pixels.font().width(TargetText.shortName(line.name())) + 8
+                + pixels.font().width(LOST_MARK) + 4;
+    }
+
     private static int panelWidth(Pixels pixels, PanelSize size, Map<Integer, Vector3> separations) {
-        if (size != PanelSize.MINIMISED || primary() == null) {
+        if (size != PanelSize.MINIMISED) {
             return PANEL_WIDTH;
         }
-        TargetReadout readout = readout(primary(), separations);
-        return 4 + 9 + 4 + pixels.font().width(TargetText.distance(readout.distance())) + 8
-                + pixels.font().width(minimisedClosing(readout)) + 4;
+        int width = 0;
+        if (primary() != null) {
+            TargetReadout readout = readout(primary(), separations);
+            width = 4 + 9 + 4 + pixels.font().width(TargetText.distance(readout.distance())) + 8
+                    + pixels.font().width(minimisedClosing(readout)) + 4;
+        }
+        for (LostLines.Line line : LOST.lines()) {
+            width = Math.max(width, lostWidth(pixels, line));
+        }
+        return width;
     }
 
     private static int panelHeight(PanelSize size) {
-        return size == PanelSize.MINIMISED ? 14
-                : 17 + latest.tracked().size() * 11 + (primary() == null ? 0 : 11);
+        int lost = LOST.lines().size() * 11;
+        if (size == PanelSize.MINIMISED) {
+            return (primary() == null ? 3 : 14) + lost;
+        }
+        return 17 + latest.tracked().size() * 11 + (primary() == null ? 0 : 11) + lost;
+    }
+
+    /** A contact that is gone: its channel's number only outlined, its name dimmed and marked. */
+    private static void lostLine(Pixels pixels, LostLines.Line line, int y, int width) {
+        int colour = pixels.theme().channel(line.channel());
+        pixels.frame(4, y, 9, 9, colour);
+        pixels.middle(Integer.toString(line.channel() + 1), 9, y, colour);
+        int room = width - 16 - 8 - pixels.font().width(LOST_MARK);
+        pixels.text(pixels.cut(TargetText.shortName(line.name()), room), 17, y,
+                pixels.argb(Colour.SECONDARY));
+        pixels.right(LOST_MARK, width - 4, y, pixels.argb(Colour.TEXT));
     }
 
     /** Top right, made smaller if the window leaves it no room beside the orbit panel. */
@@ -197,6 +248,11 @@ public final class TrackingHud {
                 pixels.text(TargetText.distance(readout.distance()), 17, 2, pixels.argb(Colour.TEXT));
                 pixels.right(minimisedClosing(readout), width - 4, 2, pixels.argb(Colour.SECONDARY));
             }
+            int y = primary == null ? 2 : 13;
+            for (LostLines.Line line : LOST.lines()) {
+                lostLine(pixels, line, y, width);
+                y += 11;
+            }
         } else {
             pixels.text("TRACKING", 4, 3, pixels.argb(Colour.SECONDARY));
             pixels.right(latest.tracked().size() + "/" + TrackedSet.CHANNELS, width - 4, 3,
@@ -219,6 +275,10 @@ public final class TrackingHud {
                     pixels.text("closing " + minimisedClosing(readout), 16, y + 11, pixels.argb(Colour.SECONDARY));
                 }
                 y += primary ? 22 : 11;
+            }
+            for (LostLines.Line line : LOST.lines()) {
+                lostLine(pixels, line, y + 1, width);
+                y += 11;
             }
         }
         graphics.pose().popPose();

@@ -11,7 +11,7 @@ import java.util.NavigableMap;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import net.minecraft.network.chat.Component;
+import java.util.function.BiConsumer;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -42,6 +42,9 @@ public final class Targets {
     private static final int LIST_TICKS = 5;
 
     public record Target(boolean player, UUID id, String name) {}
+
+    /** Told of each loss as it is reported to a pilot, for tests: a test player's connection takes no message. */
+    public static volatile BiConsumer<UUID, ContactLost> onLost = (pilot, lost) -> {};
 
     /** A contact is its ID and whether it is a player; its name is for the message about its loss. */
     private static final Map<UUID, TrackedSet<Target>> TRACKED = new HashMap<>();
@@ -161,9 +164,10 @@ public final class Targets {
             if (set != null) {
                 for (Target target : List.copyOf(set.entries().values())) {
                     if (Contacts.find(server, regions, player, target.player(), target.id()).isEmpty()) {
+                        ContactLost lost = new ContactLost(set.channelOf(target), target.name());
                         set.unmark(target);
-                        player.sendSystemMessage(Component.literal(
-                                "Target lost: " + target.name() + " is no longer available"));
+                        onLost.accept(id, lost);
+                        send(player, lost);
                     }
                 }
                 if (set.isEmpty()) {

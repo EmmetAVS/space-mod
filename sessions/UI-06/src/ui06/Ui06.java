@@ -146,9 +146,10 @@ public final class Ui06 extends Session {
     private static Step hiding() {
         UUID[] floating = new UUID[1];
         int[] before = new int[1];
+        List<String> told = new java.util.concurrent.CopyOnWriteArrayList<>();
         return Step.sequence("Hidden, and a contact leaves",
-                "F1, F3, chat and the computer hide the markers. PlayerB leaving removes only PlayerB, with one "
-                        + "message.",
+                "F1, F3, chat and the computer hide the markers. PlayerB leaving removes only PlayerB: one LOST line "
+                        + "on the tracking panel, gone after a few seconds, and nothing in chat about it.",
                 Act.run(s -> {
                     clear(s);
                     s.command("spacemod craft unseat " + B);
@@ -164,15 +165,19 @@ public final class Ui06 extends Session {
                 }),
                 Act.say("PlayerA: press F1, again; F3, again; open the chat; press ]. The markers go and come."),
                 Act.pause(30),
-                Act.say("PlayerB leaves now. PlayerA: watch the chat, the markers and the panel."),
-                Act.run(s -> s.leave(B, 200)),
+                Act.say("PlayerB leaves now. PlayerA: close any screen, watch the markers, the panel and the chat."),
+                Act.run(s -> {
+                    Targets.onLost = (pilot, lost) -> told.add(lost.name());
+                    s.leave(B, 200);
+                }),
                 Act.pause(2),
                 Act.run(s -> {
                     s.check("only PlayerB is gone", tracked(s) == before[0] - 1
                             && Targets.tracked(s.player(A)).values().stream().noneMatch(t -> t.player()),
                             "" + Targets.tracked(s.player(A)));
+                    s.check("PlayerA is told once, of PlayerB", told.equals(List.of(B)), "" + told);
                     s.picture("lost");
-                    drawn(s, "the message and what is hidden");
+                    drawn(s, "the LOST line and what is hidden");
                 }),
                 Act.until("PlayerB is back", 60, s -> s.server().getPlayerList().getPlayerByName(B) != null),
                 Act.pause(3),
