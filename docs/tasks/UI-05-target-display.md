@@ -1,5 +1,7 @@
 # UI-05: Navigation computer and target display
 
+> **Superseded in part by [UI-06](UI-06-navigation-screen.md), in force once that node is `done`:** R1, second bullet (what a contact row shows); R1, fourth bullet (a click chooses the one target; clear); R1, last bullet (each pilot has one target); R2; R4.
+
 Roadmap node: **UI-05** in [the roadmap](../roadmap.md), which holds this node's status, dependencies and artifacts. Node type: `impl`.
 
 Verification level: V0

@@ -1,5 +1,7 @@
 # UI-02: Minimal navigation instruments
 
+> **Superseded in part by [UI-06](UI-06-navigation-screen.md), in force once that node is `done`:** R1, third and fourth bullets, in the panel's compact and minimised sizes (the craft's ID; no key binding); R2, in the panel's compact and minimised sizes.
+
 Roadmap node: **UI-02** in [the roadmap](../roadmap.md), which holds this node's status, dependencies and artifacts. Node type: `impl`.
 
 Verification level: V0
