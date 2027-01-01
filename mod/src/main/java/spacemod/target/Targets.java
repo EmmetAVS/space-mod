@@ -1,14 +1,17 @@
 package spacemod.target;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.NavigableMap;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import net.minecraft.network.chat.Component;
+import java.util.function.BiConsumer;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -22,6 +25,7 @@ import spacemod.coast.CoastingOrbit;
 import spacemod.craft.CraftEntity;
 import spacemod.frames.AstroState;
 import spacemod.frames.NativeAxes;
+import spacemod.instruments.TrackedSet;
 import spacemod.region.Member;
 import spacemod.region.RegionManager;
 import spacemod.space.SpaceDimension;
@@ -29,7 +33,7 @@ import spacemod.universe.CraftRecord;
 import spacemod.universe.Universe;
 
 /**
- * Each pilot's chosen target and what their client is told of it (UI-05). Held in memory only and
+ * What each pilot tracks and what their client is told of it (UI-06 R1, R2). Held in memory only and
  * changes nothing in the world. Server thread only.
  */
 @EventBusSubscriber(modid = SpaceMod.MOD_ID)
@@ -39,14 +43,24 @@ public final class Targets {
 
     public record Target(boolean player, UUID id, String name) {}
 
-    private static final Map<UUID, Target> SELECTED = new HashMap<>();
+    /** Told of each loss as it is reported to a pilot, for tests: a test player's connection takes no message. */
+    public static volatile BiConsumer<UUID, ContactLost> onLost = (pilot, lost) -> {};
+
+    /** A contact is its ID and whether it is a player; its name is for the message about its loss. */
+    private static final Map<UUID, TrackedSet<Target>> TRACKED = new HashMap<>();
     /** Pilots whose computer screen is open. */
     private static final Set<UUID> OPEN = new HashSet<>();
-    /** Pilots whose client shows a target. */
+    /** Pilots whose client shows tracked contacts. */
     private static final Set<UUID> SHOWING = new HashSet<>();
 
-    public static Optional<Target> selected(ServerPlayer pilot) {
-        return Optional.ofNullable(SELECTED.get(pilot.getUUID()));
+    /** By channel, 0 to 7. */
+    public static NavigableMap<Integer, Target> tracked(ServerPlayer pilot) {
+        TrackedSet<Target> set = TRACKED.get(pilot.getUUID());
+        return set == null ? Collections.emptyNavigableMap() : set.entries();
+    }
+
+    public static Optional<Target> primary(ServerPlayer pilot) {
+        return Optional.ofNullable(TRACKED.get(pilot.getUUID())).flatMap(TrackedSet::primary);
     }
 
     /** The orbiting craft that the player pilots, or null. */
@@ -66,22 +80,26 @@ public final class Targets {
         if (craft == null || craft.getId() != request.entityId() || regions == null) {
             return false;
         }
+        TrackedSet<Target> set = TRACKED.computeIfAbsent(player.getUUID(), id -> new TrackedSet<>());
         switch (request.action()) {
             case OPEN -> OPEN.add(player.getUUID());
-            case SELECT -> {
-                Optional<Contacts.Contact> found = Contacts.of(player.server, regions, player).stream()
-                        .filter(contact -> request.target().filter(contact.id()::equals).isPresent()).findFirst();
-                if (found.isEmpty()) {
+            case MARK, PRIMARY -> {
+                Optional<Target> found = Contacts.of(player.server, regions, player).stream()
+                        .filter(contact -> request.target().filter(contact.id()::equals).isPresent()).findFirst()
+                        .map(contact -> new Target(contact.player(), contact.id(), contact.name()));
+                if (found.isEmpty() || !(request.action() == ComputerRequest.Action.MARK
+                        ? set.mark(found.get()) : set.makePrimary(found.get()))) {
                     return false;
                 }
-                Contacts.Contact contact = found.get();
-                SELECTED.put(player.getUUID(), new Target(contact.player(), contact.id(), contact.name()));
             }
-            case CLEAR -> SELECTED.remove(player.getUUID());
+            case UNMARK -> set.entries().values().stream()
+                    .filter(target -> request.target().filter(target.id()::equals).isPresent()).findFirst()
+                    .ifPresent(set::unmark);
+            case CLEAR -> set.clear();
             case CLOSE -> throw new IllegalStateException();
         }
         show(player, regions);
-        if (request.action() != ComputerRequest.Action.CLEAR && OPEN.contains(player.getUUID())) {
+        if (request.action() == ComputerRequest.Action.OPEN) {
             send(player, new ContactList(list(player.server, regions, player)));
         }
         return true;
@@ -98,17 +116,18 @@ public final class Targets {
         return Contacts.of(server, regions, pilot).stream().map(contact -> content(own, now, contact)).toList();
     }
 
-    /** What the pilot's client is shown of their target now. */
-    public static Optional<TargetUpdate.Content> content(MinecraftServer server, RegionManager regions,
-            ServerPlayer pilot) {
-        Target target = SELECTED.get(pilot.getUUID());
-        AstroState own = target == null ? null : own(server, pilot);
-        if (own == null) {
-            return Optional.empty();
+    /** What the pilot's client is shown of their tracked contacts now. */
+    public static TargetUpdate update(MinecraftServer server, RegionManager regions, ServerPlayer pilot) {
+        TrackedSet<Target> set = TRACKED.get(pilot.getUUID());
+        AstroState own = set == null || set.isEmpty() ? null : own(server, pilot);
+        List<TargetUpdate.Tracked> shown = new ArrayList<>();
+        if (own != null) {
+            long now = Universe.of(server).micros();
+            set.entries().forEach((channel, target) -> Contacts
+                    .find(server, regions, pilot, target.player(), target.id())
+                    .ifPresent(contact -> shown.add(new TargetUpdate.Tracked(channel, content(own, now, contact)))));
         }
-        long now = Universe.of(server).micros();
-        return Contacts.find(server, regions, pilot, target.player(), target.id())
-                .map(contact -> content(own, now, contact));
+        return new TargetUpdate(shown, shown.isEmpty() ? -1 : set.primaryChannel());
     }
 
     /** The state of the piloted craft, or null. */
@@ -129,7 +148,7 @@ public final class Targets {
 
     /** Once a tick, after the region manager has moved everything. */
     public static void tick(MinecraftServer server, RegionManager regions) {
-        Set<UUID> pilots = new LinkedHashSet<>(SELECTED.keySet());
+        Set<UUID> pilots = new LinkedHashSet<>(TRACKED.keySet());
         pilots.addAll(OPEN);
         pilots.addAll(SHOWING);
         for (UUID id : pilots) {
@@ -139,14 +158,21 @@ public final class Targets {
                 continue;
             }
             if (!player.isAlive() || player.level().dimension() != SpaceDimension.KEY) {
-                SELECTED.remove(id);
+                TRACKED.remove(id);
             }
-            Target target = SELECTED.get(id);
-            if (target != null
-                    && Contacts.find(server, regions, player, target.player(), target.id()).isEmpty()) {
-                SELECTED.remove(id);
-                player.sendSystemMessage(Component.literal(
-                        "Target lost: " + target.name() + " is no longer available"));
+            TrackedSet<Target> set = TRACKED.get(id);
+            if (set != null) {
+                for (Target target : List.copyOf(set.entries().values())) {
+                    if (Contacts.find(server, regions, player, target.player(), target.id()).isEmpty()) {
+                        ContactLost lost = new ContactLost(set.channelOf(target), target.name());
+                        set.unmark(target);
+                        onLost.accept(id, lost);
+                        send(player, lost);
+                    }
+                }
+                if (set.isEmpty()) {
+                    TRACKED.remove(id);
+                }
             }
             show(player, regions);
             if (OPEN.contains(id)) {
@@ -160,10 +186,11 @@ public final class Targets {
     }
 
     private static void show(ServerPlayer player, RegionManager regions) {
-        Optional<TargetUpdate.Content> content = content(player.server, regions, player);
-        boolean shown = content.isPresent() ? SHOWING.add(player.getUUID()) : SHOWING.remove(player.getUUID());
-        if (content.isPresent() || shown) {
-            send(player, new TargetUpdate(content));
+        TargetUpdate update = update(player.server, regions, player);
+        boolean any = !update.tracked().isEmpty();
+        boolean changed = any ? SHOWING.add(player.getUUID()) : SHOWING.remove(player.getUUID());
+        if (any || changed) {
+            send(player, update);
         }
     }
 
@@ -175,7 +202,7 @@ public final class Targets {
     }
 
     private static void forget(UUID pilot) {
-        SELECTED.remove(pilot);
+        TRACKED.remove(pilot);
         OPEN.remove(pilot);
         SHOWING.remove(pilot);
     }
@@ -187,7 +214,7 @@ public final class Targets {
 
     @SubscribeEvent
     static void onStopped(ServerStoppedEvent event) {
-        SELECTED.clear();
+        TRACKED.clear();
         OPEN.clear();
         SHOWING.clear();
     }

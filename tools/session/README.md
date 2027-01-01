@@ -54,6 +54,7 @@ Do not claim that something looks right from a headless run.
 | `world` | `"flat"` | `"flat"` is new for each run. `"kept"` is made once by `Session.makeWorld` and copied for each run; `--new-world` makes it again |
 | `mods` | none | others to install: `{"file": "x.jar"}`, `{"directory": "x"}` with a mod's files, or `{"url": "...", "sha256": "..."}` |
 | `viewDistance`, `renderDistance` | 8, 12 | chunks, of the server and the clients |
+| `panelCorner` | `"top-right"` | `"bottom-right"` puts the session's panel there, for a mod that draws at the top right |
 | `options` | none | lines of the clients' `options.txt` |
 | `server` | none | lines of `server.properties`, for example `{"spawn-animals": "true"}`: without it no animal stays in the world |
 

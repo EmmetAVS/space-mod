@@ -54,6 +54,8 @@ import session.SessionMod;
 public final class SessionClient {
     private static final String ADDRESS = System.getProperty("session.join");
     private static final boolean UNATTENDED = Boolean.getBoolean("session.unattended");
+    /** For a mod whose own displays are at the top right. */
+    private static final boolean PANEL_AT_BOTTOM = "bottom-right".equals(System.getProperty("session.panelCorner"));
     private static final int WIDTH = 200;
     private static final int PADDING = 5;
     private static final int REJOIN_TICKS = 100;
@@ -392,10 +394,11 @@ public final class SessionClient {
         }
         float scale = scale(minecraft.getWindow().getWidth(), minecraft.getWindow().getGuiScale());
         graphics.pose().pushPose();
-        graphics.pose().translate(graphics.guiWidth(), 0, 0);
+        int height = 2 * PADDING + 10 * lines.size();
+        graphics.pose().translate(graphics.guiWidth(), PANEL_AT_BOTTOM ? graphics.guiHeight() - height * scale : 0, 0);
         graphics.pose().scale(scale, scale, 1);
         int left = -WIDTH - PADDING;
-        graphics.fill(left - PADDING, 0, 0, 2 * PADDING + 10 * lines.size(), 0xA0000000);
+        graphics.fill(left - PADDING, 0, 0, height, 0xA0000000);
         for (int i = 0; i < lines.size(); i++) {
             graphics.drawString(font, lines.get(i), left, PADDING + 10 * i, colours.get(i), false);
         }

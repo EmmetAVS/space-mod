@@ -5,9 +5,11 @@ import static spacemod.gametest.TestSupport.server;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -31,12 +33,13 @@ import spacemod.orbit.StateVector;
 import spacemod.orbit.Vector3;
 import spacemod.region.RegionManager;
 import spacemod.target.ComputerRequest;
+import spacemod.target.ContactLost;
 import spacemod.target.TargetUpdate;
 import spacemod.target.Targets;
 import spacemod.universe.CraftRecord;
 import spacemod.universe.Universe;
 
-/** Game tests for UI-05; requirement numbers refer to its task spec. */
+/** Game tests for UI-05 and UI-06; requirement numbers refer to UI-06's task spec unless said. */
 @GameTestHolder(SpaceMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class TargetGameTests {
@@ -100,37 +103,116 @@ public final class TargetGameTests {
                     check(helper, Targets.list(server(helper), ships.regions, passenger).isEmpty(),
                             "a passenger was listed contacts");
                     check(helper, !ships.ask(passenger, own, ComputerRequest.Action.OPEN, null)
-                            && !ships.ask(passenger, own, ComputerRequest.Action.SELECT, near.craftId()),
+                            && !ships.ask(passenger, own, ComputerRequest.Action.MARK, near.craftId()),
                             "a passenger chose");
-                    check(helper, !ships.ask(pilot, far, ComputerRequest.Action.SELECT, near.craftId()),
+                    check(helper, !ships.ask(pilot, far, ComputerRequest.Action.MARK, near.craftId()),
                             "chose from a craft that is not theirs");
                     check(helper, ships.ask(pilot, own, ComputerRequest.Action.OPEN, null), "open refused");
                     for (UUID wrong : List.of(own.craftId(), parked.craftId(), UUID.randomUUID(),
                             pilot.getUUID(), passenger.getUUID())) {
-                        check(helper, !ships.ask(pilot, own, ComputerRequest.Action.SELECT, wrong),
+                        check(helper, !ships.ask(pilot, own, ComputerRequest.Action.MARK, wrong)
+                                && !ships.ask(pilot, own, ComputerRequest.Action.PRIMARY, wrong),
                                 "chose what is no contact: " + wrong);
                     }
-                    check(helper, Targets.selected(pilot).isEmpty(), "something is selected");
-                    check(helper, ships.ask(pilot, own, ComputerRequest.Action.SELECT, near.craftId()), "refused");
-                    check(helper, ships.ask(other, far, ComputerRequest.Action.SELECT, own.craftId()), "refused");
+                    check(helper, Targets.tracked(pilot).isEmpty(), "something is tracked");
+                    check(helper, ships.ask(pilot, own, ComputerRequest.Action.MARK, near.craftId()), "refused");
+                    check(helper, ships.ask(other, far, ComputerRequest.Action.MARK, own.craftId()), "refused");
                     check(helper, ships.content(pilot).orElseThrow().equals(entry(helper, list, near.craftId())),
                             "the panel and the list differ");
                     check(helper, ships.content(other).orElseThrow().id().equals(own.craftId()),
                             "each pilot has their own target");
+                    // Several at once, each on its own channel with its own values.
+                    for (CraftEntity also : List.of(far, moon)) {
+                        check(helper, ships.ask(pilot, own, ComputerRequest.Action.MARK, also.craftId()), "refused");
+                    }
+                    TargetUpdate update = ships.update(pilot);
+                    check(helper, update.primary() == 0 && update.tracked().size() == 3, "tracked " + update);
+                    for (TargetUpdate.Tracked tracked : update.tracked()) {
+                        check(helper, tracked.content().equals(entry(helper, list, tracked.content().id())),
+                                "channel " + tracked.channel() + " differs from the list");
+                    }
                 }))
                 .thenIdle(40)
                 .thenExecute(s.step(() -> {
                     ServerPlayer pilot = s.player;
                     UUID own = ((CraftEntity) pilot.getVehicle()).craftId();
-                    TargetUpdate.Content near = ships.content(pilot).orElseThrow();
-                    ships.agrees(own, near, ships.state(near.id()));
+                    List<TargetUpdate.Tracked> tracked = ships.update(pilot).tracked();
+                    check(helper, tracked.size() == 3, "tracked " + tracked);
+                    tracked.forEach(t -> ships.agrees(own, t.content(), ships.state(t.content().id())));
                     for (TargetUpdate.Content contact : Targets.list(server(helper), ships.regions, pilot)) {
                         if (!contact.player()) {
                             ships.agrees(own, contact, ships.state(contact.id()));
                         }
                     }
                     check(helper, ships.ask(pilot, (CraftEntity) pilot.getVehicle(), ComputerRequest.Action.CLEAR,
-                            null) && Targets.selected(pilot).isEmpty() && ships.content(pilot).isEmpty(), "clear");
+                            null) && Targets.tracked(pilot).isEmpty() && ships.content(pilot).isEmpty(), "clear");
+                    s.close();
+                }))
+                .thenSucceed();
+    }
+
+    // R1: ten craft for eight channels; unmarking, the primary passing on and one of several gone.
+    @GameTest(template = "empty", batch = "target_channels", timeoutTicks = 20000)
+    public static void eightContactsAreTrackedAndThePrimaryPassesOn(GameTestHelper helper) {
+        Scene s = new Scene(helper, 804);
+        Ships ships = new Ships(s);
+        UUID[] craft = new UUID[10];
+        s.start()
+                .thenExecute(s.step(() -> {
+                    for (int i = 0; i < craft.length; i++) {
+                        s.ok(s.operator(), "spawn " + s.coords(15 * (i % 2), 0, 20 * (i / 2)));
+                    }
+                }))
+                .thenIdle(2)
+                .thenExecute(s.step(() -> {
+                    // Two rows of them: a single one would reach out of the scene.
+                    List<CraftEntity> spawned = s.craft();
+                    check(helper, spawned.size() == craft.length, "spawned " + spawned.size());
+                    for (int i = 0; i < craft.length; i++) {
+                        craft[i] = spawned.get(i).craftId();
+                    }
+                    ships.seat(s.player, craft[0], 0);
+                    ships.orbit(craft[0], Vector3.ZERO, Vector3.ZERO);
+                    for (int i = 1; i < craft.length; i++) {
+                        ships.orbit(craft[i], new Vector3(0, -60 * i, 0), Vector3.ZERO);
+                    }
+                }))
+                .thenIdle(5)
+                .thenExecute(s.step(() -> {
+                    for (int i = 1; i <= 8; i++) {
+                        ships.choose(craft[i]);
+                    }
+                    check(helper, !ships.act(ComputerRequest.Action.MARK, craft[9]), "a ninth was marked");
+                    check(helper, !ships.act(ComputerRequest.Action.PRIMARY, craft[9]), "a ninth was made primary");
+                    check(helper, ships.channels().equals(List.of(0, 1, 2, 3, 4, 5, 6, 7)), "" + ships.channels());
+                    ships.isPrimary(craft[1]);
+                    check(helper, ships.act(ComputerRequest.Action.PRIMARY, craft[5]), "primary refused");
+                    ships.isPrimary(craft[5]);
+                    ships.act(ComputerRequest.Action.UNMARK, craft[2]);
+                    ships.isPrimary(craft[5]);
+                    check(helper, ships.channels().equals(List.of(0, 2, 3, 4, 5, 6, 7)), "" + ships.channels());
+                    ships.act(ComputerRequest.Action.UNMARK, craft[5]);
+                    ships.isPrimary(craft[1]);
+                    // The lowest free channel.
+                    check(helper, ships.act(ComputerRequest.Action.PRIMARY, craft[9]), "primary refused");
+                    check(helper, Targets.tracked(s.player).get(1).id().equals(craft[9]), "not on channel 2");
+                    ships.isPrimary(craft[9]);
+                    TargetUpdate update = ships.update(s.player);
+                    check(helper, update.primary() == 1 && update.tracked().size() == 7, "" + update);
+                    losses(s.player);
+                    s.ok(s.operator(), "remove " + craft[9]);
+                }))
+                .thenIdle(2)
+                .thenExecute(s.step(() -> {
+                    // One gone: told of that one alone, with the channel it had, which is free again.
+                    List<ContactLost> lost = LOST.remove(s.player.getUUID());
+                    check(helper, List.of(new ContactLost(1, "Craft " + brief(craft[9]))).equals(lost),
+                            "told " + lost);
+                    check(helper, !chatted(s.player), "told in chat");
+                    check(helper, ships.channels().equals(List.of(0, 2, 3, 5, 6, 7)), "" + ships.channels());
+                    ships.isPrimary(craft[1]);
+                    check(helper, ships.act(ComputerRequest.Action.CLEAR, null)
+                            && Targets.tracked(s.player).isEmpty() && ships.update(s.player).primary() == -1, "clear");
                     s.close();
                 }))
                 .thenSucceed();
@@ -165,17 +247,22 @@ public final class TargetGameTests {
                 .thenIdle(5)
                 .thenExecute(s.step(() -> {
                     CraftEntity own = (CraftEntity) s.player.getVehicle();
-                    check(helper, ships.ask(s.player, own, ComputerRequest.Action.SELECT, floating[0].getUUID()),
+                    check(helper, ships.ask(s.player, own, ComputerRequest.Action.MARK, floating[0].getUUID()),
                             "could not choose the floating player");
                     TargetUpdate.Content near = ships.content(s.player).orElseThrow();
                     check(helper, near.player() && near.name().equals(floating[0].getScoreboardName()), "name");
                     ships.agrees(craft[0], near, ships.regions.floatingState(floating[0]));
+                    // A craft beside it: each keeps its own values.
+                    check(helper, ships.ask(s.player, own, ComputerRequest.Action.MARK, craft[1]), "refused");
+                    ships.update(s.player).tracked().forEach(t -> ships.agrees(craft[0], t.content(),
+                            t.content().player() ? ships.regions.floatingState(floating[0]) : ships.state(craft[1])));
+                    check(helper, ships.update(s.player).tracked().size() == 2, "not both");
                     check(helper, near.separation().norm() < 200, "not near: " + near.separation().norm());
                     ships.beside(craft[1], craft[0], new Vector3(0, 0, 100_000), Vector3.ZERO);
                 }))
                 .thenWaitUntil(() -> {
                     ships.floatsWith(floating[0], craft[1]);
-                    check(helper, Targets.selected(s.player).isPresent(), "lost on the way");
+                    check(helper, !Targets.tracked(s.player).isEmpty(), "lost on the way");
                     check(helper, ships.content(s.player).orElseThrow().separation().norm() > 99_000, "not there yet");
                 })
                 .thenIdle(20)
@@ -187,14 +274,14 @@ public final class TargetGameTests {
                 }))
                 .thenWaitUntil(() -> {
                     ships.floatsWith(floating[0], craft[1]);
-                    check(helper, Targets.selected(s.player).isPresent(), "lost on the way back");
+                    check(helper, !Targets.tracked(s.player).isEmpty(), "lost on the way back");
                     check(helper, ships.content(s.player).orElseThrow().separation().norm() < 300, "not back yet");
                 })
                 .thenIdle(20)
                 .thenExecute(s.step(() -> {
                     ships.agrees(craft[0], ships.content(s.player).orElseThrow(),
                             ships.regions.floatingState(floating[0]));
-                    check(helper, messages(s.player).isEmpty(), "told of a loss");
+                    check(helper, losses(s.player).isEmpty() && !chatted(s.player), "told of a loss");
                     s.close();
                 }))
                 .thenSucceed();
@@ -237,15 +324,15 @@ public final class TargetGameTests {
                 .thenIdle(10);
 
         // Craft: removed, no longer orbiting, and the one the pilot sits in.
-        sequence = sequence.thenExecute(s.step(() -> ships.choose(craft[2])))
+        sequence = sequence.thenExecute(s.step(() -> ships.only(craft[2])))
                 .thenExecute(s.step(() -> s.ok(s.operator(), "remove " + craft[2])))
                 .thenIdle(2)
                 .thenExecute(s.step(() -> ships.lost("Craft " + brief(craft[2]))))
-                .thenExecute(s.step(() -> ships.choose(craft[3])))
+                .thenExecute(s.step(() -> ships.only(craft[3])))
                 .thenExecute(s.step(() -> ships.regions.clearOrbit(ships.universe.craft(craft[3]).orElseThrow())))
                 .thenIdle(2)
                 .thenExecute(s.step(() -> ships.lost("Craft " + brief(craft[3]))))
-                .thenExecute(s.step(() -> ships.choose(craft[4])))
+                .thenExecute(s.step(() -> ships.only(craft[4])))
                 .thenExecute(s.step(() -> ships.seat(s.player, craft[4], 1)))
                 .thenWaitUntil(() -> ships.sits(s.player, craft[4]))
                 .thenIdle(2)
@@ -257,20 +344,20 @@ public final class TargetGameTests {
 
         // Standing up keeps the target and hides it; a loss is told all the same.
         sequence = sequence.thenExecute(s.step(() -> {
-                    ships.choose(craft[1]);
+                    ships.only(craft[1]);
                     s.say("craft unseat " + s.player.getScoreboardName());
                 }))
                 .thenIdle(5)
                 .thenExecute(s.step(() -> {
-                    check(helper, Targets.selected(s.player).isPresent() && ships.content(s.player).isEmpty(),
-                            "standing up: " + Targets.selected(s.player));
+                    check(helper, !Targets.tracked(s.player).isEmpty() && ships.content(s.player).isEmpty(),
+                            "standing up: " + Targets.tracked(s.player));
                     ships.seat(s.player, craft[0], 0);
                 }))
                 .thenIdle(5)
                 .thenExecute(s.step(() -> {
                     check(helper, ships.content(s.player).orElseThrow().id().equals(craft[1]), "not shown again");
-                    check(helper, messages(s.player).isEmpty(), "told of a loss");
-                    ships.choose(floating[0].getUUID());
+                    check(helper, losses(s.player).isEmpty() && !chatted(s.player), "told of a loss");
+                    ships.only(floating[0].getUUID());
                     s.say("craft unseat " + s.player.getScoreboardName());
                 }))
                 .thenIdle(5)
@@ -284,7 +371,7 @@ public final class TargetGameTests {
                 .thenIdle(5);
 
         // A floating player: takes a seat, leaves the flight region, leaves space, leaves the server, dies.
-        sequence = sequence.thenExecute(s.step(() -> ships.choose(floating[0].getUUID())))
+        sequence = sequence.thenExecute(s.step(() -> ships.only(floating[0].getUUID())))
                 .thenExecute(s.step(() -> ships.seat(floating[0], craft[1], 0)))
                 .thenIdle(2)
                 .thenExecute(s.step(() -> {
@@ -292,7 +379,7 @@ public final class TargetGameTests {
                     s.say("craft unseat " + floating[0].getScoreboardName());
                 }))
                 .thenIdle(5)
-                .thenExecute(s.step(() -> ships.choose(floating[0].getUUID())))
+                .thenExecute(s.step(() -> ships.only(floating[0].getUUID())))
                 .thenExecute(s.step(() -> floating[0].teleportTo(s.level, floating[0].getX() + 100_000, 64,
                         floating[0].getZ(), 0, 0)))
                 .thenIdle(2)
@@ -301,7 +388,7 @@ public final class TargetGameTests {
                     ships.beside(floating[0], craft[1]);
                 }))
                 .thenWaitUntil(() -> ships.floatsWith(floating[0], craft[1]))
-                .thenExecute(s.step(() -> ships.choose(floating[0].getUUID())))
+                .thenExecute(s.step(() -> ships.only(floating[0].getUUID())))
                 .thenExecute(s.step(() -> floating[0].teleportTo(server(helper).getLevel(Level.OVERWORLD),
                         s.x, 100, s.z, 0, 0)))
                 .thenIdle(2)
@@ -310,22 +397,22 @@ public final class TargetGameTests {
                     ships.beside(floating[0], craft[1]);
                 }))
                 .thenWaitUntil(() -> ships.floatsWith(floating[0], craft[1]))
-                .thenExecute(s.step(() -> ships.choose(floating[0].getUUID())))
+                .thenExecute(s.step(() -> ships.only(floating[0].getUUID())))
                 .thenExecute(s.step(() -> floating[0].kill()))
                 .thenIdle(2)
                 .thenExecute(s.step(() -> ships.lost(floating[0].getScoreboardName())))
-                .thenExecute(s.step(() -> ships.choose(floating[1].getUUID())))
+                .thenExecute(s.step(() -> ships.only(floating[1].getUUID())))
                 .thenExecute(s.step(() -> s.leave(floating[1])))
                 .thenIdle(2)
                 .thenExecute(s.step(() -> ships.lost(floating[1].getScoreboardName())));
 
         // The pilot: leaving space or dying drops the target without a word.
-        sequence.thenExecute(s.step(() -> ships.choose(craft[1])))
+        sequence.thenExecute(s.step(() -> ships.only(craft[1])))
                 .thenExecute(s.step(() -> s.player.teleportTo(server(helper).getLevel(Level.OVERWORLD),
                         s.x, 100, s.z, 0, 0)))
                 .thenIdle(2)
                 .thenExecute(s.step(() -> {
-                    check(helper, Targets.selected(s.player).isEmpty(), "kept outside space");
+                    check(helper, Targets.tracked(s.player).isEmpty(), "kept outside space");
                     s.player.teleportTo(s.level, s.x, 64, s.z, 0, 0);
                     s.player.hasChangedDimension();
                 }))
@@ -333,14 +420,14 @@ public final class TargetGameTests {
                 .thenExecute(s.step(() -> ships.seat(s.player, craft[0], 0)))
                 .thenIdle(5)
                 .thenExecute(s.step(() -> {
-                    ships.choose(craft[1]);
+                    ships.only(craft[1]);
                     s.player.kill();
                     check(helper, !s.player.isAlive(), "the pilot did not die");
                 }))
                 .thenIdle(2)
                 .thenExecute(s.step(() -> {
-                    check(helper, Targets.selected(s.player).isEmpty(), "kept by the dead");
-                    check(helper, messages(s.player).isEmpty(), "told of a loss");
+                    check(helper, Targets.tracked(s.player).isEmpty(), "kept by the dead");
+                    check(helper, losses(s.player).isEmpty() && !chatted(s.player), "told of a loss");
                     s.close();
                 }))
                 .thenSucceed();
@@ -394,14 +481,40 @@ public final class TargetGameTests {
             return new ComputerRequest(craft.getId(), action, Optional.ofNullable(target)).handle(player);
         }
 
+        TargetUpdate update(ServerPlayer pilot) {
+            return Targets.update(server(s.helper), regions, pilot);
+        }
+
+        /** Of the primary. */
         Optional<TargetUpdate.Content> content(ServerPlayer pilot) {
-            return Targets.content(server(s.helper), regions, pilot);
+            TargetUpdate update = update(pilot);
+            return update.tracked().stream().filter(t -> t.channel() == update.primary())
+                    .map(TargetUpdate.Tracked::content).findFirst();
+        }
+
+        /** What the first player asks from the craft they sit in. */
+        boolean act(ComputerRequest.Action action, UUID target) {
+            return s.player.getVehicle() instanceof CraftEntity craft && ask(s.player, craft, action, target);
+        }
+
+        List<Integer> channels() {
+            return List.copyOf(Targets.tracked(s.player).keySet());
+        }
+
+        void isPrimary(UUID id) {
+            check(s.helper, Targets.primary(s.player).map(Targets.Target::id).equals(Optional.of(id)),
+                    "the primary is " + Targets.primary(s.player) + ", not " + id);
         }
 
         void choose(UUID target) {
-            check(s.helper, s.player.getVehicle() instanceof CraftEntity craft
-                    && ask(s.player, craft, ComputerRequest.Action.SELECT, target), "after loss " + losses + ": could not choose " + target + ", seated " + s.player.getVehicle()
-                    + " listed " + Targets.list(server(s.helper), regions, s.player));
+            check(s.helper, act(ComputerRequest.Action.MARK, target),
+                    "after loss " + losses + ": could not mark " + target + ", seated " + s.player.getVehicle());
+        }
+
+        /** As the one thing tracked. */
+        void only(UUID target) {
+            act(ComputerRequest.Action.CLEAR, null);
+            choose(target);
         }
 
         /** The first player's target was lost since the last look: told once, and cleared. */
@@ -409,11 +522,11 @@ public final class TargetGameTests {
 
         void lost(String name) {
             losses++;
-            check(s.helper, Targets.selected(s.player).isEmpty() && content(s.player).isEmpty(),
-                    "loss " + losses + ": " + name + " is still the target, seated " + s.player.getVehicle() + " selected " + Targets.selected(s.player) + " content " + content(s.player));
-            List<String> said = messages(s.player);
-            check(s.helper, said.equals(List.of("Target lost: " + name + " is no longer available")),
-                    "about " + name + " the pilot was told " + said);
+            check(s.helper, Targets.tracked(s.player).isEmpty() && content(s.player).isEmpty(),
+                    "loss " + losses + ": " + name + " is still tracked, seated " + s.player.getVehicle() + " tracked " + Targets.tracked(s.player));
+            List<String> told = losses(s.player);
+            check(s.helper, told.equals(List.of(name)), "about " + name + " the pilot was told " + told);
+            check(s.helper, !chatted(s.player), "told in chat of " + name);
         }
 
         /** Puts a player back into the space dimension where a craft is. */
@@ -456,18 +569,30 @@ public final class TargetGameTests {
         }
     }
 
-    /** What the player has been told in chat since the last call. */
-    private static List<String> messages(ServerPlayer player) {
+    /** What each pilot has been told is gone. */
+    private static final Map<UUID, List<ContactLost>> LOST = new ConcurrentHashMap<>();
+
+    static {
+        Targets.onLost = (pilot, lost) -> LOST.computeIfAbsent(pilot, id -> new ArrayList<>()).add(lost);
+    }
+
+    /** The names the player's client has been told are gone since the last call. */
+    private static List<String> losses(ServerPlayer player) {
+        List<ContactLost> lost = LOST.remove(player.getUUID());
+        return lost == null ? List.of() : lost.stream().map(ContactLost::name).toList();
+    }
+
+    /** Whether any chat about a target or a loss has reached the player. */
+    private static boolean chatted(ServerPlayer player) {
         var channel = TestSupport.CHANNELS.get(player.getUUID());
         channel.runPendingTasks();
-        List<String> said = new ArrayList<>();
+        boolean any = false;
         for (Object message; (message = channel.readOutbound()) != null;) {
-            if (message instanceof ClientboundSystemChatPacket chat
-                    && chat.content().getString().startsWith("Target")) {
-                said.add(chat.content().getString());
-            }
+            any |= message instanceof ClientboundSystemChatPacket chat
+                    && (chat.content().getString().startsWith("Target")
+                            || chat.content().getString().contains("no longer available"));
         }
-        return said;
+        return any;
     }
 
     private static TargetUpdate.Content entry(GameTestHelper helper, List<TargetUpdate.Content> list, UUID id) {

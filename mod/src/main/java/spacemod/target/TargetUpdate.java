@@ -1,6 +1,6 @@
 package spacemod.target;
 
-import java.util.Optional;
+import java.util.List;
 import java.util.UUID;
 import java.util.function.Consumer;
 import net.minecraft.core.UUIDUtil;
@@ -16,10 +16,19 @@ import spacemod.SpaceMod;
 import spacemod.orbit.Vector3;
 
 /**
- * Where a pilot's target is from their craft, sent every tick while there is something to show and
- * once empty when that stops. The client cannot work this out: it has no state for what is far.
+ * Where a pilot's tracked contacts are from their craft, sent every tick while there is something to
+ * show and once empty when that stops. The client cannot work this out: it has no state for what is far.
+ *
+ * @param tracked by channel
+ * @param primary its channel, or -1 while nothing is tracked
  */
-public record TargetUpdate(Optional<Content> content) implements CustomPacketPayload {
+public record TargetUpdate(List<Tracked> tracked, int primary) implements CustomPacketPayload {
+    /** @param channel 0 to 7 */
+    public record Tracked(int channel, Content content) {
+        static final StreamCodec<RegistryFriendlyByteBuf, Tracked> CODEC = StreamCodec.composite(
+                ByteBufCodecs.VAR_INT, Tracked::channel, Content.CODEC, Tracked::content, Tracked::new);
+    }
+
     /**
      * @param t the universe time the other values are of
      * @param separation the target's position minus the observing craft's (m), in Minecraft's axes
@@ -51,7 +60,8 @@ public record TargetUpdate(Optional<Content> content) implements CustomPacketPay
     public static final Type<TargetUpdate> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath(SpaceMod.MOD_ID, "target"));
     static final StreamCodec<RegistryFriendlyByteBuf, TargetUpdate> CODEC =
-            ByteBufCodecs.optional(Content.CODEC).map(TargetUpdate::new, TargetUpdate::content);
+            StreamCodec.composite(Tracked.CODEC.apply(ByteBufCodecs.list()), TargetUpdate::tracked,
+                    ByteBufCodecs.VAR_INT, TargetUpdate::primary, TargetUpdate::new);
 
     /** Set by the client's own classes, so that registering here loads none of them on a server. */
     public static volatile Consumer<TargetUpdate> onReceived = message -> {};
