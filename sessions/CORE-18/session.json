@@ -1,0 +1,6 @@
+{
+  "title": "CORE-18: where a seated craft is, tick by tick, far from the Sun",
+  "session": "core18.Core18",
+  "players": ["PlayerA"],
+  "viewDistance": 5
+}
