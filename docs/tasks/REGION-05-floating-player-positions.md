@@ -43,6 +43,8 @@ A floating player's client draws them, and everything computed from the universe
 
 Whenever the server moves a floating player, or makes a player float (a transfer, getting up, returning, a command), it computes their new position for the server's estimate if they report, and for the clock if not. For a player who reports, it then keeps the state that it moved, exactly, and reads nothing from the position until the first report after the client has confirmed.
 
+A return does not wait for a report. The message that tells a returning player's client where it has been put also gives the universe time that the place is of, as `time()` of `spacemod.region.ShiftMessage` (payload `spacemod:shift`). The client keeps pace from that time: its player goes as far as the craft beside them goes in the region from then to the player's own time, and until they have, that time is what it reports. The server refuses or takes back none of that movement.
+
 ### R3. Merge, split, recentring, join and leave
 
 On a tested link at tested speeds, for a floating player who reports and keeps pace with a coasting craft:
@@ -59,6 +61,8 @@ There is no larger limit for late server ticks.
 ### R4. Getting up and returning
 
 On a tested link with server ticks on time, a player who reports and gets up from a craft, or returns to a place beside or in one, is on their screen within 0.1 m plus 0.1 s times the craft's speed in the region of the place that REGION-04 gives them, relative to the craft's state at their time.
+
+For a return, a player who reports includes one whose first report comes after they are placed, up to 2 s of universe time after, whatever their client did not read or run in between. The limit holds from that report. A later first report is promised nothing.
 
 ### R5. What other players are sent
 
@@ -87,10 +91,10 @@ The level is V1: a passing final report from an independent suite, authored from
 
 1. **Time and state (R1):** reports early, late, out of bounds, during a teleport and absent; `region player` against states computed with `core`; a disconnect and restart, and the place the player returns to.
 2. **Transfers (R2, R3):** merge, split, recentring, join and leave with scripted players that report with delays, keeping pace at up to 50 m/s: the positions the server gives them, their states before and after, what a transfer's messages tell them, and that their following movement is accepted.
-3. **Getting up, returning, others, structures (R4, R5, R6).**
+3. **Getting up, returning, others, structures (R4, R5, R6).** For a return: `time()` and the place it belongs to, against states computed with `core`; a scripted player that carries on from it and first reports at once or 2 s later, beside a craft that moves at 50 m/s in the region; and, with or without reports, being back as soon as before this node.
 4. **Updated suite:** REGION-04's suite, changed only where this spec supersedes, passes. The node's verifier makes the change.
 
-R3's limits on the screen are computed on the client, which the suite does not run. Their evidence is development tests of the client's arithmetic with delay, variation and late ticks, and a recorded session with two real clients through a delaying proxy, which checks R3 and R4 by itself at merges, splits and recentrings, at origin velocity changes of about 1, 10 and 50 m/s. The candidate's message names the session's results directory and states what was not measured. The requester runs the session.
+R3's limits on the screen are computed on the client, which the suite does not run. Their evidence is development tests of the client's arithmetic with delay, variation and late ticks, and a recorded session with two real clients through a delaying proxy, which checks R3 and R4 by itself at merges, splits and recentrings, at origin velocity changes of about 1, 10 and 50 m/s, and at returns beside a craft that moves at about 10 and 50 m/s in the region, once as the client comes and once with the client held up for 1 s as it joins. The candidate's message names the session's results directory and states what was not measured. The requester runs the session.
 
 Also on the candidate: `./gradlew build`, `./gradlew :mod:runGameTestServer` (exit 0, no failing test) and `./gradlew :mod:runServer -PsmokeStop` (exit 0) pass.
 
@@ -108,6 +112,16 @@ Also on the candidate: `./gradlew build`, `./gradlew :mod:runGameTestServer` (ex
 - Time warp and changed tick rates.
 - Seated players' time, apart from R4's getting up.
 
+## Change requests
+
+### CR-2: a return does not wait, and says what time its place is of
+
+- Requirement: R4 (a return) and R2.
+- Cause: a returning player's client has not reported when the server has to place them. The server can only estimate the client's time, and its estimate holds for a client that is reading and running, which one that is still joining need not be. R4 speaks of "a player who reports", which nobody yet does on joining. Candidate C3 waited up to 40 ticks for the first report. That delays a client that never reports (report R002, R7: back after 2.35 s, 1 s allowed), and one that is held up for longer is placed for the clock. Placing at once for the estimate is worse for a held-up client: the error is the craft's speed in the region times the time it was held up (`prototypes/REGION-05/Rejoin.java`, a model).
+- Where the cause is: this node's spec (R2, R4) and `mod/src/main/java/spacemod/region/RegionManager.java` of this node, not yet accepted.
+- Fix at the source: this is it. The server places at once, as before this node, and says for what time; the client, which alone knows its own time, does the rest. It costs one field in a message and some client code, and takes out the wait.
+- Inherited by: none.
+
 ## Supersedes
 
 Each replacement goes only as far as a floating player's state depends on the time at which it is read.
@@ -124,3 +138,4 @@ Each replacement goes only as far as a floating player's state depends on the ti
 | Date | Change | Reason |
 | --- | --- | --- |
 | 2026-12-30 | First version. | Planning. The mechanism and the limits rest on `prototypes/REGION-05/`, a model without a Minecraft client. |
+| 2027-01-01 | CR-2: a return does not wait for a report; the placement message gives the time of the place and the client keeps pace from it (R2). R4 covers a return whose first report comes up to 2 s later. Criterion 3 and the session check it. | Report R002 and `prototypes/REGION-05/Rejoin.java`. |
